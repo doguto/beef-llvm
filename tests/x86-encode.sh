@@ -10,6 +10,8 @@ for i in 1 2 3 4; do
 	) &
 	jobs+=($!)
 done
-for job in "${jobs[@]}"; do wait "$job"; done
+failed=0
+for job in "${jobs[@]}"; do wait "$job" || failed=1; done
+[ $failed = 0 ]
 # An exception that no case needed is out of date.
 sort "$T"/*.unused | uniq -c | awk '$1 == 4 { print "exception without a case: " $2, $3; stale = 1 } END { exit stale }'

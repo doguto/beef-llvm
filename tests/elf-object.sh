@@ -21,7 +21,9 @@ for part in 0 1 2 3; do
 	(for ((seed = part; seed < 400; seed += 4)); do compare "random$seed" random "$seed"; done) &
 	jobs+=($!)
 done
-for job in "${jobs[@]}"; do wait "$job"; done
+failed=0
+for job in "${jobs[@]}"; do wait "$job" || failed=1; done
+[ $failed = 0 ]
 
 printf 'hello from "beef"\t\\o/\nbye\n' >"$T/expected"
 for mode in -pie -no-pie; do
