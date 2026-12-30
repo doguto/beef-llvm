@@ -17,7 +17,7 @@ extension DAGTypeLegalizer
 	/// GetFPLibCall - Return the right libcall for the given floating point type.
 	/// FIXME: This is a local version of RTLIB::getFPLibCall that should be
 	///        refactored away (see RTLIB::getPOWI for an example).
-	static RTLIB GetFPLibCall(EVT type, RTLIB callF32, RTLIB callF64, RTLIB callF80, RTLIB callF128, RTLIB callPPCF128) => (type == MVT.f32) ?
+	public static RTLIB GetFPLibCall(EVT type, RTLIB callF32, RTLIB callF64, RTLIB callF80, RTLIB callF128, RTLIB callPPCF128) => (type == MVT.f32) ?
 		callF32 : ((type == MVT.f64) ? callF64 : ((type == MVT.f80) ? callF80 : ((type == MVT.f128) ? callF128 : ((type == MVT.ppcf128) ?
 		callPPCF128 : RTLIB.UNKNOWN_LIBCALL))));
 
