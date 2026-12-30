@@ -12,7 +12,9 @@ static class CallingConv
 	public const uint32 cC = 0;
 	public const uint32 cFast = 8;
 	public const uint32 cCold = 9;
+	public const uint32 cSwift = 16;
 	public const uint32 cTail = 18;
+	public const uint32 cSwiftTail = 20;
 	public const uint32 cX86_64SysV = 78;
 	public const uint32 cWin64 = 79;
 
@@ -30,6 +32,7 @@ static class CallingConv
 		(125, "cheriot_compartmentcallcc"), (126, "cheriot_compartmentcalleecc"), (127, "cheriot_librarycallcc"));
 
 	/// riscv_vls_cc(32) up to riscv_vls_cc(65536), one number per power of two.
+	public const uint32 cX86VectorCall = 80;
 	public const uint32 cFirstRISCVVLS = 112;
 	public const uint32 cLastRISCVVLS = 123;
 

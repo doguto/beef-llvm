@@ -801,7 +801,7 @@ abstract class TargetLoweringBase
 		return registers;
 	}
 
-	public virtual int GetVectorTypeBreakdownForCallingConv(CallingConv convention, EVT type, out EVT intermediate, out int numIntermediates, out MVT registerType) =>
+	public virtual int GetVectorTypeBreakdownForCallingConv(uint32 convention, EVT type, out EVT intermediate, out int numIntermediates, out MVT registerType) =>
 		GetVectorTypeBreakdown(type, out intermediate, out numIntermediates, out registerType);
 
 	/// The type of the registers that hold a value.
@@ -826,8 +826,8 @@ abstract class TargetLoweringBase
 		let width = GetRegisterType(type).Bits;
 		return (type.Bits + width - 1) / width;
 	}
-	public virtual MVT GetRegisterTypeForCallingConv(CallingConv convention, EVT type) => GetRegisterType(type);
-	public virtual int GetNumRegistersForCallingConv(CallingConv convention, EVT type) => GetNumRegisters(type);
+	public virtual MVT GetRegisterTypeForCallingConv(uint32 convention, EVT type) => GetRegisterType(type);
+	public virtual int GetNumRegistersForCallingConv(uint32 convention, EVT type) => GetNumRegisters(type);
 
 	public virtual MVT GetPointerTy(DataLayout layout, int addressSpace = 0) => .Integer(layout.PointerBits(addressSpace));
 	/// Pointers in memory.
