@@ -104,6 +104,8 @@ class MachineFunction
 	public int32 mDebugInstrCount;
 	public bool mUseDebugInstrRef;
 	public bool mHasInlineAsm;
+	/// Calls of llvm.fake.use.
+	public bool mHasFakeUses;
 	public bool mExposesReturnsTwice;
 	public bool mHasWinCFI;
 	public bool mHasEHContTarget;

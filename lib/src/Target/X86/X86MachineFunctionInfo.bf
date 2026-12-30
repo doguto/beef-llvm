@@ -11,14 +11,6 @@ using BeefLLVM.MC;
 
 namespace BeefLLVM.Target;
 
-/// An argument in a register that a musttail call passes on as it came.
-struct ForwardedRegister
-{
-	public Register mVirtual;
-	public MCRegister mPhysical;
-	public MVT mType;
-}
-
 /// What the x86 passes know about a function.
 class X86MachineFunctionInfo : MachineFunctionInfo
 {
