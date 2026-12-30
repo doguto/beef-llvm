@@ -1,0 +1,240 @@
+glob test/TableGen/AllowDuplicateRegisterNames.td
+glob test/TableGen/AsmPredicateCombining.td
+glob test/TableGen/AsmPredicateCombiningRISCV.td
+glob test/TableGen/AsmVariant.td
+glob test/TableGen/BigEncoder.td
+glob test/TableGen/BitOffsetDecoder.td
+glob test/TableGen/CPtrWildcard.td
+glob test/TableGen/CompressInstEmitter/suboperands.td
+glob test/TableGen/DAGDefaultOps.td
+glob test/TableGen/DFAPacketizer.td
+glob test/TableGen/DecoderEmitter/AsmPredicateCondsEmission.td
+glob test/TableGen/DecoderEmitter/DecoderEmitterBitwidthSpecialization.td
+glob test/TableGen/DecoderEmitter/DecoderEmitterFnTable.td
+glob test/TableGen/DecoderEmitter/InvalidEncoding.td
+glob test/TableGen/DecoderEmitter/MultiOps.td
+glob test/TableGen/DecoderEmitter/VarLenDecoder.td
+glob test/TableGen/DecoderEmitter/additional-encoding.td
+glob test/TableGen/DecoderEmitter/big-filter.td
+glob test/TableGen/DecoderEmitter/conflict.td
+glob test/TableGen/DecoderEmitter/operand-decoder.td
+glob test/TableGen/DecoderEmitter/sub-arg-dag-error-1.td
+glob test/TableGen/DecoderEmitter/sub-arg-dag-error-2.td
+glob test/TableGen/DecoderEmitter/trydecode-emission.td
+glob test/TableGen/DecoderEmitter/trydecode-emission2.td
+glob test/TableGen/DecoderEmitter/trydecode-emission3.td
+glob test/TableGen/DecoderEmitter/trydecode-emission4.td
+glob test/TableGen/DecoderEmitter/var-len-conflict-1.td
+glob test/TableGen/DecoderEmitter/var-len-conflict-2.td
+glob test/TableGen/DuplicateFieldValues.td
+glob test/TableGen/FastISelEmitter.td
+glob test/TableGen/GlobalISelCombinerEmitter/builtins/builtin-pattern-errors.td
+glob test/TableGen/GlobalISelCombinerEmitter/builtins/builtin-pattern-parrsing.td
+glob test/TableGen/GlobalISelCombinerEmitter/builtins/match-table-eraseroot.td
+glob test/TableGen/GlobalISelCombinerEmitter/builtins/match-table-replacerreg.td
+glob test/TableGen/GlobalISelCombinerEmitter/match-table-cxx.td
+glob test/TableGen/GlobalISelCombinerEmitter/match-table-imms.td
+glob test/TableGen/GlobalISelCombinerEmitter/match-table-intrinsics.td
+glob test/TableGen/GlobalISelCombinerEmitter/match-table-miflags.td
+glob test/TableGen/GlobalISelCombinerEmitter/match-table-operand-types.td
+glob test/TableGen/GlobalISelCombinerEmitter/match-table-patfrag-root.td
+glob test/TableGen/GlobalISelCombinerEmitter/match-table-permutations.td
+glob test/TableGen/GlobalISelCombinerEmitter/match-table-temp-defs.td
+glob test/TableGen/GlobalISelCombinerEmitter/match-table-typeof.td
+glob test/TableGen/GlobalISelCombinerEmitter/match-table-variadics.td
+glob test/TableGen/GlobalISelCombinerEmitter/match-table.td
+glob test/TableGen/GlobalISelCombinerEmitter/misc/redundant-combine-in-list.td
+glob test/TableGen/GlobalISelCombinerEmitter/operand-types.td
+glob test/TableGen/GlobalISelCombinerEmitter/patfrag-errors.td
+glob test/TableGen/GlobalISelCombinerEmitter/pattern-errors.td
+glob test/TableGen/GlobalISelCombinerEmitter/pattern-parsing.td
+glob test/TableGen/GlobalISelCombinerEmitter/type-inference.td
+glob test/TableGen/GlobalISelCombinerEmitter/typeof-errors.td
+glob test/TableGen/GlobalISelCombinerEmitter/variadic-errors.td
+glob test/TableGen/GlobalISelEmitter/ContextlessPredicates.td
+glob test/TableGen/GlobalISelEmitter/CustomPredicate.td
+glob test/TableGen/GlobalISelEmitter/DefaultOpsGlobalISel.td
+glob test/TableGen/GlobalISelEmitter/Flags.td
+glob test/TableGen/GlobalISelEmitter/GlobalISelEmitter.td
+glob test/TableGen/GlobalISelEmitter/HwModes.td
+glob test/TableGen/GlobalISelEmitter/MatchTableOptimizer.td
+glob test/TableGen/GlobalISelEmitter/MatchTableOptimizerInvalidHoisting.td
+glob test/TableGen/GlobalISelEmitter/MatchTableOptimizerSameOperand-invalid.td
+glob test/TableGen/GlobalISelEmitter/MatchTableOptimizerSameOperand.td
+glob test/TableGen/GlobalISelEmitter/OverloadedPtr.td
+glob test/TableGen/GlobalISelEmitter/PR39045.td
+glob test/TableGen/GlobalISelEmitter/RegSequence.td
+glob test/TableGen/GlobalISelEmitter/SDNodeXForm-timm.td
+glob test/TableGen/GlobalISelEmitter/SkippedPatterns.td
+glob test/TableGen/GlobalISelEmitter/Subreg.td
+glob test/TableGen/GlobalISelEmitter/Variadic.td
+glob test/TableGen/GlobalISelEmitter/atomic-store.td
+glob test/TableGen/GlobalISelEmitter/dead-def.td
+glob test/TableGen/GlobalISelEmitter/frameindex.td
+glob test/TableGen/GlobalISelEmitter/gisel-physreg-input.td
+glob test/TableGen/GlobalISelEmitter/immAllZeroOne.td
+glob test/TableGen/GlobalISelEmitter/immarg-literal-pattern.td
+glob test/TableGen/GlobalISelEmitter/immarg-predicated.td
+glob test/TableGen/GlobalISelEmitter/immarg.td
+glob test/TableGen/GlobalISelEmitter/implicit-defs.td
+glob test/TableGen/GlobalISelEmitter/input-discard.td
+glob test/TableGen/GlobalISelEmitter/int64min.td
+glob test/TableGen/GlobalISelEmitter/multiple-output-discard.td
+glob test/TableGen/GlobalISelEmitter/multiple-output.td
+glob test/TableGen/GlobalISelEmitter/nested-subregs.td
+glob test/TableGen/GlobalISelEmitter/notype-output-pattern.td
+glob test/TableGen/GlobalISelEmitter/optional-def.td
+glob test/TableGen/GlobalISelEmitter/output-discard.td
+glob test/TableGen/GlobalISelEmitter/predicated-pattern-order.td
+glob test/TableGen/GlobalISelEmitter/setcc.td
+glob test/TableGen/GlobalISelEmitter/undef-tied-input.td
+glob test/TableGen/GlobalISelEmitter/zero-instr.td
+glob test/TableGen/GlobalISelEmitter/zero-reg.td
+glob test/TableGen/HasNoUse.td
+glob test/TableGen/HwModeEncodeAPInt.td
+glob test/TableGen/HwModeEncodeDecode.td
+glob test/TableGen/HwModeEncodeDecode2.td
+glob test/TableGen/HwModeEncodeDecode3.td
+glob test/TableGen/HwModeSelect.td
+glob test/TableGen/MissingOperandField.td
+glob test/TableGen/MixedCasedMnemonic.td
+glob test/TableGen/MnemonicAlias.td
+glob test/TableGen/RegClassByHwMode.td
+glob test/TableGen/RegClassByHwModeCompressPat.td
+glob test/TableGen/RegClassByHwModeErrors.td
+glob test/TableGen/RegisterEncoder.td
+glob test/TableGen/RelTest.td
+glob test/TableGen/SDNodeInfoEmitter/advanced.td
+glob test/TableGen/SDNodeInfoEmitter/ambiguous-constraints-1.td
+glob test/TableGen/SDNodeInfoEmitter/ambiguous-constraints-2.td
+glob test/TableGen/SDNodeInfoEmitter/hw-mode.td
+glob test/TableGen/SDNodeInfoEmitter/namespace.td
+glob test/TableGen/SDNodeInfoEmitter/no-nodes.td
+glob test/TableGen/SDNodeInfoEmitter/skipped-nodes.td
+glob test/TableGen/SDNodeInfoEmitter/trivial-node.td
+glob test/TableGen/ValueTypeByHwModeMissingRegInfo.td
+glob test/TableGen/VarLenEncoder.td
+glob test/TableGen/VarLenEncoderHwModes.td
+glob test/TableGen/address-space-patfrags.td
+glob test/TableGen/cc-assign-to-reg-tuple.td
+glob test/TableGen/dag-isel-complexpattern.td
+glob test/TableGen/dag-isel-instrument.td
+glob test/TableGen/dag-isel-regclass-emit-enum.td
+glob test/TableGen/dag-isel-res-order.td
+glob test/TableGen/dag-isel-subregs.td
+glob test/TableGen/dag-pattern-crash-on-set.td
+glob test/TableGen/def-multiple-operands.td
+glob test/TableGen/get-named-operand-idx.td
+glob test/TableGen/get-operand-type-no-expand.td
+glob test/TableGen/get-operand-type.td
+glob test/TableGen/invalid-type-cast-patfrags.td
+glob test/TableGen/multiple-type-casts-patfrags.td
+glob test/TableGen/predicate-patfags.td
+glob test/TableGen/pseudo-inst-expansion.td
+glob test/TableGen/simplify-patfrag.td
+glob test/TableGen/target-specialized-pseudos.td
+glob test/TableGen/generic-tables.td
+glob test/TableGen/generic-tables-return-range.td
+glob test/TableGen/searchabletables-intrinsic.td
+glob test/TableGen/generic-tables-instruction.td
+action -gen-pseudo-lowering
+action -gen-compress-inst-emitter
+action -gen-macro-fusion-pred
+action -gen-register-bank
+action -gen-dfa-packetizer
+action -gen-automata
+action -gen-searchable-tables
+action -gen-fast-isel
+skipped -gen-register-bank -DERROR1 -I test/TableGen/../../include -I test/TableGen/Common test/TableGen/cc-assign-to-reg-tuple.td
+skipped -gen-register-bank -I test/TableGen -I test/TableGen/../../include test/TableGen/RegClassByHwMode.td
+skipped -gen-register-bank -I test/TableGen/../../include -DALLCASES -DERROR_NONPSEUDO test/TableGen/target-specialized-pseudos.td
+skipped -gen-register-bank -I test/TableGen/../../include -DALLCASES test/TableGen/target-specialized-pseudos.td
+skipped -gen-register-bank -I test/TableGen/../../include -DIGNORE test/TableGen/simplify-patfrag.td
+skipped -gen-register-bank -I test/TableGen/../../include -DMULTIPLE_OVERRIDE_ERROR test/TableGen/target-specialized-pseudos.td
+skipped -gen-register-bank -I test/TableGen/../../include -DONECASE test/TableGen/target-specialized-pseudos.td
+skipped -gen-register-bank -I test/TableGen/../../include -I test/TableGen test/TableGen/RegClassByHwModeCompressPat.td
+skipped -gen-register-bank -I test/TableGen/../../include -I test/TableGen/Common -DERROR1 test/TableGen/invalid-type-cast-patfrags.td
+skipped -gen-register-bank -I test/TableGen/../../include -I test/TableGen/Common -DERROR2 test/TableGen/invalid-type-cast-patfrags.td
+skipped -gen-register-bank -I test/TableGen/../../include -I test/TableGen/Common -DERROR3 test/TableGen/invalid-type-cast-patfrags.td
+skipped -gen-register-bank -I test/TableGen/../../include -I test/TableGen/Common -DERROR4 test/TableGen/invalid-type-cast-patfrags.td
+skipped -gen-register-bank -I test/TableGen/../../include -I test/TableGen/Common -DHASONEUSE test/TableGen/predicate-patfags.td
+skipped -gen-register-bank -I test/TableGen/../../include -I test/TableGen/Common test/TableGen/HasNoUse.td
+skipped -gen-register-bank -I test/TableGen/../../include -I test/TableGen/Common test/TableGen/cc-assign-to-reg-tuple.td
+skipped -gen-register-bank -I test/TableGen/../../include -I test/TableGen/Common test/TableGen/dag-isel-subregs.td
+skipped -gen-register-bank -I test/TableGen/../../include -I test/TableGen/Common test/TableGen/multiple-type-casts-patfrags.td
+skipped -gen-register-bank -I test/TableGen/../../include -I test/TableGen/Common test/TableGen/predicate-patfags.td
+skipped -gen-register-bank -I test/TableGen/../../include test/TableGen/AllowDuplicateRegisterNames.td
+skipped -gen-register-bank -I test/TableGen/../../include test/TableGen/AsmPredicateCombining.td
+skipped -gen-register-bank -I test/TableGen/../../include test/TableGen/AsmPredicateCombiningRISCV.td
+skipped -gen-register-bank -I test/TableGen/../../include test/TableGen/AsmVariant.td
+skipped -gen-register-bank -I test/TableGen/../../include test/TableGen/CPtrWildcard.td
+skipped -gen-register-bank -I test/TableGen/../../include test/TableGen/DAGDefaultOps.td
+skipped -gen-register-bank -I test/TableGen/../../include test/TableGen/DuplicateFieldValues.td
+skipped -gen-register-bank -I test/TableGen/../../include test/TableGen/FastISelEmitter.td
+skipped -gen-register-bank -I test/TableGen/../../include test/TableGen/MissingOperandField.td
+skipped -gen-register-bank -I test/TableGen/../../include test/TableGen/MixedCasedMnemonic.td
+skipped -gen-register-bank -I test/TableGen/../../include test/TableGen/MnemonicAlias.td
+skipped -gen-register-bank -I test/TableGen/../../include test/TableGen/RegisterEncoder.td
+skipped -gen-register-bank -I test/TableGen/../../include test/TableGen/RelTest.td
+skipped -gen-register-bank -I test/TableGen/../../include test/TableGen/VarLenEncoder.td
+skipped -gen-register-bank -I test/TableGen/../../include test/TableGen/VarLenEncoderHwModes.td
+skipped -gen-register-bank -I test/TableGen/../../include test/TableGen/address-space-patfrags.td
+skipped -gen-register-bank -I test/TableGen/../../include test/TableGen/dag-isel-complexpattern.td
+skipped -gen-register-bank -I test/TableGen/../../include test/TableGen/dag-isel-instrument.td
+skipped -gen-register-bank -I test/TableGen/../../include test/TableGen/dag-isel-regclass-emit-enum.td
+skipped -gen-register-bank -I test/TableGen/../../include test/TableGen/dag-isel-res-order.td
+skipped -gen-register-bank -I test/TableGen/../../include test/TableGen/dag-pattern-crash-on-set.td
+skipped -gen-register-bank -I test/TableGen/../../include test/TableGen/def-multiple-operands.td
+skipped -gen-register-bank -I test/TableGen/../../include test/TableGen/get-named-operand-idx.td
+skipped -gen-register-bank -I test/TableGen/../../include test/TableGen/get-operand-type-no-expand.td
+skipped -gen-register-bank -I test/TableGen/../../include test/TableGen/get-operand-type.td
+skipped -gen-register-bank -I test/TableGen/../../include test/TableGen/pseudo-inst-expansion.td
+skipped -gen-register-bank -I test/TableGen/../../include test/TableGen/simplify-patfrag.td
+skipped -gen-register-bank -I test/TableGen/CompressInstEmitter/../../../include test/TableGen/CompressInstEmitter/suboperands.td
+skipped -gen-register-bank -I test/TableGen/DecoderEmitter/../../../include test/TableGen/DecoderEmitter/DecoderEmitterBitwidthSpecialization.td
+skipped -gen-register-bank -I test/TableGen/DecoderEmitter/../../../include test/TableGen/DecoderEmitter/DecoderEmitterFnTable.td
+skipped -gen-register-bank -I test/TableGen/DecoderEmitter/../../../include test/TableGen/DecoderEmitter/MultiOps.td
+skipped -gen-register-bank -I test/TableGen/DecoderEmitter/../../../include test/TableGen/DecoderEmitter/VarLenDecoder.td
+skipped -gen-register-bank -I test/TableGen/DecoderEmitter/../../../include test/TableGen/DecoderEmitter/conflict.td
+skipped -gen-register-bank -I test/TableGen/DecoderEmitter/../../../include test/TableGen/DecoderEmitter/operand-decoder.td
+skipped -gen-register-bank -I test/TableGen/DecoderEmitter/../../../include test/TableGen/DecoderEmitter/sub-arg-dag-error-1.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common -DIGNORE test/TableGen/GlobalISelEmitter/SkippedPatterns.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/ContextlessPredicates.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/CustomPredicate.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/DefaultOpsGlobalISel.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/Flags.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/GlobalISelEmitter.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/HwModes.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/MatchTableOptimizer.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/MatchTableOptimizerInvalidHoisting.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/MatchTableOptimizerSameOperand-invalid.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/MatchTableOptimizerSameOperand.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/OverloadedPtr.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/PR39045.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/RegSequence.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/SDNodeXForm-timm.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/SkippedPatterns.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/Subreg.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/Variadic.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/atomic-store.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/dead-def.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/frameindex.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/immAllZeroOne.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/immarg-literal-pattern.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/implicit-defs.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/input-discard.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/int64min.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/multiple-output-discard.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/multiple-output.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/nested-subregs.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/notype-output-pattern.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/optional-def.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/output-discard.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/predicated-pattern-order.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/setcc.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/undef-tied-input.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/zero-instr.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include -I test/TableGen/GlobalISelEmitter/../Common test/TableGen/GlobalISelEmitter/zero-reg.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../../../include test/TableGen/GlobalISelEmitter/gisel-physreg-input.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../Common -I test/TableGen/GlobalISelEmitter/../../../include test/TableGen/GlobalISelEmitter/immarg-predicated.td
+skipped -gen-register-bank -I test/TableGen/GlobalISelEmitter/../Common -I test/TableGen/GlobalISelEmitter/../../../include test/TableGen/GlobalISelEmitter/immarg.td

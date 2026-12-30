@@ -235,6 +235,13 @@ class CodeGenRegisterClass
 		strBuffer.Append(mName);
 	}
 
+	/// Appends the name of the enumerator for the number of the class.
+	public void AppendQualifiedIdName(String strBuffer)
+	{
+		AppendQualifiedName(strBuffer);
+		strBuffer.Append("RegClassID");
+	}
+
 	/// Whether a class can replace this one in every operand.
 	bool IsSuperClassOf(CodeGenRegisterClass other) => mSizes.IsSubClassOf(other.mSizes) && mMemberBits.Contains(other.mMemberBits);
 

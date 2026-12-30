@@ -19,7 +19,8 @@ class PredicateExpander
 	/// In steps of two spaces.
 	public int mIndent;
 	public StringView mTargetName;
-	bool mIsNegated;
+	/// Whether to write the opposite of the predicate.
+	public bool mIsNegated;
 
 	public this(StringView targetName, int indent = 1)
 	{

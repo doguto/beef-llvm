@@ -33,6 +33,20 @@ class Program
 		  -gen-sd-node-info        generate the descriptors of the target's nodes
 		  -gen-disassembler        generate the functions that decode instructions
 		  -gen-asm-matcher         generate the functions that match parsed assembly
+		  -gen-fast-isel           generate the fast instruction selector
+		  -gen-global-isel         generate the selector for generic machine instructions
+		  -gen-global-isel-combiner
+		                           generate combiners for generic machine instructions
+		  -gen-pseudo-lowering     generate the function that expands pseudo instructions
+		  -gen-compress-inst-emitter  generate the functions that compress instructions
+		  -gen-macro-fusion-pred   generate functions that tell which instructions are executed as one
+		  -gen-register-bank       generate the register banks
+		  -gen-dfa-packetizer      generate the automata for packets of instructions
+		  -gen-automata            generate other automata
+		  -gen-searchable-tables   generate tables of records and functions to search them
+		  -gen-x86-mnemonic-tables generate functions that tell the mnemonic of x86 instructions
+		  -gen-x86-instr-mapping   generate tables from x86 instructions to equivalent ones
+		  -gen-x86-fold-tables     generate tables from x86 instructions to those with a memory operand
 		options for -gen-asm-matcher:
 		  -asmparsernum=number     which AsmParser of the target to use
 		  -match-prefix=prefix     only match instructions whose names begin like this
@@ -45,6 +59,16 @@ class Program
 		options for -gen-sd-node-info:
 		  -sdnode-namespace=name   the namespace of the nodes (default: <target>ISD)
 		  -warn-on-skipped-nodes=0 don't tell why nodes are left out
+		options for -gen-global-isel:
+		  -warn-on-skipped-patterns      tell why patterns are left out
+		  -instrument-gisel-coverage     make the selector tell which rules it uses
+		  -gisel-coverage-file=file      warn about patterns that this file doesn't tell as used
+		  -optimize-match-table=false    write the rules one by one
+		options for -gen-global-isel-combiner:
+		  -combiners=name,name           the combiners to write
+		  -gicombiner-stop-after-parse   print the rules instead of the combiners
+		  -gicombiner-debug-cxxpreds     tell in the C++ code which alternatives it belongs to
+		  -gicombiner-debug-typeinfer    print how types are inferred
 		options for -gen-dag-isel:
 		  -omit-comments           don't write comments into the table
 		  -instrument-coverage     write tables that tell which patterns are used
@@ -109,13 +133,35 @@ class Program
 			case "help", "h":
 				Console.WriteLine(cUsage);
 				return 0;
+			case "warn-on-skipped-patterns":
+				GlobalISelEmitter.sWarnsOnSkippedPatterns = true;
+				continue;
+			case "instrument-gisel-coverage":
+				GlobalISelEmitter.sInstrumentsCoverage = true;
+				continue;
+			case "gicombiner-stop-after-parse":
+				GlobalISelCombinerEmitter.sStopsAfterParse = true;
+				continue;
+			case "gicombiner-debug-cxxpreds":
+				CombineRule.sCommentsPredicates = true;
+				continue;
+			case "gicombiner-debug-typeinfer":
+				CombineRuleTypeChecker.sPrintsInference = true;
+				continue;
+			case "optimize-match-table", "optimize-match-table=true", "optimize-match-table=1":
+				continue;
+			case "optimize-match-table=false", "optimize-match-table=0":
+				GlobalISelEmitter.sOptimizesTable = false;
+				continue;
 			case "no-warn-on-unused-template-args":
 				warnUnusedArgs = false;
 				continue;
 			case "print-records", "print-detailed-records", "dump-json", "print-enums", "print-sets", "null-backend",
 				"gen-register-info", "gen-asm-writer", "gen-subtarget", "gen-target-features", "gen-instr-info",
 				"gen-dag-isel", "gen-callingconv", "gen-emitter", "gen-sd-node-info",
-				"gen-disassembler", "gen-asm-matcher":
+				"gen-disassembler", "gen-asm-matcher", "gen-x86-mnemonic-tables", "gen-x86-instr-mapping", "gen-x86-fold-tables",
+				"gen-pseudo-lowering", "gen-compress-inst-emitter", "gen-macro-fusion-pred", "gen-register-bank", "gen-dfa-packetizer",
+				"gen-automata", "gen-searchable-tables", "gen-fast-isel", "gen-global-isel", "gen-global-isel-combiner":
 				if (hasAction)
 					return Fail("only one action is allowed");
 				hasAction = true;
@@ -192,6 +238,10 @@ class Program
 				className = value;
 			else if (TakeValue("sdnode-namespace", false, ref value))
 				SDNodeInfoEmitter.sNamespace = value;
+			else if (TakeValue("gisel-coverage-file", false, ref value))
+				GlobalISelEmitter.sCoverageFile = value;
+			else if (TakeValue("combiners", false, ref value))
+				GlobalISelCombinerEmitter.sCombiners = value;
 			else if (TakeValue("match-prefix", false, ref value))
 				AsmMatcherInfo.sPrefix.Set(value);
 			else if (TakeValue("asmparsernum", false, ref value))
@@ -257,6 +307,19 @@ class Program
 		case "gen-sd-node-info": scope SDNodeInfoEmitter(records).Run(text);
 		case "gen-disassembler": DecoderEmitter.EmitDisassembler(records, text);
 		case "gen-asm-matcher": scope AsmMatcherEmitter(records).Run(text);
+		case "gen-x86-mnemonic-tables": X86MnemonicTables.Emit(records, text);
+		case "gen-x86-instr-mapping": scope X86InstrMappingEmitter(records).Run(text);
+		case "gen-x86-fold-tables": scope X86FoldTablesEmitter(records).Run(text);
+		case "gen-pseudo-lowering": scope PseudoLoweringEmitter(records).Run(text);
+		case "gen-compress-inst-emitter": scope CompressInstEmitter(records).Run(text);
+		case "gen-macro-fusion-pred": scope MacroFusionEmitter(records).Run(text);
+		case "gen-register-bank": scope RegisterBankEmitter(records).Run(text);
+		case "gen-dfa-packetizer": scope DFAPacketizerEmitter(records).Run(text);
+		case "gen-automata": AutomatonEmitter.Emit(records, text);
+		case "gen-searchable-tables": scope SearchableTableEmitter(records).Run(text);
+		case "gen-fast-isel": scope FastISelEmitter(records).Run(text);
+		case "gen-global-isel": scope GlobalISelEmitter(records).Run(text);
+		case "gen-global-isel-combiner": scope GlobalISelCombinerEmitter(records).Run(text);
 		case "gen-dag-isel": scope DAGISelEmitter(records).Run(text);
 		case "gen-register-info":
 			let emitter = scope RegisterInfoEmitter(records);

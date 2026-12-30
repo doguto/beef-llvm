@@ -1,0 +1,5 @@
+glob test/TableGen/GlobalISelCombinerEmitter/*.td
+glob test/TableGen/GlobalISelCombinerEmitter/*/*.td
+action -gen-global-isel-combiner -combiners=MyCombiner
+action -gen-global-isel-combiner -combiners=MyCombiner -gicombiner-stop-after-parse -gicombiner-debug-typeinfer
+action -gen-global-isel-combiner -combiners=MyCombiner -gicombiner-debug-cxxpreds

@@ -1,0 +1,20 @@
+# The combiners of the targets, as in their CMakeLists.txt
+glob lib/Target/AArch64/AArch64.td
+action -gen-global-isel-combiner -combiners=AArch64O0PreLegalizerCombiner
+action -gen-global-isel-combiner -combiners=AArch64PreLegalizerCombiner
+action -gen-global-isel-combiner -combiners=AArch64PostLegalizerCombiner
+action -gen-global-isel-combiner -combiners=AArch64PostLegalizerLowering
+glob lib/Target/AMDGPU/AMDGPUGISel.td
+action -gen-global-isel-combiner -combiners=AMDGPUPreLegalizerCombiner
+action -gen-global-isel-combiner -combiners=AMDGPUPostLegalizerCombiner
+action -gen-global-isel-combiner -combiners=AMDGPURegBankCombiner
+glob lib/Target/Mips/Mips.td
+action -gen-global-isel-combiner -combiners=MipsPostLegalizerCombiner
+glob lib/Target/RISCV/RISCVGISel.td
+action -gen-global-isel-combiner -combiners=RISCVO0PreLegalizerCombiner,RISCVPreLegalizerCombiner
+action -gen-global-isel-combiner -combiners=RISCVPreLegalizerCombiner
+action -gen-global-isel-combiner -combiners=RISCVPostLegalizerCombiner
+glob lib/Target/SPIRV/SPIRV.td
+action -gen-global-isel-combiner -combiners=SPIRVPreLegalizerCombiner
+glob lib/Target/X86/X86.td
+action -gen-global-isel-combiner -combiners=X86PreLegalizerCombiner

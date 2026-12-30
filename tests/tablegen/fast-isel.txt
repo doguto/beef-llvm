@@ -1,0 +1,7 @@
+glob lib/Target/AArch64/AArch64.td
+glob lib/Target/ARM/ARM.td
+glob lib/Target/Mips/Mips.td
+glob lib/Target/PowerPC/PPC.td
+glob lib/Target/WebAssembly/WebAssembly.td
+glob lib/Target/X86/X86.td
+action -gen-fast-isel

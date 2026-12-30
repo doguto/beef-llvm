@@ -105,6 +105,8 @@ class X86InstructionInfo
 	/// The scale of compressed displacements, or 0.
 	public int mCD8Scale;
 	public bool mHasRex2Prefix;
+	/// Whether the instruction only has the EVEX encoding because it was promoted. Compilers use the other one.
+	public bool mIsPromoted;
 
 	public Record Def => mInstruction.mDef;
 
@@ -145,12 +147,56 @@ class X86InstructionInfo
 		mIsAsmParserOnly = def.GetBit("isAsmParserOnly");
 		mIsForceDisassemble = def.GetBit("ForceDisassemble");
 		mCD8Scale = GetByte("CD8_Scale");
-		mHasRex2Prefix = GetByte("explicitOpPrefixBits") == 1;
+		let explicitPrefix = GetByte("explicitOpPrefixBits");
+		mHasRex2Prefix = explicitPrefix == 1;
+		mIsPromoted = (explicitPrefix == 3) && (mMap == cMap4);
 		mEncodesRC = mHasEvexB && ((mForm == .MRMDestReg) || (mForm == .MRMSrcReg));
 	}
 
 	/// Whether the disassembler can return the instruction.
 	public bool IsDecodable => (mForm != .Pseudo) && (!mIsCodeGenOnly || mIsForceDisassemble) && !mIsAsmParserOnly;
+
+	/// The part of the assembly before the operands in capital letters, with "CC" for a condition.
+	public static void GetMnemonic(CodeGenInstruction instruction, int variant, String mnemonic)
+	{
+		CodeGenInstruction.FlattenAsmStringVariants(instruction.mAsmString, variant, mnemonic);
+		let tab = mnemonic.IndexOf('\t');
+		if (tab >= 0)
+			mnemonic.RemoveToEnd(tab);
+		let condition = mnemonic.IndexOf("${cond}");
+		if (condition >= 0)
+		{
+			mnemonic.Remove(condition, 7);
+			mnemonic.Insert(condition, "CC");
+		}
+		mnemonic.ToUpper();
+	}
+
+	public static bool IsRegister(Record operand) => operand.IsSubClassOf("RegisterClass") || operand.IsSubClassOf("RegisterOperand");
+	public static bool IsMemory(Record operand) => operand.IsSubClassOf("Operand") && (operand.GetString("OperandType") == "OPERAND_MEMORY");
+	public static bool IsImmediate(Record operand) => operand.IsSubClassOf("Operand") && (operand.GetString("OperandType") == "OPERAND_IMMEDIATE");
+
+	public static int GetRegisterSize(Record operand) =>
+		(operand.IsSubClassOf("RegisterClass") ? operand : operand.GetDef("RegClass")).GetInt("Alignment");
+
+	public static int GetMemorySize(Record operand)
+	{
+		if (!operand.IsSubClassOf("X86MemOperand"))
+			operand.mRecords.mDiag.Fatal(operand, scope $"the size of the memory operand '{operand.Name}' is not known");
+		return operand.GetInt("Size");
+	}
+
+	/// Whether two operands are of the same size, or of the same type for immediates. True for operands of different kinds.
+	public static bool AreCompatible(Record a, Record b)
+	{
+		if (IsRegister(a) && IsRegister(b))
+			return GetRegisterSize(a) == GetRegisterSize(b);
+		if (IsMemory(a) && IsMemory(b))
+			return GetMemorySize(a) == GetMemorySize(b);
+		if (IsImmediate(a) && IsImmediate(b))
+			return a.GetDef("Type") == b.GetDef("Type");
+		return true;
+	}
 }
 
 /// Adds an instruction to the tables of the disassembler.

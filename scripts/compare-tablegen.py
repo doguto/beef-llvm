@@ -11,7 +11,7 @@ The expectation file starts with these lines:
   glob <pattern>      files to parse, relative to llvm/. Files under test/ run with the options of their RUN lines,
                       without the options that select a backend, and others with the include path of their directory.
   without <text>      leaves out files that contain a text
-  action <options>    an action to run on every file
+  action <options>    an action to run on every file. A "glob" or "without" after an action starts another group of files.
 The rest lists every run whose result is not the same as upstream's: "<result> <action> <options> <path>". The check
 fails when the results differ from the list in either direction; --update rewrites it. Results:
   status       only one of the two succeeds
@@ -105,18 +105,32 @@ def compare(job):
     return "same" if ours[2] == theirs[2] else "message"
 
 
+def groups_of(head):
+    """The values of the lines at the start of the file, by keyword, for every group of files."""
+    groups = []
+    for line in head:
+        keyword, _, value = line.partition(" ")
+        if line.startswith("#"):
+            continue
+        if not groups or (keyword != "action" and groups[-1]["action"]):
+            groups.append({"glob": [], "without": [], "action": []})
+        groups[-1][keyword].append(value)
+    return groups
+
+
 def main():
     update = sys.argv[1] == "--update"
     expectation = pathlib.Path(sys.argv[-1])
     lines = expectation.read_text().splitlines()
     head = [line for line in lines if line.startswith(("#", "glob ", "without ", "action "))]
-    actions = [line[7:] for line in head if line.startswith("action ")]
-    left_out = [line[8:] for line in head if line.startswith("without ")]
-    paths = sorted({path for line in head if line.startswith("glob ") for path in glob.glob(LLVM + line[5:], recursive=True)})
-    paths = [path for path in paths if not any(text in open(path, encoding="latin1").read() for text in left_out)]
-    if not paths:
-        sys.exit("no input files; run scripts/setup.sh")
-    jobs = [(action, options, path) for path in paths for options in options_of(path) for action in actions]
+    jobs = []
+    for group in groups_of(head):
+        left_out = group["without"]
+        paths = sorted({path for pattern in group["glob"] for path in glob.glob(LLVM + pattern, recursive=True)})
+        paths = [path for path in paths if not any(text in open(path, encoding="latin1").read() for text in left_out)]
+        if not paths:
+            sys.exit("no input files; run scripts/setup.sh")
+        jobs += [(action, options, path) for path in paths for options in options_of(path) for action in group["action"]]
     with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
         results = list(pool.map(compare, jobs))
     print(expectation.name, dict(collections.Counter(results)))

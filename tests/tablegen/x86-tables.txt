@@ -1,0 +1,4 @@
+glob lib/Target/X86/X86.td
+action -gen-x86-mnemonic-tables
+action -gen-x86-instr-mapping
+action -gen-x86-fold-tables

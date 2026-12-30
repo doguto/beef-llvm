@@ -1,0 +1,49 @@
+glob lib/Target/AArch64/AArch64.td
+glob lib/Target/AMDGPU/AMDGPU.td
+glob lib/Target/ARC/ARC.td
+glob lib/Target/ARM/ARM.td
+glob lib/Target/AVR/AVR.td
+glob lib/Target/BPF/BPF.td
+glob lib/Target/CSKY/CSKY.td
+glob lib/Target/DirectX/DirectX.td
+glob lib/Target/Hexagon/Hexagon.td
+glob lib/Target/Lanai/Lanai.td
+glob lib/Target/LoongArch/LoongArch.td
+glob lib/Target/M68k/M68k.td
+glob lib/Target/MSP430/MSP430.td
+glob lib/Target/Mips/Mips.td
+glob lib/Target/NVPTX/NVPTX.td
+glob lib/Target/RISCV/RISCV.td
+glob lib/Target/SPIRV/SPIRV.td
+glob lib/Target/Sparc/Sparc.td
+glob lib/Target/SystemZ/SystemZ.td
+glob lib/Target/VE/VE.td
+glob lib/Target/WebAssembly/WebAssembly.td
+glob lib/Target/X86/X86.td
+glob lib/Target/XCore/XCore.td
+glob lib/Target/Xtensa/Xtensa.td
+glob lib/Target/PowerPC/PPC.td
+glob lib/Target/AMDGPU/R600.td
+action -gen-pseudo-lowering
+action -gen-compress-inst-emitter
+action -gen-macro-fusion-pred
+action -gen-register-bank
+action -gen-dfa-packetizer
+action -gen-automata
+action -gen-searchable-tables
+skipped -gen-register-bank -I include -I lib/Target/AMDGPU lib/Target/AMDGPU/R600.td
+skipped -gen-register-bank -I include -I lib/Target/ARC lib/Target/ARC/ARC.td
+skipped -gen-register-bank -I include -I lib/Target/AVR lib/Target/AVR/AVR.td
+skipped -gen-register-bank -I include -I lib/Target/CSKY lib/Target/CSKY/CSKY.td
+skipped -gen-register-bank -I include -I lib/Target/DirectX lib/Target/DirectX/DirectX.td
+skipped -gen-register-bank -I include -I lib/Target/Hexagon lib/Target/Hexagon/Hexagon.td
+skipped -gen-register-bank -I include -I lib/Target/Lanai lib/Target/Lanai/Lanai.td
+skipped -gen-register-bank -I include -I lib/Target/LoongArch lib/Target/LoongArch/LoongArch.td
+skipped -gen-register-bank -I include -I lib/Target/MSP430 lib/Target/MSP430/MSP430.td
+skipped -gen-register-bank -I include -I lib/Target/NVPTX lib/Target/NVPTX/NVPTX.td
+skipped -gen-register-bank -I include -I lib/Target/Sparc lib/Target/Sparc/Sparc.td
+skipped -gen-register-bank -I include -I lib/Target/SystemZ lib/Target/SystemZ/SystemZ.td
+skipped -gen-register-bank -I include -I lib/Target/VE lib/Target/VE/VE.td
+skipped -gen-register-bank -I include -I lib/Target/WebAssembly lib/Target/WebAssembly/WebAssembly.td
+skipped -gen-register-bank -I include -I lib/Target/XCore lib/Target/XCore/XCore.td
+skipped -gen-register-bank -I include -I lib/Target/Xtensa lib/Target/Xtensa/Xtensa.td

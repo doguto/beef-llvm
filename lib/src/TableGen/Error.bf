@@ -88,7 +88,7 @@ class Diagnostics
 	}
 
 	[NoReturn]
-	static void Exit()
+	public void Exit()
 	{
 		Console.Error.Flush();
 		Environment.Exit(1);

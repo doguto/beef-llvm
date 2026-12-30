@@ -25,7 +25,7 @@ class TreePredicateFn
 		let hasImmediateCode = !ImmediateCode.IsEmpty;
 		if (hasNodeCode && hasImmediateCode)
 			Fail(".td file corrupt: can't have a node predicate *and* an imm predicate");
-		if (!Def.GetString("GISelPredicateCode").IsEmpty && (Def.GetValue("GISelLeafPredicateCode") != null) && !Def.IsUnset("GISelLeafPredicateCode"))
+		if (HasGISelCode && HasGISelLeafCode)
 			Fail(".td file corrupt: can't have GISelPredicateCode *and* GISelLeafPredicateCode");
 		mIsAlwaysTrue = !hasNodeCode && !hasImmediateCode;
 		mUsesOperands = Has("PredicateCodeUsesOperands");
@@ -45,6 +45,10 @@ class TreePredicateFn
 	/// The type of the variable that has the immediate.
 	public StringView ImmediateType => Has("IsAPInt") ? "const APInt &" : Has("IsAPFloat") ? "const APFloat &" : "int64_t";
 	public StringView ImmediateTypeIdentifier => Has("IsAPInt") ? "APInt" : Has("IsAPFloat") ? "APFloat" : "I64";
+
+	/// Whether there is code for machine instructions, or for single operands.
+	public bool HasGISelCode => !Def.GetString("GISelPredicateCode").IsEmpty;
+	public bool HasGISelLeafCode => (Def.GetValue("GISelLeafPredicateCode") != null) && !Def.IsUnset("GISelLeafPredicateCode");
 
 	public Record MemoryType => Def.IsUnset("MemoryVT") ? null : Def.GetDef("MemoryVT");
 	public Record ScalarMemoryType => Def.IsUnset("ScalarMemoryVT") ? null : Def.GetDef("ScalarMemoryVT");
