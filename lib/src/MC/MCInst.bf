@@ -93,6 +93,7 @@ class MCInst
 
 	/// Removes the operands.
 	public void Clear() => mCount = 0;
+	public void RemoveLast() => mCount--;
 
 	public void CopyFrom(MCInst other)
 	{

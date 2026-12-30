@@ -3,6 +3,7 @@ using System.IO;
 using BeefLLVM.Analysis;
 using BeefLLVM.AsmParser;
 using BeefLLVM.IR;
+using BeefLLVM.MC;
 using BeefLLVM.Passes;
 using BeefLLVM.Target;
 
@@ -34,7 +35,7 @@ class Program
 			case "-filetype=asm": emitObject = false;
 			case "-filetype=obj": emitObject = true;
 			case "-h", "--help":
-				Console.WriteLine("usage: bllc [-emit-llvm | -filetype=asm|obj] [-passes=pipeline] [-disable-verify] [-o output] [input.ll]");
+				Console.WriteLine("usage: bllc [-emit-llvm | -filetype=asm|obj] [-passes=pipeline] [-disable-verify] [-o output] [input.ll | input.s]");
 				return 0;
 			case "-disable-verify": verify = false;
 			case "-o":
@@ -67,6 +68,13 @@ class Program
 		else if (File.ReadAllText(input, source, true) case .Err)
 			return Fail(scope $"cannot read '{input}'");
 
+		if (input.EndsWith(".s"))
+		{
+			if (emitIR || !passes.IsEmpty)
+				return Fail("assembly input can only be assembled");
+			return EmitCode(emitObject, output, scope (streamer, error) => X86MCTargetDesc.ParseAssembly(input, source, streamer) ? Result<void>.Err : Result<void>.Ok);
+		}
+
 		let context = scope Context();
 		let error = scope String();
 		if (!(LLParser.Parse(context, source, (input == "-") ? "<stdin>" : input, error, emitIR ? "" : X86TargetMachine.cDataLayout) case .Ok(let module)))
@@ -97,7 +105,7 @@ class Program
 			}
 		}
 		if (!emitIR)
-			return EmitCode(module, emitObject, output);
+			return EmitCode(emitObject, output, scope (streamer, error) => X86TargetMachine.EmitModule(module, streamer, error));
 		let text = scope String();
 		module.ToString(text);
 		if (output == "-")
@@ -106,7 +114,9 @@ class Program
 			return Fail(scope $"cannot write '{output}'");
 		return 0;
 	}
-	static int EmitCode(Module module, bool emitObject, StringView output)
+
+	/// Writes what emit sends to the streamer.
+	static int EmitCode(bool emitObject, StringView output, delegate Result<void>(MCStreamer streamer, String error) emit)
 	{
 		let context = X86MCTargetDesc.CreateContext();
 		defer delete context;
@@ -115,8 +125,17 @@ class Program
 		let streamer = emitObject ? X86MCTargetDesc.CreateObjectStreamer(context, object) : X86MCTargetDesc.CreateAsmStreamer(context, text);
 		defer delete streamer;
 		let error = scope String();
-		if (X86TargetMachine.EmitModule(module, streamer, error) case .Err)
-			return Fail(error);
+		let result = emit(streamer, error);
+		for (let warning in context.Warnings)
+			Console.Error.WriteLine(scope $"bllc: warning: {warning}");
+		if (result case .Err)
+		{
+			if (!error.IsEmpty)
+				return Fail(error);
+			for (let message in context.Errors)
+				Fail(message);
+			return 1;
+		}
 		let bytes = emitObject ? Span<uint8>(object.Ptr, object.Count) : Span<uint8>((uint8*)text.Ptr, text.Length);
 		if (output == "-")
 		{

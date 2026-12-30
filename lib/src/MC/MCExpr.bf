@@ -33,7 +33,7 @@ abstract class MCExpr
 {
 	public enum Kind : uint8
 	{
-		case Binary, Constant, SymbolRef, Unary;
+		case Binary, Constant, SymbolRef, Unary, Register;
 	}
 
 	public readonly Kind mKind;
@@ -58,6 +58,8 @@ abstract class MCExpr
 			asmInfo.PrintName(strBuffer, symbolRef.mSymbol.mName);
 			if (symbolRef.mSpecifier != 0)
 				strBuffer.Append("@", asmInfo.GetSpecifierName(symbolRef.mSpecifier));
+		case .Register:
+			strBuffer..Append('%').Append(((MCRegisterExpr)this).mName);
 		case .Unary:
 			let unary = (MCUnaryExpr)this;
 			switch (unary.mOpcode)
@@ -230,6 +232,8 @@ abstract class MCExpr
 			}
 			result = .(symbol, null, 0, specifier);
 			return true;
+		case .Register:
+			return false;
 		case .Unary:
 			let unary = (MCUnaryExpr)this;
 			if (!unary.mExpr.Evaluate(let value, assembler, inSet))
@@ -345,6 +349,8 @@ abstract class MCExpr
 			let fragment = symbol.Fragment;
 			symbol.mIsResolving = false;
 			return fragment;
+		case .Register:
+			return null;
 		case .Unary:
 			return ((MCUnaryExpr)this).mExpr.FindAssociatedFragment();
 		case .Binary:
@@ -388,6 +394,22 @@ class MCSymbolRefExpr : MCExpr
 
 	public static MCSymbolRefExpr Create(MCSymbol symbol, MCContext context, uint16 specifier = 0) =>
 		new:(context.mAlloc) MCSymbolRefExpr(symbol, specifier);
+}
+
+/// The name of a register, which only the parser of the target can make use of.
+class MCRegisterExpr : MCExpr
+{
+	public readonly MCRegister mRegister;
+	public readonly StringView mName;
+
+	this(MCRegister register, StringView name) : base(.Register)
+	{
+		mRegister = register;
+		mName = name;
+	}
+
+	public static MCRegisterExpr Create(MCRegister register, MCContext context) =>
+		new:(context.mAlloc) MCRegisterExpr(register, context.mRegisterInfo.GetAsmName(register));
 }
 
 class MCUnaryExpr : MCExpr

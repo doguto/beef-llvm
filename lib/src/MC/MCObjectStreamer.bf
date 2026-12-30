@@ -18,6 +18,8 @@ class MCObjectStreamer : MCStreamer
 		mAssembler = assembler;
 	}
 
+	public override MCAssembler Assembler => mAssembler;
+
 	/// The last fragment of the current section, which never has a tail.
 	MCFragment CurrentFragment
 	{

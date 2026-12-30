@@ -36,3 +36,8 @@ M7(最適化パス)と E1(Bitcode)。M5 の残り(インラインアセンブリ
     このテストは最後までコンパイルできることだけを見る。生成コードの内容は比べていない。
   - 未対応: funclet 形式の例外処理、中身のあるインラインアセンブリ、musttail、x86 固有の intrinsic、AVX の 256 ビット以上の引数、
     64ビットを超える半端な幅の整数のベクトル、32ビット x86、Windows / Darwin、C / fast / cold / SysV 以外の呼び出し規約、デバッグ情報の出力。
+- アセンブラ(`lib/src/MC/MCParser`、`lib/src/Target/X86/AsmParser`)。`bllc input.s` が AT&T 構文を読み、`-filetype=asm|obj` で出す。
+  照合表は本家の AsmMatcher の表から `scripts/gen/x86.py` が作る(`lib/data/x86-asm-matcher.txt`)。`tests/assembler.sh` は、乱数の命令約64,000行、
+  ディレクティブ・マクロ・エラーの手書き5本、本家 `llc` の出力(CodeGen/X86 の24本に1本)で、`llvm-mc` と出力のバイト列とエラーの行が一致することを見る。
+  - 本家は自分が表示する `vcmpeqbf16` の形を読めないが、こちらは両方の形を読む。
+  - 未対応: Intel 構文、`.code16` / `.code32`、`.nops`、番号つきの `.file` / `.loc`、`.debug_frame`、`.symver`、サブセクション、`.cv_*`、`.seh_*`。

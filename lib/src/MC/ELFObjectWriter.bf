@@ -311,7 +311,7 @@ abstract class ELFObjectWriter
 			return true;
 		if (symbol.IsVariable)
 		{
-			if (symbol.mIsWeakref)
+			if (symbol.mIsWeakref || (symbol.mValue.mKind == .Register))
 				return false;
 			if (symbol.IsUndefined)
 			{

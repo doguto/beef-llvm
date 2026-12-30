@@ -465,13 +465,46 @@ struct APFloat
 		return result;
 	}
 
-	/// Parses [+-]digits[.digits][(e|E)[+-]digits], correctly rounded.
+	/// Parses digits[.digits](p|P)[+-]digits, where the digits before the exponent are hexadecimal.
+	static Result<APFloat> ParseHex(FloatKind kind, bool sign, StringView str, RoundingMode mode)
+	{
+		int exponentPos = str.IndexOf('p');
+		if (exponentPos < 0)
+			exponentPos = str.IndexOf('P');
+		if (exponentPos < 0)
+			return .Err;
+		let digits = scope String();
+		int exponent = 0;
+		bool sawPoint = false;
+		for (let c in str.Substring(0, exponentPos).RawChars)
+		{
+			if ((c == '.') && !sawPoint)
+				sawPoint = true;
+			else if ((StringExtras.DigitValue(c) >= 0) && (StringExtras.DigitValue(c) < 16))
+			{
+				digits.Append(c);
+				if (sawPoint)
+					exponent -= 4;
+			}
+			else
+				return .Err;
+		}
+		if (digits.IsEmpty)
+			return .Err;
+		let power = Try!(int32.Parse(str.Substring(exponentPos + 1)));
+		let significand = Try!(APInt.Parse(digits.Length * 4, digits, 16));
+		return significand.IsZero ? Zero(kind, sign) : Pack(kind, sign, significand, exponent + power, false, mode);
+	}
+
+	/// Parses [+-]digits[.digits][(e|E)[+-]digits], correctly rounded, or a number with the prefix 0x as ParseHex.
 	public static Result<APFloat> Parse(FloatKind kind, StringView str, RoundingMode mode = .NearestTiesToEven)
 	{
 		int pos = 0;
 		bool sign = false;
 		if ((pos < str.Length) && ((str[pos] == '-') || (str[pos] == '+')))
 			sign = str[pos++] == '-';
+		if (str.Substring(pos).StartsWith("0x", .OrdinalIgnoreCase))
+			return ParseHex(kind, sign, str.Substring(pos + 2), mode);
 		let digits = scope String();
 		int scale = 0;
 		bool sawDigit = false, sawPoint = false;

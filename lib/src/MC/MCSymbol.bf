@@ -27,6 +27,8 @@ class MCSymbol
 	/// Names a section group.
 	public bool mIsSignature;
 	public bool mIsWeakref;
+	/// Set by an assignment that later ones may replace.
+	public bool mIsRedefinable;
 	bool mIsBindingSet;
 	ELF.Binding mBinding;
 	public ELF.SymbolType mType;
@@ -48,6 +50,25 @@ class MCSymbol
 	{
 		mName = name;
 		mIsTemporary = isTemporary;
+	}
+
+	/// Takes over everything but the name.
+	public void CopyFrom(MCSymbol other)
+	{
+		mSymbolKind = other.mSymbolKind;
+		mIsTemporary = other.mIsTemporary;
+		mIsUsedInReloc = other.mIsUsedInReloc;
+		mIsWeakref = other.mIsWeakref;
+		mIsRedefinable = other.mIsRedefinable;
+		mIsBindingSet = other.mIsBindingSet;
+		mBinding = other.mBinding;
+		mType = other.mType;
+		mVisibility = other.mVisibility;
+		mFragment = other.mFragment;
+		mOffset = other.mOffset;
+		mCommonAlignment = other.mCommonAlignment;
+		mValue = other.mValue;
+		mSize = other.mSize;
 	}
 
 	public MCFragment Fragment
@@ -78,6 +99,20 @@ class MCSymbol
 		mValue = value;
 		mSymbolKind = .Equated;
 		mFragment = null;
+	}
+
+	/// Forgets the value if another definition may replace it.
+	public void RedefineIfPossible()
+	{
+		if (!mIsRedefinable)
+			return;
+		if (mSymbolKind == .Equated)
+		{
+			mValue = null;
+			mSymbolKind = .Regular;
+			mFragment = null;
+		}
+		mIsRedefinable = false;
 	}
 
 	/// Makes the symbol a common one, or fails if it is one with other properties.

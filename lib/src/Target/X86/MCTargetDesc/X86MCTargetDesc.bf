@@ -34,6 +34,14 @@ static class X86MCTargetDesc
 	public static MCStreamer CreateObjectStreamer(MCContext context, List<uint8> output, int maxNopSize = X86AsmBackend.cDefaultMaxNopSize) =>
 		new MCObjectStreamer(new MCAssembler(context, new X86AsmBackend(context, maxNopSize), CreateCodeEmitter(context), new X86ELFObjectWriter(context, output)));
 
+	/// Assembles source in AT&T syntax. Errors go to the context of streamer; returns true if there were any.
+	/// isInline is for source that is a part of a larger output.
+	public static bool ParseAssembly(StringView sourceName, StringView source, MCStreamer streamer, bool isInline = false)
+	{
+		let target = scope X86AsmParser();
+		return scope AsmParser(sourceName, source, streamer, target).Run(isInline);
+	}
+
 	/// Whether the instruction uses 32-bit addresses.
 	public static bool NeedsAddressSizeOverride(MCInst inst, int memOperand, uint64 tsFlags)
 	{

@@ -20,7 +20,9 @@ abstract class MCStreamer
 	public MCContext mContext;
 	/// Null before the first SwitchSection or InitSections.
 	public MCSection mCurrentSection;
-	List<MCSection> mSectionStack = new .() ~ delete _;
+	/// The one before the last SwitchSection.
+	public MCSection mPreviousSection;
+	List<(MCSection current, MCSection previous)> mSectionStack = new .() ~ delete _;
 	protected List<MCDwarfFrameInfo> mFrames = new .() ~ DeleteContainerAndItems!(_);
 	/// The frame between .cfi_startproc and .cfi_endproc.
 	MCDwarfFrameInfo mCurrentFrame;
@@ -39,8 +41,12 @@ abstract class MCStreamer
 			mContext.ReportError("Unfinished frame!");
 	}
 
+	/// Where the values of symbols come from, null if the output is text.
+	public virtual MCAssembler Assembler => null;
+
 	public virtual void SwitchSection(MCSection section)
 	{
+		mPreviousSection = mCurrentSection;
 		if (section == mCurrentSection)
 			return;
 		ChangeSection(section);
@@ -52,8 +58,18 @@ abstract class MCStreamer
 	}
 
 	/// Remembers the current section for PopSection.
-	public void PushSection() => mSectionStack.Add(mCurrentSection);
-	public void PopSection() => SwitchSection(mSectionStack.PopBack());
+	public void PushSection() => mSectionStack.Add((mCurrentSection, mPreviousSection));
+	/// Returns false if there is no such section.
+	public bool PopSection()
+	{
+		if (mSectionStack.IsEmpty)
+			return false;
+		let (current, previous) = mSectionStack.PopBack();
+		if (current != null)
+			SwitchSection(current);
+		mPreviousSection = previous;
+		return true;
+	}
 
 	protected virtual void VisitUsedSymbol(MCSymbol symbol)
 	{
@@ -63,7 +79,7 @@ abstract class MCStreamer
 	{
 		switch (expr.mKind)
 		{
-		case .Constant:
+		case .Constant, .Register:
 		case .Binary:
 			VisitUsedExpr(((MCBinaryExpr)expr).mLHS);
 			VisitUsedExpr(((MCBinaryExpr)expr).mRHS);

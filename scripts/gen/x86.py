@@ -15,6 +15,16 @@ lib/data/x86-instructions.txt       fixed-width lines of hex fields, so that lin
   TSFlags(14) flags(12) defs(1) size(2) implicit operands(3) operand list(3) offset into x86-asm.txt(5)
 lib/data/x86-asm.txt                AT&T assembly strings; an operand is '$', a letter for its print method, and '0' + its number; "$$" is a '$'
 lib/data/x86-instruction-names.txt  one per line
+lib/data/x86-asm-matcher.txt        what the assembly parser accepts, in AT&T syntax and 64-bit mode:
+  R <name> <register>                                                            register name
+  A <mnemonic> <mnemonic>                                                        mnemonic alias
+  T <text>                                                                       operand class of a token; classes are numbered from 1
+  G <registers,...>                                                              operand class of registers
+  P <name>                                                                       operand class with a predicate of X86Operand
+  V <step> ...                                                                   how parsed operands become those of the instruction, from 0:
+      method:operand, reg:register, imm:value or tied:operand of the instruction,parsed operand,parsed operand
+  F <text>                                                                       missing feature, from 1
+  M <mnemonic> <opcode:V:F:classes,...> ...                                      instructions of a mnemonic, in the order to try them
 """
 import json
 import os
@@ -166,14 +176,111 @@ def registers(text_enums, text_mc, text_target, defs):
     return names, numbers, indices, classes, out
 
 
+def matcher(text, register_numbers, opcode_numbers):
+    """Port of the tables and of MatchInstructionImpl's helpers in the -gen-asm-matcher output."""
+    out = []
+    section = text[text.index("static MCRegister MatchRegisterName("):text.index("#endif // GET_REGISTER_MATCHER")]
+    register_names = re.findall(r'return X86::(\w+);\s*// "(.*)"', section)
+    assert len(register_names) > 200
+    out += ["R %s %d" % (name.replace(" ", "_"), register_numbers[register]) for register, name in register_names]
+
+    features = {"In64BitMode", "Not16BitMode", "NotX32Mode"}
+    body = text[text.index("static void applyMnemonicAliases("):text.index("enum {\n  Tie0_1_1")]
+    variant_0 = body[body.index("  case 0:\n"):body.index("\n  case 1:\n")]
+    common = body[body.index("\n  }\n", body.index("\n  case 1:\n")):]
+    aliases = {}
+    for part in (variant_0, common):
+        # An unconditional alias has its name in a comment after it, a conditional one after the first condition.
+        name, wanted, taken = None, None, False
+        for condition, name_1, target, name_2 in re.findall(
+            r'if \(Features\.test\(Feature_(\w+)Bit\)\)(?:\s*// "(.*)")?|Mnemonic = "(.*)";(?:\s*// "(.*)")?', part
+        ):
+            if condition:
+                if name_1:
+                    name, taken = name_1, False
+                wanted = condition in features and not taken
+            elif name_2:
+                aliases.setdefault(name_2, target)
+                wanted = None
+            elif wanted:
+                aliases.setdefault(name, target)
+                taken = True
+    out += ["A %s %s" % item for item in aliases.items()]
+
+    kinds = [(name, comment) for name, comment in re.findall(r"^  (MCK_\w+), // (.*)$", text, re.M)]
+    numbers = {name: index for index, (name, _) in enumerate(kinds, 1)}
+    order = {"InvalidMatchClass": 0, "OptionalMatchClass": 1} | {name: index + 1 for name, index in numbers.items()}
+    subclasses = text[text.index("static bool isSubclass("):text.index("static unsigned validateOperandClass(")]
+    offsets = [tuple(map(int, item)) for item in re.findall(r"\{(\d+), (\d+), (\d+)\}", subclasses)]
+    bits = [int(item, 16) for item in re.findall(r"0x([0-9A-F]{2}),", subclasses[subclasses.index("Data[] ="):])]
+    assert len(offsets) == len(kinds) + 2
+
+    def is_subclass(a, b):
+        offset, start, length = offsets[a]
+        index = b - start
+        return a == b or (0 <= index < length and bits[(index + offset) // 8] >> (index + offset) % 8 & 1)
+
+    validate = text[text.index("static unsigned validateOperandClass("):]
+    by_register = re.findall(r"(\w+),", block(validate, "static constexpr uint16_t Table[X86::NUM_TARGET_REGS]").split("    };")[0])
+    assert len(by_register) == len(register_numbers)
+    by_mode = block(validate, "RegClassByHwModeMatchTable[3][5]")
+    by_mode = dict((b, a) for a, b in re.findall(r"(MCK_\w+), // (\w+)", by_mode[by_mode.index("{ // X86_64"):].split("}")[0]))
+    assert len(by_mode) == 5
+    for name, comment in kinds:
+        if name.startswith("MCK__"):
+            out.append("T %s" % comment.strip("'"))
+        elif "register class" in comment:
+            wanted = order[by_mode[name.removeprefix("MCK_RegByHwMode_")] if "hwmode" in comment else name]
+            members = [number for number, kind in enumerate(by_register) if is_subclass(order[kind], wanted)]
+            out.append("G %s" % ",".join(map(str, members)))
+        else:
+            out.append("P %s" % name.removeprefix("MCK_"))
+
+    ties = {name: values for name, values in re.findall(r"/\* (Tie\w+) \*/ \{ (\d+, \d+, \d+) \}", text)}
+    conversions = {}
+    table = text[text.index("static const uint8_t ConversionTable["):text.index("static const char MnemonicTable[]")]
+    for name, body in re.findall(r"^  // (Convert_\w+)\n  \{ (.*?)CVT_Done \}", table, re.M):
+        steps = []
+        for method, operand in re.findall(r"CVT_(\w+), (\w+),", body):
+            if value := re.fullmatch(r"imm_95_(\d+)", method):
+                steps.append("imm:" + value[1])
+            elif value := re.fullmatch(r"reg([A-Z]\w+)", method):
+                steps.append("reg:%d" % register_numbers[value[1]])
+            elif method == "Tied":
+                steps.append("tied:" + ties[operand].replace(" ", ""))
+            else:
+                steps.append("%s:%s" % (method.removeprefix("95_"), operand))
+        conversions[name] = len(conversions)
+        out.append(" ".join(["V"] + steps))
+
+    feature_names = dict(re.findall(r'case Feature_(\w+)Bit: return "(.*)";', text))
+    missing = {}
+    mnemonics = {}
+    entries = block(text, "static const MatchEntry MatchTable0[]")
+    for mnemonic, opcode, conversion, feature, classes in re.findall(
+        r"/\* (.*?) \*/, X86::(\w+), (\w+), AMFBS_(\w+), \{ (.*?) \}, \},", entries
+    ):
+        number = 0
+        if feature != "None" and feature not in features:
+            number = missing.setdefault(feature_names[feature], len(missing) + 1)
+        mnemonics.setdefault(mnemonic, []).append("%d:%d:%d:%s" % (
+            opcode_numbers[opcode], conversions[conversion], number, ",".join(str(numbers[name]) for name in classes.split(", ") if name.strip())))
+    assert sum(map(len, mnemonics.values())) == entries.count("AMFBS_")
+    out += ["F " + name for name in missing]
+    out += ["M %s %s" % (mnemonic, " ".join(items)) for mnemonic, items in mnemonics.items()]
+    return out
+
+
 def main():
     with tempfile.TemporaryDirectory() as directory:
         tblgen(directory, "x86.json", "-dump-json")
         tblgen(directory, "instr.inc", "-gen-instr-info")
         tblgen(directory, "reg.inc", "-gen-register-info")
+        tblgen(directory, "matcher.inc", "-gen-asm-matcher")
         directory = pathlib.Path(directory)
         defs = json.loads((directory / "x86.json").read_text())
         instr = (directory / "instr.inc").read_text()
+        asm_matcher = (directory / "matcher.inc").read_text()
         reg_enums, reg_mc, reg_target = ((directory / ("reg%s.inc" % part)).read_text() for part in ("Enums", "MCDesc", "TargetDesc"))
     header = (TOOLCHAIN / "llvm-project/llvm/include/llvm/MC/MCInstrDesc.h").read_text()
     data = ROOT / "lib/data"
@@ -183,6 +290,7 @@ def main():
 
     opcodes = [(name, value) for name, value in enum(instr, "enum {") if name != "INSTRUCTION_LIST_END"]
     assert [value for _, value in opcodes] == list(range(len(opcodes)))
+    (data / "x86-asm-matcher.txt").write_text("\n".join(matcher(asm_matcher, register_numbers, dict(opcodes))) + "\n")
     # Not enum(): some entries carry documentation.
     flag_body = header[header.index("enum Flag {"):]
     flag_names = re.findall(r"^  (\w+)(?: = 0)?,", flag_body[:flag_body.index("};")], re.M)

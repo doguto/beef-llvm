@@ -62,6 +62,17 @@ static class ELF
 	public const uint32 SHT_GROUP = 17;
 	public const uint32 SHT_SYMTAB_SHNDX = 18;
 	public const uint32 SHT_X86_64_UNWIND = 0x70000001;
+	public const uint32 SHT_LLVM_ODRTAB = 0x6fff4c00;
+	public const uint32 SHT_LLVM_LINKER_OPTIONS = 0x6fff4c01;
+	public const uint32 SHT_LLVM_DEPENDENT_LIBRARIES = 0x6fff4c04;
+	public const uint32 SHT_LLVM_SYMPART = 0x6fff4c05;
+	public const uint32 SHT_LLVM_CALL_GRAPH_PROFILE = 0x6fff4c09;
+	public const uint32 SHT_LLVM_BB_ADDR_MAP = 0x6fff4c0a;
+	public const uint32 SHT_LLVM_OFFLOADING = 0x6fff4c0b;
+	public const uint32 SHT_LLVM_LTO = 0x6fff4c0c;
+	public const uint32 SHT_LLVM_JT_SIZES = 0x6fff4c0d;
+	public const uint32 SHT_LLVM_CFI_JUMP_TABLE = 0x6fff4c0e;
+	public const uint32 SHT_LLVM_CALL_GRAPH = 0x6fff4c0f;
 
 	public const uint32 SHF_WRITE = 0x1;
 	public const uint32 SHF_ALLOC = 0x2;
