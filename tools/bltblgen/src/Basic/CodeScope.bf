@@ -38,6 +38,15 @@ class CodeScope
 		return result;
 	}
 
+	/// #if with a condition. The caller deletes the object.
+	public static CodeScope If(String text, StringView condition)
+	{
+		let result = new CodeScope(text);
+		text.AppendF($"#if {condition}\n\n");
+		result.mEnd.AppendF($"\n#endif // {condition}\n\n");
+		return result;
+	}
+
 	/// A namespace, or nothing if the name is empty. The caller deletes the object.
 	public static CodeScope Namespace(String text, StringView name)
 	{

@@ -125,17 +125,17 @@ struct SDTypeConstraint
 	/// The type for IsVT and VecEltIsVT.
 	public ValueTypeByHwMode mType;
 
-	public this(Record def, CodeGenDAGPatterns patterns)
+	public this(Record def, CodeGenTarget target)
 	{
 		let diag = def.mRecords.mDiag;
-		let types = patterns.mTypes;
+		let types = target.mValueTypes;
 		mOperand = def.GetInt("OperandNum");
 		mOther = 0;
 		mType = null;
 		if (def.IsSubClassOf("SDTCisVT"))
 		{
 			mKind = .IsVT;
-			mType = patterns.GetValueType(def.GetDef("VT"));
+			mType = target.GetValueType(def.GetDef("VT"));
 			for (let item in mType.mItems)
 			{
 				if (item.value == types.mVoid)
@@ -178,7 +178,7 @@ struct SDTypeConstraint
 		else if (def.IsSubClassOf("SDTCVecEltisVT"))
 		{
 			mKind = .VecEltIsVT;
-			mType = patterns.GetValueType(def.GetDef("VT"));
+			mType = target.GetValueType(def.GetDef("VT"));
 			for (let item in mType.mItems)
 			{
 				if (types.mVectors[item.value])
@@ -273,6 +273,8 @@ struct SDTypeConstraint
 		}
 	}
 
+	public static int operator<=>(Self a, Self b) => Compare(a, b);
+
 	/// Orders constraints. The same order for the same kinds of constraints, whatever node they belong to.
 	public static int Compare(SDTypeConstraint a, SDTypeConstraint b)
 	{
@@ -298,7 +300,7 @@ class SDNodeInfo
 	public uint32 mTSFlags;
 	public List<SDTypeConstraint> mConstraints = new .() ~ delete _;
 
-	public this(Record def, CodeGenDAGPatterns patterns)
+	public this(Record def, CodeGenTarget target)
 	{
 		mDef = def;
 		mEnumName = def.GetString("Opcode");
@@ -313,7 +315,7 @@ class SDNodeInfo
 			def.mRecords.mDiag.Fatal(def.mLocs, "Invalid TSFlags");
 		mTSFlags = (.)flags.mValue;
 		for (let constraint in profile.GetListOfDefs("Constraints", .. scope .()))
-			mConstraints.Add(.(constraint, patterns));
+			mConstraints.Add(.(constraint, target));
 	}
 
 	public bool ApplyConstraints(TreePatternNode node, TreePattern pattern)

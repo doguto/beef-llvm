@@ -18,6 +18,7 @@ class CodeGenTarget
 	public ValueTypes mValueTypes ~ delete _;
 	public CodeGenHwModes mModes ~ delete _;
 	CodeGenRegBank mRegBank ~ delete _;
+	Dictionary<Record, ValueTypeByHwMode> mTypeOfDef = new .() ~ DeleteDictionaryAndValues!(_);
 	/// Owns the instructions.
 	BumpAllocator mAlloc = new .() ~ delete _;
 	Dictionary<Record, CodeGenInstruction> mInstructionOfDef = new .() ~ delete _;
@@ -123,6 +124,14 @@ class CodeGenTarget
 		return type;
 	}
 
+	/// The type that a ValueType record stands for.
+	public ValueTypeByHwMode GetValueType(Record def)
+	{
+		if (mTypeOfDef.TryAdd(def, let key, let type))
+			*type = new .(def, mModes, mValueTypes);
+		return *type;
+	}
+
 	void ReadInstructions()
 	{
 		if (!mInstructionOfDef.IsEmpty)
@@ -172,6 +181,49 @@ class CodeGenTarget
 			for (let instruction in mInstructions)
 				instruction.mEnumValue = @instruction.Index;
 			return mInstructions;
+		}
+	}
+
+	/// The instructions that have an encoding.
+	public Span<CodeGenInstruction> NonPseudoInstructions
+	{
+		get
+		{
+			let start = Instructions.Count - mInstructions.Count + TargetOpcodes.cNames.Count + mPseudoCount;
+			return .(mInstructions.Ptr + start, mInstructions.Count - start);
+		}
+	}
+
+	/// Whether the encodings are DAGs instead of bits.
+	public bool HasVariableLengthEncodings
+	{
+		get
+		{
+			for (let instruction in Instructions)
+			{
+				if (instruction.HasVariableLengthEncoding)
+					return true;
+			}
+			return false;
+		}
+	}
+
+	/// Reverses the encodings if the target gives them from the lowest bit to the highest.
+	public void ReverseLittleEndianEncodings()
+	{
+		if (!mDef.GetDef("InstructionSet").GetBit("isLittleEndianEncoding"))
+			return;
+		for (let def in mRecords.GetAllDerivedDefinitions("InstructionEncoding"))
+		{
+			if ((def.GetString("Namespace") == "TargetOpcode") || def.GetBit("isPseudo"))
+				continue;
+			let bits = def.GetBits("Inst");
+			if (bits.Count % 2 != 0)
+				mRecords.mDiag.Fatal(def, scope $"'{def.Name}': a little-endian encoding with {bits.Count} bits is not supported");
+			let reversed = scope List<Init>(bits.Count);
+			for (int i = bits.Count - 1; i >= 0; i--)
+				reversed.Add(bits.Bits[i]);
+			def.GetValue("Inst").SetValue(BitsInit.Get(mRecords, reversed));
 		}
 	}
 

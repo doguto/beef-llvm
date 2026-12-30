@@ -49,7 +49,6 @@ class CodeGenDAGPatterns
 	int mNextId;
 
 	// The types that go with records.
-	Dictionary<Record, ValueTypeByHwMode> mValueTypes = new .() ~ DeleteDictionaryAndValues!(_);
 	Dictionary<ValueTypeByHwMode, TypeSetByHwMode> mTypeSets = new .() ~ delete _;
 	Dictionary<int32, TypeSetByHwMode> mSingleTypeSets = new .() ~ delete _;
 	Dictionary<Record, TypeSetByHwMode> mRegisterTypeSets = new .() ~ delete _;
@@ -169,12 +168,7 @@ class CodeGenDAGPatterns
 
 	// Types
 
-	public ValueTypeByHwMode GetValueType(Record def)
-	{
-		if (mValueTypes.TryAdd(def, let key, let type))
-			*type = new .(def, mTarget.mModes, mTypes);
-		return *type;
-	}
+	public ValueTypeByHwMode GetValueType(Record def) => mTarget.GetValueType(def);
 
 	public TypeSetByHwMode GetTypes(ValueTypeByHwMode type)
 	{
@@ -278,7 +272,7 @@ class CodeGenDAGPatterns
 	void ReadNodes()
 	{
 		for (let def in mRecords.GetAllDerivedDefinitions("SDNode"))
-			mNodes.Add(def, new .(def, this));
+			mNodes.Add(def, new .(def, mTarget));
 		mIntrinsicVoidNode = GetNodeInfo("intrinsic_void").mDef;
 		mIntrinsicWithChainNode = GetNodeInfo("intrinsic_w_chain").mDef;
 		mIntrinsicWithoutChainNode = GetNodeInfo("intrinsic_wo_chain").mDef;

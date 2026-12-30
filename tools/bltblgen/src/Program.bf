@@ -28,6 +28,12 @@ class Program
 		  -gen-target-features     generate the features and processors only
 		  -gen-instr-info          generate the instructions and their descriptors
 		  -gen-dag-isel            generate the instruction selector
+		  -gen-callingconv         generate the calling conventions
+		  -gen-emitter             generate the functions that encode instructions
+		  -gen-sd-node-info        generate the descriptors of the target's nodes
+		options for -gen-sd-node-info:
+		  -sdnode-namespace=name   the namespace of the nodes (default: <target>ISD)
+		  -warn-on-skipped-nodes=0 don't tell why nodes are left out
 		options for -gen-dag-isel:
 		  -omit-comments           don't write comments into the table
 		  -instrument-coverage     write tables that tell which patterns are used
@@ -97,7 +103,7 @@ class Program
 				continue;
 			case "print-records", "print-detailed-records", "dump-json", "print-enums", "print-sets", "null-backend",
 				"gen-register-info", "gen-asm-writer", "gen-subtarget", "gen-target-features", "gen-instr-info",
-				"gen-dag-isel":
+				"gen-dag-isel", "gen-callingconv", "gen-emitter", "gen-sd-node-info":
 				if (hasAction)
 					return Fail("only one action is allowed");
 				hasAction = true;
@@ -111,6 +117,12 @@ class Program
 				continue;
 			case "instr-info-expand-mi-operand-info=0", "instr-info-expand-mi-operand-info=false":
 				InstrInfoEmitter.sExpandOperands = false;
+				continue;
+			case "warn-on-skipped-nodes", "warn-on-skipped-nodes=1", "warn-on-skipped-nodes=true":
+				SDNodeInfoEmitter.sWarnsOnSkipped = true;
+				continue;
+			case "warn-on-skipped-nodes=0", "warn-on-skipped-nodes=false":
+				SDNodeInfoEmitter.sWarnsOnSkipped = false;
 				continue;
 			case "omit-comments", "omit-comments=1", "omit-comments=true":
 				MatcherTableEmitter.sOmitsComments = true;
@@ -139,6 +151,8 @@ class Program
 				output = value;
 			else if (TakeValue("class", false, ref value))
 				className = value;
+			else if (TakeValue("sdnode-namespace", false, ref value))
+				SDNodeInfoEmitter.sNamespace = value;
 			else if (TakeValue("asmwriternum", false, ref value))
 			{
 				if (!(int.Parse(value) case .Ok(out CodeGenTarget.sAsmWriterNumber)) || (CodeGenTarget.sAsmWriterNumber < 0))
@@ -192,6 +206,9 @@ class Program
 		case "gen-subtarget": scope SubtargetEmitter(records).Run(text);
 		case "gen-target-features": scope TargetFeaturesEmitter(records).Run(text);
 		case "gen-instr-info": scope InstrInfoEmitter(records).Run(text);
+		case "gen-callingconv": scope CallingConvEmitter(records).Run(text);
+		case "gen-emitter": scope CodeEmitterGen(records).Run(text);
+		case "gen-sd-node-info": scope SDNodeInfoEmitter(records).Run(text);
 		case "gen-dag-isel": scope DAGISelEmitter(records).Run(text);
 		case "gen-register-info":
 			let emitter = scope RegisterInfoEmitter(records);
