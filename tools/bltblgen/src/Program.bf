@@ -22,6 +22,15 @@ class Program
 		  -print-enums             print the names of the records of a class
 		  -print-sets              print the elements of sets
 		  -null-backend            only parse
+		  -gen-register-info       generate the registers and register classes of a target
+		  -gen-asm-writer          generate the functions that print instructions
+		  -gen-subtarget           generate the features, processors and scheduling models
+		  -gen-target-features     generate the features and processors only
+		options for -gen-asm-writer:
+		  -asmwriternum=number     which AsmWriter of the target to use
+		options for -gen-register-info:
+		  -register-info-debug     also print what is known about the registers
+		  -long-string-literals=0  write tables of strings as characters
 		""";
 
 	static int Fail(StringView message)
@@ -33,7 +42,7 @@ class Program
 	public static int Main(String[] args)
 	{
 		StringView action = "print-records", input = "-", output = "-", className = "";
-		bool hasAction = false, warnUnusedArgs = true;
+		bool hasAction = false, warnUnusedArgs = true, printsRegisters = false;
 		let macros = scope List<String>();
 		let records = scope RecordKeeper();
 		let sources = records.mDiag.mSourceMgr;
@@ -79,11 +88,21 @@ class Program
 			case "no-warn-on-unused-template-args":
 				warnUnusedArgs = false;
 				continue;
-			case "print-records", "print-detailed-records", "dump-json", "print-enums", "print-sets", "null-backend":
+			case "print-records", "print-detailed-records", "dump-json", "print-enums", "print-sets", "null-backend",
+				"gen-register-info", "gen-asm-writer", "gen-subtarget", "gen-target-features":
 				if (hasAction)
 					return Fail("only one action is allowed");
 				hasAction = true;
 				action = arg;
+				continue;
+			case "register-info-debug":
+				printsRegisters = true;
+				continue;
+			case "long-string-literals", "long-string-literals=1", "long-string-literals=true":
+				StringOffsetTable.sAsCharacters = false;
+				continue;
+			case "long-string-literals=0", "long-string-literals=false":
+				StringOffsetTable.sAsCharacters = true;
 				continue;
 			}
 			if (TakeValue("I", true, ref value))
@@ -94,6 +113,11 @@ class Program
 				output = value;
 			else if (TakeValue("class", false, ref value))
 				className = value;
+			else if (TakeValue("asmwriternum", false, ref value))
+			{
+				if (!(int.Parse(value) case .Ok(out CodeGenTarget.sAsmWriterNumber)) || (CodeGenTarget.sAsmWriterNumber < 0))
+					return Fail(scope $"-asmwriternum: '{value}' is not a number");
+			}
 			else
 				return Fail(scope $"unsupported option '-{arg}'; use --help for the options");
 		}
@@ -116,7 +140,9 @@ class Program
 		if (records.mDiag.mErrorCount > 0)
 			return Fail(scope $"{records.mDiag.mErrorCount} errors.");
 
-		let text = scope String();
+		let files = scope OutputFiles();
+		files.mPrefix.Set((output == "-") ? "-" : Path.GetFileNameWithoutExtension(output, .. scope .()));
+		let text = files.mMain;
 		switch (action)
 		{
 		case "print-records": records.ToString(text);
@@ -136,9 +162,32 @@ class Program
 					text.AppendF(" {}", element.Name);
 				text.Append(" ]\n");
 			}
+		case "gen-asm-writer": scope AsmWriterEmitter(records).Run(text);
+		case "gen-subtarget": scope SubtargetEmitter(records).Run(text);
+		case "gen-target-features": scope TargetFeaturesEmitter(records).Run(text);
+		case "gen-register-info":
+			let emitter = scope RegisterInfoEmitter(records);
+			emitter.Run(files);
+			if (printsRegisters)
+				Console.Error.Write(emitter.DebugDump(.. scope .()));
+		}
+		for (let file in files.mOthers)
+		{
+			if (output == "-")
+				continue;
+			// The others stand next to the main file.
+			let path = scope String(output);
+			path.RemoveFromEnd(Path.GetExtension(output, .. scope .()).Length);
+			path.Append(file.suffix);
+			if (File.WriteAllText(path, file.text) case .Err)
+				return Fail(scope $"error opening {path}");
 		}
 		if (output == "-")
+		{
 			Console.Write(text);
+			for (let file in files.mOthers)
+				Console.Write(file.text);
+		}
 		else if (File.WriteAllText(output, text) case .Err)
 			return Fail(scope $"error opening {output}");
 		if (records.mDiag.mErrorCount > 0)

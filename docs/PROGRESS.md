@@ -51,7 +51,10 @@ M7(最適化パス)、E2(TableGen のバックエンド、SelectionDAG)。M5 の
   壊れた入力は `scripts/fuzz-bc.py` で試す
 - E2: TableGen の言語(`lib/src/TableGen`)と `bltblgen`。`-print-records`、`-dump-json`、`-print-detailed-records`、`-print-sets`、`-print-enums` がある。
   本家 `test/TableGen` の全ファイルと、全25ターゲットの .td で、標準出力・メッセージ・終了コードが `llvm-tblgen` と一致する(`tests/tablegen*.sh`)。
-  `-print-detailed-records` の末尾にある本家のメモリ使用量は出力しない。`-gen-*`(`llvm/utils/TableGen`)は未移植で、エラーにする
+  `-print-detailed-records` の末尾にある本家のメモリ使用量は出力しない。
+  - バックエンド(`tools/bltblgen/src`)は `-gen-register-info`、`-gen-asm-writer`、`-gen-subtarget`、`-gen-target-features`。
+    全25ターゲットと、これらを使う `test/TableGen` のファイルで `llvm-tblgen` と一致する(`tests/tablegen-*.sh`)。
+    例外は CSKY の `-gen-subtarget` で、同じフィールドの2行の順が違う(本家のソートで順序が決まらない箇所)。ほかの `-gen-*` は未移植で、エラーにする
 - M7(途中): 共有の解析(ValueTracking、InstructionSimplify、ConstantFolding、AssumptionCache、TargetLibraryInfo、DemandedBits、
   BasicAA / TBAA / ScopedNoAlias、MemorySSA、MemoryDependenceAnalysis ほか)と、次のパス。
   結果は `tests/passes/*.txt` に、本家と一致しない入力だけを並べる
