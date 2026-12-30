@@ -27,6 +27,10 @@ class Program
 		  -gen-subtarget           generate the features, processors and scheduling models
 		  -gen-target-features     generate the features and processors only
 		  -gen-instr-info          generate the instructions and their descriptors
+		  -gen-dag-isel            generate the instruction selector
+		options for -gen-dag-isel:
+		  -omit-comments           don't write comments into the table
+		  -instrument-coverage     write tables that tell which patterns are used
 		options for -gen-instr-info:
 		  -instr-info-expand-mi-operand-info=0  don't split operands for getOperandType
 		options for -gen-asm-writer:
@@ -92,7 +96,8 @@ class Program
 				warnUnusedArgs = false;
 				continue;
 			case "print-records", "print-detailed-records", "dump-json", "print-enums", "print-sets", "null-backend",
-				"gen-register-info", "gen-asm-writer", "gen-subtarget", "gen-target-features", "gen-instr-info":
+				"gen-register-info", "gen-asm-writer", "gen-subtarget", "gen-target-features", "gen-instr-info",
+				"gen-dag-isel":
 				if (hasAction)
 					return Fail("only one action is allowed");
 				hasAction = true;
@@ -106,6 +111,18 @@ class Program
 				continue;
 			case "instr-info-expand-mi-operand-info=0", "instr-info-expand-mi-operand-info=false":
 				InstrInfoEmitter.sExpandOperands = false;
+				continue;
+			case "omit-comments", "omit-comments=1", "omit-comments=true":
+				MatcherTableEmitter.sOmitsComments = true;
+				continue;
+			case "omit-comments=0", "omit-comments=false":
+				MatcherTableEmitter.sOmitsComments = false;
+				continue;
+			case "instrument-coverage", "instrument-coverage=1", "instrument-coverage=true":
+				MatcherTableEmitter.sInstrumentsCoverage = true;
+				continue;
+			case "instrument-coverage=0", "instrument-coverage=false":
+				MatcherTableEmitter.sInstrumentsCoverage = false;
 				continue;
 			case "long-string-literals", "long-string-literals=1", "long-string-literals=true":
 				StringOffsetTable.sAsCharacters = false;
@@ -175,6 +192,7 @@ class Program
 		case "gen-subtarget": scope SubtargetEmitter(records).Run(text);
 		case "gen-target-features": scope TargetFeaturesEmitter(records).Run(text);
 		case "gen-instr-info": scope InstrInfoEmitter(records).Run(text);
+		case "gen-dag-isel": scope DAGISelEmitter(records).Run(text);
 		case "gen-register-info":
 			let emitter = scope RegisterInfoEmitter(records);
 			emitter.Run(files);

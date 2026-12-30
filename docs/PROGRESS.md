@@ -52,7 +52,8 @@ M7(最適化パス)、E2(TableGen のバックエンド、SelectionDAG)。M5 の
 - E2: TableGen の言語(`lib/src/TableGen`)と `bltblgen`。`-print-records`、`-dump-json`、`-print-detailed-records`、`-print-sets`、`-print-enums` がある。
   本家 `test/TableGen` の全ファイルと、全25ターゲットの .td で、標準出力・メッセージ・終了コードが `llvm-tblgen` と一致する(`tests/tablegen*.sh`)。
   `-print-detailed-records` の末尾にある本家のメモリ使用量は出力しない。
-  - バックエンド(`tools/bltblgen/src`)は `-gen-register-info`、`-gen-asm-writer`、`-gen-subtarget`、`-gen-target-features`、`-gen-instr-info`。
+  - バックエンド(`tools/bltblgen/src`)は `-gen-register-info`、`-gen-asm-writer`、`-gen-subtarget`、`-gen-target-features`、`-gen-instr-info`、
+    `-gen-dag-isel`(命令選択のテーブル)。
     命令選択のパターン(`CodeGenDAGPatterns`: 型推論、断片の展開、可換・結合による変形、命令のフラグの推定)も読む。
     全25ターゲットと、これらを使う `test/TableGen` のファイルで `llvm-tblgen` と一致する(`tests/tablegen-*.sh`)。
     例外は CSKY の `-gen-subtarget` で、同じフィールドの2行の順が違う(本家のソートで順序が決まらない箇所)。ほかの `-gen-*` は未移植で、エラーにする

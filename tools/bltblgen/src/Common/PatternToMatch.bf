@@ -91,7 +91,7 @@ class PatternToMatch
 			if (!predicates.Contains(def))
 				predicates.Add(def);
 		}
-		predicates.Sort(scope (a, b) => Record.CompareNames(a.Name, b.Name));
+		predicates.Sort(scope (a, b) => Record.CompareNumeric(a.Name, b.Name));
 	}
 
 	/// Appends a condition for all predicates.

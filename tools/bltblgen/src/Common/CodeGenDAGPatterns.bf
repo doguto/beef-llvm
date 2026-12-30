@@ -104,6 +104,12 @@ class CodeGenDAGPatterns
 		return copy;
 	}
 
+	public StringView CopyText(StringView text)
+	{
+		let copy = Copy(Span<char8>(text.Ptr, text.Length));
+		return .(copy.Ptr, copy.Length);
+	}
+
 	/// A number for a use of a fragment, from 1 on.
 	public int AllocateScope() => ++mScopeCount;
 	/// A number behind those of all records.
@@ -118,6 +124,15 @@ class CodeGenDAGPatterns
 		return info;
 	}
 
+	/// The node that a record with a name describes.
+	public SDNodeInfo GetNodeInfo(StringView name)
+	{
+		let def = mRecords.GetDef(name);
+		if ((def == null) || !def.IsSubClassOf("SDNode"))
+			mRecords.mDiag.Fatal(scope $"Error getting SDNode '{name}'!");
+		return GetNodeInfo(def);
+	}
+
 	public ComplexPattern GetComplexPattern(Record def) => mComplexPatterns[def];
 	public CodeGenIntrinsic GetIntrinsic(Record def) => mIntrinsics.mIntrinsics[mIntrinsicNumbers[def] - 1];
 	/// The number of an intrinsic in patterns, from 1 on.
@@ -125,6 +140,17 @@ class CodeGenDAGPatterns
 	public bool IsIntrinsicNode(Record op) => (op == mIntrinsicVoidNode) || (op == mIntrinsicWithChainNode) || (op == mIntrinsicWithoutChainNode);
 	public DAGInstruction GetInstruction(Record def) => mInstructions[def];
 	public TreePattern GetFragmentIfRead(Record def) => mFragments.TryGetValue(def, let fragment) ? fragment : null;
+
+	/// Some fragment, for functions that need one in case of errors.
+	public TreePattern AnyFragment
+	{
+		get
+		{
+			for (let fragment in mFragments.Values)
+				return fragment;
+			mRecords.mDiag.Fatal("No PatFrags defined!");
+		}
+	}
 
 	public TreePattern GetFragment(Record def)
 	{
@@ -253,16 +279,9 @@ class CodeGenDAGPatterns
 	{
 		for (let def in mRecords.GetAllDerivedDefinitions("SDNode"))
 			mNodes.Add(def, new .(def, this));
-		Record GetNode(StringView name)
-		{
-			let def = mRecords.GetDef(name);
-			if ((def == null) || !def.IsSubClassOf("SDNode"))
-				mRecords.mDiag.Fatal(scope $"Error getting SDNode '{name}'!");
-			return def;
-		}
-		mIntrinsicVoidNode = GetNode("intrinsic_void");
-		mIntrinsicWithChainNode = GetNode("intrinsic_w_chain");
-		mIntrinsicWithoutChainNode = GetNode("intrinsic_wo_chain");
+		mIntrinsicVoidNode = GetNodeInfo("intrinsic_void").mDef;
+		mIntrinsicWithChainNode = GetNodeInfo("intrinsic_w_chain").mDef;
+		mIntrinsicWithoutChainNode = GetNodeInfo("intrinsic_wo_chain").mDef;
 		for (let def in mRecords.GetAllDerivedDefinitions("ComplexPattern"))
 			mComplexPatterns.Add(def, new .(def));
 	}
