@@ -23,28 +23,6 @@ extension MachinePointerInfo
 	}
 }
 
-extension MachineFunction
-{
-	/// Whether the prologue will align the stack more than callers do.
-	public bool HasStackRealignment
-	{
-		get
-		{
-			if (!mIsStackRealignable)
-				return false;
-			if (mSource.HasFnAttribute(.StackAlignment) || mSource.HasFnAttribute("stackrealign"))
-				return true;
-			let stackAlign = mSource.mModule.mDataLayout.mStackAlign;
-			for (let object in mFrameObjects)
-			{
-				if (object.mAlign > stackAlign)
-					return true;
-			}
-			return false;
-		}
-	}
-}
-
 extension SelectionDAG
 {
 	/// The byte value as each byte of a type.

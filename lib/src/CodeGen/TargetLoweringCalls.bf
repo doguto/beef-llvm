@@ -206,6 +206,8 @@ extension TargetLoweringBase
 	/// Whether a call can still be a tail call if the result is truncated.
 	public virtual bool AllowTruncateForTailCall(IRType from, IRType to) => false;
 	public virtual uint64 GetABIAlignmentForCallingConv(IRType type, DataLayout layout) => layout.ABIAlign(type);
+	/// Whether constants look negative after an extension. This only matters for what is known about registers.
+	public virtual bool SignExtendConstant(ConstantInt value) => false;
 }
 
 extension TargetLowering
@@ -509,7 +511,7 @@ extension TargetLowering
 		{
 			// Pass the address of a place in the frame.
 			let alignment = layout.PreferredAlign(info.mRetType);
-			demoteIndex = dag.mMF.CreateFrameObject((.)layout.AllocSize(info.mRetType), alignment);
+			demoteIndex = dag.mMF.CreateStackObject((.)layout.AllocSize(info.mRetType), alignment);
 			demoteSlot = dag.GetFrameIndex(demoteIndex, GetFrameIndexTy(layout));
 			var entry = ArgListEntry(demoteSlot, dag.mContext.GetPointer(layout.mAllocaAddressSpace));
 			entry.mIsSRet = true;

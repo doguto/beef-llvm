@@ -15,3 +15,24 @@ extension CallBase
 	public uint64 GetGivenParamAlign(int index) => GetParamAttribute(index, .Alignment)?.mInt ?? 0;
 	public IRType GetParamType(int index, AttrKind kind) => GetParamAttribute(index, kind)?.mType;
 }
+
+extension IRType
+{
+	/// Whether values of the type have no bits, like those of {} and [0 x i32].
+	public bool IsEmptyType
+	{
+		get
+		{
+			if (IsArray)
+				return (mNumber == 0) || mContained[0].IsEmptyType;
+			if (!IsStruct || mOpaque)
+				return false;
+			for (let field in mContained)
+			{
+				if (!field.IsEmptyType)
+					return false;
+			}
+			return true;
+		}
+	}
+}

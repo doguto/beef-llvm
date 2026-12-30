@@ -604,7 +604,7 @@ extension SelectionDAG
 	}
 	public SDValue CreateStackTemporary(int size, uint64 alignment)
 	{
-		let index = mMF.CreateFrameObject(size, alignment);
+		let index = mMF.CreateStackObject(size, alignment);
 		return GetFrameIndex(index, mTLI.GetFrameIndexTy(mDataLayout));
 	}
 	public SDValue CreateStackTemporary(EVT type, uint64 minAlign = 1)
