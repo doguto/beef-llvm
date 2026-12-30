@@ -11,6 +11,7 @@ The expectation file starts with settings:
   glob <pattern>    input files, relative to llvm/test
   passes <name>...  take from the RUN lines of each file the pipelines that contain one of these passes
   pipeline <text>   run this pipeline, maybe followed by options, on every file instead
+  triple <regex>    take also RUN lines with a matching -mtriple; the modules get that triple before either program reads them
   output stderr     compare what the passes print instead of the module
 The rest lists every file whose result is not the same as upstream's: "<result> <path>". The check fails when the results
 differ from the list in either direction; --update rewrites it, --show prints the differences of the files. Results:
@@ -65,8 +66,9 @@ def oracle(data, pipeline, options):
     return result
 
 
-def pipelines(data, names):
-    """The pipelines in RUN lines that contain one of the passes and need no option that bllc lacks, each with its options."""
+def pipelines(data, names, triples):
+    """The pipelines in RUN lines that contain one of the passes and need no option that bllc lacks, each with its options.
+    A -mtriple option that matches one of the patterns stays among the options."""
     text = re.sub(r"\\\n[;#]\s*RUN:\s*", " ", data.decode("latin1"))
     found = []
     for line in re.findall(r"^[;#]\s*RUN:\s*(.*)$", text, re.M):
@@ -81,7 +83,7 @@ def pipelines(data, names):
             word = re.sub("^--", "-", word)
             if word.startswith("-passes="):
                 chosen = word[8:]
-            elif SHARED.match(word):
+            elif SHARED.match(word) or (word.startswith("-mtriple=") and any(re.fullmatch(triple, word[9:]) for triple in triples)):
                 options.append(word)
             elif word not in HARMLESS:
                 break
@@ -99,13 +101,23 @@ def with_layout(data, module):
     return re.sub(rb"^(?=target triple)", layout[0].encode() + b"; ", data, count=1, flags=re.M).replace(b"; target triple", b"\ntarget triple", 1)
 
 
+def with_triple(data, triple):
+    return b'target triple = "%s"\n' % triple.encode() + re.sub(rb"^target triple = .*$", b"", data, flags=re.M)
+
+
 def compare(path, settings, show):
     data = pathlib.Path(path).read_bytes()
-    chosen = [(words[0], tuple(words[1:])) for words in map(str.split, settings["pipeline"])] or pipelines(data, " ".join(settings["passes"]).split())
+    chosen = [(words[0], tuple(words[1:])) for words in map(str.split, settings["pipeline"])] or pipelines(data, " ".join(settings["passes"]).split(), settings["triple"])
+    original = data
     use_stderr = "stderr" in settings["output"]
     worst = "same" if chosen else "skipped"
     report = []
     for pipeline, options in chosen:
+        data = original
+        for option in options:
+            if option.startswith("-mtriple="):
+                data = with_triple(original, option[9:])
+        options = tuple(option for option in options if not option.startswith("-mtriple="))
         code, module, messages = oracle(data, pipeline, options)
         if code != 0:
             continue
@@ -137,7 +149,7 @@ def compare(path, settings, show):
 def main():
     expectation = pathlib.Path(sys.argv[-1])
     show = "--show" in sys.argv
-    settings = {"glob": [], "passes": [], "pipeline": [], "output": []}
+    settings = {"glob": [], "passes": [], "pipeline": [], "triple": [], "output": []}
     header, expected = [], set()
     for line in expectation.read_text().splitlines():
         key, _, value = line.partition(" ")

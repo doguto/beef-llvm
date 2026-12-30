@@ -25,7 +25,7 @@ static class MemoryBuiltins
 	}
 
 	/// Bits of the allockind attribute.
-	enum AllocFnKind : uint64
+	public enum AllocFnKind : uint64
 	{
 		Unknown = 0,
 		Alloc = 1,
@@ -151,8 +151,8 @@ static class MemoryBuiltins
 		return ((data != null) && (data.Value.mAlign >= 0)) ? call.GetOperand(data.Value.mAlign) : GetArgWithAttr(call, .AllocAlign);
 	}
 
-	/// Bytes a call allocates. Fails when the arguments are not constant.
-	public static bool GetAllocSize(CallBase call, TargetLibraryInfo library, out APInt size)
+	/// Bytes a call allocates. Fails when the arguments are not constant. The mapper may replace them by constants.
+	public static bool GetAllocSize(CallBase call, TargetLibraryInfo library, out APInt size, delegate Value(Value) mapper = null)
 	{
 		size = default;
 		let width = call.Module.mDataLayout.IndexBits(call.mType.ScalarType.AddressSpace);
@@ -166,7 +166,8 @@ static class MemoryBuiltins
 					return false;
 				if (data.mFirst > 0)
 				{
-					let limit = call.GetOperand(data.mFirst) as ConstantInt;
+					let operand = call.GetOperand(data.mFirst);
+					let limit = ((mapper != null) ? mapper(operand) : operand) as ConstantInt;
 					if (limit == null)
 						return false;
 					let maxSize = limit.mValue.ZExtOrTrunc(width);
@@ -190,7 +191,8 @@ static class MemoryBuiltins
 		bool GetArg(int index, out APInt value)
 		{
 			value = default;
-			let arg = call.GetOperand(index) as ConstantInt;
+			let operand = call.GetOperand(index);
+			let arg = ((mapper != null) ? mapper(operand) : operand) as ConstantInt;
 			if ((arg == null) || (arg.mValue.ActiveBits > width))
 				return false;
 			value = arg.mValue.ZExtOrTrunc(width);
@@ -262,15 +264,23 @@ static class MemoryBuiltins
 		}
 	}
 
+	/// The function, which the name says is a library function, frees its first argument.
+	public static bool IsLibFreeFunction(IRFunction func, LibFunc known)
+	{
+		let type = func.mValueType;
+		if (GetFreeFamily(known, let numParams).IsEmpty)
+		{
+			let kind = func.mAttributes.mFn?.Get(.AllocKind);
+			return (kind != null) && ((kind.mInt & (uint64)AllocFnKind.Free) != 0);
+		}
+		return type.ReturnType.IsVoid && (type.NumParams == numParams) && type.GetParam(0).IsPointer;
+	}
+
 	/// The memory that a call frees, or null.
 	public static Value GetFreedOperand(CallBase call, TargetLibraryInfo library)
 	{
-		if (GetLibFunc(call, library, let func))
-		{
-			let type = call.mFunctionType;
-			if (!GetFreeFamily(func, let numParams).IsEmpty && type.ReturnType.IsVoid && (type.NumParams == numParams) && type.GetParam(0).IsPointer)
-				return call.GetOperand(0);
-		}
+		if (GetLibFunc(call, library, let func) && IsLibFreeFunction(call.CalledFunction, func))
+			return call.GetOperand(0);
 		return HasAllocKind(call, .Free) ? GetArgWithAttr(call, .AllocatedPointer) : null;
 	}
 

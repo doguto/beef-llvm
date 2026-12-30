@@ -155,14 +155,8 @@ extension FoldingBuilder
 	// Comparisons
 
 	public Value CreateICmp(CmpPredicate predicate, Value a, Value b, StringView name = default) => Compare(predicate, a, b, name);
-	/// Keeps the flag that both signs are equal.
-	public Value CreateICmp(SameSignPredicate predicate, Value a, Value b, StringView name = default)
-	{
-		let result = Compare(predicate.mPredicate, a, b, name);
-		if (predicate.HasSameSign && (result is CmpInst))
-			((CmpInst)result).mFlags |= .SameSign;
-		return result;
-	}
+	/// The builder of LLVM takes a plain predicate, so samesign is not carried over.
+	public Value CreateICmp(SameSignPredicate predicate, Value a, Value b, StringView name = default) => Compare(predicate.mPredicate, a, b, name);
 	public Value CreateFCmp(CmpPredicate predicate, Value a, Value b, StringView name = default) => CreateFCmpFMF(predicate, a, b, .(), name);
 	public Value CreateFCmpFMF(CmpPredicate predicate, Value a, Value b, FMFSource source, StringView name = default)
 	{
@@ -277,6 +271,22 @@ extension FoldingBuilder
 	public Value CreateExtractValue(Value aggregate, Span<uint32> indices, StringView name = default) => ExtractValue(aggregate, indices, name);
 	public Value CreateExtractValue(Value aggregate, uint32 index, StringView name = default) => ExtractValue(aggregate, scope uint32[](index), name);
 	public Value CreateInsertValue(Value aggregate, Value element, Span<uint32> indices, StringView name = default) => InsertValue(aggregate, element, indices, name);
+	public Value CreateExtractValue(Value aggregate, int index, StringView name = default) => ExtractValue(aggregate, scope uint32[]((uint32)index), name);
+	public Value CreateInsertValue(Value aggregate, Value element, int index, StringView name = default) =>
+		InsertValue(aggregate, element, scope uint32[]((uint32)index), name);
+	public Constant GetInt8(uint8 value) => mContext.GetInt(mContext.Int8Type, value);
+	public Constant GetInt32(int value) => GetInt32((uint64)value);
+	public Constant GetInt64(int value) => mContext.GetInt(mContext.Int64Type, (uint64)value);
+	public Value CreateIsFPClass(Value value, FPClassTest classes, StringView name = default)
+	{
+		return CreateIntrinsic(IntrinsicID.IsFpclass, scope IRType[](value.mType), scope Value[](value, GetInt32((uint64)(uint32)(classes & .All))), .(), name);
+	}
+	public AllocaInst CreateAlloca(IRType type, int addressSpace, Value count, StringView name = default)
+	{
+		let layout = mBlock.mFunc.mModule.mDataLayout;
+		return Insert(new AllocaInst(mContext.GetPointer(addressSpace), type, count ?? GetInt32((uint64)1), layout.PreferredAlign(type)), name);
+	}
+
 	public Value CreateInsertValue(Value aggregate, Value element, uint32 index, StringView name = default) =>
 		InsertValue(aggregate, element, scope uint32[](index), name);
 
@@ -323,8 +333,59 @@ extension FoldingBuilder
 	public CallBase CreateCall(IRType type, Value callee, Span<Value> args, StringView name = default)
 	{
 		let call = new CallBase(.Call, type, callee, args);
+		if (mBundleSource != null)
+			call.CopyOperandBundles(mBundleSource);
 		call.mFlags |= FlagsFor(call, .());
 		return Insert(call, name);
+	}
+
+	/// New calls get the operand bundles of this one.
+	public CallBase mBundleSource;
+
+	public CallBase CreateMemCpy(Value dst, uint64 dstAlign, Value src, uint64 srcAlign, Value size, bool isVolatile = false) =>
+		CreateMemTransferInst(.Memcpy, dst, dstAlign, src, srcAlign, size, isVolatile);
+	public CallBase CreateMemMove(Value dst, uint64 dstAlign, Value src, uint64 srcAlign, Value size, bool isVolatile = false) =>
+		CreateMemTransferInst(.Memmove, dst, dstAlign, src, srcAlign, size, isVolatile);
+
+	/// A private constant with the text.
+	public GlobalVariable CreateGlobalString(StringView text, StringView name = "", bool addNull = true)
+	{
+		let bytes = scope String(text);
+		if (addNull)
+			bytes.Append('\0');
+		let constant = mContext.GetString(bytes);
+		let global = Module.AddGlobal(name, constant.mType, true, .Private, constant);
+		global.mUnnamedAddr = .Global;
+		global.mAlign = Module.mDataLayout.PreferredAlign(mContext.Int8Type);
+		return global;
+	}
+
+	/// The distance between two pointers into the same object in units of the element type.
+	public Value CreatePtrDiff(IRType elementType, Value a, Value b, StringView name = default)
+	{
+		let difference = CreateSub(CreatePtrToInt(a, mContext.Int64Type), CreatePtrToInt(b, mContext.Int64Type));
+		return CreateSDiv(difference, GetInt64(Module.mDataLayout.AllocSize(elementType)), name, true);
+	}
+
+	/// Alignments of 0 are unknown.
+	public CallBase CreateMemTransferInst(IntrinsicID id, Value dst, uint64 dstAlign, Value src, uint64 srcAlign, Value size, bool isVolatile = false)
+	{
+		let func = Intrinsic.Get(id).Declare(mBlock.mFunc.mModule, dst.mType, src.mType, size.mType);
+		let call = CreateCall(func, scope Value[](dst, src, size, mContext.GetBool(isVolatile)));
+		if (dstAlign != 0)
+			call.AddParamAttr(0, .Alignment, dstAlign);
+		if (srcAlign != 0)
+			call.AddParamAttr(1, .Alignment, srcAlign);
+		return call;
+	}
+
+	public CallBase CreateMemSet(Value ptr, Value value, Value size, uint64 align, bool isVolatile = false)
+	{
+		let func = Intrinsic.Get(.Memset).Declare(mBlock.mFunc.mModule, ptr.mType, size.mType);
+		let call = CreateCall(func, scope Value[](ptr, value, size, mContext.GetBool(isVolatile)));
+		if (align != 0)
+			call.AddParamAttr(0, .Alignment, align);
+		return call;
 	}
 
 	/// The source replaces flags of the builder.

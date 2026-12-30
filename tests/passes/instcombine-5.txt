@@ -1,0 +1,7 @@
+glob Transforms/InstCombine/[t-z0-9A-Z]*.ll
+passes instcombine
+unsupported Transforms/InstCombine/2009-02-11-NotInitialized.ll
+unsupported Transforms/InstCombine/InferAlignAttribute.ll
+unsupported Transforms/InstCombine/update-bpi.ll
+unsupported Transforms/InstCombine/vscale_alloca.ll
+unsupported Transforms/InstCombine/vscale_load.ll

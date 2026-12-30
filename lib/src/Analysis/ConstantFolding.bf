@@ -361,6 +361,9 @@ static class ConstantFolding
 				{
 					if (!dl.TypeSizeEqualsStoreSize(vt.ElementType))
 						return null;
+					// Upstream has splats of scalable vectors as constant expressions, which it does not look into.
+					if (vt.IsScalableVector && !(c is ConstantAggregateZero) && !(c is UndefValue))
+						return null;
 				}
 
 				c = c.GetAggregateElement(0);
@@ -466,7 +469,8 @@ static class ConstantFolding
 			// not reached.
 		}
 
-		if (c.mType.IsArray || c.mType.IsVector)
+		// Upstream has splats of scalable vectors as constant expressions, which cannot be read.
+		if (!(c is ConstantExpr) && (c.mType.IsArray || (c.mType.IsVector && !c.mType.IsScalableVector)))
 		{
 			uint64 numElts = 0;
 			uint64 eltSize = 0;
@@ -1024,7 +1028,15 @@ static class ConstantFolding
 		}
 
 		if (let ce = instOrCE as ConstantExpr)
-			return ce.WithOperands(ops);
+		{
+			switch (opcode)
+			{
+			case .ExtractElement: return ConstantExpr.ExtractElement(ops[0], ops[1]);
+			case .InsertElement: return ConstantExpr.InsertElement(ops[0], ops[1], ops[2]);
+			case .ShuffleVector: return ConstantExpr.ShuffleVector(ops[0], ops[1], ce.mMask);
+			default: return ce.WithOperands(ops);
+			}
+		}
 
 		switch (opcode)
 		{

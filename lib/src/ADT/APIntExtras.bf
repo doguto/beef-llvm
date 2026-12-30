@@ -210,6 +210,9 @@ extension APInt
 
 extension APInt
 {
+	/// Never set to a number, as after a failed match.
+	public bool IsNone => Width == 0;
+
 	// Comparisons with small numbers
 
 	APInt Number(int64 value) => .(Width, (uint64)value, true);

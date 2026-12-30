@@ -7,6 +7,7 @@ using System;
 using System.Collections;
 using BeefLLVM.Analysis;
 using BeefLLVM.IR;
+using BeefLLVM.Transforms.InstCombine;
 using BeefLLVM.Transforms.Scalar;
 using BeefLLVM.Transforms.Utils;
 
@@ -59,6 +60,7 @@ class PassBuilder
 		// The variant with MemorySSA is not there yet.
 		case "early-cse": return options.IsEmpty ? new EarlyCSEPass() : null;
 		case "dce": return new DCEPass();
+		case "instcombine": return InstCombinePass.Create(options);
 		case "instsimplify": return new InstSimplifyPass();
 		case "lcssa": return new LCSSAPass();
 		case "loop-simplify": return new LoopSimplifyPass();

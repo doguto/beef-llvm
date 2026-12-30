@@ -63,8 +63,9 @@ class FoldingBuilder
 	public T Insert<T>(T inst, StringView name = default) where T : Instruction
 	{
 		mBlock.Insert(inst, mBefore, mAtHead);
-		if (name.Ptr != null)
-			mBlock.mFunc.mSymbols.SetName(inst, scope $"{mPrefix}{name}");
+		// An instruction that brings a name loses it, as in LLVM.
+		if ((name.Ptr != null) || inst.HasName)
+			mBlock.mFunc.mSymbols.SetName(inst, (name.Ptr != null) ? scope:: $"{mPrefix}{name}" : "");
 		if (mLocation != null)
 			inst.DebugLoc = mLocation;
 		mOnInsert?.Invoke(inst);

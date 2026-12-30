@@ -207,11 +207,11 @@ class DbgRecord
 		let context = from.Context;
 		if (let list = Location as DIArgList)
 		{
-			for (var arg in ref list.mArgs)
-			{
-				if (arg.Value == from)
-					arg = context.GetValueMetadata(to);
-			}
+			// Copies of the record may share the list.
+			let copy = context.CreateArgList();
+			for (let arg in list.mArgs)
+				copy.mArgs.Add((arg.Value == from) ? context.GetValueMetadata(to) : arg);
+			mArgs[0] = copy;
 		}
 		else if (LocationValue == from)
 			mArgs[0] = context.GetValueMetadata(to);

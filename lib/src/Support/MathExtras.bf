@@ -11,6 +11,13 @@ static class MathExtras
 {
 	public static bool IsPowerOf2(uint64 value) => (value != 0) && ((value & (value - 1)) == 0);
 
+	/// The alignment known at an offset from something aligned.
+	public static uint64 CommonAlignment(uint64 align, uint64 offset)
+	{
+		let bits = align | offset;
+		return bits & (0 - bits);
+	}
+
 	/// Rounds value up to a multiple of align, which need not be a power of two.
 	public static uint64 AlignTo(uint64 value, uint64 align)
 	{

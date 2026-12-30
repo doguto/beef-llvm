@@ -150,7 +150,7 @@ struct APFloat
 	public static APFloat operator-(APFloat a) => a.mKind.IsPair ? Pair(-a.High, -a.Low) : .(a.mKind, a.mBits ^ .SignedMin(a.mBits.Width));
 	public APFloat Abs() => IsNegative ? -this : this;
 	public APFloat CopySign(APFloat sign) => (IsNegative != sign.IsNegative) ? -this : this;
-	APFloat Quieted() => mKind.IsPair ? Pair(High.Quieted(), Low) : .(mKind, mBits.WithBit(mKind.Precision - 2, true));
+	public APFloat Quieted() => mKind.IsPair ? Pair(High.Quieted(), Low) : .(mKind, mBits.WithBit(mKind.Precision - 2, true));
 
 	/// Bit equality, unlike Compare: tells zeros apart and equates identical NaNs.
 	public static bool operator==(APFloat a, APFloat b) => (a.mKind == b.mKind) && (a.mBits == b.mBits);
