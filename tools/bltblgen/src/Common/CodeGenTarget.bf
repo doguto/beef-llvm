@@ -21,6 +21,8 @@ class CodeGenTarget
 	/// Owns the instructions.
 	BumpAllocator mAlloc = new .() ~ delete _;
 	Dictionary<Record, CodeGenInstruction> mInstructionOfDef = new .() ~ delete _;
+	/// The only type of registers, or MVT::Other.
+	Dictionary<Record, int32> mTypeOfRegister = new .() ~ delete _;
 	List<CodeGenInstruction> mInstructions = new .() ~ delete _;
 	int mPseudoCount;
 	public Span<Record> mMacroFusions;
@@ -51,6 +53,20 @@ class CodeGenTarget
 	public int PseudoCount => mPseudoCount;
 	public CodeGenSchedModels SchedModels => mSchedModels ?? (mSchedModels = new .(mRecords, this));
 
+	/// The namespace of the instructions, or empty if there are none.
+	public StringView InstructionNamespace
+	{
+		get
+		{
+			for (let instruction in Instructions)
+			{
+				if (instruction.mNamespace != "TargetOpcode")
+					return instruction.mNamespace;
+			}
+			return "";
+		}
+	}
+
 	/// The definition of one of the ways to write assembly.
 	public Record AsmWriter => GetAsmDef("AssemblyWriters", "AsmWriter", sAsmWriterNumber);
 	public Record AsmParser => GetAsmDef("AssemblyParsers", "AsmParser", sAsmParserNumber);
@@ -69,6 +85,42 @@ class CodeGenTarget
 		if (def.IsSubClassOf("RegisterOperand"))
 			return def.GetDef("RegClass");
 		return def.IsSubClassOf("RegisterClassLike") ? def : null;
+	}
+
+	/// Adds the types that any class with a register has.
+	public void GetRegisterTypes(Record def, List<ValueTypeByHwMode> types)
+	{
+		let reg = RegBank.GetReg(def);
+		for (let cls in RegBank.mRegClasses)
+		{
+			if (!cls.Contains(reg))
+				continue;
+			types: for (let type in cls.mTypes)
+			{
+				for (let other in types)
+				{
+					if (other.CompareTo(type) == 0)
+						continue types;
+				}
+				types.Add(type);
+			}
+		}
+		types.Sort(scope (a, b) => a.CompareTo(b));
+	}
+
+	/// The type of the first implicit result of an instruction, or MVT::Other if there is none or several are possible.
+	public int32 GetImplicitDefType(CodeGenInstruction instruction)
+	{
+		if (instruction.mImplicitDefs.IsEmpty)
+			return mValueTypes.mOther;
+		let def = instruction.mImplicitDefs[0];
+		if (!mTypeOfRegister.TryGetValue(def, var type))
+		{
+			let types = GetRegisterTypes(def, .. scope .());
+			type = ((types.Count == 1) && types[0].IsSimple) ? types[0].mItems[0].value : mValueTypes.mOther;
+			mTypeOfRegister.Add(def, type);
+		}
+		return type;
 	}
 
 	void ReadInstructions()

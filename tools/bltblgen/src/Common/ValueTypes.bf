@@ -16,6 +16,31 @@ class ValueTypes
 	List<Record> mTypes = new .() ~ delete _;
 	Dictionary<StringView, int32> mNumbers = new .() ~ delete _;
 
+	// Each kind has its scalars and its vectors.
+	public TypeSet mIntegers;
+	public TypeSet mFloats;
+	public TypeSet mVectors;
+	public TypeSet mScalableVectors;
+	public TypeSet mCapabilities;
+	/// The types that aren't just for TableGen.
+	public TypeSet mNormal;
+	struct Layout : this(int32 mElement, int32 mElementCount, int32 mSize, bool mHasScalableSize);
+	List<Layout> mLayouts = new .() ~ delete _;
+
+	// The types with a meaning of their own.
+	public int32 mAny;
+	public int32 mAnyInteger;
+	public int32 mAnyFloat;
+	public int32 mAnyVector;
+	public int32 mAnyPointer;
+	public int32 mPointer;
+	public int32 mCapabilityPointer;
+	public int32 mOther;
+	public int32 mVoid;
+	public int32 mGlue;
+	public int32 mUntyped;
+	public int32 mMetadata;
+
 	public this(RecordKeeper records)
 	{
 		let defs = scope List<Record>();
@@ -29,7 +54,44 @@ class ValueTypes
 			if (mNumbers.TryAdd(def.GetString("LLVMName"), (.)mTypes.Count))
 				mTypes.Add(def);
 		}
+		mLayouts.Add(default);
+		for (int32 i = 1; i < mTypes.Count; i++)
+		{
+			let def = mTypes[i];
+			mIntegers.Set(i, def.GetBit("isInteger"));
+			mFloats.Set(i, def.GetBit("isFP"));
+			mCapabilities.Set(i, def.GetBit("isCheriCapability"));
+			mNormal.Set(i, def.GetBit("isNormalValueType"));
+			let isVector = def.GetBit("isVector"), isScalable = def.GetBit("isScalable");
+			mVectors.Set(i, isVector);
+			mScalableVectors.Set(i, isVector && isScalable);
+			let hasScalableSize = isScalable || def.GetBit("isRISCVVecTuple") || (GetName(i) == "aarch64svcount");
+			mLayouts.Add(.(isVector ? GetNumber(def.GetDef("ElementType")) : 0, isVector ? (.)def.GetInt("nElem") : 0, (.)def.GetInt("Size"), hasScalableSize));
+		}
+		mAny = GetNumber("Any");
+		mAnyInteger = GetNumber("iAny");
+		mAnyFloat = GetNumber("fAny");
+		mAnyVector = GetNumber("vAny");
+		mAnyPointer = GetNumber("pAny");
+		mPointer = GetNumber("iPTR");
+		mCapabilityPointer = GetNumber("cPTR");
+		mOther = GetNumber("Other");
+		mVoid = GetNumber("isVoid");
+		mGlue = GetNumber("Glue");
+		mUntyped = GetNumber("Untyped");
+		mMetadata = GetNumber("Metadata");
 	}
+
+	/// The type of the elements of a vector.
+	public int32 GetElementType(int number) => mLayouts[number].mElement;
+	/// The number of elements of a vector, or the least number for a scalable one.
+	public int GetElementCount(int number) => mLayouts[number].mElementCount;
+	/// A number that is the same for types with equally many elements. 0 for scalars.
+	public int GetElementCountKey(int number) => mLayouts[number].mElementCount | (mScalableVectors[number] ? 0x100000000 : 0);
+	/// A number that is the same for types of equal size.
+	public int GetSizeKey(int number) => mLayouts[number].mSize | (mLayouts[number].mHasScalableSize ? 0x100000000 : 0);
+	/// The size of the type or of its elements.
+	public int GetScalarSize(int number) => mLayouts[mVectors[number] ? mLayouts[number].mElement : number].mSize;
 
 	public int32 GetNumber(StringView name) => mNumbers.TryGetValue(name, let number) ? number : 0;
 

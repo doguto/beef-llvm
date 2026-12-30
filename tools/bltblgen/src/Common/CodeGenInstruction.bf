@@ -375,6 +375,7 @@ class CodeGenInstruction
 	public bool? mMayLoad;
 	public bool? mMayStore;
 	public bool? mHasSideEffects;
+	public bool mIsBitcast;
 	public bool mHasChain;
 	public bool mIsChainInferred;
 	/// The pattern that the flags were inferred from, or null.

@@ -92,6 +92,10 @@ class ValueTypeByHwMode : InfoByHwMode<int32>
 	/// The address space of a PtrValueType, or -1.
 	public int mAddressSpace = -1;
 
+	public this()
+	{
+	}
+
 	public this(int32 type) : base(type)
 	{
 	}

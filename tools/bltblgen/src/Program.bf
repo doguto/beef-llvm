@@ -26,6 +26,9 @@ class Program
 		  -gen-asm-writer          generate the functions that print instructions
 		  -gen-subtarget           generate the features, processors and scheduling models
 		  -gen-target-features     generate the features and processors only
+		  -gen-instr-info          generate the instructions and their descriptors
+		options for -gen-instr-info:
+		  -instr-info-expand-mi-operand-info=0  don't split operands for getOperandType
 		options for -gen-asm-writer:
 		  -asmwriternum=number     which AsmWriter of the target to use
 		options for -gen-register-info:
@@ -89,7 +92,7 @@ class Program
 				warnUnusedArgs = false;
 				continue;
 			case "print-records", "print-detailed-records", "dump-json", "print-enums", "print-sets", "null-backend",
-				"gen-register-info", "gen-asm-writer", "gen-subtarget", "gen-target-features":
+				"gen-register-info", "gen-asm-writer", "gen-subtarget", "gen-target-features", "gen-instr-info":
 				if (hasAction)
 					return Fail("only one action is allowed");
 				hasAction = true;
@@ -97,6 +100,12 @@ class Program
 				continue;
 			case "register-info-debug":
 				printsRegisters = true;
+				continue;
+			case "instr-info-expand-mi-operand-info", "instr-info-expand-mi-operand-info=1", "instr-info-expand-mi-operand-info=true":
+				InstrInfoEmitter.sExpandOperands = true;
+				continue;
+			case "instr-info-expand-mi-operand-info=0", "instr-info-expand-mi-operand-info=false":
+				InstrInfoEmitter.sExpandOperands = false;
 				continue;
 			case "long-string-literals", "long-string-literals=1", "long-string-literals=true":
 				StringOffsetTable.sAsCharacters = false;
@@ -165,6 +174,7 @@ class Program
 		case "gen-asm-writer": scope AsmWriterEmitter(records).Run(text);
 		case "gen-subtarget": scope SubtargetEmitter(records).Run(text);
 		case "gen-target-features": scope TargetFeaturesEmitter(records).Run(text);
+		case "gen-instr-info": scope InstrInfoEmitter(records).Run(text);
 		case "gen-register-info":
 			let emitter = scope RegisterInfoEmitter(records);
 			emitter.Run(files);
