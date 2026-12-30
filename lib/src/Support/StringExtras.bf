@@ -16,4 +16,20 @@ static class StringExtras
 			return c - 'A' + 10;
 		return -1;
 	}
+
+	/// Escapes backslashes, quotes and unprintable bytes as \\XX, as IR strings do.
+	public static void AppendEscaped(String strBuffer, StringView str)
+	{
+		for (let c in str.RawChars)
+		{
+			if ((c >= ' ') && (c <= '~') && (c != '"') && (c != '\\'))
+				strBuffer.Append(c);
+			else
+			{
+				strBuffer.Append('\\');
+				strBuffer.Append("0123456789ABCDEF"[(int)((uint8)c >> 4)]);
+				strBuffer.Append("0123456789ABCDEF"[(int)((uint8)c & 15)]);
+			}
+		}
+	}
 }

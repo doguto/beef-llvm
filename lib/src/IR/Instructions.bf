@@ -1,0 +1,495 @@
+// Port of llvm/include/llvm/IR/{Instruction,Instructions,InstrTypes}.h and llvm/lib/IR/{Instruction,Instructions}.cpp
+using System;
+using System.Collections;
+using System.Diagnostics;
+using BeefLLVM.ADT;
+
+namespace BeefLLVM.IR;
+
+/// An instruction. Opcodes that carry more than operands and flags have a subclass below; the operand order of
+/// the others is the order they are written in IR.
+///
+/// Br: destination, or condition, true and false destination. Switch: condition, default, then value and
+/// destination pairs. Resume, Ret: the value if any. CatchRet: pad, destination. CleanupRet: pad, unwind
+/// destination if any. CleanupPad, CatchPad: parent pad, then arguments.
+class Instruction : User
+{
+	public readonly Opcode mOpcode;
+	public InstFlags mFlags;
+	public BasicBlock mParent;
+	public Instruction mPrev;
+	public Instruction mNext;
+	public List<MDAttachment> mMetadata ~ delete _;
+	public List<DbgRecord> mDbgRecords ~ DeleteContainerAndItems!(_);
+
+	public this(Opcode opcode, IRType type, params Span<Value> operands) : base(type)
+	{
+		mOpcode = opcode;
+		AddOperands(operands);
+	}
+
+	public bool IsTerminator => mOpcode.IsTerminator;
+	public IRFunction Func => mParent?.mFunc;
+	public Module Module => Func?.mModule;
+
+	/// Carries fast-math flags.
+	public bool IsFPMathOperator
+	{
+		get
+		{
+			switch (mOpcode)
+			{
+			case .FNeg, .FAdd, .FSub, .FMul, .FDiv, .FRem, .FCmp, .FPTrunc, .FPExt: return true;
+			case .PHI, .Select, .Call:
+				var type = mType;
+				while (type.IsArray)
+					type = type.ElementType;
+				if (type.IsStruct && type.mLiteral && !type.mContained.IsEmpty)
+				{
+					// Homogeneous results such as {float, float} count as well.
+					let first = type.mContained[0];
+					for (let field in type.mContained)
+					{
+						if (field != first)
+							return false;
+					}
+					type = first;
+				}
+				return type.IsFPOrFPVector;
+			default: return false;
+			}
+		}
+	}
+
+	public bool IsVolatile => mFlags.HasFlag(.Volatile);
+
+	public void InsertBefore(Instruction next)
+	{
+		next.mParent.Insert(this, next);
+	}
+
+	public void InsertAfter(Instruction prev)
+	{
+		prev.mParent.Insert(this, prev.mNext);
+	}
+
+	public void RemoveFromParent()
+	{
+		mParent.Unlink(this);
+	}
+
+	/// Removes and frees the instruction. It must have no users left.
+	public void EraseFromParent()
+	{
+		Debug.Assert(!HasUses);
+		DropAllReferences();
+		if (mHasMetadata)
+			Context.ReplaceValueMetadata(this, null);
+		if (mParent != null)
+		{
+			mParent.mFunc?.mSymbols.Remove(this);
+			mParent.Unlink(this);
+		}
+		delete this;
+	}
+
+	public int NumSuccessors => IsTerminator ? CountSuccessors() : 0;
+
+	int CountSuccessors()
+	{
+		int count = 0;
+		for (int i < NumOperands)
+		{
+			if (GetOperand(i) is BasicBlock)
+				count++;
+		}
+		return count;
+	}
+
+	/// Successors in operand order. A block listed twice counts twice.
+	public BasicBlock GetSuccessor(int index)
+	{
+		return (BasicBlock)GetOperand(SuccessorOperand(index));
+	}
+
+	public void SetSuccessor(int index, BasicBlock block)
+	{
+		SetOperand(SuccessorOperand(index), block);
+	}
+
+	int SuccessorOperand(int index)
+	{
+		int left = index;
+		for (int i < NumOperands)
+		{
+			if ((GetOperand(i) is BasicBlock) && (left-- == 0))
+				return i;
+		}
+		Runtime.FatalError("successor index out of range");
+	}
+
+	public MDNode GetMetadata(int kind)
+	{
+		if (mMetadata != null)
+		{
+			for (let attachment in mMetadata)
+			{
+				if (attachment.mKind == kind)
+					return attachment.mNode;
+			}
+		}
+		return null;
+	}
+
+	public void SetMetadata(int kind, MDNode node)
+	{
+		if (mMetadata == null)
+			mMetadata = new .();
+		for (var attachment in ref mMetadata)
+		{
+			if (attachment.mKind == kind)
+			{
+				attachment.mNode = node;
+				return;
+			}
+		}
+		mMetadata.Add(.() { mKind = kind, mNode = node });
+	}
+
+	public bool MayWriteMemory
+	{
+		get
+		{
+			switch (mOpcode)
+			{
+			case .Store, .Fence, .AtomicCmpXchg, .AtomicRMW, .VAArg, .CatchPad, .CatchRet: return true;
+			case .Load: return ((MemoryInst)this).mOrdering > .Unordered;
+			case .Call, .Invoke, .CallBr: return (((CallBase)this).MemoryEffects & 0xAAA) != 0;
+			default: return false;
+			}
+		}
+	}
+
+	public bool MayReadMemory
+	{
+		get
+		{
+			switch (mOpcode)
+			{
+			case .Load, .VAArg, .Fence, .AtomicCmpXchg, .AtomicRMW, .CatchPad, .CatchRet: return true;
+			case .Store: return ((MemoryInst)this).mOrdering > .Unordered;
+			case .Call, .Invoke, .CallBr: return (((CallBase)this).MemoryEffects & 0x555) != 0;
+			default: return false;
+			}
+		}
+	}
+}
+
+/// icmp and fcmp.
+class CmpInst : Instruction
+{
+	public CmpPredicate mPredicate;
+
+	public this(CmpPredicate predicate, IRType type, Value lhs, Value rhs) : base(predicate.IsInt ? .ICmp : .FCmp, type, lhs, rhs)
+	{
+		mPredicate = predicate;
+	}
+}
+
+class AllocaInst : Instruction
+{
+	public IRType mAllocatedType;
+	public uint64 mAlign;
+	public bool mInAlloca;
+	public bool mSwiftError;
+
+	/// Operand 0 is the element count.
+	public this(IRType pointerType, IRType allocatedType, Value count, uint64 align) : base(.Alloca, pointerType, count)
+	{
+		mAllocatedType = allocatedType;
+		mAlign = align;
+	}
+
+	public bool IsArrayAllocation
+	{
+		get
+		{
+			if (let count = GetOperand(0) as ConstantInt)
+				return !count.mValue.IsOne;
+			return true;
+		}
+	}
+}
+
+/// load (pointer), store (value, pointer), fence, cmpxchg (pointer, expected, new) and atomicrmw (pointer, value).
+class MemoryInst : Instruction
+{
+	/// In bytes.
+	public uint64 mAlign;
+	public AtomicOrdering mOrdering;
+	/// cmpxchg only: ordering when the comparison fails.
+	public AtomicOrdering mFailureOrdering;
+	/// Null for the system-wide scope.
+	public String mSyncScope ~ delete _;
+	public bool mWeak;
+	public RMWOperation mOperation;
+
+	public this(Opcode opcode, IRType type, params Span<Value> operands) : base(opcode, type, params operands)
+	{
+	}
+
+	public bool IsAtomic => mOrdering != .NotAtomic;
+	public Value Pointer => GetOperand((mOpcode == .Store) ? 1 : 0);
+	public IRType AccessType => (mOpcode == .Load) ? mType : GetOperand((mOpcode == .Store) ? 0 : 1).mType;
+}
+
+/// Operand 0 is the base pointer, the rest are indices.
+class GetElementPtrInst : Instruction
+{
+	public IRType mSourceType;
+
+	public this(IRType type, IRType sourceType, params Span<Value> operands) : base(.GetElementPtr, type, params operands)
+	{
+		mSourceType = sourceType;
+	}
+
+	/// Type that indexing sourceType reaches, or null when the indices do not fit it.
+	public static IRType GetIndexedType(IRType sourceType, Span<Value> indices)
+	{
+		var type = sourceType;
+		for (int i = 1; i < indices.Length; i++)
+		{
+			if (type.IsStruct)
+			{
+				var index = indices[i];
+				if (index.mType.IsVector && (index is Constant))
+					index = ((Constant)index).SplatValue;
+				let constant = index as ConstantInt;
+				if ((constant == null) || !constant.mType.IsIntegerOf(32))
+					return null;
+				type = type.GetTypeAtIndex(constant.mValue.LimitedValue());
+			}
+			else
+				type = type.GetTypeAtIndex(0);
+			if (type == null)
+				return null;
+		}
+		return type;
+	}
+}
+
+/// extractvalue and insertvalue.
+class ValueIndexInst : Instruction
+{
+	public List<uint32> mIndices = new .() ~ delete _;
+
+	public this(Opcode opcode, IRType type, Span<uint32> indices, params Span<Value> operands) : base(opcode, type, params operands)
+	{
+		mIndices.AddRange(indices);
+	}
+
+	public static IRType GetIndexedType(IRType aggregate, Span<uint32> indices)
+	{
+		var type = aggregate;
+		for (let index in indices)
+		{
+			if (!type.IsAggregate || (type.IsArray && (index >= type.NumElements)))
+				return null;
+			type = type.GetTypeAtIndex(index);
+			if (type == null)
+				return null;
+		}
+		return type;
+	}
+}
+
+class ShuffleVectorInst : Instruction
+{
+	public const int32 cPoison = -1;
+	/// Source lane for each result lane, counting through both inputs; cPoison for none.
+	public List<int32> mMask = new .() ~ delete _;
+
+	public this(IRType type, Value a, Value b, Span<int32> mask) : base(.ShuffleVector, type, a, b)
+	{
+		mMask.AddRange(mask);
+	}
+}
+
+/// Operands alternate between incoming values and their blocks.
+class PHINode : Instruction
+{
+	public this(IRType type) : base(.PHI, type)
+	{
+	}
+
+	public int NumIncoming => NumOperands / 2;
+	public Value GetIncomingValue(int index) => GetOperand(index * 2);
+	public BasicBlock GetIncomingBlock(int index) => (BasicBlock)GetOperand(index * 2 + 1);
+	public void SetIncomingValue(int index, Value value) => SetOperand(index * 2, value);
+
+	public void AddIncoming(Value value, BasicBlock block)
+	{
+		AddOperand(value);
+		AddOperand(block);
+	}
+
+	public void RemoveIncoming(int index)
+	{
+		RemoveOperand(index * 2 + 1);
+		RemoveOperand(index * 2);
+	}
+
+	/// The value arriving from block, or null.
+	public Value GetValueFor(BasicBlock block)
+	{
+		for (int i < NumIncoming)
+		{
+			if (GetIncomingBlock(i) == block)
+				return GetIncomingValue(i);
+		}
+		return null;
+	}
+
+	/// The only value this node can take, ignoring itself, or null.
+	public Value ConstantValue
+	{
+		get
+		{
+			Value common = null;
+			for (int i < NumIncoming)
+			{
+				let value = GetIncomingValue(i);
+				if ((value == this) || (value == common))
+					continue;
+				if (common != null)
+					return null;
+				common = value;
+			}
+			return common;
+		}
+	}
+}
+
+/// Clauses are operands; those of array type are filters, others catches.
+class LandingPadInst : Instruction
+{
+	public bool mCleanup;
+
+	public this(IRType type) : base(.LandingPad, type)
+	{
+	}
+}
+
+/// Operands: parent pad, handlers, then the unwind destination when mHasUnwindDest.
+class CatchSwitchInst : Instruction
+{
+	public bool mHasUnwindDest;
+
+	public this(IRType type, Value parent) : base(.CatchSwitch, type, parent)
+	{
+	}
+
+	public int NumHandlers => NumOperands - 1 - (mHasUnwindDest ? 1 : 0);
+}
+
+enum TailCallKind
+{
+	None,
+	Tail,
+	MustTail,
+	NoTail
+}
+
+struct OperandBundle
+{
+	public String mTag;
+	public int mBegin;
+	public int mCount;
+}
+
+/// call, invoke and callbr. Operands: arguments, bundle operands, destinations, callee.
+class CallBase : Instruction
+{
+	public IRType mFunctionType;
+	public int mNumArgs;
+	public uint32 mCallingConv;
+	public TailCallKind mTailKind;
+	public AttributeList mAttributes = new .() ~ delete _;
+	public List<OperandBundle> mBundles ~ { if (_ != null) { for (let bundle in _) delete bundle.mTag; delete _; } };
+
+	public this(Opcode opcode, IRType functionType, Value callee, Span<Value> args) : base(opcode, functionType.ReturnType)
+	{
+		mFunctionType = functionType;
+		mNumArgs = args.Length;
+		AddOperands(args);
+		AddOperand(callee);
+	}
+
+	/// Inserts operands at an index at or after the arguments.
+	void InsertOperands(int index, Span<Value> values)
+	{
+		let tail = scope List<Value>();
+		for (int i = index; i < NumOperands; i++)
+			tail.Add(GetOperand(i));
+		while (NumOperands > index)
+			RemoveOperand(NumOperands - 1);
+		AddOperands(values);
+		AddOperands(tail);
+	}
+
+	/// Sets the destinations of an invoke or callbr, which must not have any yet.
+	public void AddDestinations(params Span<Value> blocks) => InsertOperands(NumOperands - 1, blocks);
+
+	public void AddBundle(StringView tag, Span<Value> inputs)
+	{
+		if (mBundles == null)
+			mBundles = new .();
+		let index = NumOperands - 1 - NumSuccessors;
+		mBundles.Add(.() { mTag = new .(tag), mBegin = index, mCount = inputs.Length });
+		InsertOperands(index, inputs);
+	}
+
+	public Value Callee => GetOperand(NumOperands - 1);
+	/// The function called directly, or null.
+	public IRFunction CalledFunction
+	{
+		get
+		{
+			let func = Callee as IRFunction;
+			return ((func != null) && (func.mValueType == mFunctionType)) ? func : null;
+		}
+	}
+
+	public StringView IntrinsicName => ((CalledFunction != null) && CalledFunction.IsIntrinsic) ? CalledFunction.Name : "";
+
+	public bool HasFnAttr(AttrKind kind) => mAttributes.HasFn(kind) || ((CalledFunction != null) && CalledFunction.mAttributes.HasFn(kind));
+
+	/// Encoded as described at IRAttribute.cMemoryLocations.
+	public uint64 MemoryEffects
+	{
+		get
+		{
+			uint64 effects = IRAttribute.UniformMemory(3);
+			let own = mAttributes.mFn?.Get(.Memory);
+			if (own != null)
+				effects &= own.mInt;
+			let callee = CalledFunction?.mAttributes.mFn?.Get(.Memory);
+			if (callee != null)
+				effects &= callee.mInt;
+			return effects;
+		}
+	}
+}
+
+/// Inline assembly used as a callee.
+class InlineAsm : Value
+{
+	public IRType mFunctionType;
+	public String mAsm ~ delete _;
+	public String mConstraints ~ delete _;
+	public bool mSideEffect, mAlignStack, mIntelDialect, mCanThrow;
+
+	public this(IRType pointerType) : base(pointerType)
+	{
+	}
+}

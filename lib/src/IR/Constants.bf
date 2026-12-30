@@ -1,0 +1,271 @@
+// Port of llvm/include/llvm/IR/Constants.h and llvm/lib/IR/Constants.cpp
+using System;
+using System.Collections;
+using System.Diagnostics;
+using BeefLLVM.ADT;
+
+namespace BeefLLVM.IR;
+
+/// A value fixed at link time. Constants other than globals are uniqued by their Context.
+abstract class Constant : User
+{
+	/// Unique within the context; uniquing keys are built from it.
+	public int mConstantId;
+	/// Where the context finds this constant again. Empty for globals.
+	public UniqueKey mKey;
+
+	public this(IRType type) : base(type)
+	{
+		mConstantId = type.mContext.NextConstantId();
+	}
+
+	public override bool TracksUses => true;
+
+	/// The all-zero-bits value of the type.
+	public virtual bool IsNullValue => false;
+
+	/// Rebuilds this constant with an operand exchanged and moves its users over.
+	public void HandleOperandChange(Value from, Value to)
+	{
+		let operands = scope List<Constant>();
+		for (int i < NumOperands)
+		{
+			let operand = GetOperand(i);
+			operands.Add((Constant)((operand == from) ? to : operand));
+		}
+		let replacement = WithOperands(operands);
+		// The old constant stays allocated until the context goes, but nothing can reach it any more.
+		Context.ForgetConstant(this);
+		DropAllReferences();
+		if (replacement != this)
+			ReplaceAllUsesWith(replacement);
+	}
+
+	/// The same kind of constant over other operands.
+	public virtual Constant WithOperands(Span<Constant> operands)
+	{
+		Runtime.FatalError("constant has no operands to replace");
+	}
+
+	/// Element of an aggregate or vector constant, or null when it is not known.
+	public virtual Constant GetElement(int index) => null;
+
+	/// The value every element shares, or null.
+	public Constant SplatValue
+	{
+		get
+		{
+			if (let splat = this as ConstantSplat)
+				return splat.Element;
+			if (mType.mKind != .FixedVector)
+				return null;
+			let first = GetElement(0);
+			for (int i = 1; i < (int)mType.NumElements; i++)
+			{
+				if (GetElement(i) != first)
+					return null;
+			}
+			return first;
+		}
+	}
+}
+
+/// Constants without operands.
+abstract class ConstantData : Constant
+{
+	public this(IRType type) : base(type)
+	{
+	}
+
+	public override bool TracksUses => false;
+}
+
+class ConstantInt : ConstantData
+{
+	public readonly APInt mValue;
+
+	public this(IRType type, APInt value) : base(type)
+	{
+		mValue = value;
+	}
+
+	public override bool IsNullValue => mValue.IsZero;
+	public uint64 ZExtValue => mValue.ZExtValue;
+	public int64 SExtValue => mValue.SExtValue;
+}
+
+class ConstantFP : ConstantData
+{
+	public readonly APFloat mValue;
+
+	public this(IRType type, APFloat value) : base(type)
+	{
+		mValue = value;
+	}
+
+	public override bool IsNullValue => mValue.mBits.IsZero;
+}
+
+class ConstantPointerNull : ConstantData
+{
+	public this(IRType type) : base(type)
+	{
+	}
+
+	public override bool IsNullValue => true;
+}
+
+/// Zero of an array, struct, vector or target type.
+class ConstantAggregateZero : ConstantData
+{
+	public this(IRType type) : base(type)
+	{
+	}
+
+	public override bool IsNullValue => true;
+
+	public override Constant GetElement(int index)
+	{
+		let type = mType.GetTypeAtIndex((uint64)index);
+		return (type != null) ? Context.GetNull(type) : null;
+	}
+}
+
+class ConstantTokenNone : ConstantData
+{
+	public this(IRType type) : base(type)
+	{
+	}
+
+	public override bool IsNullValue => true;
+}
+
+class UndefValue : ConstantData
+{
+	public this(IRType type) : base(type)
+	{
+	}
+
+	public override Constant GetElement(int index)
+	{
+		let type = mType.GetTypeAtIndex((uint64)index);
+		return (type == null) ? null : (this is PoisonValue) ? Context.GetPoison(type) : Context.GetUndef(type);
+	}
+}
+
+class PoisonValue : UndefValue
+{
+	public this(IRType type) : base(type)
+	{
+	}
+}
+
+/// An array of i8 whose elements are all plain integers.
+class ConstantString : ConstantData
+{
+	public readonly String mBytes ~ delete _;
+
+	public this(IRType type, StringView bytes) : base(type)
+	{
+		mBytes = new .(bytes);
+	}
+
+	public override Constant GetElement(int index) => (index < mBytes.Length) ? Context.GetInt(mType.ElementType, (uint8)mBytes[index]) : null;
+}
+
+/// Array, struct or fixed vector with explicit elements.
+class ConstantAggregate : Constant
+{
+	public this(IRType type, Span<Constant> elements) : base(type)
+	{
+		ReserveOperands(elements.Length);
+		for (let element in elements)
+			AddOperand(element);
+	}
+
+	public override Constant GetElement(int index) => (index < NumOperands) ? (Constant)GetOperand(index) : null;
+	public override Constant WithOperands(Span<Constant> operands) => Context.GetAggregate(mType, operands);
+}
+
+/// A scalable vector whose elements are all the same.
+class ConstantSplat : Constant
+{
+	public this(IRType type, Constant element) : base(type)
+	{
+		AddOperand(element);
+	}
+
+	public Constant Element => (Constant)GetOperand(0);
+	public override Constant WithOperands(Span<Constant> operands) => Context.GetSplat(mType, operands[0]);
+}
+
+class ConstantExpr : Constant
+{
+	public readonly Opcode mOpcode;
+	public InstFlags mFlags;
+	/// getelementptr only.
+	public IRType mSourceType;
+	public bool mHasInRange;
+	public APInt mInRangeLow;
+	public APInt mInRangeHigh;
+	/// shufflevector only.
+	public List<int32> mMask ~ delete _;
+
+	public this(Opcode opcode, IRType type, Span<Constant> operands) : base(type)
+	{
+		mOpcode = opcode;
+		for (let operand in operands)
+			AddOperand(operand);
+	}
+
+	public override Constant WithOperands(Span<Constant> operands)
+	{
+		if (mOpcode == .GetElementPtr)
+			return Context.GetGEPExpr(mSourceType, operands, mFlags, mHasInRange, mInRangeLow, mInRangeHigh);
+		return Context.GetExpr(mOpcode, mType, operands, mFlags, (mMask != null) ? mMask : default(Span<int32>));
+	}
+}
+
+class BlockAddress : Constant
+{
+	public this(IRType type, IRFunction func, BasicBlock block) : base(type)
+	{
+		AddOperand(func);
+		AddOperand(block);
+	}
+
+	public IRFunction Func => (IRFunction)GetOperand(0);
+	public BasicBlock Block => (BasicBlock)GetOperand(1);
+}
+
+enum GlobalWrapperKind
+{
+	DSOLocalEquivalent,
+	NoCFI
+}
+
+/// dso_local_equivalent @f and no_cfi @f.
+class GlobalWrapper : Constant
+{
+	public readonly GlobalWrapperKind mKind;
+
+	public this(GlobalWrapperKind kind, GlobalValue global) : base(global.mType)
+	{
+		mKind = kind;
+		AddOperand(global);
+	}
+
+	public override Constant WithOperands(Span<Constant> operands) => Context.GetGlobalWrapper(mKind, (GlobalValue)operands[0]);
+}
+
+/// ptrauth (ptr pointer, i32 key, i64 discriminator, ptr address discriminator, ptr deactivation symbol).
+class ConstantPtrAuth : Constant
+{
+	public this(IRType type, Span<Constant> operands) : base(type)
+	{
+		for (let operand in operands)
+			AddOperand(operand);
+	}
+
+	public override Constant WithOperands(Span<Constant> operands) => Context.GetPtrAuth(operands);
+}

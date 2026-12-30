@@ -9,6 +9,13 @@ class Program
 {
 	public static int Main(String[] args)
 	{
+		if ((args.Count == 1) && (args[0] == "irsample"))
+		{
+			let ir = scope String();
+			IRSample.Print(ir);
+			Console.Out.Write(ir);
+			return 0;
+		}
 		if (args.Count == 5)
 		{
 			let count = int32.Parse(args[1]).GetValueOrDefault();
@@ -29,7 +36,7 @@ class Program
 			Console.Error.WriteLine("cannot write the output files");
 			return 1;
 		}
-		Console.Error.WriteLine("usage: blfuzz <generator> <count> <seed> <out.ll> <out.expected>");
+		Console.Error.WriteLine("usage: blfuzz <generator> <count> <seed> <out.ll> <out.expected>\n       blfuzz irsample");
 		return 1;
 	}
 }
