@@ -391,7 +391,7 @@ extension X86ISel
 					FinishPiece(piece, received[next], kinds, parts);
 					continue;
 				}
-				X86Address address = .FromFrame(X86InstrInfo.cIncomingArea, piece.mOffset);
+				X86Address address = .FromFrame(X86SimpleTarget.cIncomingArea, piece.mOffset);
 				if (piece.mIsByVal)
 					parts[0] = EmitAddress(address);
 				else
@@ -409,7 +409,7 @@ extension X86ISel
 		mVarArgsRegisters = state.mRegisters;
 		mVarArgsVectors = state.mVectors;
 		mVarArgsStack = state.mStack;
-		mVarArgsSaveArea = mFunc.CreateFrameObject(176, 16);
+		mVarArgsSaveArea = mFunc.mFrame.CreateObject(176, 16);
 		for (int i = state.mRegisters; i < cNumArgRegisters; i++)
 			AddAddress(Emit(X86.MOV64mr), .FromFrame(mVarArgsSaveArea, i * 8)).Use(sArgRegisters[i]);
 		if (mSource.mAttributes.HasFn(.NoImplicitFloat))
@@ -546,7 +546,7 @@ extension X86ISel
 	/// call: the instruction, or null for library functions.
 	Span<Register> EmitCall(CallTarget target, IRType resultType, AttributeSet resultAttributes, Span<ABIArgument> args, bool isVarArg, CallBase call)
 	{
-		mFunc.mHasCalls = true;
+		mFunc.mFrame.mHasCalls = true;
 		ArgumentState state = default;
 		let results = scope List<ABIPiece>();
 		let isDemoted = !AssignResult(resultType, resultAttributes, results);
@@ -554,7 +554,7 @@ extension X86ISel
 		if (isDemoted)
 		{
 			state.mRegisters = 1;
-			resultSlot = mFunc.CreateFrameObject((.)mLayout.AllocSize(resultType), Math.Max(mLayout.ABIAlign(resultType), 1));
+			resultSlot = mFunc.mFrame.CreateObject((.)mLayout.AllocSize(resultType), Math.Max(mLayout.ABIAlign(resultType), 1));
 		}
 
 		let copies = scope List<(MCRegister mPhysical, Register mRegister)>();
@@ -595,7 +595,7 @@ extension X86ISel
 			inst = Emit(X86.CALL64pcrel32).Add(.Global(target.mGlobal, 0, IsDSOLocal(target.mGlobal) ? X86.S_None : X86.S_PLT));
 		else
 			inst = Emit(X86.CALL64pcrel32).Add(.External(target.mName, X86.S_PLT));
-		inst.Add(.RegisterMask(X86InstrInfo.CalleeSavedMask));
+		inst.Add(.RegisterMask(X86SimpleTarget.CalleeSavedMask));
 		for (let copy in copies)
 			inst.ImplicitUse(copy.mPhysical);
 		if (begin != null)
@@ -686,7 +686,7 @@ extension X86ISel
 		CopyToSuccessor(block, unwind);
 		mValues[inst] = SelectCall(inst);
 		CopyToSuccessor(block, normal);
-		mBlock.AddSuccessor(mBlocks[unwind]);
+		AddEdge(mBlock, mBlocks[unwind]);
 		BranchTo(normal);
 	}
 
@@ -743,7 +743,7 @@ extension X86ISel
 		void Store32(int offset, int64 value) => AddAddress(Emit(X86.MOV32mi), list.Offset(offset)).Imm(value);
 		Store32(0, mVarArgsRegisters * 8);
 		Store32(4, 48 + mVarArgsVectors * 16);
-		StorePart(EmitAddress(.FromFrame(X86InstrInfo.cIncomingArea, mVarArgsStack)), list.Offset(8));
+		StorePart(EmitAddress(.FromFrame(X86SimpleTarget.cIncomingArea, mVarArgsStack)), list.Offset(8));
 		StorePart(EmitAddress(.FromFrame(mVarArgsSaveArea)), list.Offset(16));
 	}
 
@@ -770,17 +770,17 @@ extension X86ISel
 			Emit(X86.JCC_1).Imm(X86.COND_A);
 			let branch = mBlock.mLast;
 			let inRegisters = StartBlock();
-			start.AddSuccessor(inRegisters);
+			AddEdge(start, inRegisters);
 			CopyTo(address, EmitInt(.Add, area, ZeroExtend32(offset)));
 			StorePart(EmitInt(.Add, offset, step), list.Offset(field));
 			let registerEnd = mBlock;
 			onStack = StartBlock();
 			done = StartBlock();
-			branch.mOperands.Insert(0, .Block(onStack));
-			start.AddSuccessor(onStack);
+			branch.Insert(0, .Block(onStack));
+			AddEdge(start, onStack);
 			mBlock = registerEnd;
 			Emit(X86.JMP_1).Add(.Block(done));
-			registerEnd.AddSuccessor(done);
+			AddEdge(registerEnd, done);
 			mBlock = onStack;
 		}
 		var position = LoadPart(list.Offset(8), .I64);
@@ -790,7 +790,7 @@ extension X86ISel
 		StorePart(EmitAddress(.FromRegister(position, slotSize)), list.Offset(8));
 		if (done != null)
 		{
-			mBlock.AddSuccessor(done);
+			AddEdge(mBlock, done);
 			mBlock = done;
 		}
 		return LoadValue(type, .FromRegister(address));

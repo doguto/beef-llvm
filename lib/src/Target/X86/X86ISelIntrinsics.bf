@@ -53,11 +53,11 @@ extension X86ISel
 			return .();
 		case "llvm.stacksave":
 			let pointer = NewRegister(PartKind.I64);
-			AddAddress(Emit(X86.LEA64r).Def(pointer), .FromFrame(X86InstrInfo.cOutgoingAreaEnd));
-			mFunc.mHasVariableSizedObjects = true;
+			AddAddress(Emit(X86.LEA64r).Def(pointer), .FromFrame(X86SimpleTarget.cOutgoingAreaEnd));
+			mFunc.mFrame.mHasVariableSizedObjects = true;
 			return Single(pointer);
 		case "llvm.stackrestore":
-			mFunc.mHasVariableSizedObjects = true;
+			mFunc.mFrame.mHasVariableSizedObjects = true;
 			SetStackPointer(GetPart(Operand(0)));
 			return .();
 		case "llvm.va_start":
@@ -70,13 +70,13 @@ extension X86ISel
 			let level = ((ConstantInt)Operand(0)).ZExtValue;
 			let isReturn = name == "llvm.returnaddress";
 			if (isReturn && (level == 0))
-				return Single(LoadPart(.FromFrame(X86InstrInfo.cIncomingArea, -8), .I64));
-			mFunc.mHasFramePointer = true;
+				return Single(LoadPart(.FromFrame(X86SimpleTarget.cIncomingArea, -8), .I64));
+			mFunc.mFrame.mIsFrameAddressTaken = true;
 			var frame = CopyFromPhysical(X86.RBP, .I64);
 			for (uint64 i = 0; i < level; i++)
 				frame = LoadPart(.FromRegister(frame), .I64);
 			return Single(isReturn ? LoadPart(.FromRegister(frame, 8), .I64) : frame);
-		case "llvm.addressofreturnaddress": return Single(EmitAddress(.FromFrame(X86InstrInfo.cIncomingArea, -8)));
+		case "llvm.addressofreturnaddress": return Single(EmitAddress(.FromFrame(X86SimpleTarget.cIncomingArea, -8)));
 		case "llvm.threadlocal.address": return GetParts(Operand(0));
 		case "llvm.thread.pointer":
 			X86Address pointer = .();

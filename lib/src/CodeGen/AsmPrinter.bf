@@ -296,7 +296,7 @@ abstract class AsmPrinter
 			EmitConstant(source.PrologueData);
 
 		mBlockLabels.Clear();
-		for (let block in func.mBlocks)
+		for (let block in func.Blocks)
 		{
 			for (let inst in block.Instructions)
 			{
@@ -307,14 +307,17 @@ abstract class AsmPrinter
 				}
 			}
 		}
-		for (let table in func.mJumpTables)
+		if (func.mJumpTables != null)
 		{
-			for (let block in table)
-				GetBlockLabel(block);
+			for (let table in func.mJumpTables.mTables)
+			{
+				for (let block in table)
+					GetBlockLabel(block);
+			}
 		}
 		// Constants may still contain the addresses of blocks that were never generated.
 		let generated = scope HashSet<BasicBlock>();
-		for (let block in func.mBlocks)
+		for (let block in func.Blocks)
 		{
 			if (block.mSource != null)
 				generated.Add(block.mSource);
@@ -327,7 +330,7 @@ abstract class AsmPrinter
 		mStreamer.EmitCFIStartProc();
 		mExceptions.BeginFunction(func);
 		EmitFunctionBodyStart(func);
-		for (let block in func.mBlocks)
+		for (let block in func.Blocks)
 		{
 			if (block.mAlign > 1)
 				mStreamer.EmitCodeAlignment(block.mAlign);
@@ -338,7 +341,7 @@ abstract class AsmPrinter
 			for (let inst in block.Instructions)
 				EmitInstruction(inst);
 		}
-		if ((func.mBlocks.Count == 1) && (func.mBlocks[0].mFirst == null))
+		if ((func.FirstBlock == func.LastBlock) && (func.FirstBlock.mFirst == null))
 		{
 			// Two functions must not have the same address.
 			EmitNop();
@@ -377,10 +380,10 @@ abstract class AsmPrinter
 	/// Entries are distances from the table, so that they need no relocation at run time.
 	void EmitJumpTables(MachineFunction func)
 	{
-		if (!func.mJumpTables.IsEmpty)
+		if (func.mJumpTables != null)
 		{
 			mStreamer.SwitchSection(mContext.ObjectFileInfo.ReadOnlySection);
-			for (let table in func.mJumpTables)
+			for (let table in func.mJumpTables.mTables)
 			{
 				let symbol = GetJumpTableSymbol(@table.Index);
 				mStreamer.EmitValueToAlignment(4);

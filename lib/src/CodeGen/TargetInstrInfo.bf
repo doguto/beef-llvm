@@ -2,35 +2,501 @@
 // under the Apache License v2.0 with LLVM Exceptions.
 // See LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-// Port of llvm/include/llvm/CodeGen/{TargetInstrInfo,TargetRegisterInfo,TargetFrameLowering}.h
+// Port of llvm/include/llvm/CodeGen/TargetInstrInfo.h and llvm/lib/CodeGen/TargetInstrInfo.cpp
 using System;
 using System.Collections;
+using BeefLLVM.IR;
 using BeefLLVM.MC;
+using BeefLLVM.Support;
 
 namespace BeefLLVM.CodeGen;
 
-/// What the passes that do not depend on the target need to know about it.
+/// A condition that decides where a block goes, as analyses of loops want it.
+struct MachineBranchPredicate
+{
+	public enum Comparison : uint8
+	{
+		case Invalid, Equal, NotEqual;
+	}
+
+	public Comparison mPredicate;
+	public MachineOperand mLeft;
+	public MachineOperand mRight;
+	public MachineBasicBlock mTrue;
+	public MachineBasicBlock mFalse;
+	public MachineInstr mConditionDef;
+	/// Whether only the branch uses the condition.
+	public bool mIsSingleUse;
+}
+
+/// BaseReg + ScaledReg * Scale + Displacement
+struct ExtAddrMode
+{
+	public Register mBase;
+	public Register mScaled;
+	public int64 mScale;
+	public int64 mDisplacement;
+}
+
+/// The instructions of a target and what they mean. The code of a pass asks here for anything that depends on the target.
 abstract class TargetInstrInfo
 {
-	/// The opcode of copies between any two registers, see CopyPhysReg.
-	public abstract int CopyOpcode { get; }
-	/// Defines a register without giving it a value.
-	public abstract int ImplicitDefOpcode { get; }
+	/// Stands for any operand in commuting.
+	public const int cAnyOperand = -1;
 
-	/// The register that compare instructions define.
-	public abstract MCRegister StatusRegister { get; }
+	public readonly MCInstrInfo mInstructions;
+	public readonly TargetRegisterInfo mRegisterInfo;
+	public readonly int mCallFrameSetupOpcode;
+	public readonly int mCallFrameDestroyOpcode;
+	public readonly int mCatchReturnOpcode;
+	public readonly int mReturnOpcode;
 
-	/// Replaces a copy between physical registers with real instructions.
-	public abstract void CopyPhysReg(MachineFunction func, MachineInstr before, MCRegister dest, MCRegister source);
-	public abstract void StoreToStackSlot(MachineFunction func, MachineBasicBlock block, MachineInstr before, Register source, int frameIndex);
-	public abstract void LoadFromStackSlot(MachineFunction func, MachineBasicBlock block, MachineInstr before, Register dest, int frameIndex);
-	/// Replaces a pseudo instruction whose registers are known. Returns whether inst was one, in which case it is gone.
-	public abstract bool ExpandPostRAPseudo(MachineFunction func, MachineInstr inst);
+	public this(MCInstrInfo instructions, TargetRegisterInfo registerInfo, int callFrameSetup, int callFrameDestroy, int catchReturn, int returnOpcode)
+	{
+		mInstructions = instructions;
+		mRegisterInfo = registerInfo;
+		mCallFrameSetupOpcode = callFrameSetup;
+		mCallFrameDestroyOpcode = callFrameDestroy;
+		mCatchReturnOpcode = catchReturn;
+		mReturnOpcode = returnOpcode;
+	}
 
-	/// Registers the allocator must not use, by number.
-	public abstract void GetReservedRegisters(MachineFunction func, bool[] reserved);
-	public abstract Span<MCRegister> GetCalleeSavedRegisters(MachineFunction func);
+	public MCInstrDesc Get(int opcode) => mInstructions.Get(opcode);
+	public StringView GetName(int opcode) => mInstructions.GetName(opcode);
 
-	/// Gives every frame object its place, adds prologue and epilogues, and replaces frame indices with addresses.
-	public abstract void LowerFrame(MachineFunction func);
+	/// The class that an operand must have, or null.
+	public virtual TargetRegisterClass GetRegClass(MCInstrDesc desc, int operand)
+	{
+		if ((operand >= desc.mOperands.Length) || (desc.mOperands[operand].mRegClass < 0))
+			return null;
+		return mRegisterInfo.GetRegClass(desc.mOperands[operand].mRegClass);
+	}
+
+	// Call frames
+
+	public bool IsFrameSetup(MachineInstr inst) => inst.Opcode == mCallFrameSetupOpcode;
+	public bool IsFrameInstr(MachineInstr inst) => (inst.Opcode == mCallFrameSetupOpcode) || (inst.Opcode == mCallFrameDestroyOpcode);
+	/// The bytes for the arguments that the instruction makes room for or gives back.
+	public int64 GetFrameSize(MachineInstr inst) => inst[0].Imm;
+	/// With the arguments that were pushed before the setup.
+	public int64 GetFrameTotalSize(MachineInstr inst) => IsFrameSetup(inst) ? GetFrameSize(inst) + inst[1].Imm : GetFrameSize(inst);
+
+	/// By how much the instruction lowers the stack pointer.
+	public virtual int64 GetSPAdjust(MachineInstr inst)
+	{
+		if (!IsFrameInstr(inst))
+			return 0;
+		let size = (int64)MathExtras.AlignTo((.)GetFrameSize(inst), inst.Func.mFrameLowering.mStackAlign);
+		return IsFrameSetup(inst) ? size : -size;
+	}
+
+	/// Room for arguments that is in use at an instruction.
+	public int64 GetCallFrameSizeAt(MachineInstr inst)
+	{
+		for (var current = inst; current != null; current = current.mPrev)
+		{
+			if (IsFrameSetup(current))
+				return GetFrameTotalSize(current);
+			if (current.Opcode == mCallFrameDestroyOpcode)
+				return 0;
+		}
+		return inst.mParent.mCallFrameSize;
+	}
+
+	// Rematerialization
+
+	/// Whether the instruction can be executed again elsewhere, provided that its operands are the same there.
+	public bool IsReMaterializable(MachineInstr inst) =>
+		((inst.Opcode == TargetOpcode.IMPLICIT_DEF) && (inst.NumOperands == 1)) || (inst.mDesc.Has(.Rematerializable) && IsReMaterializableImpl(inst));
+
+	/// Whether it can be executed again anywhere.
+	public bool IsTriviallyReMaterializable(MachineInstr inst)
+	{
+		if (!IsReMaterializable(inst))
+			return false;
+		for (let operand in ref inst.mOperands)
+		{
+			if (operand.IsUse && operand.Reg.IsVirtual)
+				return false;
+		}
+		return true;
+	}
+
+	protected virtual bool IsReMaterializableImpl(MachineInstr inst)
+	{
+		if ((inst.NumOperands == 0) || !inst[0].IsReg)
+			return false;
+		let func = inst.Func;
+		let register = inst[0].Reg;
+		// A definition of a part keeps the rest of the register.
+		if (register.IsVirtual && (inst[0].SubReg != 0) && inst.ReadsVirtual(register))
+			return false;
+		if (IsLoadFromStackSlot(inst, let slot).IsValid && func.mFrame.IsImmutable(slot))
+			return true;
+		if (inst.IsNotDuplicable || inst.MayStore || inst.MayRaiseFPException || inst.HasUnmodeledSideEffects || inst.IsInlineAsm)
+			return false;
+		if (inst.MayLoad && !inst.IsDereferenceableInvariantLoad)
+			return false;
+		for (let operand in ref inst.mOperands)
+		{
+			if (!operand.IsReg || !operand.Reg.IsValid)
+				continue;
+			if (operand.Reg.IsPhysical)
+			{
+				if (operand.IsDef || !func.mRegInfo.IsConstantPhysReg(operand.Reg.Physical))
+					return false;
+			}
+			else if (operand.IsDef && (operand.Reg != register))
+				return false;
+		}
+		return true;
+	}
+
+	/// Executes an instruction again in front of another one, with a new destination.
+	public virtual void ReMaterialize(MachineBasicBlock block, MachineInstr before, Register dest, int subIndex, MachineInstr original)
+	{
+		let copy = original.Clone();
+		copy.SubstituteRegister(copy[0].Reg, dest, subIndex, mRegisterInfo);
+		block.Insert(copy, before);
+	}
+
+	public virtual MachineInstr Duplicate(MachineBasicBlock block, MachineInstr before, MachineInstr original) =>
+		block.mFunc.CloneBundle(block, before, original);
+
+	public virtual bool ProduceSameValue(MachineInstr a, MachineInstr b, MachineRegisterInfo regInfo = null) => a.IsIdenticalTo(b, .IgnoreVirtualDefs);
+
+	// Commuting
+
+	/// Finds two operands that can change places. The indices are cAnyOperand or an operand that must be one of them.
+	public virtual bool FindCommutedOperands(MachineInstr inst, ref int first, ref int second)
+	{
+		if (!inst.mDesc.Has(.Commutable))
+			return false;
+		let start = inst.mDesc.mNumDefs;
+		return FixCommutedOperands(ref first, ref second, start, start + 1) && inst[first].IsReg && inst[second].IsReg;
+	}
+
+	/// Fills in what is cAnyOperand, given the operands that can change places. Returns whether the rest fits.
+	protected static bool FixCommutedOperands(ref int first, ref int second, int commutable1, int commutable2)
+	{
+		if ((first == cAnyOperand) && (second == cAnyOperand))
+		{
+			first = commutable1;
+			second = commutable2;
+			return true;
+		}
+		if (first == cAnyOperand)
+		{
+			if ((second != commutable1) && (second != commutable2))
+				return false;
+			first = (second == commutable1) ? commutable2 : commutable1;
+			return true;
+		}
+		if (second == cAnyOperand)
+		{
+			if ((first != commutable1) && (first != commutable2))
+				return false;
+			second = (first == commutable1) ? commutable2 : commutable1;
+			return true;
+		}
+		return ((first == commutable1) && (second == commutable2)) || ((first == commutable2) && (second == commutable1));
+	}
+
+	/// Exchanges two operands without a change of the result. Makes a new instruction, which is not in a block, or changes inst.
+	/// Returns null if that is impossible.
+	public MachineInstr Commute(MachineInstr inst, bool makeNew = false, int first = cAnyOperand, int second = cAnyOperand)
+	{
+		var (a, b) = (first, second);
+		if (((a == cAnyOperand) || (b == cAnyOperand)) && !FindCommutedOperands(inst, ref a, ref b))
+			return null;
+		return CommuteImpl(inst, makeNew, a, b);
+	}
+
+	protected virtual MachineInstr CommuteImpl(MachineInstr inst, bool makeNew, int first, int second)
+	{
+		let hasDef = inst.mDesc.mNumDefs != 0;
+		if (hasDef && !inst[0].IsReg)
+			return null;
+		var dest = hasDef ? inst[0].Reg : Register.None;
+		var destSub = hasDef ? inst[0].SubReg : 0;
+		let register1 = inst[first].Reg;
+		let register2 = inst[second].Reg;
+		let sub1 = inst[first].SubReg;
+		let sub2 = inst[second].SubReg;
+		const RegState cMoved = .Undef | .InternalRead | .Renamable;
+		let state1 = inst[first].State & cMoved;
+		let state2 = inst[second].State & cMoved;
+		bool isKill1 = inst[first].IsKill;
+		bool isKill2 = inst[second].IsKill;
+		// Implicit definitions of the destination or of a register around it.
+		let implicitDefs = scope List<int>();
+		if (hasDef)
+		{
+			for (int i = inst.NumExplicitOperands; i < inst.NumOperands; i++)
+			{
+				let operand = ref inst[i];
+				if (!operand.IsReg || !operand.IsDef)
+					continue;
+				if (operand.Reg.IsVirtual ? (operand.Reg == dest) :
+					(operand.Reg.IsPhysical && dest.IsPhysical && mRegisterInfo.IsSubRegisterEq(operand.Reg.Physical, dest.Physical)))
+					implicitDefs.Add(i);
+			}
+		}
+		bool IsTiedToDest(int operand) => (operand < inst.mDesc.mOperands.Length) && (inst.mDesc.mOperands[operand].mTiedTo == 0);
+		// The destination follows the operand it is tied to.
+		if (hasDef && (dest == register1) && IsTiedToDest(first))
+		{
+			isKill2 = false;
+			dest = register2;
+			destSub = sub2;
+		}
+		else if (hasDef && (dest == register2) && IsTiedToDest(second))
+		{
+			isKill1 = false;
+			dest = register1;
+			destSub = sub1;
+		}
+		let result = makeNew ? inst.Clone() : inst;
+		if (hasDef)
+		{
+			result[0].Reg = dest;
+			result[0].SubReg = destSub;
+			for (let index in implicitDefs)
+				result[index].Reg = dest;
+		}
+		void Set(int index, Register register, int sub, RegState state, bool isKill)
+		{
+			var operand = ref result[index];
+			operand.Reg = register;
+			operand.SubReg = sub;
+			operand.IsKill = isKill;
+			operand.IsUndef = state.HasFlag(.Undef);
+			operand.IsInternalRead = state.HasFlag(.InternalRead);
+			if (register.IsPhysical)
+				operand.IsRenamable = state.HasFlag(.Renamable);
+		}
+		Set(second, register1, sub1, state1, isKill1);
+		Set(first, register2, sub2, state2, isKill2);
+		return result;
+	}
+
+	/// Whether it is better for the next steps to commute or not to. Returns false if it does not matter.
+	public virtual bool HasCommutePreference(MachineInstr inst, out bool commute)
+	{
+		commute = false;
+		return false;
+	}
+
+	// Branches
+
+	/// Finds out where a block goes. Without a condition there is an unconditional branch to target, or none if that is null. With one, the block
+	/// goes to target if it holds, and to otherwise if not, where null means the next block. Returns true if the block does not fit this.
+	public virtual bool AnalyzeBranch(MachineBasicBlock block, out MachineBasicBlock target, out MachineBasicBlock otherwise, List<MachineOperand> condition,
+		bool allowModify = false)
+	{
+		target = otherwise = null;
+		return true;
+	}
+	public virtual bool AnalyzeBranchPredicate(MachineBasicBlock block, out MachineBranchPredicate predicate, bool allowModify = false)
+	{
+		predicate = .();
+		return true;
+	}
+	/// Removes the branches that AnalyzeBranch understands and returns their number.
+	public abstract int RemoveBranch(MachineBasicBlock block);
+	/// Adds branches in the terms of AnalyzeBranch and returns their number.
+	public abstract int InsertBranch(MachineBasicBlock block, MachineBasicBlock target, MachineBasicBlock otherwise, Span<MachineOperand> condition, MDNode debugLoc);
+	/// Returns true if that is not possible.
+	public virtual bool ReverseBranchCondition(List<MachineOperand> condition) => true;
+
+	/// Replaces an instruction and all behind it with a branch.
+	public virtual void ReplaceTailWithBranchTo(MachineInstr tail, MachineBasicBlock dest)
+	{
+		let block = tail.mParent;
+		while (!block.mSuccessors.IsEmpty)
+			block.RemoveSuccessor(0);
+		let location = tail.mDebugLoc;
+		// Erasing also removes what is known about the calls.
+		block.Erase(tail, null);
+		if (!block.IsLayoutSuccessor(dest))
+			InsertBranch(block, dest, null, .(), location);
+		block.AddSuccessor(dest);
+	}
+	public virtual bool IsLegalToSplitBlockAt(MachineBasicBlock block, MachineInstr inst) => true;
+
+	public virtual bool IsPredicated(MachineInstr inst) => false;
+	public bool IsUnpredicatedTerminator(MachineInstr inst)
+	{
+		if (!inst.IsTerminator)
+			return false;
+		return (inst.IsBranch && !inst.IsBarrier) || !inst.IsPredicable || !IsPredicated(inst);
+	}
+	public virtual bool IsUnconditionalTailCall(MachineInstr inst) => false;
+	public virtual bool CanMakeTailCallConditional(List<MachineOperand> condition, MachineInstr tailCall) => false;
+	public virtual void ReplaceBranchWithTailCall(MachineBasicBlock block, List<MachineOperand> condition, MachineInstr tailCall) =>
+		Runtime.FatalError("the target has no conditional tail calls");
+	public virtual bool IsTailCall(MachineInstr inst) => inst.IsReturn && inst.IsCall;
+	/// The jump table that an indirect branch uses, or -1.
+	public virtual int GetJumpTableIndex(MachineInstr inst) => -1;
+
+	// Copies
+
+	/// Copies between physical registers.
+	public abstract void CopyPhysReg(MachineBasicBlock block, MachineInstr before, MDNode debugLoc, MCRegister dest, MCRegister source, bool isKill,
+		bool isDestRenamable = false, bool isSourceRenamable = false);
+	/// Copies that are instructions of the target.
+	protected virtual bool IsCopyInstrImpl(MachineInstr inst) => false;
+	/// Whether the first operand gets the value of the second one.
+	public bool IsCopyInstr(MachineInstr inst) => inst.IsCopy || IsCopyInstrImpl(inst);
+	/// Whether an instruction extends source so that dest has it as the part with the given index.
+	public virtual bool IsCoalescableExtInstr(MachineInstr inst, out Register source, out Register dest, out int subIndex)
+	{
+		source = dest = .None;
+		subIndex = 0;
+		return false;
+	}
+
+	/// Replaces a COPY between physical registers with real instructions.
+	public void LowerCopy(MachineInstr inst)
+	{
+		// Others may still need to know that the registers are defined.
+		if (inst.AllDefsAreDead)
+		{
+			inst.mDesc = Get(TargetOpcode.KILL);
+			return;
+		}
+		let dest = inst[0];
+		let source = inst[1];
+		if ((source.Reg == dest.Reg) || source.IsUndef)
+		{
+			if (source.IsUndef || (inst.NumOperands > 2))
+				inst.mDesc = Get(TargetOpcode.KILL);
+			else
+				inst.Erase();
+			return;
+		}
+		let block = inst.mParent;
+		CopyPhysReg(block, inst, inst.mDebugLoc, dest.Reg.Physical, source.Reg.Physical, source.IsKill, dest.IsRenamable, source.IsRenamable);
+		if (inst.NumOperands > 2)
+		{
+			let copy = inst.PrevBundle;
+			for (let operand in ref inst.mOperands)
+			{
+				if (operand.IsReg && operand.IsImplicit)
+				{
+					copy.Add(operand);
+					if (operand.IsUse && operand.IsKill && copy[0].IsReg && mRegisterInfo.Overlap(copy[0].Reg, operand.Reg))
+						copy[copy.NumOperands - 1].IsKill = false;
+				}
+			}
+		}
+		inst.Erase();
+	}
+
+	// Stack slots
+
+	/// The register that the instruction loads from a stack slot without doing anything else, or none.
+	public virtual Register IsLoadFromStackSlot(MachineInstr inst, out int slot) => IsLoadFromStackSlot(inst, out slot, ?);
+	public virtual Register IsLoadFromStackSlot(MachineInstr inst, out int slot, out int bytes)
+	{
+		slot = 0;
+		bytes = 0;
+		return .None;
+	}
+	public virtual Register IsStoreToStackSlot(MachineInstr inst, out int slot) => IsStoreToStackSlot(inst, out slot, ?);
+	public virtual Register IsStoreToStackSlot(MachineInstr inst, out int slot, out int bytes)
+	{
+		slot = 0;
+		bytes = 0;
+		return .None;
+	}
+	/// The same when frame indices are gone.
+	public virtual Register IsLoadFromStackSlotPostFE(MachineInstr inst, out int slot)
+	{
+		slot = 0;
+		return .None;
+	}
+	public virtual Register IsStoreToStackSlotPostFE(MachineInstr inst, out int slot)
+	{
+		slot = 0;
+		return .None;
+	}
+
+	/// The first memory operand that is a load from a stack slot, or null.
+	public static MachineMemOperand FindLoadFromStackSlot(MachineInstr inst)
+	{
+		for (let memory in inst.MemOperands)
+		{
+			if (memory.IsLoad && (memory.mPointer.mPseudo?.mKind == .FixedStack))
+				return memory;
+		}
+		return null;
+	}
+	public static MachineMemOperand FindStoreToStackSlot(MachineInstr inst)
+	{
+		for (let memory in inst.MemOperands)
+		{
+			if (memory.IsStore && (memory.mPointer.mPseudo?.mKind == .FixedStack))
+				return memory;
+		}
+		return null;
+	}
+
+	/// The bytes of a spill slot that a part of a register takes. Returns false if they are not whole bytes.
+	public virtual bool GetStackSlotRange(TargetRegisterClass regClass, int subIndex, out int size, out int offset)
+	{
+		size = regClass.mSpillSize / 8;
+		offset = 0;
+		if (subIndex == 0)
+			return true;
+		let info = mRegisterInfo.GetSubRegIndexInfo(subIndex);
+		if ((info.mSize % 8 != 0) || (info.mOffset < 0) || (info.mOffset % 8 != 0))
+			return false;
+		size = info.mSize / 8;
+		offset = info.mOffset / 8;
+		return true;
+	}
+
+	/// original is the virtual register that is spilled, if that is known.
+	public abstract void StoreRegToStackSlot(MachineBasicBlock block, MachineInstr before, Register source, bool isKill, int slot, TargetRegisterClass regClass,
+		Register original = .None, MachineInstr.Flags flags = .None);
+	public abstract void LoadRegFromStackSlot(MachineBasicBlock block, MachineInstr before, Register dest, int slot, TargetRegisterClass regClass,
+		Register original = .None, int subReg = 0, MachineInstr.Flags flags = .None);
+
+	/// Replaces a pseudo instruction whose registers are known. Returns whether inst was one.
+	public virtual bool ExpandPostRAPseudo(MachineInstr inst) => false;
+
+	// Properties of instructions
+
+	public virtual bool IsAsCheapAsAMove(MachineInstr inst) => inst.IsAsCheapAsAMove;
+	public virtual bool ShouldSink(MachineInstr inst) => true;
+	public virtual bool ShouldPostRASink(MachineInstr inst) => true;
+	public virtual bool IsSafeToSink(MachineInstr inst, MachineBasicBlock target) => true;
+	public virtual bool ShouldBreakCriticalEdgeToSink(MachineInstr inst) => false;
+	public virtual bool IsIgnorableUse(MachineOperand operand) => false;
+	/// Whether an instruction must stay at the start of its block, together with the PHIs.
+	public virtual bool IsBasicBlockPrologue(MachineInstr inst, Register register = .None) => false;
+	public virtual bool IsSafeToMoveRegClassDefs(TargetRegisterClass regClass) => true;
+	public virtual bool IsHighLatencyDef(int opcode) => false;
+	public virtual bool AreMemAccessesTriviallyDisjoint(MachineInstr a, MachineInstr b) => false;
+	/// Above this number of pairs of memory operands nobody asks alias analysis.
+	public virtual int MemOperandAACheckLimit => 16;
+	public virtual int MachineCSELookAheadLimit => 5;
+	public virtual int GetTailDuplicateSize(CodeGenOptLevel level) => (level >= .Aggressive) ? 4 : 2;
+	public virtual int GetTailMergeSize(MachineFunction func) => 3;
+	/// Whether no instruction may be moved across this one.
+	public virtual bool IsSchedulingBoundary(MachineInstr inst, MachineBasicBlock block) =>
+		inst.IsTerminator || inst.IsPosition || (inst.Opcode == TargetOpcode.INLINEASM_BR) || inst.ModifiesRegister(StackPointer, mRegisterInfo);
+	public abstract MCRegister StackPointer { get; }
+	/// Checks what the generic verifier cannot know. Appends a text if something is wrong.
+	public virtual bool VerifyInstruction(MachineInstr inst, String error) => true;
+	public virtual void InsertNoop(MachineBasicBlock block, MachineInstr before) => Runtime.FatalError("the target has no noop");
+
+	// Names in MIR
+
+	/// Flags that exclude each other in mask, and others of which each is a bit.
+	public virtual Span<(uint16 mFlag, StringView mName)> DirectTargetFlags => .();
+	public virtual uint16 DirectTargetFlagMask => 0;
+	public virtual Span<(uint16 mFlag, StringView mName)> BitmaskTargetFlags => .();
+	public virtual Span<(int mIndex, StringView mName)> TargetIndices => .();
 }
