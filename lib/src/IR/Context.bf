@@ -661,6 +661,25 @@ class Context
 		return result;
 	}
 
+	/// Makes arguments that are a tuple of one constant refer to the constant itself. The parser calls this once all tuples are complete.
+	public void UnwrapMetadataValues()
+	{
+		for (let value in mMetadataValues.Values)
+		{
+			let tuple = value.mMetadata as MDNode;
+			if ((tuple == null) || (tuple.mKind != null) || (tuple.mOperands.Count != 1))
+				continue;
+			let operand = tuple.mOperands[0] as ValueAsMetadata;
+			if ((operand != null) && (operand.Value is Constant))
+				value.mMetadata = operand;
+			else if (tuple.mOperands[0] == null)
+				value.mMetadata = GetTuple();
+			else
+				continue;
+			@value.Remove();
+		}
+	}
+
 	public DIArgList CreateArgList() => AddMetadata(new DIArgList());
 
 	/// A fresh node, distinct from every other. UniqueNode turns it into a uniqued one once it is filled in.

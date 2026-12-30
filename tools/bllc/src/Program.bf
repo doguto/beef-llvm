@@ -18,7 +18,7 @@ class Program
 	public static int Main(String[] args)
 	{
 		StringView input = "-", output = "-", passes = default;
-		bool emitIR = false;
+		bool emitIR = false, verify = true;
 		for (int i < args.Count)
 		{
 			let arg = args[i];
@@ -28,6 +28,7 @@ class Program
 				Console.WriteLine("bllc (LLVM 22.1.8 port)");
 				return 0;
 			case "-emit-llvm": emitIR = true;
+			case "-disable-verify": verify = false;
 			case "-o":
 				if (++i == args.Count)
 					return Fail("-o needs a file name");
@@ -44,7 +45,7 @@ class Program
 			}
 		}
 		if (!emitIR)
-			return Fail("only -emit-llvm is supported so far; usage: bllc -emit-llvm [-passes=pipeline] [-o output] [input.ll]");
+			return Fail("only -emit-llvm is supported so far; usage: bllc -emit-llvm [-passes=pipeline] [-disable-verify] [-o output] [input.ll]");
 
 		let source = scope String();
 		if (input == "-")
@@ -68,6 +69,14 @@ class Program
 			Console.Error.WriteLine(scope $"bllc: {error}");
 			return 1;
 		}
+		if (!error.IsEmpty)
+			Console.Error.WriteLine(error);
+		error.Clear();
+		if (verify && !(Verifier.Verify(module, error, let brokenDebugInfo) && !brokenDebugInfo))
+		{
+			Console.Error.Write(error);
+			return Fail("input module is broken!");
+		}
 		if (!passes.IsEmpty)
 		{
 			if (!(PassBuilder.Parse(passes, error) case .Ok(let manager)))
@@ -75,6 +84,12 @@ class Program
 			let analyses = scope AnalysisManager();
 			delete manager.Run(module, analyses);
 			delete manager;
+			error.Clear();
+			if (verify && !(Verifier.Verify(module, error, let brokenDebugInfo) && !brokenDebugInfo))
+			{
+				Console.Error.Write(error);
+				return Fail("the passes broke the module!");
+			}
 		}
 		let text = scope String();
 		module.ToString(text);

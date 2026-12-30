@@ -2,7 +2,6 @@ glob CodeGen/X86/*.ll
 diff CodeGen/X86/dwarf-comp-dir.ll
 diff CodeGen/X86/dwarf-split-line-2.ll
 diff CodeGen/X86/label-heapallocsite.ll
-diff CodeGen/X86/stack-protector-dbginfo.ll
 unsupported CodeGen/X86/2007-04-24-VectorCrash.ll
 unsupported CodeGen/X86/2008-04-24-pblendw-fold-crash.ll
 unsupported CodeGen/X86/2009-02-25-CommuteBug.ll

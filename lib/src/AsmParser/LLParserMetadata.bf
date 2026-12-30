@@ -926,6 +926,7 @@ extension LLParser
 		if (mFailed)
 			return;
 		UniqueNodes();
+		mContext.UnwrapMetadataValues();
 
 		let upgrade = scope AutoUpgrade(mModule);
 		for (let func in mModule.mFunctions)
@@ -943,6 +944,8 @@ extension LLParser
 		upgrade.UpgradeModule();
 		if (!upgrade.mError.IsEmpty)
 			Error(Pos, upgrade.mError);
+		else
+			mError.Set(upgrade.mWarning);
 	}
 
 	/// Intrinsics may be called without a declaration, and without the suffix for overloaded types.
