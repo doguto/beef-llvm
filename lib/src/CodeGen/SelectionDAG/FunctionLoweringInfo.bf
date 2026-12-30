@@ -28,6 +28,8 @@ class FunctionLoweringInfo
 	public MachineFunction mMF;
 	public TargetLowering mTLI;
 	/// Whether the result fits into registers. Otherwise mDemoteRegister holds the address to write it to.
+	/// Null without optimization.
+	public BranchProbabilityInfo mBPI;
 	public bool mCanLowerReturn;
 	public Register mDemoteRegister;
 	/// Whether the function saves registers by copies to virtual ones.

@@ -124,6 +124,11 @@ extension X86Subtarget
 	static bool UsesGOTForRuntimeLibrary(Module module) => (module.GetModuleFlag("RtLibUseGOT") as ConstantInt)?.mValue.IsZero == false;
 }
 
+extension X86CodeGenSubtarget
+{
+	public override int32 ClassifyGlobalFunctionReference(GlobalValue global) => mFeatures.ClassifyGlobalFunctionReference(global, global.mModule);
+}
+
 extension X86TargetLowering
 {
 	/// Whether SSE registers hold such a scalar.

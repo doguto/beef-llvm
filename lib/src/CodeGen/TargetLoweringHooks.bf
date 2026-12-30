@@ -116,4 +116,35 @@ extension TargetLowering
 			flags |= .NonTemporal;
 		return flags | GetTargetMMOFlags(call);
 	}
+
+	/// Whether clearing the sign costs nothing.
+	public virtual bool IsFAbsFree(EVT type) => IsOperationLegal(ISD.FABS, type);
+	public virtual bool IsFMAFasterThanFMulAndFAdd(MachineFunction func, EVT type) => false;
+	/// Whether multiplications are better than a call for an integral power.
+	public bool IsBeneficialToExpandPowI(int64 exponent, bool optForSize)
+	{
+		let magnitude = (uint64)Math.Abs(exponent);
+		return !optForSize || (APInt(64, magnitude).PopCount() + APInt(64, magnitude).ActiveBits - 1 < 7);
+	}
+
+	public virtual bool ShouldExpandGetActiveLaneMask(EVT type, EVT operandType) => true;
+	public virtual bool ShouldExpandGetVectorLength(EVT countType, int factor, bool isScalable) => true;
+	public virtual bool ShouldExpandCttzElements(EVT type) => true;
+	public virtual bool ShouldExpandVectorMatch(EVT type, int searchSize) => true;
+
+	/// A type in which this many bits compare for equality in one operation, or Invalid.
+	public virtual MVT HasFastEqualityCompare(int bits)
+	{
+		let type = MVT.Integer(bits);
+		return ((type != .Invalid) && IsTypeLegal(type)) ? type : .Invalid;
+	}
+
+	/// Whether an operand of inline assembly is the target of a jump or call.
+	public virtual bool IsInlineAsmTargetBranch(StringView text, int operandNo) => false;
+
+	/// Conditional accesses of one element, for targets where TargetTransformInfo.HasConditionalLoadStoreForType is true.
+	public virtual SDValue VisitMaskedLoad(SelectionDAG dag, SDLoc loc, SDValue chain, MachineMemOperand mmo, out SDValue load, SDValue pointer, SDValue passThru, SDValue mask) =>
+		Runtime.FatalError("the target has no conditional load");
+	public virtual SDValue VisitMaskedStore(SelectionDAG dag, SDLoc loc, SDValue chain, MachineMemOperand mmo, SDValue pointer, SDValue value, SDValue mask) =>
+		Runtime.FatalError("the target has no conditional store");
 }
