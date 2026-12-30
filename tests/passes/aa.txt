@@ -1,0 +1,14 @@
+glob Analysis/BasicAA/**/*.ll
+glob Analysis/TypeBasedAliasAnalysis/*.ll
+glob Analysis/ScopedNoAliasAA/*.ll
+passes aa-eval
+output stderr
+diff Analysis/BasicAA/assume-index-positive.ll
+diff Analysis/BasicAA/bug.23626.ll
+diff Analysis/BasicAA/fallback-mayalias.ll
+diff Analysis/BasicAA/gep-modulo.ll
+diff Analysis/BasicAA/non-equal-select.ll
+diff Analysis/BasicAA/range.ll
+diff Analysis/BasicAA/sequential-gep.ll
+diff Analysis/BasicAA/zext-nneg.ll
+diff Analysis/BasicAA/zext.ll

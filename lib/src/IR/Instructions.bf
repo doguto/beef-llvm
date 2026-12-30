@@ -678,9 +678,19 @@ class CallBase : Instruction
 			let own = mAttributes.mFn?.Get(.Memory);
 			if (own != null)
 				effects &= own.mInt;
-			let callee = CalledFunction?.mAttributes.mFn?.Get(.Memory);
-			if (callee != null)
-				effects &= callee.mInt;
+			if (let callee = Callee as IRFunction)
+			{
+				let attr = callee.mAttributes.mFn?.Get(.Memory);
+				var calleeEffects = (attr != null) ? attr.mInt : IRAttribute.UniformMemory(3);
+				if (HasReadingBundles)
+					calleeEffects |= IRAttribute.UniformMemory(1);
+				if (HasClobberingBundles)
+					calleeEffects |= IRAttribute.UniformMemory(2);
+				// Volatile accesses touch inaccessible memory, too.
+				if (IsVolatileIntrinsic)
+					calleeEffects |= 3 << 2;
+				effects &= calleeEffects;
+			}
 			return effects;
 		}
 	}

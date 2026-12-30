@@ -14,6 +14,24 @@ static class MathExtras
 		return (value + align - 1) / align * align;
 	}
 
+	/// Floor of the binary logarithm; -1 for zero.
+	public static int Log2(uint64 value) => 63 - LeadingZeros(value);
+	public static int Log2Ceil(uint64 value) => 64 - LeadingZeros(value - 1);
+	static int LeadingZeros(uint64 value)
+	{
+		var value;
+		int count = 64;
+		for (int step = 32; step > 0; step /= 2)
+		{
+			if ((value >> step) != 0)
+			{
+				count -= step;
+				value >>= step;
+			}
+		}
+		return count - (int)value;
+	}
+
 	public static bool IsIntN(int bits, int64 value)
 	{
 		if (bits >= 64)

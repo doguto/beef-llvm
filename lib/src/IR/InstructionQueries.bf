@@ -212,6 +212,27 @@ extension Instruction
 	public bool IsIdenticalTo(Instruction other) => IsIdenticalWhenDefined(other) && (mFlags == other.mFlags);
 }
 
+extension CallBase
+{
+	/// An intrinsic with its volatile flag set.
+	public bool IsVolatileIntrinsic
+	{
+		get
+		{
+			if (CalledFunction?.mIntrinsic == null)
+				return false;
+			if (IsMemSet || IsMemTransfer)
+				return IsVolatileMemIntrinsic;
+			switch (IntrinsicBase)
+			{
+			case "llvm.matrix.column.major.load": return !((Constant)GetOperand(2)).IsNullValue;
+			case "llvm.matrix.column.major.store": return !((Constant)GetOperand(3)).IsNullValue;
+			default: return false;
+			}
+		}
+	}
+}
+
 extension AllocaInst
 {
 	/// Allocated once, when the function starts.

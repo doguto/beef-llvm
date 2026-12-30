@@ -2,7 +2,9 @@
 // full ports are merged. They only answer the easy cases.
 using System;
 using System.Collections;
+using BeefLLVM.ADT;
 using BeefLLVM.IR;
+using BeefLLVM.Support;
 
 namespace BeefLLVM.Analysis;
 
@@ -27,6 +29,14 @@ class AssumptionCache : IAnalysis<AssumptionCache>
 	public static AssumptionCache Run(IRFunction func, AnalysisManager analyses) => new .();
 	public static bool DependsOnlyOnCFG => true;
 	public void Register(CallBase call) { }
+
+	public const int cExprResultIndex = int.MaxValue;
+	public struct Element
+	{
+		public int mIndex;
+		public CallBase mAssume => null;
+	}
+	public Span<Element> AssumptionsFor(Value value) => default;
 }
 
 static class ValueTracking
@@ -43,30 +53,76 @@ static class ValueTracking
 	}
 
 	/// Whether inst always runs before the context, or is known to be reached when the context is.
-	public static bool IsValidAssumeForContext(Instruction inst, Instruction context, DominatorTree tree)
+	public static bool IsValidAssumeForContext(Instruction inst, Instruction context, DominatorTree tree, bool allowEphemerals = false)
 	{
 		if (inst.mParent == context.mParent)
 			return inst.ComesBefore(context);
 		return (tree != null) ? tree.Dominates(inst, context) : (inst.mParent == context.mParent.SinglePredecessor);
 	}
 
-	/// The argument that a call returns unchanged, as far as aliasing is concerned, or null.
-	public static Value GetArgumentAliasingToReturnedPointer(CallBase call, bool mustPreserveNullness)
+	public static bool IsIntrinsicReturningPointerAliasingArgumentWithoutCapturing(CallBase call, bool mustPreserveNullness)
 	{
-		let returned = call.ReturnedArgument;
-		if (returned != null)
-			return returned;
 		switch (call.IntrinsicBase)
 		{
 		case "llvm.launder.invariant.group", "llvm.strip.invariant.group", "llvm.aarch64.irg", "llvm.aarch64.tagp", "llvm.amdgcn.make.buffer.rsrc":
-			return call.GetOperand(0);
-		case "llvm.ptrmask": return mustPreserveNullness ? null : call.GetOperand(0);
-		case "llvm.threadlocal.address": 
-			// Another thread may resume a coroutine.
-			return call.Func.mAttributes.HasFn(.PresplitCoroutine) ? null : call.GetOperand(0);
-		default: return null;
+			return true;
+		case "llvm.ptrmask": return !mustPreserveNullness;
+		// Another thread may resume a coroutine.
+		case "llvm.threadlocal.address": return !call.Func.mAttributes.HasFn(.PresplitCoroutine);
+		default: return false;
 		}
 	}
+
+	/// The argument that a call returns unchanged, as far as aliasing is concerned, or null.
+	public static Value GetArgumentAliasingToReturnedPointer(CallBase call, bool mustPreserveNullness) =>
+		call.ReturnedArgument ?? (IsIntrinsicReturningPointerAliasingArgumentWithoutCapturing(call, mustPreserveNullness) ? call.GetOperand(0) : null);
+
+	public static Value GetUnderlyingObject(Value value, int maxLookup = 10)
+	{
+		var current = value;
+		for (int i = 0; (i < maxLookup) || (maxLookup == 0); i++)
+		{
+			Value next = null;
+			if (GEPOperator.Match(current, let gep))
+				next = gep.Pointer;
+			else if (let alias = current as GlobalIndirect)
+				next = (alias.mIsIFunc || alias.IsInterposable) ? null : alias.Target;
+			else if (let phi = current as PHINode)
+				next = (phi.NumIncoming == 1) ? phi.GetIncomingValue(0) : null;
+			else if (let call = current as CallBase)
+				next = GetArgumentAliasingToReturnedPointer(call, false);
+			else if (let user = current as User)
+			{
+				let opcode = user.OperatorOpcode;
+				if ((opcode == .BitCast) || (opcode == .AddrSpaceCast))
+					next = user.GetOperand(0);
+			}
+			if ((next == null) || !next.mType.IsPointer)
+				return current;
+			current = next;
+		}
+		return current;
+	}
+
+	public static KnownBits ComputeKnownBits(Value value, DataLayout layout, AssumptionCache assumptions = null, Instruction context = null, DominatorTree tree = null)
+	{
+		if (let constant = value as ConstantInt)
+			return KnownBits.MakeConstant(constant.mValue);
+		return KnownBits(value.mType.BitWidth);
+	}
+
+	public static ConstantRange ComputeConstantRange(Value value, bool forSigned, bool useInstrInfo = true, AssumptionCache assumptions = null, Instruction context = null) =>
+		ConstantRange(value.mType.BitWidth, true);
+	public static bool IsKnownNonEqual(Value a, Value b, SimplifyQuery query) => false;
+	public static ConstantRange GetVScaleRange(IRFunction func, int width)
+	{
+		let attr = func.mAttributes.mFn?.Get(.VScaleRange);
+		if ((attr == null) || ((uint32)attr.mInt == uint32.MaxValue) || ((uint32)attr.mInt == 0) || (width < 32))
+			return ConstantRange(APInt.One(width), APInt.Zero(width));
+		return ConstantRange(APInt(width, attr.mInt >> 32), APInt(width, (uint64)(uint32)attr.mInt + 1));
+	}
+	/// 0 stands for not known.
+	public static uint64 GetStringLength(Value value) => 0;
 
 	public static bool IsGuaranteedNotToBePoison(Value value)
 	{
@@ -235,4 +291,34 @@ static class InstructionSimplify
 		}
 		return common;
 	}
+}
+
+namespace BeefLLVM.IR;
+
+extension Module
+{
+	public Value GetModuleFlag(StringView name)
+	{
+		for (let named in mNamedMetadata)
+		{
+			if (named.mName != "llvm.module.flags")
+				continue;
+			for (let flag in named.mOperands)
+			{
+				if ((flag.mOperands.Count == 3) && ((flag.mOperands[1] as MDString)?.mString == name))
+					return (flag.mOperands[2] as ValueAsMetadata)?.Value;
+			}
+		}
+		return null;
+	}
+}
+
+extension IRType
+{
+	public bool IsFixedVector => mKind == .FixedVector;
+}
+
+extension CallBase
+{
+	public bool IsNoBuiltin => HasFnAttr(.NoBuiltin) && !HasFnAttr(.Builtin);
 }

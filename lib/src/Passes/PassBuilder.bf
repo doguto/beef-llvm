@@ -14,6 +14,17 @@ class PassBuilder
 	StringView mText;
 	String mError;
 
+	/// A command line option for AnalysisManager.SetFlag.
+	public static bool IsFlag(StringView name)
+	{
+		for (let flag in AAEvaluator.cFlags)
+		{
+			if (flag == name)
+				return true;
+		}
+		return false;
+	}
+
 	/// Function passes by name. The text between angle brackets is passed as options.
 	static FunctionPass CreateFunctionPass(StringView name, StringView options)
 	{
@@ -30,11 +41,13 @@ class PassBuilder
 		case "require":
 			switch (options)
 			{
+			case "aa": return new RequireAnalysisPass<AAResults>();
 			case "domtree": return new RequireAnalysisPass<DominatorTree>();
 			case "postdomtree": return new RequireAnalysisPass<PostDominatorTree>();
 			case "loops": return new RequireAnalysisPass<LoopInfo>();
 			default: return null;
 			}
+		case "aa-eval": return new AAEvaluator();
 		case "break-crit-edges": return new BreakCriticalEdgesPass();
 		case "lcssa": return new LCSSAPass();
 		case "loop-simplify": return new LoopSimplifyPass();

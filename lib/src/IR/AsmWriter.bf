@@ -319,6 +319,15 @@ class AsmWriter
 		writer.WriteOperand(value, withType);
 	}
 
+	/// Prints parts of one function with the numbers they have there. Metadata of other functions is not numbered.
+	public static AsmWriter ForFunction(IRFunction func, String strBuffer)
+	{
+		let writer = new AsmWriter(func.mModule, strBuffer);
+		writer.AssignMetadataSlots(func);
+		writer.AssignLocalSlots(func);
+		return writer;
+	}
+
 	/// Appends one instruction the way it appears in its function.
 	public static void PrintInstruction(Instruction inst, String strBuffer)
 	{
@@ -471,7 +480,7 @@ class AsmWriter
 		mOut.Append('"');
 	}
 
-	void WriteOperand(Value value, bool withType)
+	public void WriteOperand(Value value, bool withType)
 	{
 		if (value == null)
 		{
@@ -1406,7 +1415,7 @@ class AsmWriter
 		mOut.Append(')');
 	}
 
-	void WriteInstruction(Instruction inst)
+	public void WriteInstruction(Instruction inst)
 	{
 		mOut.Append("  ");
 		if (inst.HasName || !inst.mType.IsVoid)
