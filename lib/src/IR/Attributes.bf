@@ -305,6 +305,25 @@ class AttrBuilder
 		return null;
 	}
 
+	public IRAttribute Get(StringView key)
+	{
+		for (let attr in mAttrs)
+		{
+			if ((attr.mKind == .String) && (attr.mKey == key))
+				return attr;
+		}
+		return null;
+	}
+
+	public void Remove(StringView key)
+	{
+		let attr = Get(key);
+		if (attr == null)
+			return;
+		mAttrs.Remove(attr);
+		delete attr;
+	}
+
 	public void Remove(AttrKind kind)
 	{
 		for (let attr in mAttrs)

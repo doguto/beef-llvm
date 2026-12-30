@@ -402,7 +402,7 @@ class Context
 		{
 			allNull &= element.IsNullValue;
 			allPoison &= element is PoisonValue;
-			allUndef &= element is UndefValue;
+			allUndef &= (element is UndefValue) && !(element is PoisonValue);
 			allBytes &= element is ConstantInt;
 		}
 		if (allNull)

@@ -781,7 +781,9 @@ extension LLParser
 		}
 		for (let node in order)
 		{
-			if (node.mOperands.Contains(node))
+			let references = scope List<Metadata>();
+			node.GetReferences(references);
+			if (references.Contains(node))
 				node.mDistinct = true;
 		}
 
@@ -910,6 +912,8 @@ extension LLParser
 		}
 		for (let entry in mForwardComdats)
 			Error(entry.value, scope $"use of undefined comdat '${entry.key}'");
+		if (!mFailed)
+			DeclareIntrinsics();
 		for (let entry in mForwardGlobals)
 			Error(entry.value.mPos, scope $"use of undefined value '@{entry.key}'");
 		for (let entry in mForwardGlobalIds)
@@ -922,5 +926,78 @@ extension LLParser
 		if (mFailed)
 			return;
 		UniqueNodes();
+
+		let upgrade = scope AutoUpgrade(mModule);
+		for (let func in mModule.mFunctions)
+		{
+			for (let block in func.Blocks)
+			{
+				for (let inst in block.Instructions)
+				{
+					let tag = inst.GetMetadata((.)MDKind.TBAA);
+					if (tag != null)
+						inst.SetMetadata((.)MDKind.TBAA, upgrade.UpgradeTBAA(tag));
+				}
+			}
+		}
+		upgrade.UpgradeModule();
+		if (!upgrade.mError.IsEmpty)
+			Error(Pos, upgrade.mError);
+	}
+
+	/// Intrinsics may be called without a declaration, and without the suffix for overloaded types.
+	void DeclareIntrinsics()
+	{
+		let names = scope List<StringView>();
+		for (let name in mForwardGlobals.Keys)
+		{
+			if (name.StartsWith("llvm."))
+				names.Add(name);
+		}
+		names.Sort(scope (a, b) => a <=> b);
+		let upgrade = scope AutoUpgrade(mModule);
+		for (let name in names)
+		{
+			let forward = mForwardGlobals[name];
+			let intrinsic = Intrinsic.Lookup(name);
+			var use = forward.mValue.mUseList;
+			while (use != null)
+			{
+				let current = use;
+				use = use.mNext;
+				let call = current.mUser as CallBase;
+				if ((call == null) || (current.OperandIndex != call.NumOperands - 1))
+				{
+					Error(forward.mPos, "intrinsic can only be used as callee");
+					return;
+				}
+				let overloads = scope List<IRType>();
+				if ((intrinsic != null) && intrinsic.MatchSignature(call.mFunctionType, overloads))
+				{
+					current.Set(intrinsic.Declare(mModule, params overloads));
+					continue;
+				}
+				let old = mModule.AddFunction(name, call.mFunctionType);
+				current.Set(old);
+				if (!upgrade.UpgradeDeclaration(old, let replacement))
+				{
+					if (!upgrade.mError.IsEmpty)
+						Error(forward.mPos, upgrade.mError);
+					else
+						Error(forward.mPos, (intrinsic == null) ? scope:: $"unknown intrinsic '{name}'" : "invalid intrinsic signature");
+					return;
+				}
+				upgrade.UpgradeCall(call, replacement);
+				if (!upgrade.mError.IsEmpty)
+				{
+					Error(forward.mPos, upgrade.mError);
+					return;
+				}
+				if (!old.HasUses)
+					mModule.Erase(old);
+			}
+			delete forward.mValue;
+			mForwardGlobals.Remove(name);
+		}
 	}
 }

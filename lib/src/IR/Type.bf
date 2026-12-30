@@ -131,6 +131,8 @@ class IRType
 				return FloatKind.SizeInBits;
 			if (IsVector)
 				return (int)mNumber * ElementType.PrimitiveSizeInBits;
+			if (mKind == .X86AMX)
+				return 8192;
 			return 0;
 		}
 	}
@@ -168,6 +170,30 @@ class IRType
 		}
 	}
 
+	/// The size is a multiple of vscale.
+	public bool IsScalable
+	{
+		get
+		{
+			switch (mKind)
+			{
+			case .ScalableVector: return true;
+			case .Array: return ElementType.IsScalable;
+			case .TargetExt: return LayoutType.IsScalableVector;
+			case .Struct:
+				for (let field in mContained)
+				{
+					if (field.IsScalable)
+						return true;
+				}
+				return false;
+			default: return false;
+			}
+		}
+	}
+
+	public bool CanBeVectorElement => IsTargetExt && (mName == "llvm.test.vectorelement");
+
 	/// Has a size in memory.
 	public bool IsSized
 	{
@@ -180,9 +206,17 @@ class IRType
 			case .Struct:
 				if (mOpaque)
 					return false;
+				// Scalable vectors make a struct unsized, unless all fields are the same.
+				if (!mContained.IsEmpty && mContained[0].IsScalableVector)
+				{
+					bool allSame = true;
+					for (let field in mContained)
+						allSame &= field == mContained[0];
+					return allSame;
+				}
 				for (let field in mContained)
 				{
-					if (!field.IsSized)
+					if (field.IsScalable || !field.IsSized)
 						return false;
 				}
 				return true;

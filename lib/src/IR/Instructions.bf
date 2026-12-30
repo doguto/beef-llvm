@@ -141,8 +141,15 @@ class Instruction : User
 		return null;
 	}
 
+	/// Null removes the attachment.
 	public void SetMetadata(int kind, MDNode node)
 	{
+		if (node == null)
+		{
+			if (mMetadata != null)
+				mMetadata.RemoveAll(scope (attachment) => attachment.mKind == kind);
+			return;
+		}
 		if (mMetadata == null)
 			mMetadata = new .();
 		for (var attachment in ref mMetadata)
@@ -262,6 +269,8 @@ class GetElementPtrInst : Instruction
 			if (type.IsStruct)
 			{
 				var index = indices[i];
+				if (index.mType.IsScalableVector)
+					return null;
 				if (index.mType.IsVector && (index is Constant))
 					index = ((Constant)index).SplatValue;
 				let constant = index as ConstantInt;

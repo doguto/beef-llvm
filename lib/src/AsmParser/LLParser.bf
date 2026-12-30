@@ -234,6 +234,8 @@ class LLParser
 
 	void ParseTargetDefinitions()
 	{
+		String layout = scope .();
+		int layoutPos = 0;
 		while (true)
 		{
 			if (EatWord("source_filename"))
@@ -251,18 +253,20 @@ class LLParser
 				else if (EatWord("datalayout"))
 				{
 					Expect('=');
-					let pos = Pos;
-					let text = ParseString();
-					let error = scope String();
-					if (!mFailed && (mModule.mDataLayout.Parse(text, error) case .Err))
-						Error(pos, error);
+					layoutPos = Pos;
+					layout.Set(ParseString());
 				}
 				else
 					ErrorHere("unknown target property");
 			}
 			else
-				return;
+				break;
 		}
+		if (mFailed)
+			return;
+		let error = scope String();
+		if (mModule.mDataLayout.Parse(layout, error) case .Err)
+			Error(layoutPos, error);
 	}
 
 	void ParseTopLevelEntities()
@@ -1014,7 +1018,7 @@ class LLParser
 			Error(countPos, "zero element vector is illegal");
 		else if (count > uint32.MaxValue)
 			Error(countPos, "size too large for vector");
-		else if (!element.IsInteger && !element.IsFloatingPoint && !element.IsPointer && !element.IsTargetExt)
+		else if (!element.IsInteger && !element.IsFloatingPoint && !element.IsPointer && !element.CanBeVectorElement)
 			Error(typePos, "invalid vector element type");
 		else
 			return mContext.GetVector(element, count, isScalable);
@@ -1093,7 +1097,7 @@ class LLParser
 					}
 					nextId = arg.mId + 1;
 				}
-				if (!arg.mType.IsFirstClass)
+				if (!arg.mType.IsFirstClass || arg.mType.IsLabel)
 					Error(arg.mPos, "invalid type for function argument");
 				args.Add(arg);
 			}

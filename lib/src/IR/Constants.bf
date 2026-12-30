@@ -57,6 +57,8 @@ abstract class Constant : User
 		{
 			if (let splat = this as ConstantSplat)
 				return splat.Element;
+			if (mType.IsScalableVector && IsNullValue)
+				return Context.GetNull(mType.ElementType);
 			if (mType.mKind != .FixedVector)
 				return null;
 			let first = GetElement(0);

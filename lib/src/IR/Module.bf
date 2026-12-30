@@ -119,6 +119,32 @@ class Module
 		return node;
 	}
 
+	/// Suffixes given to intrinsics overloaded on structs without a name: by name and function type, and the next free one by name.
+	Dictionary<String, int> mIntrinsicSuffixes = new .() ~ DeleteDictionaryAndKeys!(_);
+
+	/// Appends a number that no intrinsic of another type uses.
+	public void MakeUniqueIntrinsicName(String name, IRType functionType)
+	{
+		let key = scope $"{name}#{functionType.mId}";
+		if (!mIntrinsicSuffixes.TryGetValue(key, var suffix))
+		{
+			mIntrinsicSuffixes.TryGetValue(name, out suffix);
+			while (true)
+			{
+				let existing = GetNamed(scope $"{name}.{suffix}");
+				if ((existing == null) || (existing.mValueType == functionType))
+					break;
+				suffix++;
+			}
+			mIntrinsicSuffixes[new String(key)] = suffix;
+			if (mIntrinsicSuffixes.ContainsKey(name))
+				mIntrinsicSuffixes[name] = suffix + 1;
+			else
+				mIntrinsicSuffixes[new String(name)] = suffix + 1;
+		}
+		name.AppendF($".{suffix}");
+	}
+
 	/// Appends the module as IR text.
 	public override void ToString(String strBuffer) => scope AsmWriter(this, strBuffer).PrintModule();
 }

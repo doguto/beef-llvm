@@ -927,19 +927,21 @@ class AsmWriter
 		for (let type in mNamedTypes)
 			WriteTypeDefinition(type);
 
-		// Only comdats in use survive.
+		// Only comdats in use survive, in the order of their first use.
+		let comdats = scope List<Comdat>();
 		let used = scope HashSet<Comdat>();
-		for (let global in mModule.mGlobals)
-			used.Add(global.mComdat);
-		for (let func in mModule.mFunctions)
-			used.Add(func.mComdat);
-		bool isFirst = true;
-		for (let comdat in mModule.mComdats)
+		void Use(GlobalObject global)
 		{
-			if (!used.Contains(comdat))
-				continue;
-			mOut.Append(isFirst ? "\n$" : "$");
-			isFirst = false;
+			if ((global.mComdat != null) && used.Add(global.mComdat))
+				comdats.Add(global.mComdat);
+		}
+		for (let func in mModule.mFunctions)
+			Use(func);
+		for (let global in mModule.mGlobals)
+			Use(global);
+		for (let comdat in comdats)
+		{
+			mOut.Append("\n$");
 			AppendName(comdat.mName, mOut);
 			mOut.AppendF($" = comdat {comdat.mSelection}\n");
 		}
@@ -1133,6 +1135,8 @@ class AsmWriter
 			if (!isFirst)
 				mOut.Append('\n');
 		}
+		if (func.IsIntrinsic && (func.mIntrinsic == null))
+			mOut.Append("; Unknown intrinsic\n");
 		AssignMetadataSlots(func);
 		AssignLocalSlots(func);
 		if (func.IsDeclaration)
@@ -1255,6 +1259,11 @@ class AsmWriter
 				}
 			}
 			WriteInstruction(inst);
+			if (let call = inst as CallBase)
+			{
+				if (call.CalledFunction?.mIntrinsic?.mName == "llvm.experimental.gc.relocate")
+					WriteRelocatedPointers(call);
+			}
 			mOut.Append('\n');
 		}
 	}
@@ -1355,6 +1364,46 @@ class AsmWriter
 			WriteOperands(call, dest + 1, call.NumOperands - 1, true);
 			mOut.Append(']');
 		}
+	}
+
+	/// The base and derived pointer behind a call of llvm.experimental.gc.relocate, as a comment.
+	void WriteRelocatedPointers(CallBase relocate)
+	{
+		let token = relocate.GetOperand(0);
+		var statepoint = token as CallBase;
+		if (let landingPad = token as LandingPadInst)
+			statepoint = landingPad.mParent.SinglePredecessor?.Terminator as CallBase;
+		mOut.Append(" ; (");
+		for (int i = 1; i < 3; i++)
+		{
+			if (i > 1)
+				mOut.Append(", ");
+			let index = relocate.GetOperand(i) as ConstantInt;
+			if ((statepoint == null) || (index == null))
+			{
+				mOut.Append("undef");
+				continue;
+			}
+			int first = 0;
+			int count = statepoint.mNumArgs;
+			if (statepoint.mBundles != null)
+			{
+				for (let bundle in statepoint.mBundles)
+				{
+					if (bundle.mTag == "gc-live")
+					{
+						first = bundle.mBegin;
+						count = bundle.mCount;
+					}
+				}
+			}
+			let offset = (int)index.ZExtValue;
+			if (offset < count)
+				WriteOperand(statepoint.GetOperand(first + offset), false);
+			else
+				mOut.Append("undef");
+		}
+		mOut.Append(')');
 	}
 
 	void WriteInstruction(Instruction inst)

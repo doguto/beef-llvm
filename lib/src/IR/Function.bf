@@ -48,6 +48,8 @@ class SymbolTable
 		}
 		value.mName = unique;
 		mValues[unique] = value;
+		if (let func = value as IRFunction)
+			func.mIntrinsic = Intrinsic.Lookup(unique);
 	}
 
 	public void Remove(Value value)
@@ -215,6 +217,8 @@ class IRFunction : GlobalObject
 	public AttributeList mAttributes = new .() ~ delete _;
 	public uint32 mCallingConv;
 	public String mGC ~ delete _;
+	/// Kept in step with the name. Null for other functions and for unknown names in the llvm. namespace.
+	public Intrinsic mIntrinsic;
 
 	public this(IRType pointerType, IRType functionType) : base(pointerType, functionType)
 	{

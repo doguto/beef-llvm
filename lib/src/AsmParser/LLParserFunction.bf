@@ -937,7 +937,7 @@ extension LLParser
 			}
 			CallArg arg = .() { mPos = Pos };
 			let type = ParseType();
-			if (!type.IsFirstClass)
+			if (!type.IsFirstClass || type.IsLabel)
 				Error(arg.mPos, "invalid type for function argument");
 			if (!type.IsMetadata)
 				arg.mAttributes = ParseParamAttributes(true);
@@ -1083,7 +1083,7 @@ extension LLParser
 			Error(typePos, "invalid type for alloca");
 		Value count = null;
 		uint64 align = 0;
-		var addressSpace = mModule.mDataLayout.mAllocaAddressSpace;
+		int addressSpace = 0;
 		int stage = 0;
 		while (EatListComma())
 		{
