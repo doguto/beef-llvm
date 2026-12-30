@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/include/llvm/Support/MathExtras.h
 using System;
 
@@ -50,6 +54,15 @@ static class MathExtras
 	}
 
 	public static bool IsUIntN(int bits, uint64 value) => (bits >= 64) || (value < ((uint64)1 << bits));
+
+	[Test]
+	static void TestCountTrailingZeros()
+	{
+		Test.Assert(CountTrailingZeros(0) == 64);
+		for (int i < 64)
+			Test.Assert(CountTrailingZeros(((uint64)5 << i) | ((uint64)1 << i)) == i);
+		Test.Assert(CountTrailingZeros((uint64)1 << 63) == 63);
+	}
 
 	[Test]
 	static void TestPowersAndAlignment()

@@ -1,0 +1,143 @@
+# Instructions scripts/compare-encoding.py treats differently: check, reason, name. The disassembler check of an instruction still counts if only
+# the assembler check is listed, and the other way round.
+assembler	rep is an instruction of its own for the assembler, and the disassembler prints no semicolon after it	REP_MOVSB_32
+assembler	rep is an instruction of its own for the assembler, and the disassembler prints no semicolon after it	REP_MOVSB_64
+assembler	rep is an instruction of its own for the assembler, and the disassembler prints no semicolon after it	REP_MOVSD_32
+assembler	rep is an instruction of its own for the assembler, and the disassembler prints no semicolon after it	REP_MOVSD_64
+assembler	rep is an instruction of its own for the assembler, and the disassembler prints no semicolon after it	REP_MOVSQ_32
+assembler	rep is an instruction of its own for the assembler, and the disassembler prints no semicolon after it	REP_MOVSQ_64
+assembler	rep is an instruction of its own for the assembler, and the disassembler prints no semicolon after it	REP_MOVSW_32
+assembler	rep is an instruction of its own for the assembler, and the disassembler prints no semicolon after it	REP_MOVSW_64
+assembler	rep is an instruction of its own for the assembler, and the disassembler prints no semicolon after it	REP_STOSB_32
+assembler	rep is an instruction of its own for the assembler, and the disassembler prints no semicolon after it	REP_STOSB_64
+assembler	rep is an instruction of its own for the assembler, and the disassembler prints no semicolon after it	REP_STOSD_32
+assembler	rep is an instruction of its own for the assembler, and the disassembler prints no semicolon after it	REP_STOSD_64
+assembler	rep is an instruction of its own for the assembler, and the disassembler prints no semicolon after it	REP_STOSQ_32
+assembler	rep is an instruction of its own for the assembler, and the disassembler prints no semicolon after it	REP_STOSQ_64
+assembler	rep is an instruction of its own for the assembler, and the disassembler prints no semicolon after it	REP_STOSW_32
+assembler	rep is an instruction of its own for the assembler, and the disassembler prints no semicolon after it	REP_STOSW_64
+assembler	rex64 is an instruction of its own for the assembler, and the disassembler does not show it	JMP64m_REX
+assembler	rex64 is an instruction of its own for the assembler, and the disassembler does not show it	JMP64r_REX
+assembler	the asm string of upstream lacks the destination	VMINMAXSDrmi
+assembler	the asm string of upstream lacks the destination	VMINMAXSDrri
+assembler	the asm string of upstream lacks the destination	VMINMAXSHrmi
+assembler	the asm string of upstream lacks the destination	VMINMAXSHrri
+assembler	the asm string of upstream lacks the destination	VMINMAXSSrmi
+assembler	the asm string of upstream lacks the destination	VMINMAXSSrri
+assembler	the assembler does not accept the form that shifts by one	RCL8r1_ND
+assembler	the assembler does not accept the form that shifts by one	RCR8r1_ND
+assembler	the assembler does not accept the form that shifts by one	ROL8r1_ND
+assembler	the assembler does not accept the form that shifts by one	ROL8r1_NF_ND
+assembler	the assembler does not accept the form that shifts by one	ROR8r1_ND
+assembler	the assembler does not accept the form that shifts by one	ROR8r1_NF_ND
+assembler	the assembler does not accept the form that shifts by one	SAR8r1_ND
+assembler	the assembler does not accept the form that shifts by one	SAR8r1_NF_ND
+assembler	the assembler does not accept the form that shifts by one	SHL8r1_ND
+assembler	the assembler does not accept the form that shifts by one	SHL8r1_NF_ND
+assembler	the assembler does not accept the form that shifts by one	SHR8r1_ND
+assembler	the assembler does not accept the form that shifts by one	SHR8r1_NF_ND
+assembler	the assembler does not know the mnemonic	BSWAP16r_BAD
+assembler	the assembler does not know the mnemonic	MOVSX16rm16
+assembler	the assembler does not know the mnemonic	MOVSX16rr16
+assembler	the assembler does not know the mnemonic	MOVZX16rm16
+assembler	the assembler does not know the mnemonic	MOVZX16rr16
+assembler	the assembler leaves out the operand size prefix	MOV16sr
+assembler	the assembler only accepts movslq with a 64-bit destination	MOVSX16rm32
+assembler	the assembler only accepts movslq with a 64-bit destination	MOVSX16rr32
+assembler	the assembler only accepts movslq with a 64-bit destination	MOVSX32rm32
+assembler	the assembler only accepts movslq with a 64-bit destination	MOVSX32rr32
+assembler	the assembler only accepts vcmpbf16 with an immediate	VCMPBF16Z128rmbi
+assembler	the assembler only accepts vcmpbf16 with an immediate	VCMPBF16Z128rmbik
+assembler	the assembler only accepts vcmpbf16 with an immediate	VCMPBF16Z128rmi
+assembler	the assembler only accepts vcmpbf16 with an immediate	VCMPBF16Z128rmik
+assembler	the assembler only accepts vcmpbf16 with an immediate	VCMPBF16Z128rri
+assembler	the assembler only accepts vcmpbf16 with an immediate	VCMPBF16Z128rrik
+assembler	the assembler only accepts vcmpbf16 with an immediate	VCMPBF16Z256rmbi
+assembler	the assembler only accepts vcmpbf16 with an immediate	VCMPBF16Z256rmbik
+assembler	the assembler only accepts vcmpbf16 with an immediate	VCMPBF16Z256rmi
+assembler	the assembler only accepts vcmpbf16 with an immediate	VCMPBF16Z256rmik
+assembler	the assembler only accepts vcmpbf16 with an immediate	VCMPBF16Z256rri
+assembler	the assembler only accepts vcmpbf16 with an immediate	VCMPBF16Z256rrik
+assembler	the assembler only accepts vcmpbf16 with an immediate	VCMPBF16Zrmbi
+assembler	the assembler only accepts vcmpbf16 with an immediate	VCMPBF16Zrmbik
+assembler	the assembler only accepts vcmpbf16 with an immediate	VCMPBF16Zrmi
+assembler	the assembler only accepts vcmpbf16 with an immediate	VCMPBF16Zrmik
+assembler	the assembler only accepts vcmpbf16 with an immediate	VCMPBF16Zrri
+assembler	the assembler only accepts vcmpbf16 with an immediate	VCMPBF16Zrrik
+assembler	the assembler prefers the 32-bit offset	XBEGIN_2
+assembler	the assembler prefers the form for the accumulator	XCHG16rr
+assembler	the assembler prefers the form for the accumulator	XCHG32ar
+assembler	the assembler prefers the form for the accumulator	XCHG32rr
+assembler	the assembler prefers the form for the accumulator	XCHG64rr
+assembler	the assembler prefers the form with the other operand as destination when both are %st(0)	ADD_FrST0
+assembler	the assembler prefers the form with the other operand as destination when both are %st(0)	DIVR_FrST0
+assembler	the assembler prefers the form with the other operand as destination when both are %st(0)	DIV_FrST0
+assembler	the assembler prefers the form with the other operand as destination when both are %st(0)	MUL_FrST0
+assembler	the assembler prefers the form with the other operand as destination when both are %st(0)	SUBR_FrST0
+assembler	the assembler prefers the form with the other operand as destination when both are %st(0)	SUB_FrST0
+assembler	the assembler prefers the movq of SSE2 without REX.W	MOV64toPQIrm
+assembler	the assembler prefers the movq of SSE2 without REX.W	MOVPQIto64mr
+assembler	the assembler uses a ModRM byte or movabs for absolute addresses	MOV16ao32
+assembler	the assembler uses a ModRM byte or movabs for absolute addresses	MOV16o32a
+assembler	the assembler uses a ModRM byte or movabs for absolute addresses	MOV32ao32
+assembler	the assembler uses a ModRM byte or movabs for absolute addresses	MOV32o32a
+assembler	the assembler uses a ModRM byte or movabs for absolute addresses	MOV64ao32
+assembler	the assembler uses a ModRM byte or movabs for absolute addresses	MOV64o32a
+assembler	the assembler uses a ModRM byte or movabs for absolute addresses	MOV8ao32
+assembler	the assembler uses a ModRM byte or movabs for absolute addresses	MOV8o32a
+assembler	the assembler uses int3 for $3	INT
+assembler	the assembler uses the instruction without notrack, which the linker may relax	CALL64m_NT
+assembler	the assembler uses the instruction without notrack, which the linker may relax	JMP64m_NT
+assembler	the disassembler reads the shorter form with REX2 as a 64-bit one	POP16rmr
+assembler	the disassembler reads the shorter form with REX2 as a 64-bit one	PUSH16rmr
+disassembler	a prefix without an instruction	ADDR32_PREFIX
+disassembler	a prefix without an instruction	XACQUIRE_PREFIX
+disassembler	a prefix without an instruction	XRELEASE_PREFIX
+disassembler	rep is an instruction of its own for the assembler, and the disassembler prints no semicolon after it	REP_MOVSB_32
+disassembler	rep is an instruction of its own for the assembler, and the disassembler prints no semicolon after it	REP_MOVSB_64
+disassembler	rep is an instruction of its own for the assembler, and the disassembler prints no semicolon after it	REP_MOVSD_32
+disassembler	rep is an instruction of its own for the assembler, and the disassembler prints no semicolon after it	REP_MOVSD_64
+disassembler	rep is an instruction of its own for the assembler, and the disassembler prints no semicolon after it	REP_MOVSQ_32
+disassembler	rep is an instruction of its own for the assembler, and the disassembler prints no semicolon after it	REP_MOVSQ_64
+disassembler	rep is an instruction of its own for the assembler, and the disassembler prints no semicolon after it	REP_MOVSW_32
+disassembler	rep is an instruction of its own for the assembler, and the disassembler prints no semicolon after it	REP_MOVSW_64
+disassembler	rep is an instruction of its own for the assembler, and the disassembler prints no semicolon after it	REP_STOSB_32
+disassembler	rep is an instruction of its own for the assembler, and the disassembler prints no semicolon after it	REP_STOSB_64
+disassembler	rep is an instruction of its own for the assembler, and the disassembler prints no semicolon after it	REP_STOSD_32
+disassembler	rep is an instruction of its own for the assembler, and the disassembler prints no semicolon after it	REP_STOSD_64
+disassembler	rep is an instruction of its own for the assembler, and the disassembler prints no semicolon after it	REP_STOSQ_32
+disassembler	rep is an instruction of its own for the assembler, and the disassembler prints no semicolon after it	REP_STOSQ_64
+disassembler	rep is an instruction of its own for the assembler, and the disassembler prints no semicolon after it	REP_STOSW_32
+disassembler	rep is an instruction of its own for the assembler, and the disassembler prints no semicolon after it	REP_STOSW_64
+disassembler	rex64 is an instruction of its own for the assembler, and the disassembler does not show it	JMP64m_REX
+disassembler	rex64 is an instruction of its own for the assembler, and the disassembler does not show it	JMP64r_REX
+disassembler	the asm string of upstream lacks the destination	VMINMAXSDrmi
+disassembler	the asm string of upstream lacks the destination	VMINMAXSDrri
+disassembler	the asm string of upstream lacks the destination	VMINMAXSHrmi
+disassembler	the asm string of upstream lacks the destination	VMINMAXSHrri
+disassembler	the asm string of upstream lacks the destination	VMINMAXSSrmi
+disassembler	the asm string of upstream lacks the destination	VMINMAXSSrri
+disassembler	the disassembler does not sign-extend the 8-bit immediate	LOCK_BTC16m
+disassembler	the disassembler does not sign-extend the 8-bit immediate	LOCK_BTC32m
+disassembler	the disassembler does not sign-extend the 8-bit immediate	LOCK_BTC64m
+disassembler	the disassembler does not sign-extend the 8-bit immediate	LOCK_BTR16m
+disassembler	the disassembler does not sign-extend the 8-bit immediate	LOCK_BTR32m
+disassembler	the disassembler does not sign-extend the 8-bit immediate	LOCK_BTR64m
+disassembler	the disassembler does not sign-extend the 8-bit immediate	LOCK_BTS16m
+disassembler	the disassembler does not sign-extend the 8-bit immediate	LOCK_BTS32m
+disassembler	the disassembler does not sign-extend the 8-bit immediate	LOCK_BTS64m
+disassembler	the disassembler reads notrack as a segment override	CALL64m_NT
+disassembler	the disassembler reads notrack as a segment override	CALL64r_NT
+disassembler	the disassembler reads notrack as a segment override	JMP64m_NT
+disassembler	the disassembler reads notrack as a segment override	JMP64r_NT
+disassembler	the exchange of the accumulator with itself, or with r16, is read as nop	XCHG16ar
+disassembler	the exchange of the accumulator with itself, or with r16, is read as nop	XCHG32ar
+disassembler	the exchange of the accumulator with itself, or with r16, is read as nop	XCHG64ar
+disassembler	with REX2 the disassembler ignores the operand size prefix	POP16r
+disassembler	with REX2 the disassembler ignores the operand size prefix	PUSH16r
+disassembler	with REX2 the disassembler reads the register as an MMX one	MOV64toPQIrm
+disassembler	with REX2 the disassembler reads the register as an MMX one	MOV64toPQIrr
+disassembler	with REX2 the disassembler reads the register as an MMX one	MOV64toSDrr
+disassembler	with REX2 the disassembler reads the register as an MMX one	MOVPQIto64mr
+disassembler	with REX2 the disassembler reads the register as an MMX one	MOVPQIto64rr
+disassembler	with REX2 the disassembler reads the register as an MMX one	MOVSDto64rr

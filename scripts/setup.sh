@@ -1,4 +1,8 @@
 #!/bin/bash
+# Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+# under the Apache License v2.0 with LLVM Exceptions.
+# See LICENSE for license information.
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 # Installs the pinned toolchain into .toolchain/ : LLVM 22.1.8 (test oracle and
 # Beef's own backend), the Beef compiler, and the LLVM sources being ported.
 set -euo pipefail
@@ -16,14 +20,14 @@ fetch_llvm() {
     --override-channels -c conda-forge "llvmdev=$LLVM_VER"
 }
 fetch_ref() {
-  [ -d llvm-project/llvm/test/Analysis/MemorySSA ] && return
+  [ -d llvm-project/llvm/test/Analysis/MemorySSA ] && [ -d llvm-project/llvm/test/TableGen ] && return
   if [ ! -d llvm-project/llvm/lib ]; then
     rm -rf llvm-project
     git clone -q --depth 1 --filter=blob:none --no-checkout -b "llvmorg-$LLVM_VER" \
       https://github.com/llvm/llvm-project llvm-project
   fi
   git -C llvm-project sparse-checkout set --no-cone /llvm/lib /llvm/include /llvm/docs/LangRef.rst \
-    /llvm/test/Assembler /llvm/test/Verifier /llvm/test/CodeGen/X86 /llvm/test/Transforms/{Mem2Reg,SROA,InstCombine,SimplifyCFG,GVN,DCE,LICM,SCCP,InstSimplify,ADCE,BDCE,EarlyCSE,Reassociate} \
+    /llvm/test/Assembler /llvm/test/Verifier /llvm/test/CodeGen/X86 /llvm/test/TableGen /llvm/utils/TableGen /llvm/test/Transforms/{Mem2Reg,SROA,InstCombine,SimplifyCFG,GVN,DCE,LICM,SCCP,InstSimplify,ADCE,BDCE,EarlyCSE,Reassociate} \
     /llvm/test/Transforms/{LoopSimplify,LCSSA,LoopDeletion,LoopRotate,LoopUnroll,LoopVectorize,IndVarSimplify,JumpThreading,StructurizeCFG} \
     /llvm/test/Transforms/{DeadStoreElimination,MemCpyOpt,PhaseOrdering,Util,BreakCriticalEdges,UnifyLoopExits} \
     /llvm/test/Analysis/{BasicAA,TypeBasedAliasAnalysis,ScopedNoAliasAA,MemorySSA,AliasSet,MemoryDependenceAnalysis} \

@@ -32,7 +32,6 @@ glob Transforms/LoopFlatten/**/*.ll
 glob Transforms/LoopPredication/**/*.ll
 glob Transforms/LCSSA/**/*.ll
 pipeline dse,verify<memoryssa>
-diff Transforms/SCCP/2006-12-04-PackedType.ll
 diff Transforms/SROA/dbg-single-piece.ll
 unsupported Transforms/InstCombine/AArch64/sme-intrinsic-opts-counting-elems.ll
 unsupported Transforms/InstCombine/NVPTX/nvvm-intrins.ll

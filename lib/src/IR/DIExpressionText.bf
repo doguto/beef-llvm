@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of writeDIExpression in llvm/lib/IR/AsmWriter.cpp and DIExpression::isValid in llvm/lib/IR/DebugInfoMetadata.cpp
 using System;
 using System.Collections;

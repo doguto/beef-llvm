@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of the node descriptions in llvm/lib/AsmParser/LLParser.cpp (parsing), llvm/lib/IR/AsmWriter.cpp (printing)
 // and llvm/lib/IR/DebugInfoMetadata.cpp (operand order)
 using System;
@@ -36,10 +40,10 @@ enum DIFieldType
 
 	public bool IsNode => this == .Node;
 
-	const (StringView, uint32)[?] cEmissionKinds = .(("NoDebug", 0), ("FullDebug", 1), ("LineTablesOnly", 2), ("DebugDirectivesOnly", 3));
-	const (StringView, uint32)[?] cNameTables = .(("Default", 0), ("GNU", 1), ("None", 2), ("Apple", 3));
-	const (StringView, uint32)[?] cFixedPoints = .(("Binary", 0), ("Decimal", 1), ("Rational", 2));
-	const (StringView, uint32)[?] cChecksums = .(("CSK_MD5", 1), ("CSK_SHA1", 2), ("CSK_SHA256", 3));
+	static readonly (StringView, uint32)[?] cEmissionKinds = .(("NoDebug", 0), ("FullDebug", 1), ("LineTablesOnly", 2), ("DebugDirectivesOnly", 3));
+	static readonly (StringView, uint32)[?] cNameTables = .(("Default", 0), ("GNU", 1), ("None", 2), ("Apple", 3));
+	static readonly (StringView, uint32)[?] cFixedPoints = .(("Binary", 0), ("Decimal", 1), ("Rational", 2));
+	static readonly (StringView, uint32)[?] cChecksums = .(("CSK_MD5", 1), ("CSK_SHA1", 2), ("CSK_SHA256", 3));
 
 	/// The names a numeric field may use, and the largest number it accepts.
 	public Span<(StringView, uint32)> GetNames(out uint64 max)
@@ -181,7 +185,7 @@ class DINodeKind
 		DINamespace name:str scope:md*! exportSymbols:bool=false
 		DICommonBlock scope:md*! declaration:md! name:str file:md line:uint
 		DIMacro type:macinfo*! line:uint name:str* value:str
-		DIMacroFile type:macinfo line:uint file:md*! nodes:md
+		DIMacroFile type:macinfo=DW_MACINFO_start_file line:uint file:md*! nodes:md
 		DIModule scope:md*! name:str* configMacros:str includePath:str apinotes:str file:md line:uint isDecl:bool=false | file scope
 		DITemplateTypeParameter name:str type:md*! defaulted:bool=false
 		DITemplateValueParameter tag:tag=DW_TAG_template_value_parameter name:str type:md defaulted:bool=false value:md*!

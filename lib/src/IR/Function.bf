@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/include/llvm/IR/{Argument,BasicBlock,Function,ValueSymbolTable}.h and their implementations
 using System;
 using System.Collections;
@@ -31,6 +35,9 @@ class SymbolTable
 			return value;
 		return null;
 	}
+
+	/// All named values. In the order they were named as long as no name was removed.
+	public Dictionary<StringView, Value>.ValueEnumerator Values => mValues.Values;
 
 	/// Names a value, adding a numeric suffix when the name is taken. An empty name removes the current one.
 	public void SetName(Value value, StringView name)

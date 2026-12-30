@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/IR/Verifier.cpp: metadata attached to instructions and functions, and TBAA
 using System;
 using System.Collections;
@@ -532,6 +536,27 @@ extension Verifier
 		index -= step;
 		offset = offset - GetConstantInt(operands[index + 1]).mValue;
 		return (MDNode)operands[index];
+	}
+
+	/// Whether every access tag in the module makes sense.
+	public static bool HasValidTBAA(Module module)
+	{
+		let verifier = scope Verifier(module, scope String());
+		for (let func in module.mFunctions)
+		{
+			for (let block in func.Blocks)
+			{
+				for (let inst in block.Instructions)
+				{
+					let tag = inst.GetMetadata((.)MDKind.TBAA);
+					if (tag != null)
+						verifier.VisitTBAA(inst, tag);
+					if (verifier.mBroken)
+						return false;
+				}
+			}
+		}
+		return true;
 	}
 
 	void VisitTBAA(Instruction inst, MDNode tag)

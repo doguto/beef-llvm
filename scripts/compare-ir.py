@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+# Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+# under the Apache License v2.0 with LLVM Exceptions.
+# See LICENSE for license information.
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 """Reads .ll files with bllc and compares the printed module with upstream's.
 
 usage: compare-ir.py [--update] <expectation file>

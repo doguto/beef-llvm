@@ -1,5 +1,8 @@
-// Port of the metadata parts of llvm/lib/AsmParser/LLParser.cpp, of node uniquing in llvm/lib/IR/Metadata.cpp and of
-// DIExpression::isValid in llvm/lib/IR/DebugInfoMetadata.cpp
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+// Port of the metadata parts of llvm/lib/AsmParser/LLParser.cpp
 using System;
 using System.Collections;
 using BeefLLVM.ADT;
@@ -271,23 +274,6 @@ extension LLParser
 
 	// Specialized nodes
 
-	/// What the source says about one field.
-	class FieldValue
-	{
-		public bool mSeen;
-		public Metadata mNode;
-		/// Set for everything but metadata.
-		public String mText = new .() ~ delete _;
-		public uint64 mNumber;
-
-		public void SetNumber(DIFieldType type, uint64 value)
-		{
-			mNumber = value;
-			mText.Clear();
-			type.AppendNumber(value, mText);
-		}
-	}
-
 	void ParseSpecializedNode(MDNode node)
 	{
 		let pos = Pos;
@@ -311,9 +297,8 @@ extension LLParser
 			Error(pos, "missing 'distinct', required for !DIAssignID()");
 		if ((kind.mName == "DICompileUnit") && !node.mDistinct)
 			Error(pos, "missing 'distinct', required for !DICompileUnit");
-		let values = scope FieldValue[kind.mFields.Count];
-		for (int i < values.Count)
-			values[i] = scope:: .();
+		let builder = scope DINodeBuilder(node);
+		let values = builder.mValues;
 		if (!IsPunct(')'))
 		{
 			repeat
@@ -350,57 +335,11 @@ extension LLParser
 		}
 		if (mFailed)
 			return;
-		AdjustFields(node, kind, values, pos);
-		if (mFailed)
-			return;
-		for (let spec in kind.mFields)
-		{
-			let value = values[@spec.Index];
-			if ((spec.mType == .Operands) || (value.mText == cHidden))
-				continue;
-			let isNode = (value.mNode != null) || spec.mType.IsNode;
-			bool isPrinted;
-			if (isNode)
-				isPrinted = (value.mNode != null) || spec.mAlways;
-			else if (value.mText == cShownZero)
-			{
-				value.mText.Set("0");
-				isPrinted = true;
-			}
-			else
-			{
-				if (!value.mSeen && value.mText.IsEmpty)
-				{
-					value.mText.Set(spec.mDefault);
-					if (value.mText.IsEmpty && spec.mAlways && !(spec.mType.GetNames(?).IsEmpty))
-						spec.mType.AppendNumber(0, value.mText);
-				}
-				isPrinted = spec.mAlways || (spec.mIfGiven ? (value.mSeen && (spec.mDefault.IsEmpty || (value.mText != spec.mDefault))) :
-					((value.mText != spec.mDefault) && !((spec.mDefault == "0") && value.mText.IsEmpty)));
-			}
-			let isHidden = !isPrinted && value.mSeen && (spec.mType == .UnsignedOrNode);
-			if (!isPrinted && !isHidden)
-				continue;
-			if (node.mFields == null)
-				node.mFields = new .();
-			let field = new DIField() { mName = spec.mName, mNode = value.mNode, mHidden = isHidden };
-			if (!isNode)
-			{
-				field.mText = new .();
-				if (spec.mType == .String)
-				{
-					field.mText.Append('"');
-					BeefLLVM.Support.StringExtras.AppendEscaped(field.mText, value.mText);
-					field.mText.Append('"');
-				}
-				else
-					field.mText.Append(value.mText);
-			}
-			node.mFields.Add(field);
-		}
+		if (!builder.Finish())
+			Error(pos, builder.mError);
 	}
 
-	void ParseField(MDNode node, DIFieldSpec spec, FieldValue value)
+	void ParseField(MDNode node, DIFieldSpec spec, DINodeBuilder.FieldValue value)
 	{
 		let token = mLex.mToken;
 		let isInteger = Kind == .Integer;
@@ -411,7 +350,7 @@ extension LLParser
 			if (!isInteger)
 			{
 				ParseNodeField(spec, value);
-				NormalizeInteger(spec, value);
+				DINodeBuilder.NormalizeInteger(spec, value);
 				return;
 			}
 			let number = ParseSigned(spec);
@@ -425,7 +364,7 @@ extension LLParser
 			else
 			{
 				ParseNodeField(spec, value);
-				NormalizeInteger(spec, value);
+				DINodeBuilder.NormalizeInteger(spec, value);
 			}
 		case .String:
 			let pos = Pos;
@@ -497,7 +436,7 @@ extension LLParser
 		}
 	}
 
-	void ParseNodeField(DIFieldSpec spec, FieldValue value)
+	void ParseNodeField(DIFieldSpec spec, DINodeBuilder.FieldValue value)
 	{
 		if (IsWord("null"))
 		{
@@ -510,37 +449,6 @@ extension LLParser
 			return;
 		}
 		value.mNode = ParseMetadata(false);
-	}
-
-	/// Prints constants in fields that allow plain numbers the same way as those numbers.
-	void NormalizeInteger(DIFieldSpec spec, FieldValue value)
-	{
-		if (spec.mType == .BoundNode)
-			return;
-		if (let expression = value.mNode as MDNode)
-		{
-			if ((spec.mType != .Bound) || (expression.mKind == null) || !expression.mKind.IsInline || (expression.mFields == null))
-				return;
-			let words = scope List<StringView>();
-			for (let word in expression.mFields[0].mText.Split(", "))
-				words.Add(word);
-			let isConstant = (words[0] == "DW_OP_consts") && ((words.Count == 2) || (((words.Count == 3) || (words.Count == 6)) &&
-				(words[2] == "DW_OP_stack_value") && ((words.Count == 3) || (words[3] == "DW_OP_LLVM_fragment"))));
-			if (!isConstant)
-				return;
-			((int64)uint64.Parse(words[1]).Value).ToString(value.mText);
-			value.mNode = null;
-			return;
-		}
-		let constant = value.mNode as ValueAsMetadata;
-		let number = (constant != null) ? constant.Value as ConstantInt : null;
-		if ((number == null) || (number.mValue.SignificantBits > 64) || (spec.mType == .Bound))
-			return;
-		value.mNode = null;
-		if (spec.mType == .UnsignedOrNode)
-			number.ZExtValue.ToString(value.mText);
-		else
-			number.SExtValue.ToString(value.mText);
 	}
 
 	uint64 ParseUnsigned(DIFieldSpec spec, uint64 max)
@@ -580,81 +488,6 @@ extension LLParser
 		Next();
 		return Extend(token, 64).SExtValue;
 	}
-
-	/// The rules that involve more than one field.
-	void AdjustFields(MDNode node, DINodeKind kind, FieldValue[] values, int pos)
-	{
-		FieldValue Get(StringView name) => values[kind.IndexOf(name)];
-
-		switch (kind.mName)
-		{
-		case "DIEnumerator":
-			if ((Get("isUnsigned").mText == "true") && Get("value").mText.StartsWith('-'))
-				Error(pos, "unsigned enumerator with negative value");
-		case "DIFile":
-			if (Get("checksumkind").mSeen != Get("checksum").mSeen)
-				Error(pos, "'checksumkind' and 'checksum' must be provided together");
-		case "DICompileUnit":
-			let isNamed = Get("sourceLanguageName").mSeen;
-			if (!isNamed && !Get("language").mSeen)
-				Error(pos, "missing one of 'language' or 'sourceLanguageName', required for !DICompileUnit");
-			if (isNamed && Get("language").mSeen)
-				Error(pos, "can only specify one of 'language' and 'sourceLanguageName' on !DICompileUnit");
-			if (Get("sourceLanguageVersion").mSeen && !isNamed)
-				Error(pos, "'sourceLanguageVersion' requires an associated 'sourceLanguageName' on !DICompileUnit");
-		case "DIDerivedType":
-			let key = Get("ptrAuthKey");
-			if (key.mText.IsEmpty || (key.mText == "0"))
-			{
-				for (let name in StringView[?]("ptrAuthIsAddressDiscriminated", "ptrAuthExtraDiscriminator", "ptrAuthIsaPointer", "ptrAuthAuthenticatesNullValues"))
-					Get(name).mText.Set(cHidden);
-			}
-		case "DIFixedPointType":
-			if (Get("kind").mText == "Rational")
-			{
-				Get("factor").mText.Set(cHidden);
-				for (let name in StringView[?]("numerator", "denominator"))
-				{
-					if (Get(name).mText.IsEmpty)
-						Get(name).mText.Set("0");
-				}
-			}
-			else
-			{
-				Get("numerator").mText.Set(cHidden);
-				Get("denominator").mText.Set(cHidden);
-			}
-		case "DIMacroFile": Get("type").mText.Set(cHidden);
-		case "DISubprogram":
-			let flags = Get("spFlags");
-			let virtuality = Get("virtuality");
-			if (!flags.mSeen)
-			{
-				uint32 bits = (uint32)virtuality.mNumber;
-				if (Get("isLocal").mText == "true")
-					bits |= 4;
-				if (Get("isDefinition").mText != "false")
-					bits |= 8;
-				if (Get("isOptimized").mText == "true")
-					bits |= 0x10;
-				flags.mNumber = bits;
-				flags.mText.Clear();
-				DIFieldType.SubprogramFlags.AppendFlags(bits, flags.mText);
-			}
-			if (((flags.mNumber & 8) != 0) && !node.mDistinct)
-				Error(pos, "missing 'distinct', required for !DISubprogram that is a Definition");
-			// A virtual function shows its index even when that is zero.
-			if (((flags.mNumber & 3) != 0) && (Get("virtualIndex").mText.IsEmpty || (Get("virtualIndex").mText == "0")))
-				Get("virtualIndex").mText.Set(cShownZero);
-			for (let name in StringView[?]("isLocal", "isDefinition", "isOptimized", "virtuality"))
-				Get(name).mText.Set(cHidden);
-		default:
-		}
-	}
-
-	/// Marks for AdjustFields; no field that gets one can have such a text itself.
-	const StringView cHidden = "<hidden>";
-	const StringView cShownZero = "<0>";
 
 	/// Everything after the opening parenthesis.
 	void ParseExpression(MDNode node)
@@ -703,197 +536,6 @@ extension LLParser
 		DIExpressionText.Print(elements, node.mFields[0].mText);
 	}
 
-	// Merging equal nodes
-
-	/// Equal keys mean equal nodes, given that their operands are merged already.
-	static void AppendKey(MDNode node, String key)
-	{
-		if (node.mKind != null)
-		{
-			key.Append(node.mKind.mName);
-			// Members of a type with an identifier are the same if they have the same name.
-			let scopeField = node.GetField("scope");
-			let type = (scopeField != null) ? scopeField.mNode as MDNode : null;
-			if ((type != null) && (type.mKind != null) && (type.mKind.mName == "DICompositeType") && (type.GetField("identifier") != null))
-			{
-				let isMember = (node.mKind.mName == "DIDerivedType") && (node.GetField("tag").mText == "DW_TAG_member");
-				let isDeclaration = (node.mKind.mName == "DISubprogram") && !node.GetField("spFlags").mText.Contains("DISPFlagDefinition");
-				let name = isMember ? node.GetField("name") : isDeclaration ? node.GetField("linkageName") : null;
-				if (name != null)
-				{
-					let parameters = node.GetField("templateParams");
-					key.AppendF($" member {type.mId} {name.mText} {(parameters != null) ? parameters.mNode.mId : 0}");
-					return;
-				}
-			}
-		}
-		for (let operand in node.mOperands)
-			key.AppendF($",{(operand != null) ? operand.mId : 0}");
-		if (node.mFields == null)
-			return;
-		for (let field in node.mFields)
-		{
-			key.AppendF($"\n{field.mName}:");
-			if (field.mText != null)
-				key.Append(field.mText);
-			else
-				key.AppendF($"!{(field.mNode != null) ? field.mNode.mId : 0}");
-		}
-	}
-
-	/// Replaces nodes by their uniqued equals everywhere. All nodes are defined by now.
-	void UniqueNodes()
-	{
-		let order = scope List<MDNode>();
-		let state = scope Dictionary<MDNode, bool>();
-		bool hasCycle = false;
-		// Operands first, without recursion: debug info graphs are deep.
-		let stack = scope List<(MDNode mNode, int mNext)>();
-		for (let root in mNodes)
-		{
-			if (!state.TryAdd(root, false))
-				continue;
-			stack.Add((root, 0));
-			while (!stack.IsEmpty)
-			{
-				var top = ref stack.Back;
-				let node = top.mNode;
-				let index = top.mNext++;
-				let fieldCount = (node.mFields != null) ? node.mFields.Count : 0;
-				if (index >= node.mOperands.Count + fieldCount)
-				{
-					state[node] = true;
-					order.Add(node);
-					stack.PopBack();
-					continue;
-				}
-				let operand = ((index < node.mOperands.Count) ? node.mOperands[index] : node.mFields[index - node.mOperands.Count].mNode) as MDNode;
-				if (operand == null)
-					continue;
-				if (state.TryGetValue(operand, let isDone))
-					hasCycle |= !isDone;
-				else
-				{
-					state[operand] = false;
-					stack.Add((operand, 0));
-				}
-			}
-		}
-		for (let node in order)
-		{
-			let references = scope List<Metadata>();
-			node.GetReferences(references);
-			if (references.Contains(node))
-				node.mDistinct = true;
-		}
-
-		let merged = scope Dictionary<MDNode, MDNode>();
-		Metadata Resolve(Metadata metadata)
-		{
-			var node = metadata as MDNode;
-			if (node == null)
-				return metadata;
-			while (merged.TryGetValue(node, let next))
-				node = next;
-			return node;
-		}
-		void ResolveOperands(MDNode node)
-		{
-			for (var operand in ref node.mOperands)
-				operand = Resolve(operand);
-			if (node.mFields != null)
-			{
-				for (let field in node.mFields)
-					field.mNode = Resolve(field.mNode);
-			}
-		}
-
-		// Merging inside a cycle or a type can make more nodes equal, so go on until nothing changes.
-		bool changed = hasCycle;
-		for (let node in order)
-			changed |= (node.mKind != null) && (node.GetField("identifier") != null);
-		while (changed)
-		{
-			changed = false;
-			let known = scope Dictionary<String, MDNode>();
-			defer { for (let entry in known) delete entry.key; }
-			for (let node in order)
-			{
-				if (merged.ContainsKey(node))
-					continue;
-				ResolveOperands(node);
-				if (node.mDistinct)
-					continue;
-				let key = new String();
-				AppendKey(node, key);
-				if (known.TryGetValue(key, let equal))
-				{
-					merged[node] = equal;
-					changed = true;
-					delete key;
-				}
-				else
-					known[key] = node;
-			}
-		}
-		for (let node in order)
-		{
-			if (merged.ContainsKey(node))
-				continue;
-			ResolveOperands(node);
-			if (node.mDistinct)
-				continue;
-			let unique = mContext.UniqueNode(node);
-			if (unique != node)
-				merged[node] = unique;
-		}
-
-		// Patch everything that refers to nodes.
-		void ResolveAttachments(List<MDAttachment> attachments)
-		{
-			if (attachments == null)
-				return;
-			for (var attachment in ref attachments)
-				attachment.mNode = (MDNode)Resolve(attachment.mNode);
-		}
-		for (let named in mModule.mNamedMetadata)
-		{
-			for (var operand in ref named.mOperands)
-				operand = (MDNode)Resolve(operand);
-		}
-		for (let global in mModule.mGlobals)
-			ResolveAttachments(global.mMetadata);
-		for (let ifunc in mModule.mIFuncs)
-			ResolveAttachments(ifunc.mMetadata);
-		for (let func in mModule.mFunctions)
-		{
-			ResolveAttachments(func.mMetadata);
-			for (let block in func.Blocks)
-			{
-				for (let inst in block.Instructions)
-				{
-					ResolveAttachments(inst.mMetadata);
-					if (inst.mDbgRecords != null)
-					{
-						for (let record in inst.mDbgRecords)
-						{
-							for (var arg in ref record.mArgs)
-								arg = Resolve(arg);
-						}
-					}
-					for (int i < inst.NumOperands)
-					{
-						if (let value = inst.GetOperand(i) as MetadataAsValue)
-						{
-							if (value.mMetadata is MDNode)
-								inst.SetOperand(i, mContext.GetMetadataValue(Resolve(value.mMetadata)));
-						}
-					}
-				}
-			}
-		}
-	}
-
 	void FinishModule()
 	{
 		ApplyGroups();
@@ -925,7 +567,7 @@ extension LLParser
 		}
 		if (mFailed)
 			return;
-		UniqueNodes();
+		NodeUniquer.Run(mModule, mNodes);
 		mContext.UnwrapMetadataValues();
 
 		let upgrade = scope AutoUpgrade(mModule);

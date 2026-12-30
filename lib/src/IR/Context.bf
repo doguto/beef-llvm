@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/include/llvm/IR/LLVMContext.h and llvm/lib/IR/{LLVMContextImpl,Type,Constants,Metadata}.cpp (uniquing)
 using System;
 using System.Collections;
@@ -193,6 +197,8 @@ class Context
 	public IRType MetadataType => mSimpleTypes[(int)TypeKind.Metadata];
 	public IRType FloatType => mSimpleTypes[(int)TypeKind.Float];
 	public IRType DoubleType => mSimpleTypes[(int)TypeKind.Double];
+	public IRType X86FP80Type => mSimpleTypes[(int)TypeKind.X86FP80];
+	public IRType FP128Type => mSimpleTypes[(int)TypeKind.FP128];
 	public IRType Int1Type => GetInt(1);
 	public IRType Int8Type => GetInt(8);
 	public IRType Int32Type => GetInt(32);
@@ -726,4 +732,5 @@ class Context
 	}
 
 	public StringView GetMDKindName(int kind) => mKindNames[kind];
+	public int NumMDKinds => mKindNames.Count;
 }

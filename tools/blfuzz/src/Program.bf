@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 using System;
 using System.IO;
 
@@ -15,6 +19,17 @@ class Program
 			IRSample.Print(ir);
 			Console.Out.Write(ir);
 			return 0;
+		}
+		if ((args.Count == 5) && (args[0] == "object"))
+			return ObjectSample.Run(args[1], int32.Parse(args[2]).GetValueOrDefault(), args[3], args[4]) ? 0 : 1;
+		if ((args.Count == 4) && (args[0] == "x86inst"))
+		{
+			let output = scope String();
+			MCInstFuzz.Run(scope Random(int32.Parse(args[2]).GetValueOrDefault()), int32.Parse(args[1]).GetValueOrDefault(), output);
+			if (File.WriteAllText(args[3], output) case .Ok)
+				return 0;
+			Console.Error.WriteLine("cannot write the output file");
+			return 1;
 		}
 		if (args.Count == 5)
 		{
@@ -36,7 +51,7 @@ class Program
 			Console.Error.WriteLine("cannot write the output files");
 			return 1;
 		}
-		Console.Error.WriteLine("usage: blfuzz <generator> <count> <seed> <out.ll> <out.expected>\n       blfuzz irsample");
+		Console.Error.WriteLine("usage: blfuzz <generator> <count> <seed> <out.ll> <out.expected>\n       blfuzz irsample\n       blfuzz x86inst <count> <seed> <out>\n       blfuzz object program|various|random|mistake <seed> <out.s> <out.o>");
 		return 1;
 	}
 }

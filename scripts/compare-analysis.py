@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+# Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+# under the Apache License v2.0 with LLVM Exceptions.
+# See LICENSE for license information.
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 """Compares what printer passes write to stderr with upstream's opt.
 
 usage: compare-analysis.py <pipeline> <glob under llvm/test>...

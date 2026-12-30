@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Stands in for dyn_cast and isa of the instruction classes of llvm/include/llvm/IR/{Instructions,InstrTypes,Operator,IntrinsicInst}.h
 // that are plain instructions with an opcode here.
 using System;

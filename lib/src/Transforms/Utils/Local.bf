@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/Transforms/Utils/Local.cpp: dead code, terminators and alignment. The other Local*.bf files hold the rest.
 // Passes that change edges drop the dominator tree, so nothing here updates one.
 using System;

@@ -3,7 +3,6 @@ glob Transforms/Loop*/*.ll
 glob Transforms/GVN*/*.ll
 glob Transforms/Util/*.ll
 pipeline require<domtree>,require<loops>,break-crit-edges,mergereturn
-diff Transforms/SCCP/2006-12-04-PackedType.ll
 diff Transforms/SROA/dbg-single-piece.ll
 diff Transforms/Util/clone-dicompileunit.ll
 diff Transforms/Util/strip-nonlinetable-debuginfo-cus.ll

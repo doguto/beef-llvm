@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/AsmParser/LLParser.cpp
 using System;
 using System.Collections;
@@ -44,6 +48,9 @@ class LLParser
 	Dictionary<uint64, ForwardRef> mForwardGlobalIds = new .() ~ delete _;
 	Dictionary<StringView, int> mForwardComdats = new .() ~ delete _;
 
+	/// Replaces the data layout in the text, if not empty.
+	StringView mDataLayout;
+
 	this(StringView source, Module module, String error)
 	{
 		mSource = source;
@@ -54,11 +61,12 @@ class LLParser
 	}
 
 	/// Parses text into a new module of context. On failure the error reads "name:line:column: message".
-	/// On success it holds warnings, if any.
-	public static Result<Module> Parse(Context context, StringView source, StringView name, String error)
+	/// On success it holds warnings, if any. A data layout takes the place of the one in the text.
+	public static Result<Module> Parse(Context context, StringView source, StringView name, String error, StringView dataLayout = "")
 	{
 		let module = new Module(context, name);
 		let parser = scope LLParser(source, module, error);
+		parser.mDataLayout = dataLayout;
 		parser.Run();
 		if (!parser.mFailed)
 			return module;
@@ -285,6 +293,8 @@ class LLParser
 		}
 		if (mFailed)
 			return;
+		if (!mDataLayout.IsEmpty)
+			layout.Set(mDataLayout);
 		let error = scope String();
 		if (mModule.mDataLayout.Parse(layout, error) case .Err)
 			Error(layoutPos, error);

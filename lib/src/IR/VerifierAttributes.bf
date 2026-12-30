@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/IR/Verifier.cpp: attributes
 using System;
 using System.Collections;
@@ -52,7 +56,7 @@ extension Verifier
 	}
 
 	/// An attribute that cannot be used on values of a type.
-	static bool IsIncompatible(AttrKind kind, IRAttribute attr, IRType type)
+	public static bool IsIncompatible(AttrKind kind, IRAttribute attr, IRType type)
 	{
 		switch (kind)
 		{

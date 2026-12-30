@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/include/llvm/TargetParser/Triple.h (the queries in use so far)
 using System;
 
@@ -42,6 +46,20 @@ struct Triple
 	public bool IsPPC64 => mArch.StartsWith("powerpc64") || mArch.StartsWith("ppc64") || (mArch == "ppu");
 	public bool IsPPC => IsPPC64 || mArch.StartsWith("powerpc") || mArch.StartsWith("ppc");
 	public bool IsWasm => mArch.StartsWith("wasm");
+
+	/// Apple's systems, and others that use their object file format.
+	public bool IsMachO
+	{
+		get
+		{
+			for (let name in StringView[?]("darwin", "macos", "ios", "tvos", "watchos", "xros", "visionos", "driverkit", "bridgeos"))
+			{
+				if (mOS.StartsWith(name))
+					return true;
+			}
+			return mEnvironment.EndsWith("macho") || mOS.EndsWith("macho");
+		}
+	}
 
 	public bool IsAIX => mOS.StartsWith("aix");
 	public bool IsIAMCU => mOS.StartsWith("elfiamcu");

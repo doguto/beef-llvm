@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/include/llvm/IR/{Instruction,Instructions,InstrTypes}.h and llvm/lib/IR/{Instruction,Instructions}.cpp
 using System;
 using System.Collections;
@@ -26,6 +30,9 @@ class Instruction : User
 	{
 		mOpcode = opcode;
 		AddOperands(operands);
+		// Upstream keeps the block for true last. This gives a block that is both destinations the same order of uses.
+		if ((opcode == .Br) && (operands.Length == 3))
+			SetOperand(1, operands[1]);
 	}
 
 	public bool IsTerminator => mOpcode.IsTerminator;

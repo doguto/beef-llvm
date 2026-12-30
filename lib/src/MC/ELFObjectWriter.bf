@@ -1,0 +1,544 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+// Port of llvm/lib/MC/ELFObjectWriter.cpp
+using System;
+using System.Collections;
+using BeefLLVM.BinaryFormat;
+using BeefLLVM.Support;
+
+namespace BeefLLVM.MC;
+
+/// Collects relocations and writes a relocatable x86-64 ELF object.
+abstract class ELFObjectWriter
+{
+	struct Relocation
+	{
+		public uint64 mOffset;
+		public MCSymbol mSymbol;
+		public uint32 mType;
+		public int64 mAddend;
+	}
+
+	/// A symbol about to be written.
+	struct SymbolData
+	{
+		public MCSymbol mSymbol;
+		public StringView mName;
+		public uint32 mSectionIndex;
+		public int mOrder;
+	}
+
+	class Group
+	{
+		public MCSection mSection;
+		public List<uint32> mMembers = new .() ~ delete _;
+	}
+
+	const int cHeaderSize = 64;
+	const int cSectionHeaderSize = 64;
+	const int cSymbolSize = 24;
+	const int cRelocationSize = 24;
+
+	protected MCContext mContext;
+	public MCAssembler mAsm;
+	/// Uses extensions only the GNU ABI has.
+	public bool mSeenGnuAbi;
+	public List<MCSymbol> mWeakrefs = new .() ~ delete _;
+	List<(String name, int order)> mFileNames = new .() ~ { for (let file in _) delete file.name; delete _; };
+	Dictionary<MCSection, List<Relocation>> mRelocations = new .() ~ DeleteDictionaryAndValues!(_);
+
+	List<uint8> mOut;
+	List<MCSection> mSectionTable = new .() ~ delete _;
+	StringTableBuilder mStrings = new .() ~ delete _;
+	/// Index of the section of a group by its signature.
+	Dictionary<MCSymbol, uint32> mGroupIndices = new .() ~ delete _;
+	uint32 mStringTableIndex;
+	uint32 mSymbolTableIndex;
+	uint32 mFirstExternalSymbol;
+	/// Section indices that do not fit in the symbol table, one per symbol if there are any.
+	List<uint32> mLargeIndices = new .() ~ delete _;
+	int mSymbolCount;
+
+	/// Appends the object to output, which must be empty.
+	protected this(MCContext context, List<uint8> output)
+	{
+		mContext = context;
+		mOut = output;
+		if (!output.IsEmpty)
+			Runtime.FatalError("an object must start at the beginning of its output");
+	}
+
+	protected abstract uint32 GetRelocType(MCFixup fixup, MCValue target, bool isPCRel);
+	/// Whether the linker needs to know the symbol even if it is local.
+	protected abstract bool NeedsRelocateWithSymbol(MCValue target);
+
+	/// The name of a source file, for the symbol table.
+	public void AddFileName(StringView name) => mFileNames.Add((new .(name), mAsm.mSymbols.Count));
+
+	/// Whether the distance to a symbol in the section of from is known.
+	public bool IsPCRelFullyResolved(MCSymbol symbol, MCFragment from) =>
+		(symbol.Binding == .Local) && (symbol.mType != .GNUIFunc) && (symbol.Section == from.mParent);
+
+	/// Whether the linker cannot change symbol - from.
+	public bool IsSymbolRefDifferenceFullyResolved(MCSymbol symbol, MCSymbol from, bool inSet)
+	{
+		if (symbol.IsUndefined || from.IsUndefined)
+			return false;
+		if (!symbol.IsInSection || !from.IsInSection)
+			return false;
+		return symbol.Section == from.Section;
+	}
+
+	public void ExecutePostLayoutBinding()
+	{
+		for (let alias in mWeakrefs)
+		{
+			// Only targets that nothing else refers to become weak.
+			if (alias.mIsRegistered && (let target = alias.mValue as MCSymbolRefExpr) && mAsm.RegisterSymbol(target.mSymbol))
+				target.mSymbol.Binding = .Weak;
+		}
+	}
+
+	bool UseSectionSymbol(MCValue target, MCSymbol symbol, uint64 addend)
+	{
+		if (symbol.mType == .GNUIFunc)
+			return false;
+		if (symbol.IsInSection)
+		{
+			// The linker finds the entity to merge by the symbol value.
+			if (((symbol.Section.mFlags & ELF.SHF_MERGE) != 0) && (addend != 0))
+				return false;
+			if ((symbol.Section.mFlags & ELF.SHF_TLS) != 0)
+				return false;
+		}
+		return !NeedsRelocateWithSymbol(target);
+	}
+
+	/// fixedValue becomes what to store in the section.
+	public void RecordRelocation(MCFragment fragment, MCFixup fixup, MCValue target, ref uint64 fixedValue)
+	{
+		let section = fragment.mParent;
+		var symbol = target.mAddSym;
+		var isPCRel = fixup.mPCRel;
+		let offset = fragment.mOffset + (.)fixup.mOffset;
+		var addend = (uint64)target.mConstant;
+		if (let subtrahend = target.mSubSym)
+		{
+			if (subtrahend.IsUndefined)
+			{
+				mContext.ReportError(scope $"symbol '{subtrahend.mName}' can not be undefined in a subtraction expression");
+				return;
+			}
+			if (subtrahend.IsAbsolute || (subtrahend.Section != section))
+			{
+				mContext.ReportError("Cannot represent a difference across sections", fixup.mValue);
+				return;
+			}
+			if (isPCRel)
+			{
+				mContext.ReportError("Cannot represent a difference relative to the instruction", fixup.mValue);
+				return;
+			}
+			isPCRel = true;
+			addend &+= offset - mAsm.GetSymbolOffset(subtrahend);
+		}
+
+		let isLiteral = FixupKind.IsRelocation(fixup.mKind);
+		let type = isLiteral ? (uint32)(fixup.mKind - FixupKind.FirstLiteralRelocationKind) : GetRelocType(fixup, target, isPCRel);
+		if ((symbol != null) && !isLiteral && (symbol.Binding == .Local) && !symbol.IsUndefined && UseSectionSymbol(target, symbol, addend))
+		{
+			addend &+= mAsm.GetSymbolOffset(symbol);
+			symbol = symbol.IsInSection ? symbol.Section.mBegin : null;
+		}
+		if (symbol != null)
+			symbol.mIsUsedInReloc = true;
+		fixedValue = 0;
+		if (!mRelocations.ContainsKey(section))
+			mRelocations[section] = new .();
+		mRelocations[section].Add(.() { mOffset = offset, mSymbol = symbol, mType = type, mAddend = (.)addend });
+	}
+
+	void Write<T>(T value) where T : struct
+	{
+		var value;
+		mOut.AddRange(Span<uint8>((.)&value, sizeof(T)));
+	}
+
+	uint64 Align(uint64 alignment)
+	{
+		let start = MathExtras.AlignTo((.)mOut.Count, alignment);
+		let count = (int)start - mOut.Count;
+		Internal.MemSet(mOut.GrowUninitialized(count), 0, count);
+		return start;
+	}
+
+	uint32 AddToSectionTable(MCSection section)
+	{
+		mSectionTable.Add(section);
+		mStrings.Add(section.mName);
+		return (.)mSectionTable.Count;
+	}
+
+	void WriteHeader()
+	{
+		Write<uint32>(0x464C457F); // 0x7F "ELF"
+		Write<uint8>(ELF.ELFCLASS64);
+		Write<uint8>(ELF.ELFDATA2LSB);
+		Write<uint8>(ELF.EV_CURRENT);
+		Write<uint8>(mSeenGnuAbi ? ELF.ELFOSABI_GNU : ELF.ELFOSABI_NONE);
+		Write<uint64>(0); // ABI version and padding
+		Write<uint16>(ELF.ET_REL);
+		Write<uint16>(ELF.EM_X86_64);
+		Write<uint32>(ELF.EV_CURRENT);
+		Write<uint64>(0); // entry point
+		Write<uint64>(0); // program headers
+		Write<uint64>(0); // section headers, set at the end
+		Write<uint32>(0); // flags
+		Write<uint16>(cHeaderSize);
+		Write<uint16>(0); // size and number of program headers
+		Write<uint16>(0);
+		Write<uint16>(cSectionHeaderSize);
+		Write<uint16>(0); // number of section headers, set at the end
+		Write<uint16>((.)mStringTableIndex);
+	}
+
+	/// Appends a symbol. isReserved marks section indices with special meaning.
+	void WriteSymbol(uint32 name, uint8 info, uint64 value, uint64 size, uint8 other, uint32 sectionIndex, bool isReserved)
+	{
+		let isLarge = (sectionIndex >= ELF.SHN_LORESERVE) && !isReserved;
+		if (isLarge)
+			mLargeIndices.Resize(mSymbolCount);
+		if (isLarge || !mLargeIndices.IsEmpty)
+			mLargeIndices.Add(isLarge ? sectionIndex : 0);
+		Write(name);
+		Write(info);
+		Write(other);
+		Write((uint16)(isLarge ? ELF.SHN_XINDEX : sectionIndex));
+		Write(value);
+		Write(size);
+		mSymbolCount++;
+	}
+
+	/// The type of an alias of type origType for something of type newType.
+	static ELF.SymbolType MergeTypeForSet(ELF.SymbolType origType, ELF.SymbolType newType)
+	{
+		switch (origType)
+		{
+		case .GNUIFunc:
+			switch (newType)
+			{
+			case .Func, .Object, .NoType, .TLS: return .GNUIFunc;
+			default: return newType;
+			}
+		case .Func:
+			switch (newType)
+			{
+			case .Object, .NoType, .TLS: return .Func;
+			default: return newType;
+			}
+		case .Object: return (newType == .NoType) ? .Object : newType;
+		case .TLS:
+			switch (newType)
+			{
+			case .Object, .NoType, .GNUIFunc, .Func: return .TLS;
+			default: return newType;
+			}
+		default: return newType;
+		}
+	}
+
+	static bool IsIFunc(MCSymbol symbol)
+	{
+		var symbol;
+		while (symbol.mType != .GNUIFunc)
+		{
+			if (!symbol.IsVariable)
+				return false;
+			let value = symbol.mValue as MCSymbolRefExpr;
+			if ((value == null) || (value.mSpecifier != 0) || (MergeTypeForSet(symbol.mType, .GNUIFunc) != .GNUIFunc))
+				return false;
+			symbol = value.mSymbol;
+		}
+		return true;
+	}
+
+	void WriteSymbol(uint32 name, SymbolData data)
+	{
+		let symbol = data.mSymbol;
+		let baseSymbol = mAsm.GetBaseSymbol(symbol);
+		var type = IsIFunc(symbol) ? ELF.SymbolType.GNUIFunc : symbol.mType;
+		if (baseSymbol != null)
+			type = MergeTypeForSet(type, baseSymbol.mType);
+
+		uint64 value = 0;
+		if (symbol.IsCommon)
+			value = symbol.CommonAlignment;
+		else if (!mAsm.TryGetSymbolOffset(symbol, out value))
+			value = 0;
+
+		var sizeExpr = symbol.mSize;
+		if ((sizeExpr == null) && (baseSymbol != null))
+		{
+			// The size of the first symbol with one on the way to what the alias stands for.
+			sizeExpr = baseSymbol.mSize;
+			var current = symbol;
+			while (current.IsVariable)
+			{
+				let target = current.mValue as MCSymbolRefExpr;
+				if (target == null)
+					break;
+				current = target.mSymbol;
+				if (current.mSize != null)
+				{
+					sizeExpr = current.mSize;
+					break;
+				}
+			}
+		}
+		uint64 size = 0;
+		if (sizeExpr != null)
+		{
+			if (sizeExpr.EvaluateKnownAbsolute(let result, mAsm))
+				size = (.)result;
+			else
+				mContext.ReportError(scope $"the size of {symbol.mName} is not absolute");
+		}
+		WriteSymbol(name, (uint8)(((uint8)symbol.Binding << 4) | (uint8)type), value, size, (.)symbol.mVisibility, data.mSectionIndex,
+			(baseSymbol == null) || symbol.IsCommon);
+	}
+
+	bool IsInSymtab(MCSymbol symbol)
+	{
+		if (symbol.mIsUsedInReloc || symbol.mIsSignature)
+			return true;
+		if (symbol.IsVariable)
+		{
+			if (symbol.mIsWeakref || (symbol.mValue.mKind == .Register))
+				return false;
+			if (symbol.IsUndefined)
+			{
+				// Reports aliases that cannot be represented.
+				mAsm.GetBaseSymbol(symbol);
+				return false;
+			}
+		}
+		return !symbol.mIsTemporary && (symbol.mType != .Section);
+	}
+
+	void WriteFileSymbols(ref int file, int order)
+	{
+		for (; (file < mFileNames.Count) && (((file == 0) ? 0 : mFileNames[file].order) <= order); file++)
+			WriteSymbol(mStrings.GetOffset(mFileNames[file].name), (uint8)ELF.SymbolType.File, 0, 0, 0, ELF.SHN_ABS, true);
+	}
+
+	void WriteSymbolTable()
+	{
+		let table = mContext.GetELFSection(".symtab", ELF.SHT_SYMTAB, 0, cSymbolSize);
+		table.mAlignment = 8;
+		mSymbolTableIndex = AddToSectionTable(table);
+		table.mStartOffset = Align(table.mAlignment);
+		WriteSymbol(0, 0, 0, 0, 0, 0, false);
+
+		let locals = scope List<SymbolData>();
+		let externals = scope List<SymbolData>();
+		for (let file in mFileNames)
+			mStrings.Add(file.name);
+		var hasLargeIndex = false;
+		for (int i < mAsm.mSymbols.Count)
+		{
+			let symbol = mAsm.mSymbols[i];
+			if (!IsInSymtab(symbol))
+				continue;
+			if (symbol.mIsTemporary && symbol.IsUndefined)
+			{
+				mContext.ReportError(scope $"Undefined temporary symbol {symbol.mName}");
+				continue;
+			}
+			SymbolData data = .();
+			data.mSymbol = symbol;
+			data.mOrder = i;
+			if (symbol.IsAbsolute)
+				data.mSectionIndex = ELF.SHN_ABS;
+			else if (symbol.IsCommon)
+				data.mSectionIndex = ELF.SHN_COMMON;
+			else
+			{
+				if (!symbol.IsUndefined)
+					data.mSectionIndex = symbol.Section.mOrdinal;
+				else if (symbol.mIsSignature && !symbol.mIsUsedInReloc)
+					data.mSectionIndex = mGroupIndices[symbol];
+				hasLargeIndex |= data.mSectionIndex >= ELF.SHN_LORESERVE;
+			}
+			if (symbol.mType != .Section)
+			{
+				data.mName = symbol.mName.IsEmpty ? ".L0 " : symbol.mName;
+				mStrings.Add(data.mName);
+			}
+			((symbol.Binding == .Local) ? locals : externals).Add(data);
+		}
+
+		MCSection largeIndexSection = null;
+		if (hasLargeIndex)
+		{
+			largeIndexSection = mContext.GetELFSection(".symtab_shndx", ELF.SHT_SYMTAB_SHNDX, 0, 4);
+			largeIndexSection.mAlignment = 4;
+			AddToSectionTable(largeIndexSection);
+		}
+		mStrings.Finalize();
+
+		int file = 0;
+		for (let data in locals)
+		{
+			WriteFileSymbols(ref file, data.mOrder);
+			data.mSymbol.mIndex = (.)mSymbolCount;
+			WriteSymbol((data.mSymbol.mType == .Section) ? 0 : mStrings.GetOffset(data.mName), data);
+		}
+		WriteFileSymbols(ref file, int.MaxValue);
+		mFirstExternalSymbol = (.)mSymbolCount;
+		for (let data in externals)
+		{
+			data.mSymbol.mIndex = (.)mSymbolCount;
+			WriteSymbol(mStrings.GetOffset(data.mName), data);
+		}
+		table.mEndOffset = (.)mOut.Count;
+
+		if (largeIndexSection != null)
+		{
+			largeIndexSection.mStartOffset = (.)mOut.Count;
+			for (let index in mLargeIndices)
+				Write(index);
+			largeIndexSection.mEndOffset = (.)mOut.Count;
+		}
+	}
+
+	MCSection CreateRelocationSection(MCSection section)
+	{
+		if (!mRelocations.ContainsKey(section))
+			return null;
+		let result = mContext.CreateSection(scope $".rela{section.mName}", ELF.SHT_RELA,
+			((section.mFlags & ELF.SHF_GROUP) != 0) ? ELF.SHF_GROUP : ELF.SHF_INFO_LINK, cRelocationSize, section.mGroup, false,
+			MCSection.cNonUniqueID, section.mBegin);
+		result.mAlignment = 8;
+		return result;
+	}
+
+	void WriteRelocations(MCSection section)
+	{
+		let relocations = mRelocations[section];
+		for (let relocation in relocations)
+		{
+			Write(relocation.mOffset);
+			Write(((uint64)((relocation.mSymbol != null) ? relocation.mSymbol.mIndex : 0) << 32) | relocation.mType);
+			Write(relocation.mAddend);
+		}
+	}
+
+	void WriteSectionHeader(uint32 name, uint32 type, uint64 flags, uint64 offset, uint64 size, uint32 link, uint32 info, uint64 alignment,
+		uint64 entrySize)
+	{
+		Write(name);
+		Write(type);
+		Write(flags);
+		Write<uint64>(0); // address
+		Write(offset);
+		Write(size);
+		Write(link);
+		Write(info);
+		Write(alignment);
+		Write(entrySize);
+	}
+
+	void WriteSectionHeaders()
+	{
+		let count = mSectionTable.Count + 1;
+		WriteSectionHeader(0, ELF.SHT_NULL, 0, 0, (count >= ELF.SHN_LORESERVE) ? (.)count : 0, 0, 0, 0, 0);
+		for (let section in mSectionTable)
+		{
+			uint32 link = 0;
+			uint32 info = 0;
+			switch (section.mType)
+			{
+			case ELF.SHT_RELA:
+				link = mSymbolTableIndex;
+				info = section.mLinkedToSym.Section.mOrdinal;
+			case ELF.SHT_SYMTAB:
+				link = mStringTableIndex;
+				info = mFirstExternalSymbol;
+			case ELF.SHT_SYMTAB_SHNDX:
+				link = mSymbolTableIndex;
+			case ELF.SHT_GROUP:
+				link = mSymbolTableIndex;
+				info = section.mGroup.mIndex;
+			}
+			if (((section.mFlags & ELF.SHF_LINK_ORDER) != 0) && (section.mLinkedToSym != null) && section.mLinkedToSym.IsInSection)
+				link = section.mLinkedToSym.Section.mOrdinal;
+			WriteSectionHeader(mStrings.GetOffset(section.mName), section.mType, section.mFlags, section.mStartOffset,
+				section.IsBss ? mAsm.GetSectionAddressSize(section) : (section.mEndOffset - section.mStartOffset), link, info, section.mAlignment,
+				section.mEntrySize);
+		}
+	}
+
+	public void WriteObject()
+	{
+		let stringSection = mContext.GetELFSection(".strtab", ELF.SHT_STRTAB, 0);
+		mStringTableIndex = AddToSectionTable(stringSection);
+		WriteHeader();
+
+		let groups = scope List<Group>();
+		defer { ClearAndDeleteItems!(groups); }
+		let groupsBySymbol = scope Dictionary<MCSymbol, Group>();
+		let relocationSections = scope List<MCSection>();
+		for (let section in mAsm.mSections)
+		{
+			section.mStartOffset = Align(section.mAlignment);
+			mAsm.WriteSectionData(mOut, section);
+			section.mEndOffset = (.)mOut.Count;
+			let relocationSection = CreateRelocationSection(section);
+			Group group = null;
+			if ((section.mGroup != null) && !groupsBySymbol.TryGetValue(section.mGroup, out group))
+			{
+				group = new Group();
+				group.mSection = mContext.CreateSection(".group", ELF.SHT_GROUP, 0, 4, section.mGroup, section.mIsComdat);
+				group.mSection.mAlignment = 4;
+				mGroupIndices[section.mGroup] = AddToSectionTable(group.mSection);
+				groups.Add(group);
+				groupsBySymbol[section.mGroup] = group;
+			}
+			section.mOrdinal = AddToSectionTable(section);
+			group?.mMembers.Add(section.mOrdinal);
+			if (relocationSection != null)
+			{
+				relocationSection.mOrdinal = AddToSectionTable(relocationSection);
+				relocationSections.Add(relocationSection);
+				group?.mMembers.Add(relocationSection.mOrdinal);
+			}
+		}
+		for (let group in groups)
+		{
+			group.mSection.mStartOffset = Align(4);
+			Write<uint32>(group.mSection.mIsComdat ? ELF.GRP_COMDAT : 0);
+			for (let member in group.mMembers)
+				Write(member);
+			group.mSection.mEndOffset = (.)mOut.Count;
+		}
+
+		WriteSymbolTable();
+		for (let section in relocationSections)
+		{
+			section.mStartOffset = Align(section.mAlignment);
+			WriteRelocations(section.mLinkedToSym.Section);
+			section.mEndOffset = (.)mOut.Count;
+		}
+		stringSection.mStartOffset = (.)mOut.Count;
+		mOut.AddRange(mStrings.Data);
+		stringSection.mEndOffset = (.)mOut.Count;
+
+		var headerOffset = Align(8);
+		WriteSectionHeaders();
+		var headerCount = (uint16)((mSectionTable.Count + 1 >= ELF.SHN_LORESERVE) ? ELF.SHN_UNDEF : (uint32)mSectionTable.Count + 1);
+		Internal.MemCpy(mOut.Ptr + 40, &headerOffset, sizeof(uint64));
+		Internal.MemCpy(mOut.Ptr + 60, &headerCount, sizeof(uint16));
+	}
+}

@@ -1,0 +1,292 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+// Port of llvm/lib/MC/MCContext.cpp
+using System;
+using System.Collections;
+using BeefLLVM.BinaryFormat;
+
+namespace BeefLLVM.MC;
+
+/// Owns the symbols, sections and expressions of one output file, and collects its errors.
+class MCContext
+{
+	class NameEntry
+	{
+		public StringView mName;
+		public MCSymbol mSymbol;
+		/// Whether a symbol has this name, which need not be mSymbol.
+		public bool mUsed;
+		/// The next suffix that makes the name unique.
+		public int32 mNextUniqueID;
+	}
+
+	public readonly MCAsmInfo mAsmInfo;
+	public readonly MCRegisterInfo mRegisterInfo;
+	/// The standard sections.
+	public readonly MCObjectFileInfo ObjectFileInfo = new .(this) ~ delete _;
+	/// Everything here lives as long as the context.
+	public BumpAllocator mAlloc = new .() ~ delete _;
+	Dictionary<StringView, NameEntry> mSymbols = new .() ~ delete _;
+	Dictionary<StringView, MCSection> mSections = new .() ~ delete _;
+	List<MCSection> mOwnedSections = new .() ~ DeleteContainerAndItems!(_);
+	List<String> mErrors = new .() ~ DeleteContainerAndItems!(_);
+	List<String> mWarnings = new .() ~ DeleteContainerAndItems!(_);
+	/// How often each numeric label was defined.
+	Dictionary<int64, int> mLabelInstances = new .() ~ delete _;
+	Dictionary<int64, List<MCSymbol>> mDirectionalSymbols = new .() ~ DeleteDictionaryAndValues!(_);
+	Dictionary<StringView, MCAsmMacro> mMacros = new .() ~ DeleteDictionaryAndValues!(_);
+	List<(String name, String text)> mSources = new .() ~ {
+		for (let source in _)
+		{
+			delete source.name;
+			delete source.text;
+		}
+		delete _;
+	};
+
+	public this(MCAsmInfo asmInfo, MCRegisterInfo registerInfo)
+	{
+		mAsmInfo = asmInfo;
+		mRegisterInfo = registerInfo;
+	}
+
+	/// Messages about input that cannot be assembled. The output is only valid if there are none.
+	public Span<String> Errors => mErrors;
+	public bool HadError => !mErrors.IsEmpty;
+	/// Where in assembly source errors happen, null if there is none.
+	public char8* mErrorLocation;
+	public void ReportError(StringView message)
+	{
+		let error = new String();
+		if (mErrorLocation != null)
+			AppendLocation(error, mErrorLocation);
+		mErrors.Add(error..Append(message));
+	}
+	/// Reports a problem with expr.
+	public void ReportError(StringView message, MCExpr expr)
+	{
+		let error = scope String(message)..Append(": ");
+		expr.Print(error, mAsmInfo);
+		ReportError(error);
+	}
+
+	/// Messages about input that is assembled in a way that may not be intended.
+	public Span<String> Warnings => mWarnings;
+	public void ReportWarning(StringView message) => mWarnings.Add(new .(message));
+
+	/// Keeps a copy of assembly source, which macros and messages refer to.
+	public StringView AddSource(StringView name, StringView text)
+	{
+		let copy = new String(text);
+		copy.EnsureNullTerminator();
+		mSources.Add((new .(name), copy));
+		return copy;
+	}
+
+	/// Appends "name:line:column: " for a location in one of the sources.
+	public void AppendLocation(String strBuffer, char8* location)
+	{
+		for (let (name, text) in mSources)
+		{
+			if ((location < text.Ptr) || (location > text.Ptr + text.Length))
+				continue;
+			int line = 1;
+			int column = 1;
+			for (var c = text.Ptr; c != location; c++)
+			{
+				column++;
+				if (*c == '\n')
+				{
+					line++;
+					column = 1;
+				}
+			}
+			strBuffer.AppendF("{}:{}:{}: ", name, line, column);
+			return;
+		}
+	}
+
+	public MCAsmMacro LookupMacro(StringView name) => mMacros.TryGetValue(name, let macro) ? macro : null;
+	/// Takes ownership of macro.
+	public void DefineMacro(MCAsmMacro macro) => mMacros.Add(macro.mName, macro);
+	public void UndefineMacro(StringView name)
+	{
+		if (mMacros.GetAndRemove(name) case .Ok(let entry))
+			delete entry.value;
+	}
+
+	MCSymbol GetDirectionalSymbol(int64 label, int instance)
+	{
+		if (!mDirectionalSymbols.TryGetValue(label, var symbols))
+			mDirectionalSymbols.Add(label, symbols = new .());
+		while (symbols.Count <= instance)
+			symbols.Add(CreateTempSymbol());
+		return symbols[instance];
+	}
+
+	/// The symbol for another definition of a numeric label.
+	public MCSymbol CreateDirectionalLocalSymbol(int64 label)
+	{
+		mLabelInstances.TryGetValue(label, var instance);
+		mLabelInstances[label] = ++instance;
+		return GetDirectionalSymbol(label, instance);
+	}
+
+	/// The last definition of a numeric label, or the next one.
+	public MCSymbol GetDirectionalLocalSymbol(int64 label, bool before)
+	{
+		mLabelInstances.TryGetValue(label, let instance);
+		return GetDirectionalSymbol(label, before ? instance : (instance + 1));
+	}
+
+	/// Replaces symbol by a copy that can get another value. What referred to symbol until now keeps its value.
+	public MCSymbol CloneSymbol(MCSymbol symbol)
+	{
+		let copy = new:mAlloc MCSymbol(symbol.mName, false);
+		copy.CopyFrom(symbol);
+		mSymbols[symbol.mName].mSymbol = copy;
+		// Keeps the original out of the symbol table.
+		symbol.mIsTemporary = true;
+		return copy;
+	}
+
+	/// Like GetOrCreateSymbol for a name in assembly source, where backslashes escape quotes and backslashes.
+	public MCSymbol ParseSymbol(StringView name)
+	{
+		if (!name.Contains('\\'))
+			return GetOrCreateSymbol(name);
+		let unescaped = scope String();
+		for (int i < name.Length)
+		{
+			var c = name[i];
+			if ((c == '\\') && (i + 1 != name.Length) && ((name[i + 1] == '"') || (name[i + 1] == '\\')))
+				c = name[++i];
+			unescaped.Append(c);
+		}
+		return GetOrCreateSymbol(unescaped);
+	}
+
+	NameEntry GetEntry(StringView name)
+	{
+		if (mSymbols.TryGetValue(name, let found))
+			return found;
+		let entry = new:mAlloc NameEntry();
+		entry.mName = new:mAlloc String(name);
+		mSymbols.Add(entry.mName, entry);
+		return entry;
+	}
+
+	/// The symbol of that name. Names starting with ".L" are temporary: they stay out of the symbol table.
+	public MCSymbol GetOrCreateSymbol(StringView name)
+	{
+		if (name.IsEmpty)
+			Runtime.FatalError("symbols need a name");
+		let entry = GetEntry(name);
+		if (entry.mSymbol == null)
+		{
+			let isTemporary = name.StartsWith(mAsmInfo.mPrivateGlobalPrefix);
+			if (entry.mUsed)
+				entry.mSymbol = CreateRenamableSymbol(name, false, isTemporary);
+			else
+			{
+				entry.mUsed = true;
+				entry.mSymbol = new:mAlloc MCSymbol(entry.mName, isTemporary);
+			}
+		}
+		return entry.mSymbol;
+	}
+
+	/// Lets inline assembly refer to a temporary symbol by its name.
+	public void RegisterInlineAsmLabel(MCSymbol symbol) => GetEntry(symbol.mName).mSymbol = symbol;
+
+	/// The symbol of that name, or null.
+	public MCSymbol LookupSymbol(StringView name) => mSymbols.TryGetValue(name, let entry) ? entry.mSymbol : null;
+
+	MCSymbol CreateRenamableSymbol(StringView name, bool alwaysAddSuffix, bool isTemporary)
+	{
+		let baseEntry = GetEntry(name);
+		var entry = baseEntry;
+		var addSuffix = alwaysAddSuffix;
+		while (addSuffix || entry.mUsed)
+		{
+			addSuffix = false;
+			entry = GetEntry(scope $"{name}{baseEntry.mNextUniqueID++}");
+		}
+		entry.mUsed = true;
+		return new:mAlloc MCSymbol(entry.mName, isTemporary);
+	}
+
+	/// A new symbol .L<name><number>.
+	public MCSymbol CreateTempSymbol(StringView name = "tmp", bool alwaysAddSuffix = true) =>
+		CreateRenamableSymbol(scope $"{mAsmInfo.mPrivateGlobalPrefix}{name}", alwaysAddSuffix, true);
+
+	/// A symbol that only this object refers to and that cannot be looked up by name.
+	public MCSymbol CreateLocalSymbol(StringView name) => new:mAlloc MCSymbol(GetEntry(name).mName, false);
+
+	/// The section with these properties. Sections are the same if name, group, linkedTo and uniqueID are.
+	public MCSection GetELFSection(StringView name, uint32 type, uint32 flags, uint32 entrySize = 0, StringView group = "", bool isComdat = false,
+		uint32 uniqueID = MCSection.cNonUniqueID, MCSymbol linkedTo = null)
+	{
+		let key = scope String()..Append(name);
+		if (!group.IsEmpty || (linkedTo != null) || (uniqueID != MCSection.cNonUniqueID))
+		{
+			key.Append('\0');
+			key.Append(group);
+			key.Append('\0');
+			if (linkedTo != null)
+				key.Append(linkedTo.mName);
+			key.AppendF("\0{}", uniqueID);
+		}
+		if (mSections.TryGetValue(key, let found))
+			return found;
+
+		let section = CreateSection(name, type, group.IsEmpty ? flags : (flags | ELF.SHF_GROUP), entrySize,
+			group.IsEmpty ? null : GetOrCreateSymbol(group), isComdat, uniqueID, linkedTo);
+		mSections.Add(new:mAlloc String(key), section);
+		return section;
+	}
+
+	/// A section outside of the table, for the object writer.
+	public MCSection CreateSection(StringView name, uint32 type, uint32 flags, uint32 entrySize, MCSymbol group, bool isComdat,
+		uint32 uniqueID = MCSection.cNonUniqueID, MCSymbol linkedTo = null)
+	{
+		// The symbol of the first section with a name can be looked up.
+		let entry = GetEntry(name);
+		var symbol = entry.mSymbol;
+		if ((symbol != null) && symbol.IsDefined && !(symbol.IsInSection && (symbol.Section.mBegin == symbol)))
+			ReportError(scope $"invalid symbol redefinition: {name}");
+		if ((symbol == null) || symbol.IsDefined)
+		{
+			symbol = new:mAlloc MCSymbol(entry.mName, false);
+			if (entry.mSymbol == null)
+			{
+				entry.mSymbol = symbol;
+				entry.mUsed = true;
+			}
+		}
+		symbol.Binding = .Local;
+		symbol.mType = .Section;
+
+		let section = new MCSection();
+		mOwnedSections.Add(section);
+		section.mName = entry.mName;
+		section.mType = type;
+		section.mFlags = flags;
+		if (group != null)
+			group.mIsSignature = true;
+		section.mEntrySize = entrySize;
+		section.mGroup = group;
+		section.mIsComdat = isComdat;
+		section.mUniqueID = uniqueID;
+		section.mLinkedToSym = linkedTo;
+		section.mBegin = symbol;
+		let fragment = new:mAlloc MCFragment();
+		fragment.mParent = section;
+		section.mFirst = fragment;
+		section.mLast = fragment;
+		symbol.mFragment = fragment;
+		return section;
+	}
+}
