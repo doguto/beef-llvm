@@ -56,7 +56,7 @@ extension Verifier
 	}
 
 	/// An attribute that cannot be used on values of a type.
-	static bool IsIncompatible(AttrKind kind, IRAttribute attr, IRType type)
+	public static bool IsIncompatible(AttrKind kind, IRAttribute attr, IRType type)
 	{
 		switch (kind)
 		{

@@ -671,7 +671,6 @@ class AutoUpgrade
 				return true;
 			});
 		let loops = scope Dictionary<MDNode, MDNode>();
-		let heapAllocSite = mContext.GetMDKind("heapallocsite");
 		for (let func in mModule.mFunctions)
 		{
 			RemoveAttachment(func.mMetadata, (.)MDKind.Dbg);
@@ -690,8 +689,11 @@ class AutoUpgrade
 						}
 						inst.SetMetadata((.)MDKind.Loop, stripped);
 					}
-					inst.SetMetadata(heapAllocSite, null);
-					inst.SetMetadata((.)MDKind.DIAssignID, null);
+					if ((inst.mMetadata != null) && !inst.mMetadata.IsEmpty)
+					{
+						inst.SetMetadata(mContext.GetMDKind("heapallocsite"), null);
+						inst.SetMetadata((.)MDKind.DIAssignID, null);
+					}
 					if (inst.mDbgRecords != null)
 						ClearAndDeleteItems!(inst.mDbgRecords);
 				}
@@ -1135,6 +1137,34 @@ class AutoUpgrade
 	}
 
 	/// Everything that is done after a module was read.
+	/// Gives the entries of llvm.global_ctors and llvm.global_dtors their third field.
+	public void UpgradeGlobalVariables()
+	{
+		for (let name in StringView[?]("llvm.global_ctors", "llvm.global_dtors"))
+		{
+			let old = mModule.GetNamed(name) as GlobalVariable;
+			if ((old?.Initializer == null) || !old.mValueType.IsArray)
+				continue;
+			let entryType = old.mValueType.ElementType;
+			if (!entryType.IsStruct || (entryType.mContained.Count != 2))
+				continue;
+			let pointerType = mContext.GetPointer();
+			let newType = mContext.GetStruct(scope IRType[](entryType.mContained[0], entryType.mContained[1], pointerType));
+			let entries = scope List<Constant>();
+			// As upstream does, a list that is all zero ends up empty.
+			for (int i < old.Initializer.NumOperands)
+			{
+				let entry = (Constant)old.Initializer.GetOperand(i);
+				entries.Add(mContext.GetAggregate(newType, scope Constant[](entry.GetElement(0), entry.GetElement(1), mContext.GetNull(pointerType))));
+			}
+			let arrayType = mContext.GetArray(newType, (uint64)entries.Count);
+			let global = mModule.AddGlobal("", arrayType, false, old.mLinkage, mContext.GetAggregate(arrayType, entries));
+			old.ReplaceAllUsesWith(global);
+			mModule.Erase(old);
+			mModule.mSymbols.SetName(global, name);
+		}
+	}
+
 	public void UpgradeModule()
 	{
 		for (let func in scope List<IRFunction>(mModule.mFunctions.GetEnumerator()))

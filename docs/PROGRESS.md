@@ -2,7 +2,7 @@
 
 ## 現在地
 
-M7(最適化パス)、E1(Bitcode)、E2 の TableGen(着手)。M5 の残りは記録を参照
+M7(最適化パス)、E2 の TableGen(着手)。M5 の残りは記録を参照
 
 ## 記録
 
@@ -45,3 +45,7 @@ M7(最適化パス)、E1(Bitcode)、E2 の TableGen(着手)。M5 の残りは記
   ディレクティブ・マクロ・エラーの手書き5本、本家 `llc` の出力(CodeGen/X86 の24本に1本)で、`llvm-mc` と出力のバイト列とエラーの行が一致することを見る。
   - 本家は自分が表示する `vcmpeqbf16` の形を読めないが、こちらは両方の形を読む。
   - 未対応: Intel 構文、`.code16` / `.code32`、`.nops`、番号つきの `.file` / `.loc`、`.debug_frame`、`.symver`、サブセクション、`.cv_*`、`.seh_*`。
+- E1: Bitcode の読み書き(`lib/src/Bitstream`、`lib/src/Bitcode`)。`bllc` は入力の先頭を見て .bc と .ll を判別し、`-emit-bc` で書き出す。
+  書いたバイト列を `llvm-as` / `opt` と、読んだ結果の表示を `llvm-dis` と比べる(`tests/bitcode*.sh`、一致しないものは `tests/bitcode/*.txt`)。
+  SYMTAB ブロックは出力しない。モジュール要約、複数モジュールのファイル、型付きポインタなど古い形式のレコードはエラーにする。
+  壊れた入力は `scripts/fuzz-bc.py` で試す

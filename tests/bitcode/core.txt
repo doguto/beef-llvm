@@ -1,0 +1,40 @@
+# read-text:
+#   autoupgrade-invalid-name-mangling.ll: llvm-dis prints a memory address
+#   dbg-orphaned-compileunit.ll, disubprogram-declaration-within-struct.ll: bllc checks debug info as opt does, which merges
+#     types with the same identifier and therefore allows more than llvm-dis
+# read-unsupported: a module summary index, or an old intrinsic AutoUpgrade.bf refuses for .ll files as well
+# write-bytes, dbg-typerefs.ll: numbers of the nodes that are left after invalid debug info has been removed
+# write-text, alias-scope-metadata.ll: differs in tests/ir-text too
+# write-orders: constants or blocks whose uses are in another order after parsing than upstream's
+glob Assembler/*.ll
+glob Verifier/*.ll
+glob Transforms/**/*.ll
+read-text Assembler/autoupgrade-invalid-name-mangling.ll
+read-text Verifier/dbg-orphaned-compileunit.ll
+read-text Verifier/disubprogram-declaration-within-struct.ll
+read-unsupported Assembler/asm-path-writer.ll
+read-unsupported Assembler/index-value-order.ll
+read-unsupported Assembler/multi-summary-disassemble.ll
+read-unsupported Assembler/summary-flags.ll
+read-unsupported Assembler/summary-flags2.ll
+read-unsupported Assembler/thinlto-flags-summary.ll
+read-unsupported Assembler/thinlto-memprof-summary.ll
+read-unsupported Assembler/thinlto-multiple-summaries-for-guid.ll
+read-unsupported Assembler/thinlto-summary-visibility.ll
+read-unsupported Assembler/thinlto-summary.ll
+read-unsupported Assembler/thinlto-vtable-summary.ll
+read-unsupported Transforms/InstCombine/AArch64/sme-intrinsic-opts-counting-elems.ll
+read-unsupported Transforms/InstCombine/NVPTX/nvvm-intrins.ll
+read-unsupported Transforms/InstCombine/X86/x86-avx2-inseltpoison.ll
+read-unsupported Transforms/InstCombine/X86/x86-avx2.ll
+read-unsupported Verifier/intrinsic-arg-overloading-struct-ret.ll
+write-bytes+write-orders Verifier/dbg-typerefs.ll
+write-orders Assembler/alias-use-list-order.ll
+write-orders Assembler/function-operand-uselistorder.ll
+write-orders Assembler/uselistorder_bb.ll
+write-orders Transforms/InstCombine/LandingPadClauses.ll
+write-orders Transforms/InstCombine/load-cmp.ll
+write-orders Transforms/InstCombine/memcmp-7.ll
+write-orders Transforms/InstCombine/pr83947.ll
+write-orders Transforms/SimplifyCFG/indirectbr.ll
+write-text+write-orders Verifier/alias-scope-metadata.ll

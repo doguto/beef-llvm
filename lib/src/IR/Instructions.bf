@@ -30,6 +30,9 @@ class Instruction : User
 	{
 		mOpcode = opcode;
 		AddOperands(operands);
+		// Upstream keeps the block for true last. This gives a block that is both destinations the same order of uses.
+		if ((opcode == .Br) && (operands.Length == 3))
+			SetOperand(1, operands[1]);
 	}
 
 	public bool IsTerminator => mOpcode.IsTerminator;

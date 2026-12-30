@@ -1,0 +1,19 @@
+# read-text, 2013-01-09-DAGCombineBug.ll: llvm-dis renames a block, as a temporary one of its own has the same name
+# read-unsupported: an old intrinsic AutoUpgrade.bf refuses for .ll files as well
+# write-bytes, 2012-09-28-CGPBug.ll: order of the names in a function's symbol table
+# write-orders: constants or blocks whose uses are in another order after parsing than upstream's
+glob CodeGen/X86/*.ll
+read-text CodeGen/X86/2013-01-09-DAGCombineBug.ll
+read-unsupported CodeGen/X86/avx10_2_512convert-intrinsics.ll
+read-unsupported CodeGen/X86/avx512cfmulsh-instrinsics.ll
+read-unsupported CodeGen/X86/blend-of-shift.ll
+read-unsupported CodeGen/X86/shuffle-of-shift.ll
+write-bytes+write-orders CodeGen/X86/2012-09-28-CGPBug.ll
+write-orders CodeGen/X86/code-model-elf-sections.ll
+write-orders CodeGen/X86/constructor.ll
+write-orders CodeGen/X86/dso_local_equivalent.ll
+write-orders CodeGen/X86/explicit-section-mergeable.ll
+write-orders CodeGen/X86/global-fill.ll
+write-orders CodeGen/X86/global-variable-partition.ll
+write-orders CodeGen/X86/nocfivalue.ll
+write-orders CodeGen/X86/rodata-relocs.ll

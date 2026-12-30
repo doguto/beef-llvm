@@ -36,6 +36,9 @@ class SymbolTable
 		return null;
 	}
 
+	/// All named values. In the order they were named as long as no name was removed.
+	public Dictionary<StringView, Value>.ValueEnumerator Values => mValues.Values;
+
 	/// Names a value, adding a numeric suffix when the name is taken. An empty name removes the current one.
 	public void SetName(Value value, StringView name)
 	{

@@ -538,6 +538,27 @@ extension Verifier
 		return (MDNode)operands[index];
 	}
 
+	/// Whether every access tag in the module makes sense.
+	public static bool HasValidTBAA(Module module)
+	{
+		let verifier = scope Verifier(module, scope String());
+		for (let func in module.mFunctions)
+		{
+			for (let block in func.Blocks)
+			{
+				for (let inst in block.Instructions)
+				{
+					let tag = inst.GetMetadata((.)MDKind.TBAA);
+					if (tag != null)
+						verifier.VisitTBAA(inst, tag);
+					if (verifier.mBroken)
+						return false;
+				}
+			}
+		}
+		return true;
+	}
+
 	void VisitTBAA(Instruction inst, MDNode tag)
 	{
 		let operands = tag.mOperands;

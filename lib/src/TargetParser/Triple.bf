@@ -47,6 +47,20 @@ struct Triple
 	public bool IsPPC => IsPPC64 || mArch.StartsWith("powerpc") || mArch.StartsWith("ppc");
 	public bool IsWasm => mArch.StartsWith("wasm");
 
+	/// Apple's systems, and others that use their object file format.
+	public bool IsMachO
+	{
+		get
+		{
+			for (let name in StringView[?]("darwin", "macos", "ios", "tvos", "watchos", "xros", "visionos", "driverkit", "bridgeos"))
+			{
+				if (mOS.StartsWith(name))
+					return true;
+			}
+			return mEnvironment.EndsWith("macho") || mOS.EndsWith("macho");
+		}
+	}
+
 	public bool IsAIX => mOS.StartsWith("aix");
 	public bool IsIAMCU => mOS.StartsWith("elfiamcu");
 	public bool IsWindows => mOS.StartsWith("windows") || mOS.StartsWith("win32");

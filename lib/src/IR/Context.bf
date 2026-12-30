@@ -704,4 +704,5 @@ class Context
 	}
 
 	public StringView GetMDKindName(int kind) => mKindNames[kind];
+	public int NumMDKinds => mKindNames.Count;
 }

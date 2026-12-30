@@ -6,6 +6,7 @@ using System;
 using System.IO;
 using BeefLLVM.Analysis;
 using BeefLLVM.AsmParser;
+using BeefLLVM.Bitcode;
 using BeefLLVM.IR;
 using BeefLLVM.MC;
 using BeefLLVM.Passes;
@@ -26,7 +27,7 @@ class Program
 		if (args.Count == 0)
 			return Fail("no input; use --help for the options");
 		StringView input = "-", output = "-", passes = default;
-		bool emitIR = false, emitObject = false, verify = true;
+		bool emitIR = false, emitBitcode = false, emitObject = false, keepUseLists = false, verify = true;
 		for (int i < args.Count)
 		{
 			let arg = args[i];
@@ -36,10 +37,12 @@ class Program
 				Console.WriteLine("bllc (LLVM 22.1.8 port)");
 				return 0;
 			case "-emit-llvm": emitIR = true;
+			case "-emit-bc": emitBitcode = true;
+			case "-preserve-bc-uselistorder": keepUseLists = true;
 			case "-filetype=asm": emitObject = false;
 			case "-filetype=obj": emitObject = true;
 			case "-h", "--help":
-				Console.WriteLine("usage: bllc [-emit-llvm | -filetype=asm|obj] [-passes=pipeline] [-disable-verify] [-o output] [input.ll | input.s]");
+				Console.WriteLine("usage: bllc [-emit-llvm | -emit-bc | -filetype=asm|obj] [-passes=pipeline] [-disable-verify] [-preserve-bc-uselistorder] [-o output] [input.ll | input.bc | input.s]");
 				return 0;
 			case "-disable-verify": verify = false;
 			case "-o":
@@ -74,14 +77,18 @@ class Program
 
 		if (input.EndsWith(".s"))
 		{
-			if (emitIR || !passes.IsEmpty)
+			if (emitIR || emitBitcode || !passes.IsEmpty)
 				return Fail("assembly input can only be assembled");
 			return EmitCode(emitObject, output, scope (streamer, error) => X86MCTargetDesc.ParseAssembly(input, source, streamer) ? Result<void>.Err : Result<void>.Ok);
 		}
 
 		let context = scope Context();
 		let error = scope String();
-		if (!(LLParser.Parse(context, source, (input == "-") ? "<stdin>" : input, error, emitIR ? "" : X86TargetMachine.cDataLayout) case .Ok(let module)))
+		let name = (input == "-") ? "<stdin>" : input;
+		let layout = (emitIR || emitBitcode) ? "" : X86TargetMachine.cDataLayout;
+		let bytes = Span<uint8>((uint8*)source.Ptr, source.Length);
+		let parsed = BitcodeReader.IsBitcode(bytes) ? BitcodeReader.Parse(context, bytes, name, error, layout) : LLParser.Parse(context, source, name, error, layout);
+		if (!(parsed case .Ok(let module)))
 		{
 			Console.Error.WriteLine(scope $"bllc: {error}");
 			return 1;
@@ -107,6 +114,20 @@ class Program
 				Console.Error.Write(error);
 				return Fail("the passes broke the module!");
 			}
+		}
+		if (emitBitcode)
+		{
+			let bitcode = scope System.Collections.List<uint8>();
+			BitcodeWriter.Write(module, bitcode, keepUseLists);
+			if (output == "-")
+			{
+				let stream = scope FileStream();
+				stream.OpenStd(.Out);
+				stream.TryWrite(bitcode).IgnoreError();
+			}
+			else if (File.WriteAll(output, bitcode) case .Err)
+				return Fail(scope $"cannot write '{output}'");
+			return 0;
 		}
 		if (!emitIR)
 			return EmitCode(emitObject, output, scope (streamer, error) => X86TargetMachine.EmitModule(module, streamer, error));

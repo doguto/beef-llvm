@@ -182,10 +182,20 @@ class TypeFinder
 	{
 		if (!mVisited.Add(type))
 			return;
-		if (type.IsStruct && !type.mLiteral)
-			mStructs.Add(type);
-		for (let contained in type.mContained)
-			AddType(contained);
+		let stack = scope List<IRType>();
+		stack.Add(type);
+		while (!stack.IsEmpty)
+		{
+			let current = stack.PopBack();
+			if (current.IsStruct && !current.mLiteral)
+				mStructs.Add(current);
+			// What a type contains counts as visited from here on, even while something nested deeper in it comes first.
+			for (int i = current.mContained.Count - 1; i >= 0; i--)
+			{
+				if (mVisited.Add(current.mContained[i]))
+					stack.Add(current.mContained[i]);
+			}
+		}
 	}
 
 	void AddValue(Value value)

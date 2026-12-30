@@ -9,7 +9,7 @@ namespace BeefLLVM.BinaryFormat;
 
 static class DwarfNames
 {
-	public const (StringView, uint32)[?] cTag = .(
+	public static readonly (StringView, uint32)[?] cTag = .(
 		("DW_TAG_null", 0x0),
 		("DW_TAG_array_type", 0x1),
 		("DW_TAG_class_type", 0x2),
@@ -126,7 +126,7 @@ static class DwarfNames
 		("DW_TAG_BORLAND_Delphi_set", 0xB003),
 		("DW_TAG_BORLAND_Delphi_variant", 0xB004));
 
-	public const (StringView, uint32)[?] cEncoding = .(
+	public static readonly (StringView, uint32)[?] cEncoding = .(
 		("DW_ATE_address", 0x1),
 		("DW_ATE_boolean", 0x2),
 		("DW_ATE_complex_float", 0x3),
@@ -152,12 +152,12 @@ static class DwarfNames
 		("DW_ATE_HP_imaginary_float90", 0x85),
 		("DW_ATE_HP_imaginary_float128", 0x86));
 
-	public const (StringView, uint32)[?] cVirtuality = .(
+	public static readonly (StringView, uint32)[?] cVirtuality = .(
 		("DW_VIRTUALITY_none", 0x0),
 		("DW_VIRTUALITY_virtual", 0x1),
 		("DW_VIRTUALITY_pure_virtual", 0x2));
 
-	public const (StringView, uint32)[?] cLanguage = .(
+	public static readonly (StringView, uint32)[?] cLanguage = .(
 		("DW_LANG_C89", 0x1),
 		("DW_LANG_C", 0x2),
 		("DW_LANG_Ada83", 0x3),
@@ -222,7 +222,7 @@ static class DwarfNames
 		("DW_LANG_GOOGLE_RenderScript", 0x8E57),
 		("DW_LANG_BORLAND_Delphi", 0xB000));
 
-	public const (StringView, uint32)[?] cLanguageName = .(
+	public static readonly (StringView, uint32)[?] cLanguageName = .(
 		("DW_LNAME_Ada", 0x1),
 		("DW_LNAME_BLISS", 0x2),
 		("DW_LNAME_C", 0x3),
@@ -265,7 +265,7 @@ static class DwarfNames
 		("DW_LNAME_Hylo", 0x28),
 		("DW_LNAME_Metal", 0x2C));
 
-	public const (StringView, uint32)[?] cCallingConv = .(
+	public static readonly (StringView, uint32)[?] cCallingConv = .(
 		("DW_CC_normal", 0x1),
 		("DW_CC_program", 0x2),
 		("DW_CC_nocall", 0x3),
@@ -299,7 +299,7 @@ static class DwarfNames
 		("DW_CC_LLVM_RISCVVLSCall", 0xD0),
 		("DW_CC_GDB_IBM_OpenCL", 0xFF));
 
-	public const (StringView, uint32)[?] cOperation = .(
+	public static readonly (StringView, uint32)[?] cOperation = .(
 		("DW_OP_addr", 0x3),
 		("DW_OP_deref", 0x6),
 		("DW_OP_const1u", 0x8),
@@ -490,18 +490,18 @@ static class DwarfNames
 		("DW_OP_LLVM_extract_bits_sext", 0x1006),
 		("DW_OP_LLVM_extract_bits_zext", 0x1007));
 
-	public const (StringView, uint32)[?] cEnumKind = .(
+	public static readonly (StringView, uint32)[?] cEnumKind = .(
 		("DW_APPLE_ENUM_KIND_Closed", 0x0),
 		("DW_APPLE_ENUM_KIND_Open", 0x1));
 
-	public const (StringView, uint32)[?] cMacinfo = .(
+	public static readonly (StringView, uint32)[?] cMacinfo = .(
 		("DW_MACINFO_define", 0x1),
 		("DW_MACINFO_undef", 0x2),
 		("DW_MACINFO_start_file", 0x3),
 		("DW_MACINFO_end_file", 0x4),
 		("DW_MACINFO_vendor_ext", 0xFF));
 
-	public const (StringView, uint32)[?] cDIFlags = .(
+	public static readonly (StringView, uint32)[?] cDIFlags = .(
 		("DIFlagZero", 0x0),
 		("DIFlagPrivate", 0x1),
 		("DIFlagProtected", 0x2),
@@ -537,7 +537,7 @@ static class DwarfNames
 		("DIFlagNameIsSimplified", 0x40000000),
 		("DIFlagIndirectVirtualBase", 0x24));
 
-	public const (StringView, uint32)[?] cDISPFlags = .(
+	public static readonly (StringView, uint32)[?] cDISPFlags = .(
 		("DISPFlagZero", 0x0),
 		("DISPFlagVirtual", 0x1),
 		("DISPFlagPureVirtual", 0x2),

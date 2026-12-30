@@ -44,7 +44,7 @@ def main():
     ]
 
     def table(name, rows):
-        out.append(f"\tpublic const (StringView, uint32)[?] c{name} = .(")
+        out.append(f"\tpublic static readonly (StringView, uint32)[?] c{name} = .(")
         out.append(",\n".join(f'\t\t("{text}", 0x{value:X})' for value, text in rows) + ");")
         out.append("")
 
