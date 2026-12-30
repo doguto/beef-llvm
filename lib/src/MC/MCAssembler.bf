@@ -51,7 +51,12 @@ class MCAssembler
 		return true;
 	}
 
-	void RecordError(StringView message) => mPendingErrors.Add(new .(message));
+	void RecordError(StringView message, MCExpr expr)
+	{
+		let error = new String(message)..Append(": ");
+		expr.Print(error, mContext.mAsmInfo);
+		mPendingErrors.Add(error);
+	}
 
 	void FlushPendingErrors()
 	{
@@ -129,7 +134,7 @@ class MCAssembler
 		value = 0;
 		if (!fixup.mValue.EvaluateAsRelocatable(out target, this))
 		{
-			mContext.ReportError("expected relocatable expression");
+			mContext.ReportError("expected relocatable expression", fixup.mValue);
 			return true;
 		}
 		mBackend.EvaluateFixup(ref fixup, ref target);
@@ -157,19 +162,19 @@ class MCAssembler
 		case .Fill:
 			if (!fragment.mExpr.EvaluateKnownAbsolute(let count, this))
 			{
-				RecordError("expected assembly-time absolute expression");
+				RecordError("expected assembly-time absolute expression", fragment.mExpr);
 				return (.)fragment.mFixedSize;
 			}
 			if (count < 0)
 			{
-				RecordError("invalid number of bytes");
+				RecordError("invalid number of bytes", fragment.mExpr);
 				return (.)fragment.mFixedSize;
 			}
 			return (.)(fragment.mFixedSize + count * fragment.mValueSize);
 		case .Org:
 			if (!fragment.mExpr.EvaluateAsValue(let value, this))
 			{
-				RecordError("expected assembly-time absolute expression");
+				RecordError("expected assembly-time absolute expression", fragment.mExpr);
 				return (.)fragment.mFixedSize;
 			}
 			let start = (int64)fragment.mOffset + fragment.mFixedSize;
@@ -178,14 +183,14 @@ class MCAssembler
 			{
 				if (!TryGetSymbolOffset(value.mAddSym, let offset))
 				{
-					RecordError("expected absolute expression");
+					RecordError("expected absolute expression", fragment.mExpr);
 					return (.)fragment.mFixedSize;
 				}
 				target += (.)offset;
 			}
 			if ((target < start) || (target - start >= 0x40000000))
 			{
-				RecordError(scope $"invalid .org offset '{target}' (at offset '{start}')");
+				RecordError(scope $"invalid .org offset '{target}' (at offset '{start}')", fragment.mExpr);
 				return (.)fragment.mFixedSize;
 			}
 			return (.)(target - (int64)fragment.mOffset);
@@ -237,7 +242,7 @@ class MCAssembler
 	{
 		if (!fragment.mExpr.EvaluateAsAbsolute(let value, this))
 		{
-			mContext.ReportError(scope $".{fragment.mIsSigned ? "s" : "u"}leb128 expression is not absolute");
+			mContext.ReportError(scope $".{fragment.mIsSigned ? "s" : "u"}leb128 expression is not absolute", fragment.mExpr);
 			fragment.mExpr = MCConstantExpr.Create(0, mContext);
 		}
 		// Never shrink, or relaxation might not end.
@@ -253,7 +258,7 @@ class MCAssembler
 	{
 		if (!fragment.mExpr.EvaluateAsAbsolute(let delta, this))
 		{
-			mContext.ReportError("invalid CFI advance_loc expression");
+			mContext.ReportError("invalid CFI advance_loc expression", fragment.mExpr);
 			fragment.mExpr = MCConstantExpr.Create(0, mContext);
 			return;
 		}

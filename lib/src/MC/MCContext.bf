@@ -39,6 +39,13 @@ class MCContext
 	public Span<String> Errors => mErrors;
 	public bool HadError => !mErrors.IsEmpty;
 	public void ReportError(StringView message) => mErrors.Add(new .(message));
+	/// Reports a problem with expr.
+	public void ReportError(StringView message, MCExpr expr)
+	{
+		let error = new String(message)..Append(": ");
+		expr.Print(error, mAsmInfo);
+		mErrors.Add(error);
+	}
 
 	NameEntry GetEntry(StringView name)
 	{

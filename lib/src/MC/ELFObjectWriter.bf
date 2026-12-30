@@ -129,12 +129,12 @@ abstract class ELFObjectWriter
 			}
 			if (subtrahend.IsAbsolute || (subtrahend.Section != section))
 			{
-				mContext.ReportError("Cannot represent a difference across sections");
+				mContext.ReportError("Cannot represent a difference across sections", fixup.mValue);
 				return;
 			}
 			if (isPCRel)
 			{
-				mContext.ReportError("Cannot represent a difference relative to the instruction");
+				mContext.ReportError("Cannot represent a difference relative to the instruction", fixup.mValue);
 				return;
 			}
 			isPCRel = true;

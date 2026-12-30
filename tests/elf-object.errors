@@ -1,0 +1,9 @@
+error: symbol 'start' is already defined
+error: Undefined temporary symbol .Lnowhere
+error: unsupported relocation type: external@DTPOFF
+error: expected relocatable expression: 3*data
+error: Cannot represent a difference across sections: start-constants
+error: .uleb128 expression is not absolute: external
+error: expected assembly-time absolute expression: external
+error: symbol 'external' can not be undefined in a subtraction expression
+error: BSS section '.bss' cannot have non-zero bytes

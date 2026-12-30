@@ -58,14 +58,14 @@ class X86ELFObjectWriter : ELFObjectWriter
 
 		mixin Unsupported()
 		{
-			mContext.ReportError("unsupported relocation type");
+			mContext.ReportError("unsupported relocation type", fixup.mValue);
 			return ELF.R_X86_64_NONE;
 		}
 
 		mixin Check(RelType expected, int bits)
 		{
 			if (type != expected)
-				mContext.ReportError(scope $"{bits} bit reloc applied to a field with a different size");
+				mContext.ReportError(scope $"{bits} bit reloc applied to a field with a different size", fixup.mValue);
 		}
 
 		/// The variant for 64 or 32 bits.

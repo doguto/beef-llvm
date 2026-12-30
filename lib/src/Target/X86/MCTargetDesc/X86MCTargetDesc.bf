@@ -30,9 +30,9 @@ static class X86MCTargetDesc
 
 	/// A streamer that appends assembly text to output.
 	public static MCStreamer CreateAsmStreamer(MCContext context, String output) => new MCAsmStreamer(context, CreateInstPrinter(), output);
-	/// A streamer that appends an ELF object to output in Finish.
-	public static MCStreamer CreateObjectStreamer(MCContext context, List<uint8> output) => new MCObjectStreamer(
-		new MCAssembler(context, new X86AsmBackend(context), CreateCodeEmitter(context), new X86ELFObjectWriter(context, output)));
+	/// A streamer that appends an ELF object to output in Finish. Padding in code consists of instructions of up to maxNopSize bytes.
+	public static MCStreamer CreateObjectStreamer(MCContext context, List<uint8> output, int maxNopSize = X86AsmBackend.cDefaultMaxNopSize) =>
+		new MCObjectStreamer(new MCAssembler(context, new X86AsmBackend(context, maxNopSize), CreateCodeEmitter(context), new X86ELFObjectWriter(context, output)));
 
 	/// Whether the instruction uses 32-bit addresses.
 	public static bool NeedsAddressSizeOverride(MCInst inst, int memOperand, uint64 tsFlags)
