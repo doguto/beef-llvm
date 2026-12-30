@@ -22,7 +22,7 @@ class PassBuilder
 			if (flag == name)
 				return true;
 		}
-		return false;
+		return name.StartsWith("memssa-check-limit=");
 	}
 
 	/// Function passes by name. The text between angle brackets is passed as options.
@@ -36,8 +36,13 @@ class PassBuilder
 			case "domtree": return new PrintAnalysisPass<DominatorTree>("DominatorTree for function: ", "");
 			case "postdomtree": return new PrintAnalysisPass<PostDominatorTree>("PostDominatorTree for function: ", "");
 			case "loops": return new PrintAnalysisPass<LoopInfo>("Loop info for function '", "':");
+			case "memoryssa": return new MemorySSAPrinterPass(false, true);
+			case "memoryssa><no-ensure-optimized-uses": return new MemorySSAPrinterPass(false, false);
+			case "memoryssa-walker": return new MemorySSAPrinterPass(true, false);
 			default: return null;
 			}
+		case "verify":
+			return (options == "memoryssa") ? new MemorySSAVerifierPass() : null;
 		case "require":
 			switch (options)
 			{
@@ -45,6 +50,7 @@ class PassBuilder
 			case "domtree": return new RequireAnalysisPass<DominatorTree>();
 			case "postdomtree": return new RequireAnalysisPass<PostDominatorTree>();
 			case "loops": return new RequireAnalysisPass<LoopInfo>();
+			case "memoryssa": return new RequireAnalysisPass<MemorySSA>();
 			default: return null;
 			}
 		case "aa-eval": return new AAEvaluator();
@@ -75,7 +81,7 @@ class PassBuilder
 
 	static ModulePass CreateModulePass(StringView name, StringView options)
 	{
-		if (name == "verify")
+		if ((name == "verify") && options.IsEmpty)
 			return new VerifierPass();
 		return null;
 	}
@@ -105,7 +111,7 @@ class PassBuilder
 		return true;
 	}
 
-	/// Reads name<options>.
+	/// Reads name<options>. Two lists of options, as in print<analysis><options>, are returned as one text.
 	void ParseName(out StringView name, out StringView options)
 	{
 		int length = 0;
@@ -122,7 +128,7 @@ class PassBuilder
 		{
 			if (mText[length] == '<')
 				depth++;
-			else if ((mText[length] == '>') && (--depth == 0))
+			else if ((mText[length] == '>') && (--depth == 0) && !mText.Substring(length + 1).StartsWith('<'))
 				break;
 			length++;
 		}

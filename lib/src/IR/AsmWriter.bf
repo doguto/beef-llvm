@@ -245,6 +245,13 @@ class TypeFinder
 	}
 }
 
+/// Adds comment lines to a printed function, in front of what they describe.
+interface IAsmNotes
+{
+	void OnBlock(BasicBlock block, String text);
+	void OnInstruction(Instruction inst, String text);
+}
+
 /// Writes IR as text. Numbers for unnamed values, metadata and attribute groups are assigned as printing proceeds.
 class AsmWriter
 {
@@ -259,6 +266,8 @@ class AsmWriter
 	List<MDNode> mNodes = new .() ~ delete _;
 	Dictionary<AttributeSet, int> mGroupSlots = new .() ~ delete _;
 	List<AttributeSet> mGroups = new .() ~ delete _;
+
+	IAsmNotes mNotes;
 
 	/// Module may be null when printing a single value.
 	public this(Module module, String strBuffer)
@@ -326,6 +335,15 @@ class AsmWriter
 		writer.AssignMetadataSlots(func);
 		writer.AssignLocalSlots(func);
 		return writer;
+	}
+
+	/// Appends one function on its own, with the comments that notes adds.
+	public static void PrintFunction(IRFunction func, String strBuffer, IAsmNotes notes = null)
+	{
+		let writer = ForFunction(func, strBuffer);
+		defer delete writer;
+		writer.mNotes = notes;
+		writer.WriteFunction(func);
 	}
 
 	/// Appends one instruction the way it appears in its function.
@@ -1251,6 +1269,7 @@ class AsmWriter
 			}
 		}
 		mOut.Append('\n');
+		mNotes?.OnBlock(block, mOut);
 		for (let inst in block.Instructions)
 		{
 			if (inst.mDbgRecords != null)
@@ -1267,6 +1286,7 @@ class AsmWriter
 					mOut.Append(")\n");
 				}
 			}
+			mNotes?.OnInstruction(inst, mOut);
 			WriteInstruction(inst);
 			if (let call = inst as CallBase)
 			{

@@ -259,6 +259,21 @@ static class Local
 
 static class InstructionSimplify
 {
+	public static Value SimplifyCast(Opcode opcode, Value value, IRType type, SimplifyQuery query)
+	{
+		let constant = value as Constant;
+		return (constant != null) ? ConstantFold.GetCast(opcode, constant, type) : null;
+	}
+
+	public static Value SimplifyGEP(IRType sourceType, Value pointer, Span<Value> indices, InstFlags flags, SimplifyQuery query) => null;
+
+	public static Value SimplifyAdd(Value a, Value b, bool nsw, bool nuw, SimplifyQuery query)
+	{
+		if ((a is ConstantInt) && (b is ConstantInt))
+			return ConstantFold.GetBinary(.Add, (Constant)a, (Constant)b);
+		return null;
+	}
+
 	public static Value Simplify(Instruction inst, SimplifyQuery query)
 	{
 		let phi = inst as PHINode;

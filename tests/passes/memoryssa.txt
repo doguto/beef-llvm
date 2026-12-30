@@ -1,0 +1,14 @@
+glob Analysis/MemorySSA/*.ll
+passes memoryssa memoryssa-walker
+output stderr
+diff Analysis/MemorySSA/phi-translation.ll
+unsupported Analysis/MemorySSA/loop-rotate-update.ll
+unsupported Analysis/MemorySSA/loop_rotate_remove_trivial_phis.ll
+unsupported Analysis/MemorySSA/pr116227.ll
+unsupported Analysis/MemorySSA/pr139103.ll
+unsupported Analysis/MemorySSA/pr41640.ll
+unsupported Analysis/MemorySSA/pr43317.ll
+unsupported Analysis/MemorySSA/pr43427.ll
+unsupported Analysis/MemorySSA/pr43438.ll
+unsupported Analysis/MemorySSA/pr45927.ll
+unsupported Analysis/MemorySSA/pr49859.ll

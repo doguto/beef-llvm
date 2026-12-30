@@ -44,7 +44,7 @@ HARMLESS = {"-S", "-o", "-", "<", "%s", "-disable-output", "-verify-each", "-ver
 
 # Options that both programs take.
 SHARED = re.compile("-(aa-pipeline=.*|print-all-alias-modref-info|evaluate-aa-metadata|print-(no|may|partial|must)-aliases|"
-                    "print-(no-modref|ref|mod|modref))$")
+                    "print-(no-modref|ref|mod|modref)|memssa-check-limit=.*)$")
 
 
 def oracle(data, pipeline, options):
