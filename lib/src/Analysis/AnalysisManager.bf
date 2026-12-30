@@ -1,0 +1,121 @@
+// Port of llvm/include/llvm/IR/{PassManager,Analysis}.h (function analyses)
+using System;
+using System.Collections;
+using BeefLLVM.IR;
+
+namespace BeefLLVM.Analysis;
+
+/// The result of an analysis of one function, computed on demand and cached by an AnalysisManager.
+interface IAnalysis<T>
+{
+	static T Run(IRFunction func, AnalysisManager analyses);
+	/// Stays valid as long as blocks and edges stay the same.
+	static bool DependsOnlyOnCFG { get; }
+}
+
+/// What a pass left intact.
+class PreservedAnalyses
+{
+	bool mAll;
+	bool mCFG;
+	List<Type> mTypes = new .() ~ delete _;
+
+	/// The pass changed nothing.
+	public static Self All() => new .() { mAll = true, mCFG = true };
+	public static Self None() => new .();
+	/// Instructions changed, but neither blocks nor edges.
+	public static Self CFG() => new .() { mCFG = true };
+
+	/// The pass kept this analysis up to date.
+	public Self Preserve<T>()
+	{
+		mTypes.Add(typeof(T));
+		return this;
+	}
+
+	public bool IsAll => mAll;
+	public bool IsPreserved(Type type, bool onlyCFG) => mAll || (onlyCFG && mCFG) || mTypes.Contains(type);
+}
+
+/// Caches analysis results until a pass invalidates them. An analysis may keep references to the results it used, so it
+/// is dropped together with any of them.
+class AnalysisManager
+{
+	class Entry
+	{
+		public Type mType;
+		public Object mResult ~ delete _;
+		public bool mOnlyCFG;
+		public List<Type> mUsed = new .() ~ delete _;
+	}
+
+	/// In order of computation, so that a result follows those it used.
+	Dictionary<IRFunction, List<Entry>> mResults = new .() ~ { for (let list in _.Values) DeleteEntries(list); delete _; };
+	/// Analyses being computed right now.
+	List<Entry> mActive = new .() ~ delete _;
+
+	static void DeleteEntries(List<Entry> entries)
+	{
+		while (!entries.IsEmpty)
+			delete entries.PopBack();
+		delete entries;
+	}
+
+	public T GetCached<T>(IRFunction func) where T : class
+	{
+		if (mResults.TryGetValue(func, let entries))
+		{
+			for (let entry in entries)
+			{
+				if (entry.mType == typeof(T))
+					return (T)entry.mResult;
+			}
+		}
+		return null;
+	}
+
+	public T Get<T>(IRFunction func) where T : class, IAnalysis<T>
+	{
+		if (!mActive.IsEmpty && !mActive.Back.mUsed.Contains(typeof(T)))
+			mActive.Back.mUsed.Add(typeof(T));
+		if (let cached = GetCached<T>(func))
+			return cached;
+		let entry = new Entry() { mType = typeof(T), mOnlyCFG = T.DependsOnlyOnCFG };
+		mActive.Add(entry);
+		let result = T.Run(func, this);
+		mActive.PopBack();
+		entry.mResult = result;
+		if (!mResults.ContainsKey(func))
+			mResults[func] = new .();
+		mResults[func].Add(entry);
+		return result;
+	}
+
+	public void Invalidate(IRFunction func, PreservedAnalyses preserved)
+	{
+		if (preserved.IsAll)
+			return;
+		if (!mResults.TryGetValue(func, let entries))
+			return;
+		let dropped = scope List<Entry>();
+		for (let entry in entries)
+		{
+			bool keep = preserved.IsPreserved(entry.mType, entry.mOnlyCFG);
+			for (let gone in dropped)
+				keep &= !entry.mUsed.Contains(gone.mType);
+			if (keep)
+				continue;
+			dropped.Add(entry);
+			@entry.Remove();
+		}
+		while (!dropped.IsEmpty)
+			delete dropped.PopBack();
+	}
+
+	/// Drops everything about a function, which may be about to go away.
+	public void Clear(IRFunction func)
+	{
+		if (mResults.GetAndRemove(func) case .Ok(let pair))
+			DeleteEntries(pair.value);
+	}
+}

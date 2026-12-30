@@ -2,6 +2,7 @@
 using System;
 using System.Collections;
 using System.Diagnostics;
+using BeefLLVM.Support;
 
 namespace BeefLLVM.IR;
 
@@ -63,7 +64,7 @@ class SymbolTable
 }
 
 /// A list of instructions ending in a terminator. Its use list holds terminators, phis and block addresses.
-class BasicBlock : Value
+class BasicBlock : Value, IGraphNode<BasicBlock>
 {
 	public IRFunction mFunc;
 	public Instruction mFirst;
@@ -95,6 +96,7 @@ class BasicBlock : Value
 	{
 		Debug.Assert(inst.mParent == null);
 		inst.mParent = this;
+		mOrderValid = false;
 		inst.mNext = next;
 		inst.mPrev = (next != null) ? next.mPrev : mLast;
 		if (inst.mPrev != null)
@@ -143,6 +145,38 @@ class BasicBlock : Value
 			if ((inst != null) && inst.IsTerminator && (inst.mParent != null))
 				preds.Add(inst.mParent);
 		}
+	}
+
+	/// Appends one entry per edge, in the order of Instruction.GetSuccessor.
+	public void GetSuccessors(List<BasicBlock> successors)
+	{
+		let inst = Terminator;
+		if (inst == null)
+			return;
+		let catchSwitch = inst as CatchSwitchInst;
+		let unwindsFirst = (catchSwitch != null) && catchSwitch.mHasUnwindDest;
+		if (unwindsFirst)
+			successors.Add((BasicBlock)inst.GetOperand(inst.NumOperands - 1));
+		for (int i < inst.NumOperands - (unwindsFirst ? 1 : 0))
+		{
+			if (let block = inst.GetOperand(i) as BasicBlock)
+				successors.Add(block);
+		}
+	}
+
+	/// Appends the block as an operand prints it, without its type.
+	public void PrintName(String strBuffer) => AsmWriter.PrintOperand(this, strBuffer, false);
+
+	/// Set while mOrder of the instructions is increasing.
+	public bool mOrderValid;
+
+	/// Numbers the instructions for Instruction.ComesBefore.
+	public void RenumberInstructions()
+	{
+		int32 order = 0;
+		for (var inst = mFirst; inst != null; inst = inst.mNext)
+			inst.mOrder = order++;
+		mOrderValid = true;
 	}
 
 	/// The only predecessor when there is exactly one edge into the block, or null.

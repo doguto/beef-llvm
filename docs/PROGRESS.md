@@ -2,7 +2,7 @@
 
 ## 現在地
 
-M3 完了。次: M4(Verifier, DominatorTree, LoopInfo)
+M4 の途中。DominatorTree と LoopInfo は済み、Verifier が残っている
 
 ## 記録
 
@@ -17,3 +17,5 @@ M3 完了。次: M4(Verifier, DominatorTree, LoopInfo)
   - 未対応(エラーで止まる): モジュールサマリ(`^0 = ...`)、x86 / AArch64 / NVVM など各ターゲットの旧 intrinsic の更新、`nvvm.annotations` の更新。
   - `diff` の多くは、デバッグ情報が壊れたモジュール。本家は Verifier の結果を見て取り除く。M4 で対応する。
   - データレイアウトの更新(`AutoUpgrade.UpgradeDataLayout`)は本家と同じく .ll では行わない。Bitcode の読み込みで使う。
+- M4(途中): DominatorTree、PostDominatorTree、LoopInfo、AnalysisManager、パイプライン構文(`bllc -passes=...`)。
+  `print<domtree>` などの出力を本家と比べる(`tests/analyses.sh`)。支配木の差分更新は未移植で、辺が変わったら作り直す。

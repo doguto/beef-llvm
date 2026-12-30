@@ -1,7 +1,9 @@
 using System;
 using System.IO;
+using BeefLLVM.Analysis;
 using BeefLLVM.AsmParser;
 using BeefLLVM.IR;
+using BeefLLVM.Passes;
 
 namespace bllc;
 
@@ -15,7 +17,7 @@ class Program
 
 	public static int Main(String[] args)
 	{
-		StringView input = "-", output = "-";
+		StringView input = "-", output = "-", passes = default;
 		bool emitIR = false;
 		for (int i < args.Count)
 		{
@@ -31,13 +33,18 @@ class Program
 					return Fail("-o needs a file name");
 				output = args[i];
 			default:
+				if (arg.StartsWith("-passes="))
+				{
+					passes = arg.Substring(8);
+					break;
+				}
 				if (arg.StartsWith('-') && (arg.Length > 1))
 					return Fail(scope $"unknown option '{arg}'");
 				input = arg;
 			}
 		}
 		if (!emitIR)
-			return Fail("only -emit-llvm is supported so far; usage: bllc -emit-llvm [-o output] [input.ll]");
+			return Fail("only -emit-llvm is supported so far; usage: bllc -emit-llvm [-passes=pipeline] [-o output] [input.ll]");
 
 		let source = scope String();
 		if (input == "-")
@@ -60,6 +67,14 @@ class Program
 		{
 			Console.Error.WriteLine(scope $"bllc: {error}");
 			return 1;
+		}
+		if (!passes.IsEmpty)
+		{
+			if (!(PassBuilder.Parse(passes, error) case .Ok(let manager)))
+				return Fail(error);
+			let analyses = scope AnalysisManager();
+			delete manager.Run(module, analyses);
+			delete manager;
 		}
 		let text = scope String();
 		module.ToString(text);

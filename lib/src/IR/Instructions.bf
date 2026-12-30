@@ -29,6 +29,19 @@ class Instruction : User
 	}
 
 	public bool IsTerminator => mOpcode.IsTerminator;
+	/// A terminator that defines a value or handles exceptions, so that nothing may be placed behind or moved across it.
+	public bool IsSpecialTerminator
+	{
+		get
+		{
+			switch (mOpcode)
+			{
+			case .CatchSwitch, .CatchRet, .CleanupRet, .Invoke, .Resume, .CallBr: return true;
+			default: return false;
+			}
+		}
+	}
+
 	public IRFunction Func => mParent?.mFunc;
 	public Module Module => Func?.mModule;
 
@@ -71,6 +84,18 @@ class Instruction : User
 	public void InsertAfter(Instruction prev)
 	{
 		prev.mParent.Insert(this, prev.mNext);
+	}
+
+	/// Position in the block, while the block says that it is valid.
+	public int32 mOrder;
+
+	/// Whether this one is in front of other in the block they share.
+	public bool ComesBefore(Instruction other)
+	{
+		Debug.Assert(mParent == other.mParent);
+		if (!mParent.mOrderValid)
+			mParent.RenumberInstructions();
+		return mOrder < other.mOrder;
 	}
 
 	public void RemoveFromParent()
@@ -119,7 +144,13 @@ class Instruction : User
 
 	int SuccessorOperand(int index)
 	{
-		int left = index;
+		var left = index;
+		// The unwind destination of a catchswitch is its last operand but its first successor.
+		if (let catchSwitch = this as CatchSwitchInst)
+		{
+			if (catchSwitch.mHasUnwindDest && (left-- == 0))
+				return NumOperands - 1;
+		}
 		for (int i < NumOperands)
 		{
 			if ((GetOperand(i) is BasicBlock) && (left-- == 0))

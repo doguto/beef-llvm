@@ -1,0 +1,147 @@
+// Port of llvm/include/llvm/Analysis/LoopInfo.h and llvm/lib/Analysis/LoopInfo.cpp
+using System;
+using System.Collections;
+using BeefLLVM.IR;
+using BeefLLVM.Support;
+
+namespace BeefLLVM.Analysis;
+
+class Loop : GenericLoop<BasicBlock>
+{
+	public this(BasicBlock header) : base(header)
+	{
+	}
+
+	public Loop Parent => (Loop)mParent;
+
+	/// The only block that branches to the header from outside and nowhere else, or null.
+	public BasicBlock Preheader
+	{
+		get
+		{
+			let block = Predecessor;
+			if ((block == null) || ((block.Terminator != null) && block.Terminator.IsSpecialTerminator))
+				return null;
+			return (block.GetSuccessors(.. scope .()).Count == 1) ? block : null;
+		}
+	}
+
+	/// Has a preheader, one latch and exits of its own.
+	public bool IsSimplifyForm => (Preheader != null) && (Latch != null) && HasDedicatedExits;
+
+	public bool IsInvariant(Value value)
+	{
+		let inst = value as Instruction;
+		return (inst == null) || !Contains(inst.mParent);
+	}
+
+	public bool HasInvariantOperands(Instruction inst)
+	{
+		for (int i < inst.NumOperands)
+		{
+			if (!IsInvariant(inst.GetOperand(i)))
+				return false;
+		}
+		return true;
+	}
+
+	/// The !llvm.loop node every latch agrees on, or null.
+	public MDNode LoopID
+	{
+		get
+		{
+			MDNode id = null;
+			for (let pred in Header.GetPredecessors(.. scope .()))
+			{
+				if (!Contains(pred))
+					continue;
+				let node = pred.Terminator.GetMetadata(pred.Context.GetMDKind("llvm.loop"));
+				if ((node == null) || ((id != null) && (node != id)))
+					return null;
+				id = node;
+			}
+			return ((id != null) && !id.mOperands.IsEmpty && (id.mOperands[0] == id)) ? id : null;
+		}
+	}
+
+	/// The option with this name on the loop, or null: !{!"name", ...}.
+	public MDNode FindOption(StringView name)
+	{
+		let id = LoopID;
+		if (id == null)
+			return null;
+		for (int i = 1; i < id.mOperands.Count; i++)
+		{
+			let node = id.mOperands[i] as MDNode;
+			if ((node == null) || node.mOperands.IsEmpty)
+				continue;
+			let key = node.mOperands[0] as MDString;
+			if ((key != null) && (key.mString == name))
+				return node;
+		}
+		return null;
+	}
+
+	/// All memory accesses are marked as free of dependences between iterations.
+	public bool IsAnnotatedParallel
+	{
+		get
+		{
+			let id = LoopID;
+			if (id == null)
+				return false;
+			let groups = scope HashSet<Metadata>();
+			if (let accesses = FindOption("llvm.loop.parallel_accesses"))
+			{
+				for (int i = 1; i < accesses.mOperands.Count; i++)
+					groups.Add(accesses.mOperands[i]);
+			}
+			let context = Header.Context;
+			for (let block in mBlocks)
+			{
+				for (let inst in block.Instructions)
+				{
+					if (!inst.MayReadMemory && !inst.MayWriteMemory)
+						continue;
+					if (let group = inst.GetMetadata(context.GetMDKind("llvm.access.group")))
+					{
+						if (group.mOperands.IsEmpty ? groups.Contains(group) : ContainsAny(groups, group.mOperands))
+							continue;
+					}
+					let loops = inst.GetMetadata(context.GetMDKind("llvm.mem.parallel_loop_access"));
+					if ((loops == null) || !loops.mOperands.Contains(id))
+						return false;
+				}
+			}
+			return true;
+		}
+	}
+
+	static bool ContainsAny(HashSet<Metadata> set, List<Metadata> items)
+	{
+		for (let item in items)
+		{
+			if (set.Contains(item))
+				return true;
+		}
+		return false;
+	}
+
+	protected override void PrintPrefix(String strBuffer)
+	{
+		if (IsAnnotatedParallel)
+			strBuffer.Append("Parallel ");
+	}
+}
+
+class LoopInfo : GenericLoopInfo<BasicBlock, Loop>, IAnalysis<LoopInfo>
+{
+	public this(DominatorTree tree) : base(=> CreateLoop)
+	{
+		Analyze(tree);
+	}
+
+	static Loop CreateLoop(BasicBlock header) => new .(header);
+	public static LoopInfo Run(IRFunction func, AnalysisManager analyses) => new .(analyses.Get<DominatorTree>(func));
+	public static bool DependsOnlyOnCFG => true;
+}
