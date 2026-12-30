@@ -142,6 +142,12 @@ struct FrameObject
 	public int64 mOffset;
 	/// Has its place from the start, like arguments.
 	public bool mIsFixed;
+	/// Nothing in the function writes it.
+	public bool mIsImmutable;
+	/// Made for a spilled register.
+	public bool mIsSpillSlot;
+	/// IR may have a pointer to it.
+	public bool mIsAliased;
 }
 
 class MachineFunction
@@ -214,6 +220,15 @@ class MachineFunction
 	public List<String> mStrings = new .() ~ DeleteContainerAndItems!(_);
 	/// Memory that lives as long as the function.
 	public BumpAllocator mAlloc = new .() ~ delete _;
+	public PseudoSourceValueManager mPseudoSourceValues = new .() ~ delete _;
+
+	public MachineMemOperand CreateMemOperand(MachinePointerInfo pointer, MachineMemOperand.Flags flags, LLT type, uint64 baseAlign, AAMDNodes aaInfo = default,
+		MDNode ranges = null, String syncScope = null, AtomicOrdering ordering = .NotAtomic, AtomicOrdering failureOrdering = .NotAtomic) =>
+		new:mAlloc MachineMemOperand(pointer, flags, type, baseAlign, aaInfo, ranges, syncScope, ordering, failureOrdering);
+
+	public bool IsImmutableObject(int frameIndex) => mFrameObjects[frameIndex].mIsImmutable;
+	public bool IsSpillSlotObject(int frameIndex) => mFrameObjects[frameIndex].mIsSpillSlot;
+	public bool IsAliasedObject(int frameIndex) => mFrameObjects[frameIndex].mIsAliased;
 
 	/// The stack pointer changes at run time, so that the frame has to be addressed another way.
 	public bool mHasVariableSizedObjects;
@@ -255,6 +270,9 @@ class MachineFunction
 	}
 
 	public MCRegisterClass GetClass(Register register) => mVirtualRegisters[register.VirtualIndex];
+
+	/// Whether the stack pointer may be aligned more than on entry.
+	public bool mIsStackRealignable = true;
 
 	public int CreateFrameObject(int64 size, uint64 alignment)
 	{

@@ -269,10 +269,10 @@ class X86Subtarget
 		}
 	}
 
-	public bool IsLegalType(MVT type)
+	public bool IsLegalType(EVT type)
 	{
 		let hasSSE2 = Has(.SSE2);
-		switch (type)
+		switch (type.SimpleOrInvalid)
 		{
 		case .i8, .i16, .i32: return true;
 		case .i64: return mIs64Bit;
@@ -280,7 +280,7 @@ class X86Subtarget
 		}
 		if (Has(.SoftFloat))
 			return false;
-		switch (type)
+		switch (type.SimpleOrInvalid)
 		{
 		case .f32: return Has(.SSE1) || Has(.X87);
 		case .f64: return hasSSE2 || Has(.X87);
@@ -309,7 +309,7 @@ class X86Subtarget
 	}
 
 	/// The next step on the way to a legal type. The step doubles the number of values if it splits.
-	MVT Legalize(MVT type, out bool splits)
+	EVT Legalize(EVT type, out bool splits)
 	{
 		splits = false;
 		let element = type.Scalar;
@@ -317,9 +317,9 @@ class X86Subtarget
 		let count = type.Count;
 		if (!type.IsVector)
 		{
-			if (type.IsFloat)
+			if (type.IsFloatingPoint)
 			{
-				switch (type)
+				switch (type.SimpleOrInvalid)
 				{
 				case .f16, .bf16: return .f32;
 				case .f32, .f80: return .i32;
@@ -363,7 +363,7 @@ class X86Subtarget
 	}
 
 	/// The legal type that a type ends up as, and how many operations on it stand for one on the original type.
-	public (int cost, MVT type) GetLegalizationCost(MVT type)
+	public (int cost, EVT type) GetLegalizationCost(EVT type)
 	{
 		var type;
 		int cost = 1;

@@ -26,9 +26,9 @@ class X86TTIImpl : TargetTransformInfo
 	}
 
 	bool Has(X86Feature feature) => mSubtarget.Has(feature);
-	MVT TypeOf(IRType type) => MVT.Of(type, mLayout);
+	EVT TypeOf(IRType type) => EVT.Of(type, mLayout);
 
-	static int? Find(Span<X86CostEntry> table, X86CostOp op, MVT type, TargetCostKind kind, MVT from = .Other)
+	static int? Find(Span<X86CostEntry> table, X86CostOp op, EVT type, TargetCostKind kind, EVT from = .Other)
 	{
 		for (let entry in ref table)
 		{
@@ -39,7 +39,7 @@ class X86TTIImpl : TargetTransformInfo
 	}
 
 	/// Looks up a cost if the condition holds.
-	static mixin Lookup(var found, bool condition, var table, X86CostOp op, MVT type, TargetCostKind kind)
+	static mixin Lookup(var found, bool condition, var table, X86CostOp op, EVT type, TargetCostKind kind)
 	{
 		if ((found == null) && condition)
 			found = Find(table, op, type, kind);
@@ -289,7 +289,7 @@ class X86TTIImpl : TargetTransformInfo
 		return base.GetArithmeticInstrCost(opcode, type, kind, info1, info2, operands, context);
 	}
 
-	int? FindCast(X86CostOp op, MVT to, MVT from, TargetCostKind kind)
+	int? FindCast(X86CostOp op, EVT to, EVT from, TargetCostKind kind)
 	{
 		int? found = null;
 		mixin LookupCast(bool condition, var table)
@@ -382,7 +382,7 @@ class X86TTIImpl : TargetTransformInfo
 		}
 	}
 
-	static bool IsPlainInteger(MVT type)
+	static bool IsPlainInteger(EVT type)
 	{
 		switch (type)
 		{
@@ -403,7 +403,7 @@ class X86TTIImpl : TargetTransformInfo
 		if (type.IsIntOrIntVector || type.IsFPOrFPVector)
 		{
 			int extra = 0;
-			if ((opcode != .Select) && legal.IsVector && !((Has(.XOP) && (!Has(.AVX2) || legal.Is128Bit)) ||
+			if ((opcode != .Select) && legal.IsVector && !((Has(.XOP) && (!Has(.AVX2) || (legal.Bits == 128))) ||
 				(Has(.AVX512) && (legal.ScalarBits >= 32)) || Has(.BWI)))
 			{
 				// Not every predicate has an instruction.
@@ -555,7 +555,7 @@ class X86TTIImpl : TargetTransformInfo
 		return GetBasicIntrinsicCost(name, type, operands, kind);
 	}
 
-	int? FindIntrinsic(X86CostOp op, MVT legal, TargetCostKind kind)
+	int? FindIntrinsic(X86CostOp op, EVT legal, TargetCostKind kind)
 	{
 		let is64Bit = mSubtarget.mIs64Bit;
 		int? found = null;
@@ -596,10 +596,10 @@ class X86TTIImpl : TargetTransformInfo
 		for (let operand in operands)
 			isScalar &= !operand.mType.IsVector;
 		let valueType = TypeOf(type);
-		if (valueType.IsFloat)
+		if (valueType.IsFloatingPoint)
 		{
 			let (count, legal) = mSubtarget.GetLegalizationCost(valueType);
-			let isCommon = Has(.SSE2) && legal.IsFloat && ((legal.ScalarBits == 32) || (legal.ScalarBits == 64));
+			let isCommon = Has(.SSE2) && legal.IsFloatingPoint && ((legal.ScalarBits == 32) || (legal.ScalarBits == 64));
 			let legalCost = (count > 1) ? count * 2 : count;
 			switch (name)
 			{
@@ -622,7 +622,7 @@ class X86TTIImpl : TargetTransformInfo
 				// Half is promoted. Vectors of it are not modelled.
 				if (legal == .f16)
 					return cBasic;
-				if ((name == "llvm.fmuladd") && legal.IsFloat && (legal.ScalarBits != 16))
+				if ((name == "llvm.fmuladd") && legal.IsFloatingPoint && (legal.ScalarBits != 16))
 					return GetArithmeticInstrCost(.FMul, type, kind) + GetArithmeticInstrCost(.FAdd, type, kind);
 				if (isCommon && isScalar)
 					return LibraryCallCost(name, valueType, kind);
@@ -650,13 +650,13 @@ class X86TTIImpl : TargetTransformInfo
 			"llvm.sincospi", "llvm.smul.fix", "llvm.umul.fix", "llvm.arithmetic.fence", "llvm.get.active.lane.mask":
 			return Unsupported(scope $"{name} on {type}");
 		}
-		if (isScalar && !valueType.IsFloat && !name.StartsWith("llvm.vector.") && !name.StartsWith("llvm.vp.") && !name.StartsWith("llvm.experimental.v") &&
+		if (isScalar && !valueType.IsFloatingPoint && !name.StartsWith("llvm.vector.") && !name.StartsWith("llvm.vp.") && !name.StartsWith("llvm.experimental.v") &&
 			!name.StartsWith("llvm.experimental.constrained."))
 			return cBasic;
 		return Unsupported(scope $"{name} on {type}");
 	}
 
-	InstructionCost LibraryCallCost(StringView name, MVT type, TargetCostKind kind)
+	InstructionCost LibraryCallCost(StringView name, EVT type, TargetCostKind kind)
 	{
 		if (kind == .CodeSize)
 			return 1;

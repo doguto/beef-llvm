@@ -115,6 +115,16 @@ extension APFloat
 		return Scalbn(-exponent, mode);
 	}
 
+	/// The logarithm if the absolute value is a power of two, or int32.MinValue.
+	public int ExactLog2Abs()
+	{
+		if (!IsFinite || IsZero)
+			return int32.MinValue;
+		if (mKind.IsPair && !Low.IsZero)
+			return int32.MinValue;
+		return Unpack().mSig.IsPowerOf2 ? Ilogb() : int32.MinValue;
+	}
+
 	/// Multiplies with a power of two.
 	public APFloat Scalbn(int exponent, RoundingMode mode = .NearestTiesToEven)
 	{
