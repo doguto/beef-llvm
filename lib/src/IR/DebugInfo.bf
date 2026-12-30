@@ -507,6 +507,39 @@ static class DebugInfo
 			records.Add(id.mDbgUsers[i]);
 	}
 
+	/// The ids of all stores and allocas that assign records may refer to.
+	public static void GetLinkedIDs(IRFunction func, HashSet<MDNode> ids)
+	{
+		for (let block in func.Blocks)
+		{
+			for (let inst in block.Instructions)
+			{
+				let id = inst.GetMetadata((.)MDKind.DIAssignID);
+				if (id != null)
+					ids.Add(id);
+			}
+		}
+	}
+
+	/// The module flag that says that stores are linked to assign records.
+	public static bool IsAssignmentTrackingEnabled(Module module)
+	{
+		for (let named in module.mNamedMetadata)
+		{
+			if (named.mName != "llvm.module.flags")
+				continue;
+			for (let flag in named.mOperands)
+			{
+				if ((flag.mOperands.Count == 3) && ((flag.mOperands[1] as MDString)?.mString == "debug-info-assignment-tracking"))
+				{
+					let value = (flag.mOperands[2] as ValueAsMetadata)?.Value as ConstantInt;
+					return (value != null) && !value.IsNullValue;
+				}
+			}
+		}
+		return false;
+	}
+
 	public static void DeleteAssignMarkers(Instruction inst)
 	{
 		for (let record in GetAssignMarkers(inst, .. scope .()))

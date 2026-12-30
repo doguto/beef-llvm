@@ -615,10 +615,11 @@ class Context
 	/// Redirects metadata that refers to a value which is being replaced, or erased when replacement is null.
 	public void ReplaceValueMetadata(Value value, Value replacement)
 	{
+		NotifyHandles(value, replacement);
 		if (!mValueMetadata.TryGetValue(value, let metadata))
 			return;
 		mValueMetadata.Remove(value);
-		value.mHasMetadata = false;
+		value.mHasMetadata = HasHandles(value);
 		let target = replacement ?? GetPoison(value.mType);
 		if (mValueMetadata.TryGetValue(target, let existing))
 		{

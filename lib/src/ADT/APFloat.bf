@@ -64,7 +64,9 @@ enum RoundingMode
 	TowardZero,
 	TowardPositive,
 	TowardNegative,
-	NearestTiesToAway
+	NearestTiesToAway,
+	/// Whatever the environment says; not a mode to compute with.
+	Dynamic
 }
 
 enum FloatCompare
@@ -200,6 +202,7 @@ struct APFloat
 			case .TowardZero:
 			case .TowardPositive: up = !sign && (half || below);
 			case .TowardNegative: up = sign && (half || below);
+			case .Dynamic: Runtime.FatalError("APFloat cannot round in an unknown mode");
 			}
 			if (up)
 				rounded = rounded + .One(rounded.Width);
@@ -445,6 +448,7 @@ struct APFloat
 		case .TowardZero:
 		case .TowardPositive: up = !value.mSign && (half || below);
 		case .TowardNegative: up = value.mSign && (half || below);
+		case .Dynamic: Runtime.FatalError("APFloat cannot round in an unknown mode");
 		}
 		if (up)
 			whole = whole + .One(whole.Width);

@@ -237,7 +237,7 @@ class BlockAddress : Constant
 	}
 
 	public IRFunction Func => (IRFunction)GetOperand(0);
-	public BasicBlock Block => (BasicBlock)GetOperand(1);
+	public BasicBlock Block => (BasicBlock)mOperands[1].mValue;
 }
 
 enum GlobalWrapperKind

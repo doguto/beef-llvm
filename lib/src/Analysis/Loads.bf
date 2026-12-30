@@ -1,0 +1,132 @@
+// Port of llvm/lib/Analysis/Loads.cpp (pointers that are safe to load from). Facts from assume bundles are not used.
+using System;
+using System.Collections;
+using BeefLLVM.ADT;
+using BeefLLVM.IR;
+
+namespace BeefLLVM.Analysis;
+
+static class Loads
+{
+	/// The memory can be read without trapping. Without a context instruction, only facts that hold everywhere count.
+	public static bool IsDereferenceableAndAligned(Value pointer, uint64 align, APInt size, DataLayout layout, Instruction context = null,
+		AssumptionCache assumptions = null, DominatorTree tree = null)
+	{
+		return IsDereferenceable(pointer, align, size, SimplifyQuery(layout, tree, assumptions, context), scope HashSet<Value>(), 16);
+	}
+
+	public static bool IsDereferenceableAndAligned(Value pointer, IRType type, uint64 align, DataLayout layout, Instruction context = null,
+		AssumptionCache assumptions = null, DominatorTree tree = null)
+	{
+		if (!type.IsSized || type.IsScalable)
+			return false;
+		return IsDereferenceableAndAligned(pointer, align, APInt(layout.PointerBits(pointer.mType.AddressSpace), layout.StoreSize(type)), layout, context,
+			assumptions, tree);
+	}
+
+	static bool IsDereferenceable(Value pointer, uint64 align, APInt size, SimplifyQuery query, HashSet<Value> visited, int depth)
+	{
+		if ((depth == 0) || !visited.Add(pointer))
+			return false;
+		let layout = query.mLayout;
+		if (GEPOperator.Match(pointer, let gep))
+		{
+			var offset = APInt(layout.IndexBits(pointer.mType.AddressSpace), 0);
+			if (!gep.AccumulateConstantOffset(layout, ref offset) || offset.IsNegative || !offset.URem(APInt(offset.Width, align)).IsZero)
+				return false;
+			return IsDereferenceable(gep.Pointer, align, offset + size.SExtOrTrunc(offset.Width), query, visited, depth - 1);
+		}
+		let opcode = pointer.OperatorOpcode;
+		if (opcode == .BitCast)
+		{
+			let source = ((User)pointer).GetOperand(0);
+			if (source.mType.IsPointer)
+				return IsDereferenceable(source, align, size, query, visited, depth - 1);
+		}
+		if (opcode == .Select)
+		{
+			let select = (Instruction)pointer;
+			return IsDereferenceable(select.GetOperand(1), align, size, query, visited, depth - 1)
+				&& IsDereferenceable(select.GetOperand(2), align, size, query, visited, depth - 1);
+		}
+		if (IsKnownDereferenceable(pointer, size, query))
+			return pointer.GetPointerAlignment(layout) >= align;
+		if (let call = pointer as CallBase)
+		{
+			let argument = ValueTracking.GetArgumentAliasingToReturnedPointer(call, true);
+			if (argument != null)
+				return IsDereferenceable(argument, align, size, query, visited, depth - 1);
+			// Sizes of allocations are not known yet, which loses the fact but nothing else.
+		}
+		if (opcode == .AddrSpaceCast)
+			return IsDereferenceable(((User)pointer).GetOperand(0), align, size, query, visited, depth - 1);
+		return false;
+	}
+
+	static bool IsKnownDereferenceable(Value pointer, APInt size, SimplifyQuery query)
+	{
+		let bytes = pointer.GetDereferenceableBytes(query.mLayout, let canBeNull);
+		if ((size.ActiveBits > 64) || (size.ZExtValue > bytes))
+			return false;
+		if (canBeNull && !ValueTracking.IsKnownNonZero(pointer, query))
+			return false;
+		// What an instruction returns is dereferenceable from there on.
+		if ((pointer is Instruction) && !(pointer is AllocaInst))
+			return (query.mContext != null) && ValueTracking.IsValidAssumeForContext((.)pointer, query.mContext, query.mTree);
+		return true;
+	}
+
+	static bool SuppressSpeculation(Instruction context)
+	{
+		let attributes = context.Func.mAttributes;
+		return attributes.HasFn(.SanitizeThread) || attributes.HasFn(.SanitizeAddress) || attributes.HasFn(.SanitizeHWAddress);
+	}
+
+	/// The load must stay where it is, for a sanitizer or another thread to see.
+	public static bool MustSuppressSpeculation(MemoryInst load) => load.IsVolatile || (load.mOrdering > .Unordered) || SuppressSpeculation(load);
+
+	static bool AreEquivalentAddresses(Value a, Value b)
+	{
+		if (a == b)
+			return true;
+		let instA = a as Instruction, instB = b as Instruction;
+		return (instA != null) && (instB != null) && (instA.mOpcode.IsCast || (instA.mOpcode == .PHI) || (instA.mOpcode == .GetElementPtr))
+			&& instA.IsIdenticalWhenDefined(instB);
+	}
+
+	/// The memory can be read in front of scanFrom: either always, or because the same block already accessed it.
+	public static bool IsSafeToLoadUnconditionally(Value pointer, uint64 align, APInt size, DataLayout layout, Instruction scanFrom,
+		AssumptionCache assumptions = null, DominatorTree tree = null)
+	{
+		if (IsDereferenceableAndAligned(pointer, align, size, layout, (tree != null) ? scanFrom : null, assumptions, tree)
+			&& ((scanFrom == null) || !SuppressSpeculation(scanFrom)))
+			return true;
+		if ((scanFrom == null) || (size.Width > 64))
+			return false;
+		let address = pointer.StripPointerCasts();
+		for (var inst = scanFrom.mPrev; inst != null; inst = inst.mPrev)
+		{
+			// The call may free the memory.
+			if ((inst.mOpcode == .Call) && inst.MayWriteMemory && !((CallBase)inst).IsLifetimeMarker)
+				return false;
+			if (((inst.mOpcode != .Load) && (inst.mOpcode != .Store)) || inst.IsVolatile)
+				continue;
+			let access = (MemoryInst)inst;
+			if (access.mAlign < align)
+				continue;
+			if (((access.Pointer == address) || AreEquivalentAddresses(access.Pointer.StripPointerCasts(), address))
+				&& (size.ZExtValue <= layout.StoreSize(access.AccessType)))
+				return true;
+		}
+		return false;
+	}
+
+	public static bool IsSafeToLoadUnconditionally(Value pointer, IRType type, uint64 align, DataLayout layout, Instruction scanFrom,
+		AssumptionCache assumptions = null, DominatorTree tree = null)
+	{
+		if (type.IsScalable)
+			return false;
+		return IsSafeToLoadUnconditionally(pointer, align, APInt(layout.IndexBits(pointer.mType.AddressSpace), layout.StoreSize(type)), layout, scanFrom,
+			assumptions, tree);
+	}
+}
