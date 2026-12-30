@@ -2,7 +2,7 @@
 
 ## 現在地
 
-M7(最適化パス)と E1(Bitcode)。M5 の残り(インラインアセンブリなど)は記録を参照
+M7(最適化パス)、E1(Bitcode)、E2 の TableGen(着手)。M5 の残りは記録を参照
 
 ## 記録
 
@@ -34,7 +34,11 @@ M7(最適化パス)と E1(Bitcode)。M5 の残り(インラインアセンブリ
     呼び出し側と呼ばれる側を `llc` / `bllc` で別々にコンパイルして全4通りを結合するので、ABI の互換性も見ている。開発時に600シードで一致。
   - 本家 `test/CodeGen/X86` の約5,000ファイルを通し、コンパイルできないものを理由の種類つきで `tests/codegen/x86.txt` に載せてある。
     このテストは最後までコンパイルできることだけを見る。生成コードの内容は比べていない。
-  - 未対応: funclet 形式の例外処理、中身のあるインラインアセンブリ、musttail、x86 固有の intrinsic、AVX の 256 ビット以上の引数、
+  - インラインアセンブリ(`X86ISelInlineAsm.bf`、`X86AsmPrinterInlineAsm.bf`)とモジュールアセンブリ、asm goto(`callbr`)、条件フラグ出力(`=@cc`)に対応。
+    `tests/codegen/inline-asm*.ll` の実行結果が `llc` と一致する。YMM / ZMM / マスクレジスタのオペランドは開発時に手元で一致を確認し、
+    テストに入れたのは AVX の分だけ(AVX-512 は CPU に依存するため)。
+    未対応は、x87 / MMX のオペランド、Intel 構文、上位8ビットレジスタ(`ah` など)、`xmm16` 以降の指名、巻き戻しを起こす asm。
+  - 未対応: funclet 形式の例外処理、musttail、x86 固有の intrinsic、AVX の 256 ビット以上の引数、
     64ビットを超える半端な幅の整数のベクトル、32ビット x86、Windows / Darwin、C / fast / cold / SysV 以外の呼び出し規約、デバッグ情報の出力。
 - アセンブラ(`lib/src/MC/MCParser`、`lib/src/Target/X86/AsmParser`)。`bllc input.s` が AT&T 構文を読み、`-filetype=asm|obj` で出す。
   照合表は本家の AsmMatcher の表から `scripts/gen/x86.py` が作る(`lib/data/x86-asm-matcher.txt`)。`tests/assembler.sh` は、乱数の命令約64,000行、

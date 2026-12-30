@@ -106,25 +106,90 @@ class X86InstrInfo : TargetInstrInfo
 			opcode = X86.MOV8rr;
 		else if (X86.IsXMMReg(dest) && X86.IsXMMReg(source))
 			opcode = X86.MOVAPSrr;
+		else if (X86.IsYMMReg(dest) && X86.IsYMMReg(source))
+			opcode = X86.VMOVAPSYrr;
+		else if (X86.IsZMMReg(dest) && X86.IsZMMReg(source))
+			opcode = X86.VMOVAPSZrr;
+		else if (IsMaskReg(dest) && IsMaskReg(source))
+			opcode = X86.KMOVWkk;
 		else
 			Runtime.FatalError(scope $"cannot copy {func.mRegisterInfo.GetName(source)} to {func.mRegisterInfo.GetName(dest)}");
 		func.Build(before.mParent, before, opcode).Def(dest).Use(source);
 	}
 
-	static void GetSpillOpcodes(MachineFunction func, Register register, out int load, out int store)
+	public static bool IsMaskReg(MCRegister register) => (register >= X86.K0) && (register <= X86.K7);
+
+	/// The number of a vector register, or -1.
+	public static int GetVectorIndex(MCRegister register)
 	{
-		switch (func.GetClass(register).mID)
-		{
-		case X86RegClass.GR64, X86RegClass.GR64_NOSP: load = X86.MOV64rm; store = X86.MOV64mr;
-		case X86RegClass.GR32: load = X86.MOV32rm; store = X86.MOV32mr;
-		case X86RegClass.GR16: load = X86.MOV16rm; store = X86.MOV16mr;
-		case X86RegClass.GR8: load = X86.MOV8rm; store = X86.MOV8mr;
-		case X86RegClass.FR32: load = X86.MOVSSrm_alt; store = X86.MOVSSmr;
-		case X86RegClass.FR64: load = X86.MOVSDrm_alt; store = X86.MOVSDmr;
-		case X86RegClass.VR128: load = X86.MOVUPSrm; store = X86.MOVUPSmr;
-		default: Runtime.FatalError(scope $"cannot spill registers of class {func.GetClass(register).mName}");
-		}
+		if (!X86.IsXMMReg(register) && !X86.IsYMMReg(register) && !X86.IsZMMReg(register))
+			return -1;
+		return X86MCTargetDesc.RegisterInfo.GetEncodingValue(register);
 	}
+
+	/// The vector register with a number and a size in bits.
+	public static MCRegister GetVectorRegister(int index, int bits)
+	{
+		let first = (bits == 512) ? X86.ZMM0 : ((bits == 256) ? X86.YMM0 : X86.XMM0);
+		let extended = (bits == 512) ? X86.ZMM16 : ((bits == 256) ? X86.YMM16 : X86.XMM16);
+		return (.)((index < 16) ? first + index : extended + index - 16);
+	}
+
+	/// The 64-bit register around a general purpose register, or 0 if it is another one.
+	public static MCRegister GetGR64(MCRegister register)
+	{
+		if (IsInClass(register, X86RegClass.GR64))
+			return register;
+		for (let outer in X86MCTargetDesc.RegisterInfo.GetSuperRegs(register))
+		{
+			if (IsInClass(outer, X86RegClass.GR64))
+				return outer;
+		}
+		return 0;
+	}
+
+	/// The instructions that move a register of a class from and to memory.
+	public static void GetMemoryOpcodes(MCRegisterClass regClass, out int load, out int store)
+	{
+		let sample = regClass.mRegisters[0];
+		let size = regClass.mSpillSize;
+		load = store = 0;
+		if (IsMaskReg(sample))
+		{
+			switch (size)
+			{
+			case 32: load = X86.KMOVDkm; store = X86.KMOVDmk;
+			case 64: load = X86.KMOVQkm; store = X86.KMOVQmk;
+			default: load = X86.KMOVWkm; store = X86.KMOVWmk;
+			}
+		}
+		else if (GetVectorIndex(sample) >= 0)
+		{
+			switch (size)
+			{
+			case 32: load = X86.MOVSSrm_alt; store = X86.MOVSSmr;
+			case 64: load = X86.MOVSDrm_alt; store = X86.MOVSDmr;
+			case 128: load = X86.MOVUPSrm; store = X86.MOVUPSmr;
+			case 256: load = X86.VMOVUPSYrm; store = X86.VMOVUPSYmr;
+			case 512: load = X86.VMOVUPSZrm; store = X86.VMOVUPSZmr;
+			}
+		}
+		else if (GetGR64(sample) != 0)
+		{
+			switch (size)
+			{
+			case 8: load = X86.MOV8rm; store = X86.MOV8mr;
+			case 16: load = X86.MOV16rm; store = X86.MOV16mr;
+			case 32: load = X86.MOV32rm; store = X86.MOV32mr;
+			case 64: load = X86.MOV64rm; store = X86.MOV64mr;
+			}
+		}
+		if (load == 0)
+			Runtime.FatalError(scope $"cannot spill registers of class {regClass.mName}");
+	}
+
+	static void GetSpillOpcodes(MachineFunction func, Register register, out int load, out int store) =>
+		GetMemoryOpcodes(func.GetClass(register), out load, out store);
 
 	/// Adds the operands of an address in the frame.
 	public static MachineInstr AddFrameAddress(MachineInstr inst, int frameIndex, int64 offset = 0) =>
@@ -197,6 +262,12 @@ class X86InstrInfo : TargetInstrInfo
 		let isRBPUsed = !hasFramePointer && UsesRegister(func, X86.RBP);
 		if (isRBPUsed)
 			func.mSavedRegisters.Add(X86.RBP);
+
+		if (hasFramePointer && UsesRegister(func, X86.RBP))
+		{
+			func.mContext.ReportError(scope $"inline assembly that changes the frame pointer is not supported yet in function '{func.mSource.Name}'");
+			return;
+		}
 
 		// Offsets are relative to the caller's stack pointer, that is, the address behind the return address.
 		int64 offset = -8;

@@ -30,6 +30,11 @@ abstract class AsmPrinter
 	}
 
 	protected abstract void EmitInstruction(MachineInstr inst);
+	/// Assembles source in the current section.
+	protected abstract void EmitAssembly(StringView source);
+	/// Prints a register or an immediate the way modifier asks for, 0 if there is none. Fails if they do not fit.
+	protected abstract Result<void> PrintAsmOperand(MachineInstr inst, int operand, char8 modifier, String text);
+	protected abstract Result<void> PrintAsmMemoryOperand(MachineInstr inst, int operand, char8 modifier, String text);
 
 	public void ReportError(StringView message) => mContext.ReportError(message);
 
@@ -104,8 +109,7 @@ abstract class AsmPrinter
 	{
 		mStreamer.InitSections();
 		mStreamer.EmitFileDirective(mModule.mSourceFileName);
-		if (!mModule.mInlineAsm.IsEmpty)
-			ReportError("module level inline assembly is not supported yet");
+		EmitModuleAssembly();
 		for (let func in mModule.mFunctions)
 		{
 			if (!func.IsDeclaration && (func.mLinkage != .AvailableExternally))
@@ -157,6 +161,7 @@ abstract class AsmPrinter
 		EmitVisibility(symbol, global.mVisibility);
 		if (global.IsDeclaration)
 			return;
+		symbol.RedefineIfPossible();
 		if (symbol.IsDefined || symbol.IsVariable)
 			ReportError(scope $"symbol '{symbol.mName}' is already defined");
 		mStreamer.EmitSymbolAttribute(symbol, (global.mThreadLocal != .None) ? .TypeTLS : .TypeObject);

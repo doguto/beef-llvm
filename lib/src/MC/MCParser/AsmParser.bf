@@ -663,7 +663,7 @@ class AsmParser
 		case ".ascii": return ParseDirectiveAscii(false);
 		case ".asciz", ".string": return ParseDirectiveAscii(true);
 		case ".byte", ".dc.b": return ParseDirectiveValue(1);
-		case ".dc", ".dc.w", ".short", ".value", ".2byte": return ParseDirectiveValue(2);
+		case ".dc", ".dc.w", ".short", ".value", ".2byte", ".word": return ParseDirectiveValue(2);
 		case ".long", ".int", ".4byte", ".dc.l": return ParseDirectiveValue(4);
 		case ".quad", ".8byte": return ParseDirectiveValue(8);
 		case ".dc.a": return ParseDirectiveValue(mContext.mAsmInfo.mCodePointerSize);
@@ -676,6 +676,10 @@ class AsmParser
 		case ".p2align": return ParseDirectiveAlign(true, 1);
 		case ".p2alignw": return ParseDirectiveAlign(true, 2);
 		case ".p2alignl": return ParseDirectiveAlign(true, 4);
+		case ".line":
+			if (mLexer.Is(.Integer))
+				Lex();
+			return ParseEOL();
 		case ".org": return ParseDirectiveOrg();
 		case ".fill": return ParseDirectiveFill();
 		case ".zero", ".skip", ".space": return ParseDirectiveSpace();

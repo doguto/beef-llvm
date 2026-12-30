@@ -34,6 +34,9 @@ class X86AsmPrinter : AsmPrinter
 		switch (inst.Opcode)
 		{
 		case X86.KILL: return;
+		case X86.INLINEASM, X86.INLINEASM_BR:
+			EmitInlineAsm(inst);
+			return;
 		case X86.EH_LABEL:
 			mStreamer.EmitLabel((MCSymbol)inst[0].mObject);
 			return;

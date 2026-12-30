@@ -194,6 +194,9 @@ class MCContext
 		return entry.mSymbol;
 	}
 
+	/// Lets inline assembly refer to a temporary symbol by its name.
+	public void RegisterInlineAsmLabel(MCSymbol symbol) => GetEntry(symbol.mName).mSymbol = symbol;
+
 	/// The symbol of that name, or null.
 	public MCSymbol LookupSymbol(StringView name) => mSymbols.TryGetValue(name, let entry) ? entry.mSymbol : null;
 

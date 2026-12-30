@@ -93,6 +93,7 @@ abstract class MCStreamer
 	/// Defines symbol here.
 	public virtual void EmitLabel(MCSymbol symbol)
 	{
+		symbol.RedefineIfPossible();
 		if (symbol.IsDefined || symbol.IsVariable)
 		{
 			mContext.ReportError(scope $"symbol '{symbol.mName}' is already defined");

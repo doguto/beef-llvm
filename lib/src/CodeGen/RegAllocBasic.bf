@@ -188,7 +188,11 @@ class RegAllocBasic
 			}
 		}
 		if (!interval.IsSpillable)
-			Runtime.FatalError(scope $"ran out of registers during register allocation in function '{mFunc.mSource.Name}'");
+		{
+			mFunc.mContext.ReportError(scope $"inline assembly requires more registers than available in function '{mFunc.mSource.Name}'");
+			Assign(interval, regClass.mRegisters[0]);
+			return;
+		}
 		Spill(interval);
 	}
 

@@ -1062,6 +1062,7 @@ class X86ISel
 			for (int i < inst.NumSuccessors)
 				mBlock.AddSuccessor(mBlocks[inst.GetSuccessor(i)]);
 		case .Invoke: SelectInvoke((CallBase)inst);
+		case .CallBr: SelectCallBr((CallBase)inst);
 		case .Resume: EmitLibCall("_Unwind_Resume", mContext.VoidType, .(mContext.GetPointer(), Single(GetParts(inst.GetOperand(0))[0])));
 		default: Unsupported(scope $"the instruction '{inst}' is");
 		}

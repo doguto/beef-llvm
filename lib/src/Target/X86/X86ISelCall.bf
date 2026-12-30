@@ -731,16 +731,6 @@ extension X86ISel
 		mValues[inst] = parts;
 	}
 
-	/// Only assembly without instructions, which programs use to keep the compiler from optimizing.
-	Span<Register> SelectInlineAsm(CallBase call)
-	{
-		let code = (InlineAsm)call.Callee;
-		let text = scope String(code.mAsm)..Trim();
-		if (!text.IsEmpty || !call.mType.IsVoid)
-			Unsupported("inline assembly is");
-		return UndefParts(call.mType);
-	}
-
 	// Variable arguments
 
 	void SelectVAStart(CallBase call)
