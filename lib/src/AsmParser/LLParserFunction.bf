@@ -872,7 +872,7 @@ extension LLParser
 		}
 		if (mFailed)
 			return null;
-		let inst = new PHINode(type);
+		let inst = new PHINode(type, operands.Count / 2);
 		inst.AddOperands(operands);
 		return WithFastMath(inst, flags, start, "phi");
 	}

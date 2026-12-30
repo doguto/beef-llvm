@@ -68,11 +68,16 @@ M7(最適化パス)、E2(TableGen のバックエンド、SelectionDAG)。M5 の
   - `instsimplify`、`dce`、`adce`、`bdce`、`sccp`、`early-cse`、`mem2reg`、`sroa`、`gvn`、`memcpyopt`、`dse`、`instcombine`、
     `simplifycfg`、`reassociate`
   - `loop-simplify`、`lcssa`、`licm`、`break-crit-edges`、`mergereturn`
-  - 未移植: `loop-deletion`(ScalarEvolution が必要)
+  - ScalarEvolution(`print<scalar-evolution>` と `verify<scalar-evolution>`)と、それを使う `loop-deletion`、`loop-rotate`、`indvars`、
+    `loop-unroll`、`loop-unroll-full`、`loop-idiom`、`print<hash-recognize>`。未移植: ScalarEvolutionDivision / Normalization、述語付きの展開、
+    LoopStrengthReduce 用の展開、最適化の remark、`simple-loop-unswitch`、`loop-simplifycfg`、`print<block-freq>`、`verify<scalar-evolution>` の一部の検査。
+    x86 とターゲット指定なし以外は費用が分からず、エラーになる入力がある
+  - `LICM/AMDGPU/buffer-rsrc-ptrs.ll` では、添字がポインタより狭い場合の範囲を本家より広く見積もる(意図した違い)。
+    `LoopVectorize/X86/int128_no_gather.ll` の不一致は原因が分かっていない。本家の出力が実行ごとに変わるファイルは、リストの `varies` に書く
+  - `scripts/fuzz-loops.py` は乱数で作ったループにパイプラインを掛け、本家の出力と比べる
   - `simplifycfg` は本家の全オプションに対応し、費用は `TargetTransformInfo`(`lib/src/Analysis`)で見積もる。x86-64 の `print<cost-model>` を
     `scripts/compare-costs.py` で本家と比べた。見積もれない命令とほかのターゲットの費用が必要な入力は、対象を示すエラーになる
   - `scripts/fuzz-passes.py` は乱数で作ったモジュールにパスを掛け、本家の出力と比べる
   - `instcombine` はライブラリ関数の変形(SimplifyLibCalls)と x86 の intrinsic の変形を含む。ほかのターゲットの intrinsic の変形、
     ヒープの熱さを渡す `operator new` への変形はない。旧 x86 intrinsic の更新が未対応なので、それを使う入力はエラーになる
-  - `loop-simplify` は最後の1段(SimplifyCFG の `foldBranchToCommonDest`)がなく、`licm` の不一致の多くもこれによる。
-    各ターゲットの intrinsic の定数畳み込みもなく、`gvn` と `early-cse<memssa>` の不一致の多くはこれによる
+  - 各ターゲットの intrinsic の定数畳み込みがなく、`gvn` と `early-cse<memssa>` の不一致の多くはこれによる

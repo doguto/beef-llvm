@@ -1,0 +1,9 @@
+glob Transforms/IndVarSimplify/**/*.ll
+glob Transforms/LICM/**/*.ll
+glob Transforms/LoopUnroll/**/*.ll
+glob Transforms/LoopIdiom/**/*.ll
+glob Transforms/LoopSimplify/**/*.ll
+glob Transforms/LCSSA/**/*.ll
+glob Analysis/ScalarEvolution/**/*.ll
+glob Transforms/LoopRotate/**/*.ll
+pipeline loop-deletion

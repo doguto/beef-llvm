@@ -848,6 +848,100 @@ struct APInt : IHashable
 	public static APInt SMin(APInt a, APInt b) => a.SLt(b) ? a : b;
 	public static APInt SMax(APInt a, APInt b) => a.SGt(b) ? a : b;
 
+	/// Of unsigned values of the same width. Zero is divisible by everything.
+	public APInt GreatestCommonDivisor(APInt other)
+	{
+		var a = this;
+		var b = other;
+		while (!b.IsZero)
+		{
+			let rest = a.URem(b);
+			a = b;
+			b = rest;
+		}
+		return a;
+	}
+
+	/// The least non-negative x for which Ax^2 + Bx + C is a multiple of 2^rangeWidth, or steps over one between x - 1 and x.
+	/// Null if none was found; that does not mean that there is none. The coefficients are signed.
+	public static APInt? SolveQuadraticEquationWrap(APInt a, APInt b, APInt c, int rangeWidth)
+	{
+		if (c.SExtOrTrunc(rangeWidth).IsZero)
+			return APInt(a.Width, 0);
+
+		// The evaluation of the equation needs three times the width of the coefficients, so that nothing below wraps.
+		let width = a.Width * 3;
+		var a, b, c;
+		a = a.SExt(width);
+		b = b.SExt(width);
+		c = c.SExt(width);
+		if (a.IsNegative)
+		{
+			a = -a;
+			b = -b;
+			c = -c;
+		}
+
+		// Solving q(x) = 0 in modular arithmetic is solving q(x) = kR for k = 0, 1, 2, ... with R = 2^rangeWidth. The k is wanted
+		// whose solution is the least: the parabola, whose arms point up, is shifted down by kR.
+		let one = APInt(width, 1);
+		let r = one.Shl(rangeWidth);
+		let twoA = a + a;
+		let sqrB = b * b;
+		bool pickLow;
+
+		APInt RoundUp(APInt v)
+		{
+			let t = v.Abs().URem(r);
+			if (t.IsZero)
+				return v;
+			return v.IsNegative ? v + t : v + (r - t);
+		}
+
+		if (!b.IsNegative)
+		{
+			// The vertex is not at a positive location. For a non-negative solution c - kR must be negative, and closest to 0.
+			c = c.SRem(r);
+			if (!c.IsNegative && !c.IsZero)
+				c = c - r;
+			pickLow = false;
+		}
+		else
+		{
+			// The vertex is at a positive location. The discriminant must not be negative: kR >= c - b^2/4a.
+			let low = RoundUp(c - sqrB.UDiv(twoA + twoA));
+			if (c.SGt(low))
+			{
+				// Both solutions are positive for some k. Take the greatest such k, and the smaller solution.
+				c = c + RoundUp(-c);
+				pickLow = true;
+			}
+			else
+			{
+				// One solution is negative. The other is closest to 0 for the parabola that is farthest up.
+				c = c - low;
+				pickLow = false;
+			}
+		}
+
+		let d = sqrB - (twoA + twoA) * c;
+		let sq = d.SqrtFloor();
+		let isInexact = sq * sq != d;
+
+		// The root of the discriminant is rounded down. The calculated root must not be greater than the exact one.
+		let numerator = pickLow ? -b - (isInexact ? sq + one : sq) : -b + sq;
+		let x = numerator.SDiv(twoA);
+		if (!isInexact && numerator.SRem(twoA).IsZero)
+			return x;
+
+		// The exact solution is between x and x + 1. Without a change of the sign there is no integer between the exact roots.
+		let vx = (a * x + b) * x + c;
+		let vy = vx + twoA * x + a + b;
+		if (vx.IsNegative == vy.IsNegative && vx.IsZero == vy.IsZero)
+			return null;
+		return x + one;
+	}
+
 	/// Floor of the square root.
 	public APInt SqrtFloor()
 	{

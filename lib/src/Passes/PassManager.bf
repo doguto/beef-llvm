@@ -104,6 +104,23 @@ class VerifierPass : ModulePass
 	}
 }
 
+/// Stops the program if the function is invalid.
+class FunctionVerifierPass : FunctionPass
+{
+	public override bool IsRequired => true;
+
+	public override PreservedAnalyses Run(IRFunction func, AnalysisManager analyses)
+	{
+		let problems = scope String();
+		if (!Verifier.Verify(func, problems))
+		{
+			Console.Error.Write(problems);
+			Runtime.FatalError("Broken function found, compilation aborted!");
+		}
+		return .All();
+	}
+}
+
 /// Prints an analysis: print<domtree> and so on. Output goes to stderr as upstream's.
 class PrintAnalysisPass<T> : FunctionPass where T : class, IAnalysis<T>
 {

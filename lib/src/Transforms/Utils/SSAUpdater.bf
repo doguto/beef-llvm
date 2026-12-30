@@ -79,7 +79,7 @@ class SSAUpdater
 
 	PHINode CreatePhi(BasicBlock block)
 	{
-		let phi = new PHINode(mType);
+		let phi = new PHINode(mType, FindPredecessors(block, .. scope .()).Count);
 		block.Insert(phi, block.mFirst);
 		block.mFunc.mSymbols.SetName(phi, mName);
 		return phi;
@@ -139,6 +139,59 @@ class SSAUpdater
 			use.Set(GetValueAtEndOfBlock(phi.GetIncomingBlock(use.OperandIndex / 2)));
 		else
 			use.Set(GetValueInMiddleOfBlock(user.mParent));
+	}
+
+	/// Attaches copies of the debug records about phi nodes in a block to the new phi nodes that use these.
+	/// (insertDebugValuesForPHIs in Local.cpp)
+	public static void InsertDebugValuesForPhis(BasicBlock block, List<PHINode> inserted)
+	{
+		let records = scope Dictionary<PHINode, DbgRecord>();
+		for (let inst in block.Instructions)
+		{
+			if (inst.mDbgRecords == null)
+				continue;
+			for (let record in inst.mDbgRecords)
+			{
+				if (record.IsLabel)
+					continue;
+				for (let value in record.GetLocationValues(.. scope .()))
+				{
+					if (let phi = value as PHINode)
+						records.TryAdd(phi, record);
+				}
+			}
+		}
+		if (records.IsEmpty)
+			return;
+		let copies = scope List<(BasicBlock block, DbgRecord old, DbgRecord copy)>();
+		for (let phi in inserted)
+		{
+			let parent = phi.mParent;
+			if (parent.FirstNonPhi.IsEHPad)
+				continue;
+			for (int i < phi.NumIncoming)
+			{
+				let value = phi.GetIncomingValue(i) as PHINode;
+				if (value == null)
+					continue;
+				if (!records.TryGetValue(value, let record))
+					continue;
+				DbgRecord copy = null;
+				for (let entry in copies)
+				{
+					if ((entry.block == parent) && (entry.old == record))
+						copy = entry.copy;
+				}
+				if (copy == null)
+				{
+					copy = record.Clone();
+					copies.Add((parent, record, copy));
+					parent.FirstInsertionPoint.AddDbgRecord(copy, true);
+				}
+				if (copy.GetLocationValues(.. scope .()).Contains(value))
+					copy.ReplaceLocationValue(value, phi);
+			}
+		}
 	}
 
 	/// Points debug records about inst in other blocks at the value that reaches them.

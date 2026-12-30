@@ -155,8 +155,6 @@ extension FoldingBuilder
 	// Comparisons
 
 	public Value CreateICmp(CmpPredicate predicate, Value a, Value b, StringView name = default) => Compare(predicate, a, b, name);
-	/// The builder of LLVM takes a plain predicate, so samesign is not carried over.
-	public Value CreateICmp(SameSignPredicate predicate, Value a, Value b, StringView name = default) => Compare(predicate.mPredicate, a, b, name);
 	public Value CreateFCmp(CmpPredicate predicate, Value a, Value b, StringView name = default) => CreateFCmpFMF(predicate, a, b, .(), name);
 	public Value CreateFCmpFMF(CmpPredicate predicate, Value a, Value b, FMFSource source, StringView name = default)
 	{
@@ -167,8 +165,6 @@ extension FoldingBuilder
 	}
 	public Value CreateCmp(CmpPredicate predicate, Value a, Value b, StringView name = default) =>
 		predicate.IsInt ? CreateICmp(predicate, a, b, name) : CreateFCmp(predicate, a, b, name);
-	public Value CreateCmp(SameSignPredicate predicate, Value a, Value b, StringView name = default) =>
-		predicate.mPredicate.IsInt ? CreateICmp(predicate, a, b, name) : CreateFCmp(predicate.mPredicate, a, b, name);
 	public Value CreateICmpEQ(Value a, Value b, StringView name = default) => CreateICmp(CmpPredicate.IEQ, a, b, name);
 	public Value CreateICmpNE(Value a, Value b, StringView name = default) => CreateICmp(CmpPredicate.INE, a, b, name);
 	public Value CreateICmpUGT(Value a, Value b, StringView name = default) => CreateICmp(CmpPredicate.IUGT, a, b, name);

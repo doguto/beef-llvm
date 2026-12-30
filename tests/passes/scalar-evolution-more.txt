@@ -1,0 +1,9 @@
+glob Analysis/ScalarEvolution/**/*.ll
+glob Transforms/IndVarSimplify/**/*.ll
+glob Transforms/LoopDeletion/**/*.ll
+glob Transforms/LICM/**/*.ll
+glob Transforms/LoopUnroll/**/*.ll
+pipeline print<scalar-evolution>
+output stderr
+diff Transforms/LICM/AMDGPU/buffer-rsrc-ptrs.ll
+diff Transforms/LICM/gc-relocate.ll

@@ -747,7 +747,7 @@ extension BitcodeReader
 		}
 		if (Failed)
 			return null;
-		let phi = new PHINode(type);
+		let phi = new PHINode(type, operands.Count / 2);
 		phi.AddOperands(operands);
 		return hasFlags ? WithFlags(phi) : phi;
 	}

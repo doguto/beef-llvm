@@ -34,6 +34,7 @@ static class BasicBlockUtils
 	}
 
 	/// Moves start and everything behind it into a new block, which the old one jumps to.
+	/// Debug records in front of start stay behind.
 	public static BasicBlock SplitBasicBlock(Instruction start, StringView name = "")
 	{
 		let block = start.mParent, func = block.mFunc;
@@ -44,6 +45,7 @@ static class BasicBlockUtils
 		block.MoveTail(start, result);
 		let branch = new Instruction(.Br, block.Context.VoidType, result);
 		block.Insert(branch);
+		branch.AbsorbDbgRecords(start.mDbgRecords, false);
 		branch.DebugLoc = location;
 		ReplaceSuccessorsPhiUses(result, block, result);
 		return result;
@@ -68,6 +70,37 @@ static class BasicBlockUtils
 			for (let child in children)
 				tree.ChangeImmediateDominator(child.mBlock, newNode.mBlock);
 		}
+		return result;
+	}
+
+	/// Puts a block on an edge. LCSSA form is kept.
+	public static BasicBlock SplitEdge(BasicBlock block, BasicBlock successor, DominatorTree tree = null, LoopInfo loops = null, MemorySSAUpdater memory = null,
+		StringView name = "")
+	{
+		let terminator = block.Terminator;
+		int index = 0;
+		while (terminator.GetSuccessor(index) != successor)
+			index++;
+		if (CriticalEdges.IsCritical(terminator, index))
+		{
+			var options = CriticalEdgeOptions(tree, loops, memory);
+			options.mPreserveLCSSA = true;
+			let result = CriticalEdges.Split(terminator, index, options);
+			if ((result != null) && !name.IsEmpty)
+				result.SetName(name);
+			return result;
+		}
+		if (terminator.NumSuccessors == 1)
+		{
+			let result = SplitBlock(block, terminator, tree, loops, name);
+			memory?.MoveAllAfterSplit(block, result, result.mFirst);
+			return result;
+		}
+		var pred = block;
+		let result = SplitBlockPredecessors(successor, .(&pred, 1), "", tree, loops);
+		// Upstream splits the successor behind its debug records.
+		result.Terminator.AbsorbDbgRecords(successor.FirstNonPhi.mDbgRecords, false);
+		result.SetName(name.IsEmpty ? scope:: $"{successor.Name}.split" : name);
 		return result;
 	}
 
@@ -249,7 +282,7 @@ static class BasicBlockUtils
 			PHINode merged = null;
 			if (common == null)
 			{
-				merged = new PHINode(phi.mType);
+				merged = new PHINode(phi.mType, moved.Count);
 				merged.InsertBefore(branch);
 				old.mFunc.mSymbols.SetName(merged, scope $"{phi.Name}.ph");
 			}
@@ -294,7 +327,7 @@ static class BasicBlockUtils
 			let secondPad = ClonePad(second, otherSuffix);
 			if (pad.HasUses)
 			{
-				let phi = new PHINode(pad.mType);
+				let phi = new PHINode(pad.mType, 2);
 				phi.InsertBefore(pad);
 				symbols.SetName(phi, "lpad.phi");
 				phi.AddIncoming(firstPad, first);
@@ -318,7 +351,7 @@ static class BasicBlockUtils
 			let value = phi.GetIncomingValue(index);
 			if ((value is PHINode) && (((PHINode)value).mParent == split))
 				continue;
-			let merged = new PHINode(phi.mType);
+			let merged = new PHINode(phi.mType, preds.Count);
 			merged.InsertBefore((split.LandingPad != null) ? split.mFirst : split.Terminator);
 			split.mFunc.mSymbols.SetName(merged, "split");
 			for (let pred in preds)
@@ -409,6 +442,65 @@ static class BasicBlockUtils
 		return true;
 	}
 
+	/// Moves the instructions of a block that ends in an unconditional branch in front of the branch of its only
+	/// predecessor, which may have another successor, and erases the block.
+	/// (MergeBlockIntoPredecessor with PredecessorWithTwoSuccessors)
+	public static bool HoistBlockIntoPredecessor(BasicBlock block, DominatorTree tree, LoopInfo loops, MemorySSAUpdater memory)
+	{
+		let pred = block.UniquePredecessor;
+		if ((pred == null) || (pred == block))
+			return false;
+		for (let use in block.Uses)
+		{
+			if (use.mUser is Constant)
+				return false;
+		}
+		let branch = pred.Terminator;
+		let jump = block.Terminator;
+		if ((branch.mOpcode != .Br) || (jump.mOpcode != .Br) || (jump.NumSuccessors != 1))
+			return false;
+		for (let phi in block.Phis)
+		{
+			for (int i < phi.NumIncoming)
+			{
+				if (phi.GetIncomingValue(i) == phi)
+					return false;
+			}
+		}
+		if (HasLoopOrEntryConvergenceToken(block) && HasLoopOrEntryConvergenceToken(pred))
+			return false;
+
+		FoldSingleEntryPhis(block);
+		if (tree.GetNode(pred) != null)
+		{
+			let children = scope List<DomTreeNode<BasicBlock>>(tree.GetNode(block).mChildren.GetEnumerator());
+			for (let child in children)
+				tree.ChangeImmediateDominator(child.mBlock, pred);
+		}
+		let first = (block.mFirst != jump) ? block.mFirst : null;
+		if (first != null)
+			first.AbsorbDbgRecords(branch.mDbgRecords, true);
+		while (block.mFirst != jump)
+			block.mFirst.MoveBefore(branch, true);
+		branch.AbsorbDbgRecords(jump.mDbgRecords, false);
+		let successor = jump.GetSuccessor(0);
+		memory?.MoveAllAfterHoist(block, pred, first, successor);
+		let index = (branch.GetSuccessor(0) == block) ? 0 : 1;
+		block.ReplaceAllUsesWith(pred);
+		branch.SetSuccessor(index, successor);
+		if (pred.Name.IsEmpty && !block.Name.IsEmpty)
+		{
+			let name = scope String(block.Name);
+			block.mFunc.mSymbols.SetName(block, "");
+			pred.mFunc.mSymbols.SetName(pred, name);
+		}
+		loops?.RemoveBlock(block);
+		if (tree.GetNode(block) != null)
+			tree.EraseNode(block);
+		block.EraseFromParent();
+		return true;
+	}
+
 	/// Erases blocks that only branch to each other. Phi nodes left with one entry are folded if foldPhis is set.
 	public static void DeleteDeadBlocks(Span<BasicBlock> blocks, bool foldPhis = true)
 	{
@@ -479,6 +571,16 @@ static class BasicBlockUtils
 		let func = block.mFunc;
 		func.Unlink(block);
 		func.Insert(block, after.mNext);
+	}
+
+	/// Moves a block to the place in front of another one.
+	public static void MoveBefore(BasicBlock block, BasicBlock before)
+	{
+		if (block.mNext == before)
+			return;
+		let func = block.mFunc;
+		func.Unlink(block);
+		func.Insert(block, before);
 	}
 
 	// Debug records

@@ -477,13 +477,13 @@ extension IRFunction
 		}
 	}
 
-	/// The profile says that the function runs.
-	public bool HasPositiveEntryCount
+	/// How often the function runs according to the profile, or null.
+	ConstantInt EntryCount
 	{
 		get
 		{
 			if (mMetadata == null)
-				return false;
+				return null;
 			for (let attachment in mMetadata)
 			{
 				if ((attachment.mKind != (.)MDKind.Prof) || (attachment.mNode.mOperands.Count < 2))
@@ -492,9 +492,29 @@ extension IRFunction
 				if (name?.mString != "function_entry_count")
 					continue;
 				let count = (attachment.mNode.mOperands[1] as ValueAsMetadata)?.Value as ConstantInt;
-				return (count != null) && !count.mValue.IsZero && !count.mValue.IsAllOnes;
+				return ((count != null) && !count.mValue.IsAllOnes) ? count : null;
 			}
-			return false;
+			return null;
+		}
+	}
+
+	public bool HasProfileData => EntryCount != null;
+	/// The profile says that the function runs.
+	public bool HasPositiveEntryCount => (EntryCount != null) && !EntryCount.mValue.IsZero;
+
+	/// The debug info of the function, or null.
+	public MDNode Subprogram
+	{
+		get
+		{
+			if (mMetadata == null)
+				return null;
+			for (let attachment in mMetadata)
+			{
+				if (attachment.mKind == (.)MDKind.Dbg)
+					return attachment.mNode;
+			}
+			return null;
 		}
 	}
 }

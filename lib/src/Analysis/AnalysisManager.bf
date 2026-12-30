@@ -77,13 +77,16 @@ class AnalysisManager
 
 	public bool HasFlag(StringView name) => mFlags.ContainsAlt(name);
 
-	/// The number in a flag of the form name=number.
+	/// The number in a flag of the form name=number, or 0 and 1 for name=false and name=true.
 	public int GetOption(StringView name, int defaultValue)
 	{
 		for (let flag in mFlags)
 		{
 			if (flag.StartsWith(name) && (flag.Length > name.Length) && (flag[name.Length] == '='))
-				return int.Parse(flag.Substring(name.Length + 1)).GetValueOrDefault();
+			{
+				let value = flag.Substring(name.Length + 1);
+				return (value == "true") ? 1 : int.Parse(value).GetValueOrDefault();
+			}
 		}
 		return defaultValue;
 	}

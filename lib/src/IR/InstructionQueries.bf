@@ -148,7 +148,7 @@ extension Instruction
 		case .ExtractValue, .InsertValue: copy = new ValueIndexInst(mOpcode, mType, ((ValueIndexInst)this).mIndices, params operands);
 		case .ShuffleVector: copy = new ShuffleVectorInst(mType, operands[0], operands[1], ((ShuffleVectorInst)this).mMask);
 		case .PHI:
-			copy = new PHINode(mType);
+			copy = new PHINode(mType, operands.Count / 2);
 			copy.AddOperands(operands);
 		case .LandingPad:
 			copy = new LandingPadInst(mType) { mCleanup = ((LandingPadInst)this).mCleanup };

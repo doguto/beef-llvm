@@ -140,20 +140,20 @@ static class Local
 	}
 
 	/// Deletes a phi node whose value only goes in a circle or ends in a dead instruction.
-	public static bool RecursivelyDeleteDeadPHINode(PHINode phi, TargetLibraryInfo library = null)
+	public static bool RecursivelyDeleteDeadPHINode(PHINode phi, TargetLibraryInfo library = null, delegate void(Instruction) aboutToDelete = null)
 	{
 		let visited = scope HashSet<Instruction>();
 		Instruction inst = phi;
 		while (!inst.MayHaveSideEffects)
 		{
 			if (!inst.HasUses)
-				return RecursivelyDeleteTriviallyDeadInstructions(inst, library);
+				return RecursivelyDeleteTriviallyDeadInstructions(inst, library, aboutToDelete);
 			if (!inst.HasOneUser)
 				return false;
 			if (!visited.Add(inst))
 			{
 				inst.ReplaceAllUsesWith(PoisonValue.Get(inst.mType));
-				RecursivelyDeleteTriviallyDeadInstructions(inst, library);
+				RecursivelyDeleteTriviallyDeadInstructions(inst, library, aboutToDelete);
 				return true;
 			}
 			inst = (Instruction)inst.mUseList.mUser;

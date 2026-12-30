@@ -1574,7 +1574,7 @@ static class MDConst
 }
 
 /// An edge of the control flow graph.
-struct BasicBlockEdge
+struct BasicBlockEdge : IHashable
 {
 	public BasicBlock mStart, mEnd;
 
@@ -1584,6 +1584,8 @@ struct BasicBlockEdge
 		mEnd = end;
 	}
 
+	public int GetHashCode() => ((int)Internal.UnsafeCastToPtr(mStart) >> 4) &* 31 &+ ((int)Internal.UnsafeCastToPtr(mEnd) >> 4);
+
 	/// There is no other edge between the two blocks.
 	public bool IsSingleEdge
 	{
@@ -1591,14 +1593,20 @@ struct BasicBlockEdge
 		{
 			int count = 0;
 			let terminator = mStart.Terminator;
-			for (int i < terminator.NumSuccessors)
+			for (int i < terminator.NumOperands)
 			{
-				if (terminator.GetSuccessor(i) == mEnd)
+				if (terminator.GetOperand(i) == mEnd)
 					count++;
 			}
 			return count == 1;
 		}
 	}
+}
+
+extension BasicBlock
+{
+	/// The block must be in a function.
+	public void SetName(StringView name) => mFunc.mSymbols.SetName(this, name);
 }
 
 extension DominatorTree

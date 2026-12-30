@@ -21,7 +21,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 ORACLE = pathlib.Path(os.environ["ORACLE"])
 BLLC = os.environ.get("BLLC", str(ROOT / "build/Release_Linux64/bllc/bllc"))
-KINDS = ["size-latency", "code-size"]
+KINDS = ["size-latency", "code-size", "throughput"]
 
 INTS = (["i1", "i7", "i8", "i16", "i24", "i32", "i64", "i128", "<3 x i32>", "<2 x i1>", "<8 x i1>"]
         + ["<%d x i%d>" % (n, bits) for bits in (8, 16, 32, 64) for n in (2, 4, 8, 16, 32, 64) if n * bits <= 1024])

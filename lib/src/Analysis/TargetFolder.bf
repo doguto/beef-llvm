@@ -11,7 +11,7 @@ namespace BeefLLVM.Analysis;
 /// A builder that uses the data layout to fold constants.
 class TargetBuilder : FoldingBuilder
 {
-	DataLayout mLayout;
+	protected DataLayout mLayout;
 
 	public this(Context context, DataLayout layout) : base(context)
 	{

@@ -97,6 +97,7 @@ class Context
 
 	List<Value> mValues = new .() ~ DeleteContainerAndItems!(_);
 	int mNextConstantId;
+	Constant[2] mBools;
 	List<AttributeSet> mAttributeSets = new .() ~ DeleteContainerAndItems!(_);
 
 	List<Metadata> mMetadata = new .() ~ DeleteContainerAndItems!(_);
@@ -327,7 +328,14 @@ class Context
 
 	/// The value is truncated to the type's width.
 	public Constant GetInt(IRType type, uint64 value, bool isSigned = false) => GetInt(type, APInt(type.ScalarType.BitWidth, value, isSigned));
-	public Constant GetBool(bool value) => GetInt(Int1Type, value ? 1 : 0);
+	public Constant GetBool(bool value)
+	{
+		// Asked very often, so not looked up each time.
+		ref Constant known = ref mBools[value ? 1 : 0];
+		if (known == null)
+			known = GetInt(Int1Type, value ? 1 : 0);
+		return known;
+	}
 
 	public Constant GetFP(IRType type, APFloat value)
 	{

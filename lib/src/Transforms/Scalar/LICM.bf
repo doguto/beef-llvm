@@ -40,6 +40,7 @@ class LICMPass : LoopPass
 	DataLayout mLayout;
 	MemorySSA mMemory;
 	MemorySSAUpdater mUpdater;
+	ScalarEvolution mEvolution;
 	LoopSafetyInfo mSafety;
 	BasicBlock mPreheader;
 	bool mIsSink;
@@ -60,6 +61,7 @@ class LICMPass : LoopPass
 		let func = context.mFunc;
 		mLoop = loop;
 		mLoops = context.mLoops;
+		mEvolution = context.mEvolution;
 		mTree = context.mTree;
 		mAA = context.mAnalyses.Get<AAResults>(func);
 		mAssumptions = context.mAnalyses.Get<AssumptionCache>(func);
@@ -92,6 +94,9 @@ class LICMPass : LoopPass
 			changed |= HoistRegion();
 		if ((mPreheader != null) && loop.HasDedicatedExits && !mTooManyAccesses && !hasSuspend)
 			changed |= Promote();
+		// Instructions have moved to other blocks and loops.
+		if (changed)
+			context.mEvolution.ForgetBlockAndLoopDispositions();
 		return changed;
 	}
 
@@ -983,7 +988,7 @@ class LICMPass : LoopPass
 			changed = true;
 		}
 		if (changed)
-			scope LCSSA(mTree, mLoops).FormRecursively(mLoop);
+			scope LCSSA(mTree, mLoops) { mEvolution = mEvolution }.FormRecursively(mLoop);
 		return changed;
 	}
 

@@ -15,7 +15,7 @@ using static BeefLLVM.IR.PatternMatch;
 namespace BeefLLVM.Target;
 
 /// The cost model of X86. Complete for the kinds of costs other than throughput, except for vectors that get split into
-/// scalars and for some intrinsics; what is missing ends in Unsupported.
+/// scalars and for some intrinsics. Throughput is there for scalar integers. What is missing ends in Unsupported.
 class X86TTIImpl : TargetTransformInfo
 {
 	X86Subtarget mSubtarget ~ delete _;
@@ -266,7 +266,18 @@ class X86TTIImpl : TargetTransformInfo
 			return count * found.Value;
 
 		if (kind == .RecipThroughput)
-			return Unsupported(scope $"throughput of '{opcode.Name}' on {type}");
+		{
+			if (!type.IsInteger)
+				return Unsupported(scope $"throughput of '{opcode.Name}' on {type}");
+			switch (op)
+			{
+			case .UDIV, .SDIV: return cBasic;
+			case .UREM, .SREM:
+				return GetArithmeticInstrCost((op == .SREM) ? .SDiv : .UDiv, type, kind, info1, info2) + GetArithmeticInstrCost(.Mul, type, kind) +
+					GetArithmeticInstrCost(.Sub, type, kind);
+			default: return count;
+			}
+		}
 		if (kind == .CodeSize)
 		{
 			switch (op)
@@ -339,34 +350,35 @@ class X86TTIImpl : TargetTransformInfo
 				return GetCastInstrCost(.FPToSI, wide, from, hint, kind) + GetCastInstrCost(.Trunc, to, wide, .None, kind);
 			}
 		}
-		if (kind == .RecipThroughput)
+		if ((kind == .RecipThroughput) && !(from.IsInteger && to.IsInteger))
 			return Unsupported(scope $"throughput of '{opcode.Name}' from {from} to {to}");
 		// Upstream knows no finer cost than free or not for the other kinds.
 		if (base.GetCastInstrCost(opcode, to, from, hint, kind, inst) == 0)
 			return 0;
 		let isScalar = !from.IsVector && !to.IsVector;
+		int cost = ((kind == .RecipThroughput) && (fromCount == toCount)) ? fromCount : 1;
 		switch (opcode)
 		{
 		case .Trunc:
 			if (legalFrom.IsScalarInteger && legalTo.IsScalarInteger && (legalFrom.Bits > legalTo.Bits))
 				return 0;
-			return ((fromCount == toCount) && (from.IsInteger == to.IsInteger) && (legalFrom.Bits == legalTo.Bits)) ? 0 : 1;
+			return ((fromCount == toCount) && (from.IsInteger == to.IsInteger) && (legalFrom.Bits == legalTo.Bits)) ? 0 : cost;
 		case .BitCast:
 			// Through the elements, which are in registers of their own already if the vectors are not legal.
 			if ((from.IsVector && !to.IsVector && !legalFrom.IsVector) || (to.IsVector && !from.IsVector && !legalTo.IsVector))
 				return 0;
-			return ((fromCount == toCount) && ((from.IsInteger || from.IsPointer) == (to.IsInteger || to.IsPointer)) && (legalFrom.Bits == legalTo.Bits)) ? 0 : 1;
+			return ((fromCount == toCount) && ((from.IsInteger || from.IsPointer) == (to.IsInteger || to.IsPointer)) && (legalFrom.Bits == legalTo.Bits)) ? 0 : cost;
 		case .ZExt, .SExt:
 			// 32-bit instructions clear the upper half of the register.
 			if ((opcode == .ZExt) && (legalFrom == .i32) && (legalTo == .i64) && mSubtarget.mIs64Bit)
 				return 0;
 			// Loads can extend.
-			return ((hint == .Normal) && isScalar && (fromCount == toCount) && (fromType.Bits >= 8) && IsPlainInteger(fromType) && IsPlainInteger(toType)) ? 0 : 1;
+			return ((hint == .Normal) && isScalar && (fromCount == toCount) && (fromType.Bits >= 8) && IsPlainInteger(fromType) && IsPlainInteger(toType)) ? 0 : cost;
 		case .AddrSpaceCast:
 			return ((from.AddressSpace < 256) && (to.AddressSpace < 256) &&
-				(mLayout.PointerBits(from.AddressSpace) == mLayout.PointerBits(to.AddressSpace))) ? 0 : 1;
+				(mLayout.PointerBits(from.AddressSpace) == mLayout.PointerBits(to.AddressSpace))) ? 0 : cost;
 		default:
-			return 1;
+			return cost;
 		}
 	}
 

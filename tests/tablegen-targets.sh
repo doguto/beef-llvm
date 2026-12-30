@@ -17,6 +17,6 @@ fails() {
 	if "$BLTBLGEN" "${@:2}" >"$T/out" 2>"$T/error"; then echo "expected an error: $1"; exit 1; fi
 	grep -q "$1" "$T/error" || { echo "expected \"$1\", got:"; cat "$T/error"; exit 1; }
 }
-fails "unsupported option '-gen-global-isel'" -gen-global-isel "$T/colors.td"
+fails "unsupported option '-gen-nothing'" -gen-nothing "$T/colors.td"
 fails "Could not open input file" "$T/missing.td"
 fails "The class 'Shape' is not defined" -print-enums -class Shape "$T/colors.td"

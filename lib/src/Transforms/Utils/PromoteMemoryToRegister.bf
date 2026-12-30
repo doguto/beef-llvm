@@ -382,7 +382,7 @@ class PromoteMem2Reg
 		blocks.Sort(scope (a, b) => a.mNumber <=> b.mNumber);
 		for (let block in blocks)
 		{
-			let phi = new PHINode(alloca.mAllocatedType);
+			let phi = new PHINode(alloca.mAllocatedType, block.GetPredecessors(.. scope .()).Count);
 			block.Insert(phi, block.mFirst);
 			block.mFunc.mSymbols.SetName(phi, scope $"{alloca.Name}.{@block.Index}");
 			mNewPhis.Add(phi);

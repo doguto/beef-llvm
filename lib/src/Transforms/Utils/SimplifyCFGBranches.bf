@@ -72,7 +72,7 @@ extension SimplifyCFG
 		else
 			return false;
 		uint64 trueWeight = 0, falseWeight = 0;
-		if ((predBranch.GetMetadata((.)MDKind.Unpredictable) != null) || !ProfData.Extract(predBranch, out trueWeight, out falseWeight) ||
+		if ((mTarget == null) || (predBranch.GetMetadata((.)MDKind.Unpredictable) != null) || !ProfData.Extract(predBranch, out trueWeight, out falseWeight) ||
 			(trueWeight + falseWeight == 0))
 			return true;
 		let probability = Probability.Get(trueWeight, trueWeight + falseWeight);
@@ -173,6 +173,15 @@ extension SimplifyCFG
 			ProfData.SetFitted((.)combined, weights, false, true);
 	}
 
+	/// For passes that only merge branches, whatever that costs.
+	this()
+	{
+		mOptions = .();
+	}
+
+	/// Makes a predecessor of the block, which may be left without any, go to its successors by both conditions.
+	public static bool FoldIntoPredecessor(Instruction branch) => scope SimplifyCFG().FoldBranchToCommonDest(branch);
+
 	/// if (a) if (b) x else y else y   ->   if (a && b) x else y
 	bool FoldBranchToCommonDest(Instruction branch)
 	{
@@ -195,6 +204,11 @@ extension SimplifyCFG
 				continue;
 			if (!GetCommonDest(branch, predBranch, let opcode, let invertPred))
 				continue;
+			if (mTarget == null)
+			{
+				preds.Add(predBranch);
+				continue;
+			}
 			var cost = mTarget.GetArithmeticInstrCost(opcode, condition.mType, kind);
 			let predCondition = predBranch.GetOperand(0);
 			if (invertPred && (!predCondition.HasOneUse || !(predCondition is CmpInst)))
@@ -217,7 +231,7 @@ extension SimplifyCFG
 			hasVector |= inst.mType.IsVector;
 			for (let use in inst.OperandUses)
 				hasVector |= use.mValue.mType.IsVector;
-			if (mTarget.GetInstructionCost(inst, kind) != 0)
+			if ((mTarget == null) || (mTarget.GetInstructionCost(inst, kind) != 0))
 			{
 				numBonus += preds.Count;
 				if (numBonus > mOptions.mBonusInstThreshold * cBranchFoldVectorMultiplier)

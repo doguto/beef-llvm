@@ -18,6 +18,12 @@ class LCSSA
 {
 	DominatorTree mTree;
 	LoopInfo mLoops;
+	/// Learns about new phi nodes, if there is one.
+	public ScalarEvolution mEvolution;
+	/// If set, gets all new phi nodes.
+	public List<PHINode> mInserted;
+	/// If set, gets new phi nodes that turned out to be useless, which are erased otherwise.
+	public List<PHINode> mUnused;
 	Dictionary<Loop, List<BasicBlock>> mExitBlocks = new .() ~ DeleteDictionaryAndValues!(_);
 
 	public this(DominatorTree tree, LoopInfo loops)
@@ -115,7 +121,9 @@ class LCSSA
 		}
 		for (let phi in unused.mItems)
 		{
-			if (!phi.HasUses)
+			if (mUnused != null)
+				mUnused.Add(phi);
+			else if (!phi.HasUses)
 				phi.EraseFromParent();
 		}
 		return changed;
@@ -141,15 +149,18 @@ class LCSSA
 		let inserted = scope List<PHINode>();
 		let updater = scope SSAUpdater(inserted);
 		updater.Initialize(inst.mType, inst.Name);
+		// Counts based on the phi nodes have to be invalidated with them, so these need to be known as well.
+		let hasExpression = (mEvolution != null) && mEvolution.IsSCEVable(inst.mType) && (mEvolution.GetExistingSCEV(inst) != null);
 		for (let exit in exits)
 		{
 			if (!mTree.Dominates(defNode, mTree.GetNode(exit)) || (updater.FindValue(exit) != null))
 				continue;
-			let phi = new PHINode(inst.mType);
+			let preds = exit.GetPredecessors(.. scope .());
+			let phi = new PHINode(inst.mType, preds.Count);
 			exit.Insert(phi, exit.mFirst, true);
 			symbols.SetName(phi, scope $"{inst.Name}.lcssa");
 			phi.DebugLoc = inst.DebugLoc;
-			for (let pred in exit.GetPredecessors(.. scope .()))
+			for (let pred in preds)
 				phi.AddIncoming(inst, pred);
 			// Adding entries moves the uses, so collect them afterwards.
 			for (int i < phi.NumIncoming)
@@ -158,11 +169,14 @@ class LCSSA
 					uses.Add(&phi.mOperands[i * 2]);
 			}
 			added.Add(phi);
+			mInserted?.Add(phi);
 			updater.AddAvailableValue(exit, phi);
 			// The exit may be in a loop that the value now has to leave too.
 			let other = mLoops.GetLoop(exit);
 			if ((other != null) && !loop.Contains(other))
 				followUp.Add(phi);
+			if (hasExpression)
+				mEvolution.GetSCEV(phi);
 		}
 
 		for (let use in uses)
@@ -188,6 +202,7 @@ class LCSSA
 
 		for (let phi in inserted)
 		{
+			mInserted?.Add(phi);
 			let other = mLoops.GetLoop(phi.mParent);
 			if ((other != null) && !loop.Contains(other))
 				followUp.Add(phi);
@@ -211,9 +226,10 @@ class LCSSAPass : FunctionPass
 	{
 		let loops = analyses.Get<LoopInfo>(func);
 		let lcssa = scope LCSSA(analyses.Get<DominatorTree>(func), loops);
+		lcssa.mEvolution = analyses.GetCached<ScalarEvolution>(func);
 		bool changed = false;
 		for (let loop in loops.mTopLevel)
 			changed |= lcssa.FormRecursively(loop);
-		return changed ? .CFG() : .All();
+		return changed ? PreservedAnalyses.CFG().Preserve<ScalarEvolution>() : .All();
 	}
 }

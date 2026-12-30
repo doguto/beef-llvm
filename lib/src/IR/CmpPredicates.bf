@@ -125,6 +125,16 @@ struct SameSignPredicate
 	}
 
 	public static operator Self(CmpPredicate predicate) => .(predicate);
+	public static Self IEQ => .(.IEQ);
+	public static Self INE => .(.INE);
+	public static Self IUGT => .(.IUGT);
+	public static Self IUGE => .(.IUGE);
+	public static Self IULT => .(.IULT);
+	public static Self IULE => .(.IULE);
+	public static Self ISGT => .(.ISGT);
+	public static Self ISGE => .(.ISGE);
+	public static Self ISLT => .(.ISLT);
+	public static Self ISLE => .(.ISLE);
 	public static operator CmpPredicate(Self self) => self.mPredicate;
 	public static bool operator==(Self a, CmpPredicate b) => a.mPredicate == b;
 	public static bool operator!=(Self a, CmpPredicate b) => a.mPredicate != b;

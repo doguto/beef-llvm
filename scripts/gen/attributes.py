@@ -4,11 +4,11 @@
 # See LICENSE for license information.
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 """Regenerates lib/src/IR/AttrKind.bf from the reference Attributes.td."""
-import pathlib, re, subprocess
+import os, pathlib, re, subprocess
 import license
 root = pathlib.Path(__file__).resolve().parents[2]
-llvm = root / ".toolchain/llvm-project/llvm/include"
-text = subprocess.run([root / ".toolchain/llvm/bin/llvm-tblgen", "-gen-attrs", "-I", llvm, llvm / "llvm/IR/Attributes.td"],
+llvm = pathlib.Path(os.environ.get("BEEF_LLVM_TOOLCHAIN", root / ".toolchain")) / "llvm-project/llvm/include"
+text = subprocess.run([root / "build/Release_Linux64/bltblgen/bltblgen", "-gen-attrs", "-I", llvm, llvm / "llvm/IR/Attributes.td"],
                       check=True, capture_output=True, text=True).stdout
 kinds = re.findall(r"^ATTRIBUTE_ENUM\((\w+),(\w+)\)", text, re.M)
 types = {"ByRef", "ByVal", "ElementType", "InAlloca", "Preallocated", "StructRet"}

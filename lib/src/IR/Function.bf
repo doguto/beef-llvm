@@ -247,9 +247,17 @@ class BasicBlock : Value, IGraphNode<BasicBlock>
 	{
 		get
 		{
-			let preds = scope List<BasicBlock>();
-			GetPredecessors(preds);
-			return (preds.Count == 1) ? preds[0] : null;
+			BasicBlock found = null;
+			for (let use in Uses)
+			{
+				let inst = use.mUser as Instruction;
+				if ((inst == null) || !inst.IsTerminator || (inst.mParent == null))
+					continue;
+				if (found != null)
+					return null;
+				found = inst.mParent;
+			}
+			return found;
 		}
 	}
 

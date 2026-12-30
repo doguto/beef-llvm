@@ -3,7 +3,7 @@
 # under the Apache License v2.0 with LLVM Exceptions.
 # See LICENSE for license information.
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-"""Generates the x86 register and instruction tables from llvm/lib/Target/X86/X86.td, using llvm-tblgen from the toolchain.
+"""Generates the x86 register and instruction tables from llvm/lib/Target/X86/X86.td, using bltblgen from the build.
 
 lib/src/Target/X86/X86Enums.bf      constants for registers, register classes, sub-register indices and instructions
 lib/data/x86-registers.txt          one record per line, all in the order of their numbers:
@@ -42,7 +42,7 @@ import license
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 TOOLCHAIN = pathlib.Path(os.environ.get("BEEF_LLVM_TOOLCHAIN", ROOT / ".toolchain"))
 X86 = TOOLCHAIN / "llvm-project/llvm/lib/Target/X86"
-TBLGEN = TOOLCHAIN / "llvm/bin/llvm-tblgen"
+TBLGEN = pathlib.Path(os.environ.get("BLTBLGEN", ROOT / "build/Release_Linux64/bltblgen/bltblgen"))
 
 # Bits of MCInstrDesc.Flags that upstream does not have. Upstream's own flags end at bit 40.
 CODE_GEN_ONLY, ASM_PARSER_ONLY, ONLY_64_BIT, NOT_64_BIT = 44, 45, 46, 47

@@ -39,6 +39,14 @@ struct AAMDNodes
 		return result;
 	}
 
+	/// For an access of another length that starts at the same address. A negative one stands for an unknown length.
+	public Self ExtendTo(int64 length)
+	{
+		var result = this;
+		result.mTBAA = (mTBAA != null) ? BeefLLVM.Analysis.TypeBasedAA.ExtendTo(mTBAA, length) : null;
+		return result;
+	}
+
 	/// Replaces what inst says, also by nothing.
 	public void ApplyTo(Instruction inst)
 	{

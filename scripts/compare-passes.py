@@ -13,6 +13,7 @@ The expectation file starts with settings:
   pipeline <text>   run this pipeline, maybe followed by options, on every file instead
   triple <regex>    leave out RUN lines with another -mtriple
   output stderr     compare what the passes print instead of the module
+  varies <path>     upstream's output for this file differs from run to run, as it goes through a set of pointers: accept "diff"
 The rest lists every file whose result is not the same as upstream's: "<result> <path>". The check fails when the results
 differ from the list in either direction; --update rewrites it, --show prints the differences of the files. Results:
   unsupported  bllc names something it does not support yet
@@ -51,6 +52,10 @@ HARMLESS = {"-S", "-o", "-", "<", "%s", "-disable-output", "-verify-each", "-ver
 # Options that both programs take.
 SHARED = re.compile("-(aa-pipeline=.*|print-all-alias-modref-info|evaluate-aa-metadata|print-(no|may|partial|must)-aliases|"
                     "print-(no-modref|ref|mod|modref)|memssa-check-limit=.*|"
+                    "scalar-evolution-(classify-expressions|max-iterations|max-arith-depth|max-cast-depth|max-add-rec-size|huge-expr-threshold)=.*|"
+                    "scev-((mul|add)ops-inline|range-iter)-threshold=.*|"
+                    "disable-loop-idiom-[a-z]+|use-lir-code-size-heurs=.*|loop-idiom-force-memset-pattern-intrinsic|"
+                    "((pragma-)?unroll-[a-z-]+|flat-loop-tripcount-threshold|enable-peeling-for-iv|disable-advanced-peeling)(=.*)?|"
                     # The command line options of simplifycfg.
                     "(bonus-inst-threshold|forward-switch-cond|switch-range-to-icmp|switch-to-lookup|keep-loops|hoist-common-insts|"
                     "hoist-loads-stores-with-cond-faulting|sink-common-insts|speculate-unpredictables|phi-node-folding-threshold|"
@@ -162,7 +167,7 @@ def compare(path, settings, show):
 def main():
     expectation = pathlib.Path(sys.argv[-1])
     show = "--show" in sys.argv
-    settings = {"glob": [], "passes": [], "pipeline": [], "triple": [], "output": []}
+    settings = {"glob": [], "passes": [], "pipeline": [], "triple": [], "output": [], "varies": []}
     header, expected = [], set()
     for line in expectation.read_text().splitlines():
         key, _, value = line.partition(" ")
@@ -176,6 +181,7 @@ def main():
     with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as executor:
         results = list(executor.map(lambda file: compare(file, settings, show), files))
     actual = {"%s %s" % (result, file[len(ir.TESTS):]) for result, file in zip(results, files) if result not in ("same", "skipped")}
+    actual -= {"diff " + path for path in settings["varies"]}
     print(expectation.name, dict(collections.Counter(results)))
     if "--update" in sys.argv:
         expectation.write_text("\n".join(header + sorted(actual)) + "\n")

@@ -120,6 +120,8 @@ class X86Subtarget
 			"sse4a avx512dq avx512cd avx512vl avx512bitalg avx512vbmi avx512vbmi2 avx512vpopcntdq avx512bf16 gfni bmi lzcnt popcnt movbe x87 64bit fast-movbe"));
 
 	uint64 mFeatures;
+	/// The processor to optimize for.
+	public readonly StringView mTuneCPU;
 	StringView mTriple;
 	public readonly bool mIs64Bit;
 	int mPreferVectorWidth = int32.MaxValue;
@@ -154,6 +156,7 @@ class X86Subtarget
 			cpu = "generic";
 		if (tune.IsEmpty)
 			tune = "i586";
+		mTuneCPU = tune;
 		const uint64 cTuning = ~((1UL << X86Feature.Prefer128Bit.Underlying) - 1);
 		mFeatures = (ProcessorFeatures(cpu, analyses) & ~cTuning) | (ProcessorFeatures(tune, analyses) & cTuning);
 		if (mIs64Bit)
