@@ -163,7 +163,7 @@ class Converter:
         if name in LISTS:
             return f"List<{arguments[0]}>" if arguments else "List<var>"
         if name in SPANS:
-            return f"Span<{arguments[0]}>"
+            return f"Span<{arguments[0]}>" if arguments else "Span<var>"
         if name in SETS:
             return f"HashSet<{arguments[0]}>"
         if name in MAPS:
@@ -1420,7 +1420,7 @@ class Converter:
         def visit(parent):
             nonlocal position
             for cursor in self.children(parent):
-                if cursor.location.file is None or cursor.location.file.name != self.path:
+                if cursor.location.file is None or os.path.realpath(cursor.location.file.name) != os.path.realpath(self.path):
                     if self.included and cursor.kind in (K.NAMESPACE, K.CLASS_DECL, K.STRUCT_DECL):
                         visit(cursor)
                     continue
@@ -1442,6 +1442,7 @@ class Converter:
                     continue
                 if cursor.kind in (K.FUNCTION_DECL, K.CXX_METHOD, K.CONSTRUCTOR, K.FUNCTION_TEMPLATE):
                     if not cursor.is_definition():
+                        position = end.offset
                         continue
                     comments = [line for line in self.comments_between(position, start.offset)]
                     comments = [re.sub(r"^//+ ?", "/// ", line) for line in comments]

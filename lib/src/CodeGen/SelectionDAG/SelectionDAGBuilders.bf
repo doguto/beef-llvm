@@ -440,6 +440,8 @@ extension SelectionDAG
 		GetConstant((uint64)count, loc, type);
 	/// Bytes or bits, like GetElementCount.
 	public SDValue GetTypeSize(SDLoc loc, EVT type, int size, bool isScalable) => GetElementCount(loc, type, size, isScalable);
+	/// How many bytes a value of storedType takes in memory.
+	public SDValue GetStoreSize(SDLoc loc, EVT type, EVT storedType) => GetTypeSize(loc, type, storedType.StoreSize, storedType.IsScalableVector);
 	public SDValue GetMaskFromElementCount(SDLoc loc, EVT dataType, int count, bool isScalable)
 	{
 		let indexType = mTLI.GetVectorIdxTy(mDataLayout);

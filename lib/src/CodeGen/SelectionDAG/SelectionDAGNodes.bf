@@ -409,6 +409,24 @@ class SDNode : IHashable
 		}
 	}
 	public SDOperandEnumerator Operands => .(this);
+	public bool AnyOperand(delegate bool(SDValue) condition)
+	{
+		for (let operand in Operands)
+		{
+			if (condition(operand))
+				return true;
+		}
+		return false;
+	}
+	public bool AllOperands(delegate bool(SDValue) condition)
+	{
+		for (let operand in Operands)
+		{
+			if (!condition(operand))
+				return false;
+		}
+		return true;
+	}
 	/// Fails unless the operand is a constant.
 	public uint64 GetConstantOperand(int index) => ((ConstantSDNode)this[index].mNode).ZExtValue;
 	public APInt GetConstantOperandAPInt(int index) => ((ConstantSDNode)this[index].mNode).APIntValue;

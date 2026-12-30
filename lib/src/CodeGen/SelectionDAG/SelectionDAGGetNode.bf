@@ -699,6 +699,26 @@ extension SelectionDAG
 
 	public SDValue GetNode(int32 opcode, SDLoc loc, Span<EVT> types, Span<SDValue> operands, SDNodeFlags? nodeFlags = null) =>
 		GetNode(opcode, loc, GetVTList(types), operands, nodeFlags);
+	public SDValue GetNode(int32 opcode, SDLoc loc, SDVTList types, SDValue a, SDNodeFlags? flags = null)
+	{
+		SDValue[1] operands = .(a);
+		return GetNode(opcode, loc, types, operands, flags);
+	}
+	public SDValue GetNode(int32 opcode, SDLoc loc, SDVTList types, SDValue a, SDValue b, SDNodeFlags? flags = null)
+	{
+		SDValue[2] operands = .(a, b);
+		return GetNode(opcode, loc, types, operands, flags);
+	}
+	public SDValue GetNode(int32 opcode, SDLoc loc, SDVTList types, SDValue a, SDValue b, SDValue c, SDNodeFlags? flags = null)
+	{
+		SDValue[3] operands = .(a, b, c);
+		return GetNode(opcode, loc, types, operands, flags);
+	}
+	public SDValue GetNode(int32 opcode, SDLoc loc, SDVTList types, SDValue a, SDValue b, SDValue c, SDValue d, SDNodeFlags? flags = null)
+	{
+		SDValue[4] operands = .(a, b, c, d);
+		return GetNode(opcode, loc, types, operands, flags);
+	}
 	public SDValue GetNode(int32 opcode, SDLoc loc, SDVTList types, Span<SDValue> operands, SDNodeFlags? nodeFlags = null)
 	{
 		let flags = nodeFlags ?? DefaultFlags;
