@@ -26,6 +26,32 @@ static class MathExtras
 
 	public static bool IsUIntN(int bits, uint64 value) => (bits >= 64) || (value < ((uint64)1 << bits));
 
+	/// 64 for 0.
+	public static int CountTrailingZeros(uint64 value)
+	{
+		if (value == 0)
+			return 64;
+		int count = 0;
+		for (int step = 32; step > 0; step /= 2)
+		{
+			if (((value >> count) & (((uint64)1 << step) - 1)) == 0)
+				count += step;
+		}
+		return count;
+	}
+
+	/// The exponent of a power of two.
+	public static int Log2(uint64 value) => CountTrailingZeros(value);
+
+	[Test]
+	static void TestCountTrailingZeros()
+	{
+		Test.Assert(CountTrailingZeros(0) == 64);
+		for (int i < 64)
+			Test.Assert(CountTrailingZeros(((uint64)5 << i) | ((uint64)1 << i)) == i);
+		Test.Assert(CountTrailingZeros((uint64)1 << 63) == 63);
+	}
+
 	[Test]
 	static void TestPowersAndAlignment()
 	{

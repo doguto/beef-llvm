@@ -4,6 +4,7 @@ using BeefLLVM.Analysis;
 using BeefLLVM.AsmParser;
 using BeefLLVM.IR;
 using BeefLLVM.Passes;
+using BeefLLVM.Target;
 
 namespace bllc;
 
@@ -17,8 +18,10 @@ class Program
 
 	public static int Main(String[] args)
 	{
+		if (args.Count == 0)
+			return Fail("no input; use --help for the options");
 		StringView input = "-", output = "-", passes = default;
-		bool emitIR = false, verify = true;
+		bool emitIR = false, emitObject = false, verify = true;
 		for (int i < args.Count)
 		{
 			let arg = args[i];
@@ -28,6 +31,11 @@ class Program
 				Console.WriteLine("bllc (LLVM 22.1.8 port)");
 				return 0;
 			case "-emit-llvm": emitIR = true;
+			case "-filetype=asm": emitObject = false;
+			case "-filetype=obj": emitObject = true;
+			case "-h", "--help":
+				Console.WriteLine("usage: bllc [-emit-llvm | -filetype=asm|obj] [-passes=pipeline] [-disable-verify] [-o output] [input.ll]");
+				return 0;
 			case "-disable-verify": verify = false;
 			case "-o":
 				if (++i == args.Count)
@@ -44,9 +52,6 @@ class Program
 				input = arg;
 			}
 		}
-		if (!emitIR)
-			return Fail("only -emit-llvm is supported so far; usage: bllc -emit-llvm [-passes=pipeline] [-disable-verify] [-o output] [input.ll]");
-
 		let source = scope String();
 		if (input == "-")
 		{
@@ -64,7 +69,7 @@ class Program
 
 		let context = scope Context();
 		let error = scope String();
-		if (!(LLParser.Parse(context, source, (input == "-") ? "<stdin>" : input, error) case .Ok(let module)))
+		if (!(LLParser.Parse(context, source, (input == "-") ? "<stdin>" : input, error, emitIR ? "" : X86TargetMachine.cDataLayout) case .Ok(let module)))
 		{
 			Console.Error.WriteLine(scope $"bllc: {error}");
 			return 1;
@@ -91,11 +96,35 @@ class Program
 				return Fail("the passes broke the module!");
 			}
 		}
+		if (!emitIR)
+			return EmitCode(module, emitObject, output);
 		let text = scope String();
 		module.ToString(text);
 		if (output == "-")
 			Console.Write(text);
 		else if (File.WriteAllText(output, text) case .Err)
+			return Fail(scope $"cannot write '{output}'");
+		return 0;
+	}
+	static int EmitCode(Module module, bool emitObject, StringView output)
+	{
+		let context = X86MCTargetDesc.CreateContext();
+		defer delete context;
+		let text = scope String();
+		let object = scope System.Collections.List<uint8>();
+		let streamer = emitObject ? X86MCTargetDesc.CreateObjectStreamer(context, object) : X86MCTargetDesc.CreateAsmStreamer(context, text);
+		defer delete streamer;
+		let error = scope String();
+		if (X86TargetMachine.EmitModule(module, streamer, error) case .Err)
+			return Fail(error);
+		let bytes = emitObject ? Span<uint8>(object.Ptr, object.Count) : Span<uint8>((uint8*)text.Ptr, text.Length);
+		if (output == "-")
+		{
+			let stream = scope FileStream();
+			if ((stream.OpenStd(.Out) case .Err) || (stream.TryWrite(bytes) case .Err))
+				return Fail("cannot write the output");
+		}
+		else if (File.WriteAll(output, bytes) case .Err)
 			return Fail(scope $"cannot write '{output}'");
 		return 0;
 	}

@@ -16,6 +16,9 @@ static class MCDwarf
 	public const int DW_EH_PE_sdata4 = 0x0B;
 	public const int DW_EH_PE_sdata8 = 0x0C;
 	public const int DW_EH_PE_pcrel = 0x10;
+	public const int DW_EH_PE_uleb128 = 0x01;
+	/// There is no value.
+	public const int DW_EH_PE_omit = 0xFF;
 	/// The pointer is the address of the value.
 	public const int DW_EH_PE_indirect = 0x80;
 
