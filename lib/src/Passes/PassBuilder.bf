@@ -64,6 +64,7 @@ class PassBuilder
 		case "loop-simplify": return new LoopSimplifyPass();
 		case "mem2reg": return new PromotePass();
 		case "mergereturn": return new UnifyFunctionExitNodesPass();
+		case "reassociate": return new ReassociatePass();
 		case "sroa":
 			switch (options)
 			{

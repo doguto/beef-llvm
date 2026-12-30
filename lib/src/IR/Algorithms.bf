@@ -35,6 +35,28 @@ struct InstRange : IEnumerator<Instruction>, IEnumerable<Instruction>
 
 static class Algorithms
 {
+	/// Sorts without changing the order of equal items.
+	public static void StableSort<T>(List<T> items, delegate bool(T a, T b) isLess)
+	{
+		// Merges sorted runs of twice the length each time.
+		let source = scope List<T>();
+		for (int width = 1; width < items.Count; width *= 2)
+		{
+			source.Clear();
+			source.AddRange(items);
+			for (int start = 0; start < items.Count; start += width * 2)
+			{
+				int a = start, b = Math.Min(start + width, items.Count);
+				let endA = b, endB = Math.Min(start + width * 2, items.Count);
+				for (int i = start; i < endB; i++)
+				{
+					bool takeB = (a == endA) || ((b < endB) && isLess(source[b], source[a]));
+					items[i] = takeB ? source[b++] : source[a++];
+				}
+			}
+		}
+	}
+
 	public static bool AnyOf(OperandEnumerator values, delegate bool(Value) condition)
 	{
 		for (let value in values)
