@@ -35,7 +35,11 @@ class PassBuilder
 			case "loops": return new RequireAnalysisPass<LoopInfo>();
 			default: return null;
 			}
+		case "break-crit-edges": return new BreakCriticalEdgesPass();
+		case "lcssa": return new LCSSAPass();
+		case "loop-simplify": return new LoopSimplifyPass();
 		case "mem2reg": return new PromotePass();
+		case "mergereturn": return new UnifyFunctionExitNodesPass();
 		case "sroa":
 			switch (options)
 			{
@@ -43,6 +47,15 @@ class PassBuilder
 			case "preserve-cfg": return new SROAPass(true);
 			default: return null;
 			}
+		default: return null;
+		}
+	}
+
+	static LoopPass CreateLoopPass(StringView name, StringView options)
+	{
+		switch (name)
+		{
+		case "no-op-loop": return new NoOpLoopPass();
 		default: return null;
 		}
 	}
@@ -110,6 +123,15 @@ class PassBuilder
 		let start = mText;
 		ParseName(let first, let firstOptions);
 		mText = start;
+		if ((first == "loop") || (first == "loop-mssa"))
+			return ParseNestedFunction(manager);
+		if (let pass = CreateLoopPass(first, firstOptions))
+		{
+			delete pass;
+			let passes = new LoopPassManager();
+			manager.mPasses.Add(new FunctionToModuleAdaptor(new FunctionToLoopAdaptor(passes)));
+			return ParseLoopPasses(passes);
+		}
 		if ((first != "module") && (first != "function"))
 		{
 			let pass = CreateFunctionPass(first, firstOptions);
@@ -165,7 +187,40 @@ class PassBuilder
 					return false;
 				continue;
 			}
+			if ((name == "loop") || (name == "loop-mssa"))
+			{
+				let passes = new LoopPassManager();
+				manager.mPasses.Add(new FunctionToLoopAdaptor(passes));
+				if (!Eat('(') || !ParseLoopPasses(passes) || !Eat(')'))
+					return false;
+				continue;
+			}
+			if (let loopPass = CreateLoopPass(name, options))
+			{
+				manager.mPasses.Add(new FunctionToLoopAdaptor(loopPass));
+				continue;
+			}
 			let pass = CreateFunctionPass(name, options);
+			if (pass == null)
+				return Unknown(name);
+			manager.mPasses.Add(pass);
+		}
+		while (Eat(','));
+		return true;
+	}
+
+	bool ParseLoopPasses(LoopPassManager manager)
+	{
+		repeat
+		{
+			ParseName(let name, let options);
+			if (name == "loop")
+			{
+				if (!Eat('(') || !ParseLoopPasses(manager) || !Eat(')'))
+					return false;
+				continue;
+			}
+			let pass = CreateLoopPass(name, options);
 			if (pass == null)
 				return Unknown(name);
 			manager.mPasses.Add(pass);

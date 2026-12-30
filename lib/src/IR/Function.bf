@@ -151,7 +151,7 @@ class BasicBlock : Value, IGraphNode<BasicBlock>
 	/// Moves start and everything behind it to the end of target, with debug records.
 	public void MoveTail(Instruction start, BasicBlock target)
 	{
-		Debug.Assert(target.mTrailingRecords == null);
+		start.AbsorbDbgRecords(target.mTrailingRecords, true);
 		let last = mLast;
 		mLast = start.mPrev;
 		if (mLast != null)
@@ -246,12 +246,53 @@ class BasicBlock : Value, IGraphNode<BasicBlock>
 		}
 	}
 
-	/// Drops the phi entries for one edge from pred.
-	public void RemovePredecessor(BasicBlock pred)
+	/// The only block with edges into this one, however many, or null.
+	public BasicBlock UniquePredecessor
 	{
-		for (var inst = mFirst; (inst != null) && (inst.mOpcode == .PHI); inst = inst.mNext)
+		get
 		{
+			BasicBlock found = null;
+			for (let pred in GetPredecessors(.. scope .()))
+			{
+				if ((found != null) && (found != pred))
+					return null;
+				found = pred;
+			}
+			return found;
+		}
+	}
+
+	/// The only block that edges from this one lead to, or null.
+	public BasicBlock UniqueSuccessor
+	{
+		get
+		{
+			BasicBlock found = null;
+			for (let successor in GetSuccessors(.. scope .()))
+			{
+				if ((found != null) && (found != successor))
+					return null;
+				found = successor;
+			}
+			return found;
+		}
+	}
+
+	public LandingPadInst LandingPad => FirstNonPhi as LandingPadInst;
+
+	/// Drops the phi entries for one edge from pred. Phi nodes left without choice are replaced if foldPhis is set.
+	public void RemovePredecessor(BasicBlock pred, bool foldPhis = false)
+	{
+		Instruction next;
+		for (var inst = mFirst; (inst != null) && (inst.mOpcode == .PHI); inst = next)
+		{
+			next = inst.mNext;
 			let phi = (PHINode)inst;
+			defer
+			{
+				if (foldPhis)
+					phi.FoldIfConstant();
+			}
 			for (int i < phi.NumIncoming)
 			{
 				if (phi.GetIncomingBlock(i) == pred)

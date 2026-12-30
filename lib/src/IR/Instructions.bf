@@ -511,6 +511,24 @@ class PHINode : Instruction
 			return common;
 		}
 	}
+
+	/// Replaces a node that can only take one value, or none, and erases it.
+	public bool FoldIfConstant()
+	{
+		var value = ConstantValue;
+		if (value == null)
+		{
+			for (int i < NumIncoming)
+			{
+				if (GetIncomingValue(i) != this)
+					return false;
+			}
+			value = Context.GetPoison(mType);
+		}
+		ReplaceAllUsesWith(value);
+		EraseFromParent();
+		return true;
+	}
 }
 
 /// Clauses are operands; those of array type are filters, others catches.

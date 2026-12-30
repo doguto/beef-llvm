@@ -86,6 +86,25 @@ static class Local
 	/// Without users, and removing it changes nothing. Calls to allocation functions are not recognized.
 	public static bool IsTriviallyDead(Instruction inst) => !inst.HasUses && WouldBeTriviallyDead(inst);
 
+	/// Ends the block with unreachable in front of inst. Phi nodes in successors are not folded.
+	public static void ChangeToUnreachable(Instruction inst)
+	{
+		let block = inst.mParent;
+		for (let successor in block.GetSuccessors(.. scope .()))
+			successor.RemovePredecessor(block);
+		let end = new Instruction(.Unreachable, block.Context.VoidType);
+		end.InsertBefore(inst);
+		end.DebugLoc = inst.DebugLoc;
+		while (end.mNext != null)
+		{
+			let dead = end.mNext;
+			if (dead.HasUses)
+				dead.ReplaceAllUsesWith(dead.Context.GetPoison(dead.mType));
+			dead.DropDbgRecords();
+			dead.EraseFromParent();
+		}
+	}
+
 	public static bool WouldBeTriviallyDead(Instruction inst)
 	{
 		if (inst.IsTerminator || inst.IsEHPad)

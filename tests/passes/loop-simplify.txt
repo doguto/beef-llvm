@@ -1,0 +1,20 @@
+glob Transforms/Loop*/**/*.ll
+glob Transforms/LCSSA/*.ll
+glob Transforms/LICM/*.ll
+passes loop-simplify lcssa break-crit-edges no-op-loop
+diff Transforms/LoopSimplify/preserve-llvm-loop-metadata.ll
+unsupported Transforms/LCSSA/basictest.ll
+unsupported Transforms/LICM/pr37323.ll
+unsupported Transforms/LoopDeletion/invalidation.ll
+unsupported Transforms/LoopSimplify/2004-02-05-DominatorInfoCorruption.ll
+unsupported Transforms/LoopSimplify/2004-03-15-IncorrectDomUpdate.ll
+unsupported Transforms/LoopSimplify/2004-04-01-IncorrectDomUpdate.ll
+unsupported Transforms/LoopSimplify/2010-07-15-IncorrectDomFrontierUpdate.ll
+unsupported Transforms/LoopSimplify/merge-exits.ll
+unsupported Transforms/LoopSimplify/pr26682.ll
+unsupported Transforms/LoopSimplify/pr28272.ll
+unsupported Transforms/LoopSimplify/pr30454.ll
+unsupported Transforms/LoopSimplify/pr33494.ll
+unsupported Transforms/LoopSimplify/pr68285.ll
+unsupported Transforms/LoopSimplify/preserve-scev.ll
+unsupported Transforms/LoopUnroll/2005-03-06-BadLoopInfoUpdate.ll
