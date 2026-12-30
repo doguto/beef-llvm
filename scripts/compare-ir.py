@@ -35,9 +35,9 @@ TESTS = str(TOOLCHAIN / "llvm-project/llvm/test") + "/"
 CACHE = ROOT / "build/oracle-cache"
 
 
-def run(command, data):
+def run(command, data, timeout=60):
     try:
-        result = subprocess.run(command, input=data, capture_output=True, timeout=60)
+        result = subprocess.run(command, input=data, capture_output=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         return "timeout", "", ""
     return result.returncode, result.stdout.decode("latin1"), result.stderr.decode("latin1")

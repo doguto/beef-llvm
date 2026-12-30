@@ -174,6 +174,11 @@ static class ValueTracking
 		return KnownBits.HaveNoCommonBitsSet(ValueTracking.ComputeKnownBits(lhsCache, sq), ValueTracking.ComputeKnownBits(rhsCache, sq));
 	}
 
+	/// The same with known bits that the caller has already.
+	public static bool HaveNoCommonBitsSet(Value lhs, KnownBits lhsKnown, Value rhs, KnownBits rhsKnown, SimplifyQuery sq) =>
+		HaveNoCommonBitsSetSpecialCases(lhs, rhs, sq) || HaveNoCommonBitsSetSpecialCases(rhs, lhs, sq) ||
+		KnownBits.HaveNoCommonBitsSet(lhsKnown, rhsKnown);
+
 	public static bool IsOnlyUsedInZeroComparison(Instruction inst)
 	{
 		return (inst.HasUses) && AllOf(inst.Users, scope (user) => Match(user, m_ICmp(m_Value(), m_Zero())));

@@ -437,6 +437,17 @@ class DataLayout
 	public int PointerBits(int addressSpace = 0) => GetPointerSpec(addressSpace).mBits;
 	/// Width of the integers used for address arithmetic.
 	public int IndexBits(int addressSpace = 0) => GetPointerSpec(addressSpace).mIndexBits;
+	/// The first legal integer type that holds a width, or null.
+	public IRType GetSmallestLegalIntType(Context context, int width)
+	{
+		for (let legal in mLegalIntWidths)
+		{
+			if (width <= legal)
+				return context.GetInt(legal);
+		}
+		return null;
+	}
+
 	public bool IsLegalInteger(int width) => mLegalIntWidths.Contains(width);
 	public bool HasUnstablePointers(int addressSpace) => GetPointerSpec(addressSpace).mUnstable;
 

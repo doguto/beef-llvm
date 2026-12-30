@@ -498,6 +498,8 @@ struct NumberPattern : IPattern
 		var number = value as ConstantInt;
 		if (mResult != null)
 		{
+			if ((number == null) && value.mType.IsVector)
+				number = (value as Constant)?.SplatValue as ConstantInt;
 			if ((number == null) || (number.mValue.ActiveBits > 64))
 				return false;
 			*mResult = number.mValue.GetWord(0);

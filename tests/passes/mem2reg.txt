@@ -1,5 +1,4 @@
 glob Transforms/Mem2Reg/*.ll
 passes mem2reg
-unsupported Transforms/Mem2Reg/2005-06-30-ReadBeforeWrite.ll
 unsupported Transforms/Mem2Reg/PromoteMemToRegister.ll
 unsupported Transforms/Mem2Reg/dbg-inline-scope-for-phi.ll

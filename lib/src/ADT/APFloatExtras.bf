@@ -59,6 +59,27 @@ extension APFloat
 	}
 	public static APFloat SmallestNormalized(FloatKind kind, bool sign = false) => Pack(kind, sign, APInt.One(kind.Precision), kind.MinExponent);
 
+	/// The nearest integer after rounding. A value out of range saturates and NaN gives zero.
+	/// The result is exact only when it has the same value; negative zero is not exact.
+	public APInt ConvertToInteger(int width, bool isUnsigned, RoundingMode mode, out bool isExact)
+	{
+		isExact = false;
+		if (IsNaN)
+			return APInt.Zero(width);
+		if (IsFinite)
+		{
+			let rounded = RoundToIntegral(mode);
+			if (rounded.ToInt(width, !isUnsigned) case .Ok(let value))
+			{
+				isExact = (rounded == this) && !(IsZero && IsNegative);
+				return value;
+			}
+		}
+		if (IsNegative)
+			return isUnsigned ? APInt.Zero(width) : APInt.SignedMin(width);
+		return isUnsigned ? APInt.AllOnes(width) : APInt.SignedMax(width);
+	}
+
 	public double ToDouble() => BitConverter.Convert<uint64, double>(Convert(.Double).mBits.ZExtValue);
 
 	/// Equal to a number that double can represent, including the sign of zero.

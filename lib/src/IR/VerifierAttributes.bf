@@ -435,7 +435,7 @@ extension Verifier
 		}
 	}
 
-	static bool CanLosslesslyBitCast(IRType from, IRType to)
+	public static bool CanLosslesslyBitCast(IRType from, IRType to)
 	{
 		if (from == to)
 			return true;
@@ -445,5 +445,36 @@ extension Verifier
 			return (from.PrimitiveSizeInBits == to.PrimitiveSizeInBits) && (from.IsScalableVector == to.IsScalableVector);
 		return ((from.mKind == .FixedVector) && (to.mKind == .X86AMX) && (from.PrimitiveSizeInBits == 8192)) ||
 			((from.mKind == .X86AMX) && (to.mKind == .FixedVector) && (to.PrimitiveSizeInBits == 8192));
+	}
+
+	/// Whether the attribute cannot be used on a value of the type. There are attributes that are safe to drop then and others
+	/// that are not.
+	public static bool IsTypeIncompatible(IRAttribute attr, IRType type, bool safeToDrop, bool unsafeToDrop)
+	{
+		if (!Verifier.IsIncompatible(attr.mKind, attr, type))
+			return false;
+		switch (attr.mKind)
+		{
+		case .SExt, .ZExt, .Nest, .SwiftError, .Preallocated, .InAlloca, .ByVal, .StructRet, .ByRef, .ElementType, .AllocatedPointer:
+			return unsafeToDrop;
+		case .Range:
+			// Always reported for an integer of a different size.
+			return safeToDrop || type.IsIntOrIntVector;
+		default:
+			return safeToDrop;
+		}
+	}
+
+	public static AttributeSet WithoutTypeIncompatible(AttributeSet set, IRType type, bool unsafeToDrop, Context context)
+	{
+		if (set == null)
+			return null;
+		let builder = scope AttrBuilder();
+		for (let attr in set.mAttrs)
+		{
+			if (!IsTypeIncompatible(attr, type, true, unsafeToDrop))
+				builder.AddCopy(attr);
+		}
+		return builder.IsEmpty ? null : builder.Build(context);
 	}
 }

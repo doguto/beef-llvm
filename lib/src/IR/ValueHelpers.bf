@@ -957,8 +957,8 @@ extension CallBase
 		mAttributes.GetParam(index)?.Get(kind) ?? CalledFunction?.mAttributes.GetParam(index)?.Get(kind);
 
 	public bool HasRetAttr(AttrKind kind) => mAttributes.HasRet(kind) || ((CalledFunction != null) && CalledFunction.mAttributes.HasRet(kind));
-	public IRAttribute GetFnAttr(AttrKind kind) => mAttributes.mFn?.Get(kind) ?? CalledFunction?.mAttributes.mFn?.Get(kind);
-	public IRAttribute GetFnAttr(StringView key) => mAttributes.mFn?.Get(key) ?? CalledFunction?.mAttributes.mFn?.Get(key);
+	public IRAttribute GetFnAttr(AttrKind kind) => mAttributes.mFn?.Get(kind) ?? (Callee as IRFunction)?.mAttributes.mFn?.Get(kind);
+	public IRAttribute GetFnAttr(StringView key) => mAttributes.mFn?.Get(key) ?? (Callee as IRFunction)?.mAttributes.mFn?.Get(key);
 	public bool HasFnAttr(StringView key) => GetFnAttr(key) != null;
 
 	public bool OnlyReadsMemory() => (MemoryEffects & 0xAAA) == 0;
@@ -1252,7 +1252,9 @@ extension Constant
 	public bool ContainsUndefOrPoisonElement => AnyLane((element) => element is UndefValue);
 	public bool ContainsPoisonElement => AnyLane((element) => element is PoisonValue);
 	public bool ContainsUndefElement => AnyLane((element) => (element is UndefValue) && !(element is PoisonValue));
-	public bool ContainsConstantExpression => mType.IsFixedVector && !(this is ConstantExpr) && AnyLane((element) => element is ConstantExpr);
+	/// A splat of an expression over a scalable vector is an expression itself in LLVM.
+	public bool ContainsConstantExpression => !(this is ConstantExpr) &&
+		(mType.IsScalableVector ? (SplatValue is ConstantExpr) : AnyLane((element) => element is ConstantExpr));
 
 	/// Lanes are the same bits, or undefined in one of the two.
 	public bool IsElementWiseEqual(Value other)

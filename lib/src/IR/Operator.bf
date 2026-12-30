@@ -668,5 +668,6 @@ extension CallBase
 extension CallBase
 {
 	/// The volatile flag of llvm.memset, llvm.memcpy and llvm.memmove.
-	public bool IsVolatileMemIntrinsic => !((Constant)GetOperand(3)).IsNullValue;
+	/// The operand is the element size for the atomic versions.
+	public bool IsVolatileMemIntrinsic => (GetOperand(3) as ConstantInt).mType.IsIntegerOf(1) && !((Constant)GetOperand(3)).IsNullValue;
 }

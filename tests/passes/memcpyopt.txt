@@ -1,6 +1,4 @@
 glob Transforms/MemCpyOpt/*.ll
 passes memcpyopt
 unsupported Transforms/MemCpyOpt/capturing-func.ll
-unsupported Transforms/MemCpyOpt/memcpy-to-memset-with-lifetimes.ll
-unsupported Transforms/MemCpyOpt/pr29105.ll
 unsupported Transforms/MemCpyOpt/pr37967.ll

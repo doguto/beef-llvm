@@ -27,11 +27,12 @@ struct AAMDNodes
 	public bool IsSame(Self other) => (mTBAA == other.mTBAA) && (mTBAAStruct == other.mTBAAStruct) && (mScope == other.mScope)
 		&& (mNoAlias == other.mNoAlias) && (mNoAliasAddrSpace == other.mNoAliasAddrSpace);
 
-	/// Tags that hold for both accesses.
+	/// What holds for both of two accesses. Struct descriptions are lost.
 	public Self Merge(Self other)
 	{
-		Self result = default;
+		var result = this;
 		result.mTBAA = BeefLLVM.Analysis.TypeBasedAA.GetMostGeneric(mTBAA, other.mTBAA);
+		result.mTBAAStruct = null;
 		result.mScope = MetadataMerge.AliasScope(mScope, other.mScope);
 		result.mNoAlias = MetadataMerge.Intersect(mNoAlias, other.mNoAlias);
 		result.mNoAliasAddrSpace = MetadataMerge.NoAliasAddrSpace(mNoAliasAddrSpace, other.mNoAliasAddrSpace);
