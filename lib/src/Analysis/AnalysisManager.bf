@@ -51,6 +51,10 @@ class AnalysisManager
 
 	/// In order of computation, so that a result follows those it used.
 	Dictionary<IRFunction, List<Entry>> mResults = new .() ~ { for (let list in _.Values) DeleteEntries(list); delete _; };
+	/// Names of the alias analyses to use, in order. Null for the default ones.
+	public List<String> mAliasAnalyses ~ DeleteContainerAndItems!(_);
+	/// Options of the command line that passes for tests look at, by name.
+	HashSet<String> mFlags = new .() ~ DeleteContainerAndItems!(_);
 	/// Analyses being computed right now.
 	List<Entry> mActive = new .() ~ delete _;
 
@@ -59,6 +63,14 @@ class AnalysisManager
 		while (!entries.IsEmpty)
 			delete entries.PopBack();
 		delete entries;
+	}
+
+	public bool HasFlag(StringView name) => mFlags.ContainsAlt(name);
+
+	public void SetFlag(StringView name)
+	{
+		if (mFlags.TryAddAlt(name, let entry))
+			*entry = new .(name);
 	}
 
 	public T GetCached<T>(IRFunction func) where T : class
@@ -110,6 +122,14 @@ class AnalysisManager
 		}
 		while (!dropped.IsEmpty)
 			delete dropped.PopBack();
+	}
+
+	/// Drops everything. Has to happen while the functions exist, as results may refer to their values.
+	public void Clear()
+	{
+		for (let entries in mResults.Values)
+			DeleteEntries(entries);
+		mResults.Clear();
 	}
 
 	/// Drops everything about a function, which may be about to go away.

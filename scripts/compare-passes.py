@@ -6,7 +6,7 @@ usage: compare-passes.py [--update] [--show] <expectation file>
 The expectation file starts with settings:
   glob <pattern>    input files, relative to llvm/test
   passes <name>...  take from the RUN lines of each file the pipelines that contain one of these passes
-  pipeline <text>   run this pipeline on every file instead
+  pipeline <text>   run this pipeline, maybe followed by options, on every file instead
   output stderr     compare what the passes print instead of the module
 The rest lists every file whose result is not the same as upstream's: "<result> <path>". The check fails when the results
 differ from the list in either direction; --update rewrites it, --show prints the differences of the files. Results:
@@ -42,12 +42,18 @@ HARMLESS = {"-S", "-o", "-", "<", "%s", "-disable-output", "-verify-each", "-ver
             "-verify-loop-lcssa", "-enable-new-pm=1", "-disable-verify", "2>&1"}
 
 
-def oracle(data, pipeline):
+# Options that both programs take.
+SHARED = re.compile("-(aa-pipeline=.*|print-all-alias-modref-info|evaluate-aa-metadata|print-(no|may|partial|must)-aliases|"
+                    "print-(no-modref|ref|mod|modref))$")
+
+
+def oracle(data, pipeline, options):
     """Exit code, module and messages of opt. Kept on disk, as upstream never changes."""
-    path = ir.CACHE / hashlib.sha256(pipeline.encode() + b"\0" + data).hexdigest()
+    key = " ".join((pipeline,) + options)
+    path = ir.CACHE / hashlib.sha256(key.encode() + b"\0" + data).hexdigest()
     if path.exists():
         return json.loads(path.read_text())
-    result = ir.run([ir.ORACLE / "opt", "-S", "-o", "-", "-passes=" + pipeline], data)
+    result = ir.run([ir.ORACLE / "opt", "-S", "-o", "-", "-passes=" + pipeline, *options], data)
     ir.CACHE.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".%d" % os.getpid())
     temporary.write_text(json.dumps(result))
@@ -56,7 +62,7 @@ def oracle(data, pipeline):
 
 
 def pipelines(data, names):
-    """The pipelines in RUN lines that contain one of the passes and need no option that bllc lacks."""
+    """The pipelines in RUN lines that contain one of the passes and need no option that bllc lacks, each with its options."""
     text = re.sub(r"\\\n[;#]\s*RUN:\s*", " ", data.decode("latin1"))
     found = []
     for line in re.findall(r"^[;#]\s*RUN:\s*(.*)$", text, re.M):
@@ -66,16 +72,18 @@ def pipelines(data, names):
             continue
         if not words or words[0] != "opt":
             continue
-        chosen = None
+        chosen, options = None, []
         for word in words[1:]:
             word = re.sub("^--", "-", word)
             if word.startswith("-passes="):
                 chosen = word[8:]
+            elif SHARED.match(word):
+                options.append(word)
             elif word not in HARMLESS:
                 break
         else:
-            if chosen and set(re.findall(r"[\w-]+", chosen)) & set(names) and chosen not in found:
-                found.append(chosen)
+            if chosen and set(re.findall(r"[\w-]+", chosen)) & set(names) and (chosen, tuple(options)) not in found:
+                found.append((chosen, tuple(options)))
     return found
 
 
@@ -89,15 +97,15 @@ def with_layout(data, module):
 
 def compare(path, settings, show):
     data = pathlib.Path(path).read_bytes()
-    chosen = settings["pipeline"] or pipelines(data, " ".join(settings["passes"]).split())
+    chosen = [(words[0], tuple(words[1:])) for words in map(str.split, settings["pipeline"])] or pipelines(data, " ".join(settings["passes"]).split())
     use_stderr = "stderr" in settings["output"]
     worst = "same" if chosen else "skipped"
     report = []
-    for pipeline in chosen:
-        code, module, messages = oracle(data, pipeline)
+    for pipeline, options in chosen:
+        code, module, messages = oracle(data, pipeline, options)
         if code != 0:
             continue
-        ours = ir.run([ir.BLLC, "-emit-llvm", "-passes=" + pipeline], with_layout(data, module))
+        ours = ir.run([ir.BLLC, "-emit-llvm", "-passes=" + pipeline, *options], with_layout(data, module))
         if ours[0] == 1:
             result = "unsupported" if "not supported yet" in ours[2] else "reject"
             report.append(ours[2])
@@ -115,7 +123,7 @@ def compare(path, settings, show):
                         report.append(check[2][:1500])
                 report.extend(difflib.unified_diff(want.split("\n"), got.split("\n"), "upstream", "bllc", lineterm=""))
         if result != "same":
-            report.append("--- %s with %s" % (result, pipeline))
+            report.append("--- %s with %s" % (result, " ".join((pipeline,) + options)))
         worst = max(worst, result, key=SEVERITY.index)
     if show and report:
         print("\n".join(["=== " + path] + report), flush=True)

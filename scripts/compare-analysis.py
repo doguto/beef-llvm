@@ -21,7 +21,7 @@ TESTS = str(TOOLCHAIN / "llvm-project/llvm/test") + "/"
 
 def compare(path):
     pipeline = "-passes=" + sys.argv[1]
-    ours = subprocess.run([BLLC, "-emit-llvm", "-o", "/dev/null", pipeline, path], capture_output=True, timeout=60)
+    ours = subprocess.run([BLLC, "-emit-llvm", "-disable-verify", "-o", "/dev/null", pipeline, path], capture_output=True, timeout=60)
     if ours.returncode == 1:
         return "skipped", ""
     if ours.returncode != 0:

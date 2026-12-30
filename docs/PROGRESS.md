@@ -2,7 +2,7 @@
 
 ## 現在地
 
-M4 の途中。DominatorTree と LoopInfo は済み、Verifier が残っている
+M5(x86-64 アセンブリ出力、素朴な命令選択、線形走査レジスタ割り当て、SysV ABI)の始め
 
 ## 記録
 
@@ -15,7 +15,10 @@ M4 の途中。DominatorTree と LoopInfo は済み、Verifier が残ってい�
   本家テスト約7,500ファイルを `bllc -emit-llvm` に通し、本家の出力と比べる(`tests/ir-text.sh`)。一致しないファイルは
   `tests/ir-text/*.txt` に全て載せてあり、リストと結果がずれるとテストが落ちる。更新は `scripts/compare-ir.py --update <リスト>`。
   - 未対応(エラーで止まる): モジュールサマリ(`^0 = ...`)、x86 / AArch64 / NVVM など各ターゲットの旧 intrinsic の更新、`nvvm.annotations` の更新。
-  - `diff` の多くは、デバッグ情報が壊れたモジュール。本家は Verifier の結果を見て取り除く。M4 で対応する。
   - データレイアウトの更新(`AutoUpgrade.UpgradeDataLayout`)は本家と同じく .ll では行わない。Bitcode の読み込みで使う。
-- M4(途中): DominatorTree、PostDominatorTree、LoopInfo、AnalysisManager、パイプライン構文(`bllc -passes=...`)。
+- M4: DominatorTree、PostDominatorTree、LoopInfo、AnalysisManager、パイプライン構文(`bllc -passes=...`)。
   `print<domtree>` などの出力を本家と比べる(`tests/analyses.sh`)。支配木の差分更新は未移植で、辺が変わったら作り直す。
+  Verifier は `lib/src/IR/Verifier*.bf`。本家 `test/Verifier` の418入力のうち416で、受理・拒否と違反メッセージの列が `opt -passes=verify` と一致する
+  (`tests/verifier.sh`)。残り2件は旧 intrinsic の更新が未対応。`bllc` は読み込み後とパス実行後に検証し、`-disable-verify` で省ける。
+  - メッセージに続く値の表示は本家より簡素。メタデータのノードは表示しない。
+  - 本家の verifyCompileUnits(`llvm.dbg.cu` への登録漏れ)は、`opt` と同じく行わない。

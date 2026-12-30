@@ -20,6 +20,9 @@ struct AAMDNodes
 
 	public bool IsEmpty => (mTBAA == null) && (mTBAAStruct == null) && (mScope == null) && (mNoAlias == null) && (mNoAliasAddrSpace == null);
 
+	public bool IsSame(Self other) => (mTBAA == other.mTBAA) && (mTBAAStruct == other.mTBAAStruct) && (mScope == other.mScope)
+		&& (mNoAlias == other.mNoAlias) && (mNoAliasAddrSpace == other.mNoAliasAddrSpace);
+
 	/// Replaces what inst says, also by nothing.
 	public void ApplyTo(Instruction inst)
 	{

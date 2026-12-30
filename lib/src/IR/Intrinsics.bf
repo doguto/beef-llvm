@@ -422,28 +422,39 @@ class Intrinsic
 		}
 	}
 
+	public enum MatchResult
+	{
+		Match,
+		WrongReturn,
+		WrongArgument,
+		/// Too few arguments, or a difference in whether the number of arguments may vary.
+		WrongVarArg
+	}
+
 	/// Checks a function type against the signature. Fills in the overloaded types.
-	public bool MatchSignature(IRType functionType, List<IRType> overloads)
+	public MatchResult CompareSignature(IRType functionType, List<IRType> overloads)
 	{
 		let deferred = scope List<(IRType mType, int mPos)>();
 		int pos = 0;
 		if (!Match(functionType.ReturnType, ref pos, overloads, deferred, false))
-			return false;
+			return .WrongReturn;
+		let returnChecks = deferred.Count;
 		for (int i < functionType.NumParams)
 		{
-			if (!Match(functionType.GetParam(i), ref pos, overloads, deferred, false))
-				return false;
+			if ((pos == mSignature.Count) || !Match(functionType.GetParam(i), ref pos, overloads, deferred, false))
+				return .WrongArgument;
 		}
 		for (int i = 0; i < deferred.Count; i++)
 		{
 			var deferredPos = deferred[i].mPos;
 			if (!Match(deferred[i].mType, ref deferredPos, overloads, deferred, true))
-				return false;
+				return (i < returnChecks) ? .WrongReturn : .WrongArgument;
 		}
-		if (pos == mSignature.Count)
-			return !functionType.mVarArg;
-		return (pos == mSignature.Count - 1) && (mSignature[pos] == (.)Code.VarArg) && functionType.mVarArg;
+		let isVarArg = (pos == mSignature.Count - 1) && (mSignature[pos] == (.)Code.VarArg);
+		return ((isVarArg || (pos == mSignature.Count)) && (isVarArg == functionType.mVarArg)) ? .Match : .WrongVarArg;
 	}
+
+	public bool MatchSignature(IRType functionType, List<IRType> overloads) => CompareSignature(functionType, overloads) == .Match;
 
 	/// The name of a type inside an overload suffix. Sets hasUnnamed when the type contains a struct without a name.
 	static void Mangle(IRType type, String strBuffer, ref bool hasUnnamed)

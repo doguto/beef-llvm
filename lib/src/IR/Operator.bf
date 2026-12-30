@@ -611,3 +611,9 @@ extension CallBase
 	public bool IsMemSet => (IntrinsicBase == "llvm.memset") || (IntrinsicBase == "llvm.memset.inline");
 	public bool IsMemTransfer => (IntrinsicBase == "llvm.memcpy") || (IntrinsicBase == "llvm.memcpy.inline") || (IntrinsicBase == "llvm.memmove");
 }
+
+extension CallBase
+{
+	/// The volatile flag of llvm.memset, llvm.memcpy and llvm.memmove.
+	public bool IsVolatileMemIntrinsic => !((Constant)GetOperand(3)).IsNullValue;
+}

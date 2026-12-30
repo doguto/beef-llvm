@@ -2,7 +2,9 @@
 // full ports are merged. They only answer the easy cases.
 using System;
 using System.Collections;
+using BeefLLVM.ADT;
 using BeefLLVM.IR;
+using BeefLLVM.Support;
 
 namespace BeefLLVM.Analysis;
 
@@ -10,6 +12,25 @@ static class Local
 {
 	/// Without users, and removing it changes nothing. Calls to allocation functions are not recognized.
 	public static bool IsTriviallyDead(Instruction inst) => !inst.HasUses && WouldBeTriviallyDead(inst);
+
+	/// Ends the block with unreachable in front of inst. Phi nodes in successors are not folded.
+	public static void ChangeToUnreachable(Instruction inst)
+	{
+		let block = inst.mParent;
+		for (let successor in block.GetSuccessors(.. scope .()))
+			successor.RemovePredecessor(block);
+		let end = new Instruction(.Unreachable, block.Context.VoidType);
+		end.InsertBefore(inst);
+		end.DebugLoc = inst.DebugLoc;
+		while (end.mNext != null)
+		{
+			let dead = end.mNext;
+			if (dead.HasUses)
+				dead.ReplaceAllUsesWith(dead.Context.GetPoison(dead.mType));
+			dead.DropDbgRecords();
+			dead.EraseFromParent();
+		}
+	}
 
 	public static bool WouldBeTriviallyDead(Instruction inst)
 	{
@@ -143,19 +164,3 @@ static class InstructionSimplify
 	}
 }
 
-static class AliasAnalysis
-{
-	/// Allocations, globals and arguments that nothing else points into.
-	public static bool IsIdentifiedObject(Value value)
-	{
-		if (value is AllocaInst)
-			return true;
-		if (value is GlobalValue)
-			return !(value is GlobalIndirect) || ((GlobalIndirect)value).mIsIFunc;
-		if (let call = value as CallBase)
-			return call.HasRetAttr(.NoAlias);
-		if (let arg = value as Argument)
-			return arg.HasAttribute(.NoAlias) || arg.HasAttribute(.ByVal);
-		return false;
-	}
-}

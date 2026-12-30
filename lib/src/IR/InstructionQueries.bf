@@ -100,6 +100,24 @@ extension Instruction
 			call.DropUBImplyingAttributes();
 	}
 
+	/// Exchanges the successors of a conditional branch, with their weights.
+	public void SwapSuccessors()
+	{
+		let ifTrue = GetOperand(1), ifFalse = GetOperand(2);
+		SetOperand(1, ifFalse);
+		SetOperand(2, ifTrue);
+		let weights = GetMetadata((.)MDKind.Prof);
+		if ((weights == null) || weights.mOperands.IsEmpty || ((weights.mOperands[0] as MDString)?.mString != "branch_weights"))
+			return;
+		let operands = scope List<Metadata>(weights.mOperands.GetEnumerator());
+		// The origin of the weights may follow the name.
+		let first = (operands[1] is MDString) ? 2 : 1;
+		if (operands.Count != first + 2)
+			return;
+		Swap!(operands[first], operands[first + 1]);
+		SetMetadata((.)MDKind.Prof, Context.GetTuple(params operands));
+	}
+
 	/// A copy without parent, name and debug records.
 	public Instruction Clone()
 	{
@@ -192,6 +210,33 @@ extension Instruction
 	}
 
 	public bool IsIdenticalTo(Instruction other) => IsIdenticalWhenDefined(other) && (mFlags == other.mFlags);
+}
+
+extension CallBase
+{
+	/// An intrinsic with its volatile flag set.
+	public bool IsVolatileIntrinsic
+	{
+		get
+		{
+			if (CalledFunction?.mIntrinsic == null)
+				return false;
+			if (IsMemSet || IsMemTransfer)
+				return IsVolatileMemIntrinsic;
+			switch (IntrinsicBase)
+			{
+			case "llvm.matrix.column.major.load": return !((Constant)GetOperand(2)).IsNullValue;
+			case "llvm.matrix.column.major.store": return !((Constant)GetOperand(3)).IsNullValue;
+			default: return false;
+			}
+		}
+	}
+}
+
+extension AllocaInst
+{
+	/// Allocated once, when the function starts.
+	public bool IsStatic => (GetOperand(0) is ConstantInt) && mParent.IsEntry && !mInAlloca;
 }
 
 extension CallBase

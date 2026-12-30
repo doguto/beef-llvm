@@ -132,6 +132,61 @@ static class DIExpr
 		return null;
 	}
 
+	/// The expression applied to an address offset bytes further on.
+	public static MDNode PrependOffset(MDNode expression, int64 offset)
+	{
+		let elements = scope List<uint64>();
+		if (offset > 0)
+			elements.AddRange(scope uint64[](cPlusUconst, (uint64)offset));
+		else if (offset < 0)
+			elements.AddRange(scope uint64[](cConstu, (uint64)-offset, cMinus));
+		GetElements(expression, elements);
+		return Get(expression.mContext, elements);
+	}
+
+	/// The offset and size of the bits that the expression extracts.
+	public static (uint64 mOffset, uint64 mSize)? GetExtractedBits(MDNode expression)
+	{
+		let elements = GetElements(expression, .. scope .());
+		for (int i = 0; i < elements.Count; i += 1 + DIExpressionText.NumArgs(elements[i]))
+		{
+			if ((elements[i] == cExtractBitsZext) || (elements[i] == cExtractBitsSext))
+				return (elements[i + 1], elements[i + 2]);
+		}
+		return null;
+	}
+
+	/// Works out which bits of a variable a slice of memory holds. The variable, or the part varFragment of it, lies at
+	/// pointer plus pointerOffset, extractOffset further for extracted bits. All numbers are bits. Fails when that is not
+	/// known. A result of null stands for all of varFragment; location is where the variable lies relative to the slice.
+	public static bool IntersectFragment(DataLayout layout, Value sliceStart, uint64 sliceOffset, uint64 sliceSize, Value pointer,
+		int64 pointerOffset, int64 extractOffset, DIFragment varFragment, out DIFragment? result, out int64 location)
+	{
+		result = null;
+		location = 0;
+		if (varFragment.mSize == 0)
+			return false;
+		let distance = sliceStart.GetPointerOffsetFrom(pointer, layout);
+		if (!distance.HasValue)
+			return false;
+		let start = distance.Value * 8 + (int64)sliceOffset - (pointerOffset + extractOffset);
+		location = -start;
+		if (start + (int64)sliceSize < 0)
+		{
+			result = DIFragment(0, 0);
+			return true;
+		}
+		let varStart = start + (int64)varFragment.mOffset;
+		let from = (uint64)Math.Max(0, varStart);
+		let to = Math.Max(from, (uint64)Math.Max(0, varStart + (int64)sliceSize));
+		let trimmedFrom = Math.Max(from, varFragment.mOffset);
+		let trimmedTo = Math.Max(trimmedFrom, Math.Min(to, varFragment.mOffset + varFragment.mSize));
+		let trimmed = DIFragment(trimmedTo - trimmedFrom, trimmedFrom);
+		if (trimmed != varFragment)
+			result = trimmed;
+		return true;
+	}
+
 	/// Bits of the variable that the expression describes.
 	public static uint64? GetActiveBits(MDNode expression, MDNode variable)
 	{
@@ -495,6 +550,15 @@ static class DebugInfo
 			return;
 		for (int i = metadata.mDbgUsers.Count - 1; i >= 0; i--)
 			records.Add(metadata.mDbgUsers[i]);
+	}
+
+	/// A new id that links stores to assign records.
+	public static MDNode CreateAssignID(Context context)
+	{
+		let node = context.CreateNode();
+		node.mKind = DINodeKind.Find("DIAssignID");
+		node.mDistinct = true;
+		return node;
 	}
 
 	/// The assign records linked to a store or alloca.

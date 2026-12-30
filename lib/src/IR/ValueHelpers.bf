@@ -633,13 +633,6 @@ extension Instruction
 	public bool IsConditional => (mOpcode == .Br) && (NumOperands == 3);
 	public bool IsUnconditional => (mOpcode == .Br) && (NumOperands == 1);
 
-	/// Exchanges the destinations of a conditional branch, with their weights.
-	public void SwapSuccessors()
-	{
-		SwapOperands(1, 2);
-		SwapProfMetadata();
-	}
-
 	/// Exchanges the weights of a branch or select.
 	public void SwapProfMetadata()
 	{

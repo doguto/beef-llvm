@@ -6384,7 +6384,7 @@ static class ValueTracking
 				}
 				// If getUnderlyingObjects fails to find an identifiable object,
 				// getUnderlyingObjectsForCodeGen also fails for safety.
-				if (!AliasAnalysis.IsIdentifiedObject(v))
+				if (!AAResults.IsIdentifiedObject(v))
 				{
 					objects.Clear();
 					return false;

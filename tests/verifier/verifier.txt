@@ -1,0 +1,3 @@
+glob Verifier/**/*.ll
+unsupported Verifier/AMDGPU/intrinsic-amdgpu-cs-chain.ll
+unsupported Verifier/intrinsic-arg-overloading-struct-ret.ll

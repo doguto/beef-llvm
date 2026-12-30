@@ -67,8 +67,43 @@ class GenericLoop<T> where T : class, IHashable, IGraphNode<T>
 
 	public void MoveToHeader(T block)
 	{
-		mBlocks.Remove(block);
-		mBlocks.Insert(0, block);
+		Swap!(mBlocks[mBlocks.IndexOf(block)], mBlocks[0]);
+	}
+
+	public void AddChild(GenericLoop<T> loop)
+	{
+		loop.mParent = this;
+		mSubLoops.Add(loop);
+	}
+
+	/// The caller takes over the loop.
+	public void RemoveChild(GenericLoop<T> loop)
+	{
+		loop.mParent = null;
+		mSubLoops.Remove(loop);
+	}
+
+	/// The caller takes over the old loop.
+	public void ReplaceChild(GenericLoop<T> old, GenericLoop<T> loop)
+	{
+		mSubLoops[mSubLoops.IndexOf(old)] = loop;
+		loop.mParent = this;
+		old.mParent = null;
+	}
+
+	/// The number of edges back to the header.
+	public int NumBackEdges
+	{
+		get
+		{
+			int count = 0;
+			for (let pred in Header.GetPredecessors(.. scope .()))
+			{
+				if (Contains(pred))
+					count++;
+			}
+			return count;
+		}
 	}
 
 	/// An edge back to the header starts here.
@@ -344,6 +379,13 @@ class GenericLoopInfo<T, TLoop> where T : class, IHashable, IGraphNode<T> where 
 			current.AddBlockEntry(block);
 	}
 
+	/// Puts loop in the place of old among the outermost ones. The caller takes over old.
+	public void ReplaceTopLevel(TLoop old, TLoop loop)
+	{
+		mTopLevel[mTopLevel.IndexOf(old)] = loop;
+	}
+
+	/// Forgets a block that is about to go away.
 	public void RemoveBlock(T block)
 	{
 		for (var loop = GetLoop(block); loop != null; loop = (TLoop)loop.mParent)

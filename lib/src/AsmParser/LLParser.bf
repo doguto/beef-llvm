@@ -54,6 +54,7 @@ class LLParser
 	}
 
 	/// Parses text into a new module of context. On failure the error reads "name:line:column: message".
+	/// On success it holds warnings, if any.
 	public static Result<Module> Parse(Context context, StringView source, StringView name, String error)
 	{
 		let module = new Module(context, name);

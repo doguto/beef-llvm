@@ -1,0 +1,5 @@
+glob Analysis/BasicAA/**/*.ll
+glob Analysis/TypeBasedAliasAnalysis/*.ll
+glob Analysis/ScopedNoAliasAA/*.ll
+passes aa-eval
+output stderr

@@ -64,6 +64,24 @@ class Loop : GenericLoop<BasicBlock>
 		}
 	}
 
+	/// Where the source of the loop starts, or null.
+	public MDNode StartLocation
+	{
+		get
+		{
+			if (let id = LoopID)
+			{
+				for (int i = 1; i < id.mOperands.Count; i++)
+				{
+					let node = id.mOperands[i] as MDNode;
+					if ((node?.mKind != null) && (node.mKind.mName == "DILocation"))
+						return node;
+				}
+			}
+			return Preheader?.Terminator.DebugLoc ?? Header.Terminator.DebugLoc;
+		}
+	}
+
 	/// The option with this name on the loop, or null: !{!"name", ...}.
 	public MDNode FindOption(StringView name)
 	{
@@ -139,6 +157,16 @@ class LoopInfo : GenericLoopInfo<BasicBlock, Loop>, IAnalysis<LoopInfo>
 	public this(DominatorTree tree) : base(=> CreateLoop)
 	{
 		Analyze(tree);
+	}
+
+	/// Whether uses of from can be replaced by to without a use outside of a loop that defines to.
+	public bool ReplacementPreservesLCSSA(Instruction from, Value to)
+	{
+		let inst = to as Instruction;
+		if ((inst == null) || (inst.mParent == from.mParent))
+			return true;
+		let loop = GetLoop(inst.mParent);
+		return (loop == null) || loop.Contains(GetLoop(from.mParent));
 	}
 
 	static Loop CreateLoop(BasicBlock header) => new .(header);
