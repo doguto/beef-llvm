@@ -1,0 +1,50 @@
+// Port of llvm/include/llvm/Support/MathExtras.h
+using System;
+
+namespace BeefLLVM.Support;
+
+static class MathExtras
+{
+	public static bool IsPowerOf2(uint64 value) => (value != 0) && ((value & (value - 1)) == 0);
+
+	/// Rounds value up to a multiple of align, which need not be a power of two.
+	public static uint64 AlignTo(uint64 value, uint64 align)
+	{
+		Runtime.Assert(align != 0);
+		return (value + align - 1) / align * align;
+	}
+
+	public static bool IsIntN(int bits, int64 value)
+	{
+		if (bits >= 64)
+			return true;
+		if (bits == 0)
+			return value == 0;
+		let limit = (int64)1 << (bits - 1);
+		return (value >= -limit) && (value < limit);
+	}
+
+	public static bool IsUIntN(int bits, uint64 value) => (bits >= 64) || (value < ((uint64)1 << bits));
+
+	[Test]
+	static void TestPowersAndAlignment()
+	{
+		Test.Assert(!IsPowerOf2(0));
+		Test.Assert(IsPowerOf2(1));
+		Test.Assert(IsPowerOf2((uint64)1 << 63));
+		Test.Assert(!IsPowerOf2(12));
+		Test.Assert(AlignTo(0, 8) == 0);
+		Test.Assert(AlignTo(17, 8) == 24);
+		Test.Assert(AlignTo(321, 255) == 510);
+	}
+
+	[Test]
+	static void TestIntRanges()
+	{
+		Test.Assert(IsIntN(8, 127) && !IsIntN(8, 128));
+		Test.Assert(IsIntN(8, -128) && !IsIntN(8, -129));
+		Test.Assert(IsIntN(64, int64.MinValue) && !IsIntN(0, 1));
+		Test.Assert(IsUIntN(8, 255) && !IsUIntN(8, 256));
+		Test.Assert(IsUIntN(64, uint64.MaxValue));
+	}
+}

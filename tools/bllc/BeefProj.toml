@@ -1,0 +1,6 @@
+FileVersion = 1
+Dependencies = {corlib = "*", BeefLLVM = "*"}
+
+[Project]
+Name = "bllc"
+StartupObject = "bllc.Program"

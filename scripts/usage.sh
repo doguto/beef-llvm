@@ -1,0 +1,15 @@
+#!/bin/bash
+# Prints current Claude usage: "<weekly %> <5-hour %> <weekly reset, epoch seconds>".
+set -euo pipefail
+cd "$(mktemp -d)"
+claude -p 'Reply with: ok' --model haiku --strict-mcp-config --output-format stream-json --verbose </dev/null 2>/dev/null |
+  python3 -c '
+import json, sys
+for line in sys.stdin:
+    try: event = json.loads(line)
+    except ValueError: continue
+    w = event.get("rate_limit_info", {}).get("unifiedWindows")
+    if w:
+        print(round(w["seven_day"]["utilization"] * 100), round(w["five_hour"]["utilization"] * 100), w["seven_day"]["resetsAt"])
+        break
+else: sys.exit("usage not reported")'

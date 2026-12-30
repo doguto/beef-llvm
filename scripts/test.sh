@@ -1,0 +1,10 @@
+#!/bin/bash
+# Release build, Beef unit tests, then every tests/*.sh in parallel.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export ORACLE=${BEEF_LLVM_TOOLCHAIN:-$PWD/.toolchain}/llvm/bin
+scripts/beef.sh -config=Release
+scripts/beef.sh -test
+export BLLC=$PWD/build/Release_Linux64/bllc/bllc
+find tests -name '*.sh' -print0 | xargs -0 -r -n1 -P"$(nproc)" bash -euo pipefail
+echo "all tests passed"
