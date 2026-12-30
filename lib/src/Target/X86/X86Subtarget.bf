@@ -12,118 +12,133 @@ using BeefLLVM.IR;
 
 namespace BeefLLVM.Target;
 
-/// The features that the port looks at so far. The order is that of cNames.
-enum X86Feature
-{
-	SSE1, SSE2, SSE3, SSSE3, SSE41, SSE42, SSE4A, AVX, AVX2, AVX512, BWI, DQI, CDI, VLX, BITALG, VBMI, VBMI2, VPOPCNTDQ, FP16, BF16, GFNI, XOP, F16C, FMA, FMA4,
-	BMI, LZCNT, POPCNT, MOVBE, CF, X87, X86_64, AVXNECONVERT, SoftFloat,
-	// From here on they are about tuning.
-	Prefer128Bit, Prefer256Bit, SLMArithCosts, GLMDivSqrtCosts, SlowPMULLD, SlowPMADDWD, FastMOVBE
-}
-
 /// What the processor that a function is compiled for can do, from the target triple and the attributes of the function.
 class X86Subtarget
 {
-	const String[41] cNames = .(
-		"sse", "sse2", "sse3", "ssse3", "sse4.1", "sse4.2", "sse4a", "avx", "avx2", "avx512f", "avx512bw", "avx512dq", "avx512cd", "avx512vl", "avx512bitalg",
-		"avx512vbmi", "avx512vbmi2", "avx512vpopcntdq", "avx512fp16", "avx512bf16", "gfni", "xop", "f16c", "fma", "fma4",
-		"bmi", "lzcnt", "popcnt", "movbe", "cf", "x87", "64bit", "avxneconvert", "soft-float",
-		"prefer-128-bit", "prefer-256-bit", "use-slm-arith-costs", "use-glm-div-sqrt-costs", "slow-pmulld", "slow-pmaddwd", "fast-movbe");
+	const String cData = Compiler.ReadText("data/x86-subtarget.txt");
 
-	/// Features that come with others. Those not in cNames matter only for what they imply.
-	const (String, String)[?] cImplied = .(
-		("sse2", "sse"), ("sse3", "sse2"), ("ssse3", "sse3"), ("sse4.1", "ssse3"), ("sse4.2", "sse4.1"), ("sse4a", "sse3"), ("avx", "sse4.2"),
-		("avx2", "avx"), ("avx512f", "avx2 fma f16c"), ("avx512bw", "avx512f"), ("avx512dq", "avx512f"), ("avx512cd", "avx512f"), ("avx512vl", "avx512f"),
-		("avx512bitalg", "avx512bw"), ("avx512vbmi", "avx512bw"), ("avx512vbmi2", "avx512bw"), ("avx512vpopcntdq", "avx512f"), ("avx512fp16", "avx512bw"),
-		("avx512bf16", "avx512bw"), ("gfni", "sse2"), ("xop", "fma4"), ("f16c", "avx"), ("avxneconvert", "avx2"), ("aes", "sse2"),
-		("avx10.1", "avx512dq avx512cd avx512vl avx512bitalg avx512vbmi avx512vbmi2 avx512vpopcntdq avx512fp16 avx512bf16"),
-		("avx10.1-512", "avx10.1"), ("avx10.2", "avx10.1"), ("avx10.2-512", "avx10.1"), ("avxifma", "avx2"), ("avxvnni", "avx2"), ("avxvnniint16", "avx2"),
-		("avxvnniint8", "avx2"), ("fma", "avx"), ("fma4", "avx sse4a"), ("avx512ifma", "avx512f"), ("kl", "sse2"), ("pclmul", "sse2"), ("sha", "sse2"),
-		("sha512", "avx2"), ("sm3", "avx"), ("sm4", "avx2"), ("vaes", "avx2"), ("avx512vnni", "avx512f"), ("avx512vp2intersect", "avx512f"),
-		("vpclmulqdq", "avx"), ("widekl", "sse2"));
+	/// Room for cFeatureCount bits.
+	typealias FeatureBits = uint64[4];
 
-	/// Names of processors and their features, without those that others imply.
-	const (String, String)[?] cProcessors = .(
-		("generic",
-			"x87 64bit"),
-		("i386 i486 i586 pentium pentium-mmx pentium_mmx i686 pentiumpro pentium_pro pentium2 pentium_ii k6 k6-2 k6-3 athlon athlon-tbird geode winchip-c6 winchip2 c3",
-			"x87"),
-		("pentium3 pentium3m pentium_iii_no_xmm_regs pentium_iii athlon-4 athlon-xp athlon-mp c3-2",
-			"sse x87"),
-		("pentium_m pentium-m pentium4 pentium4m pentium_4",
-			"sse2 x87"),
-		("lakemont",
-			""),
-		("yonah prescott pentium_4_sse3",
-			"sse3 x87"),
-		("nocona k8-sse3 opteron-sse3 athlon64-sse3",
-			"sse3 x87 64bit"),
-		("core2 core_2_duo_ssse3",
-			"ssse3 x87 64bit"),
-		("penryn core_2_duo_sse4_1",
-			"sse4.1 x87 64bit"),
-		("bonnell atom",
-			"ssse3 movbe x87 64bit"),
-		("silvermont slm atom_sse4_2 atom_sse4_2_movbe",
-			"sse4.2 popcnt movbe x87 64bit use-slm-arith-costs slow-pmulld fast-movbe"),
-		("goldmont goldmont_plus goldmont-plus",
-			"sse4.2 popcnt movbe x87 64bit use-glm-div-sqrt-costs fast-movbe"),
-		("tremont",
-			"sse4.2 gfni popcnt movbe x87 64bit use-glm-div-sqrt-costs fast-movbe"),
-		("nehalem corei7 core_i7_sse4_2 westmere core_aes_pclmulqdq x86-64-v2",
-			"sse4.2 popcnt x87 64bit"),
-		("sandybridge corei7-avx core_2nd_gen_avx",
-			"avx popcnt x87 64bit"),
-		("ivybridge core-avx-i core_3rd_gen_avx",
-			"f16c popcnt x87 64bit"),
-		("haswell core-avx2 core_4th_gen_avx core_4th_gen_avx_tsx broadwell core_5th_gen_avx core_5th_gen_avx_tsx skylake x86-64-v3",
-			"avx2 f16c fma bmi lzcnt popcnt movbe x87 64bit"),
-		("knl mic_avx512",
-			"avx512cd bmi lzcnt popcnt movbe x87 64bit slow-pmaddwd fast-movbe"),
-		("knm",
-			"avx512cd avx512vpopcntdq bmi lzcnt popcnt movbe x87 64bit slow-pmaddwd fast-movbe"),
-		("skylake-avx512 skx skylake_avx512 cascadelake x86-64-v4",
-			"avx512bw avx512dq avx512cd avx512vl bmi lzcnt popcnt movbe x87 64bit prefer-256-bit"),
-		("cooperlake",
-			"avx512dq avx512cd avx512vl avx512bf16 bmi lzcnt popcnt movbe x87 64bit prefer-256-bit"),
-		("cannonlake",
-			"avx512dq avx512cd avx512vl avx512vbmi bmi lzcnt popcnt movbe x87 64bit prefer-256-bit"),
-		("icelake-client icelake_client rocketlake icelake-server icelake_server tigerlake",
-			"avx512dq avx512cd avx512vl avx512bitalg avx512vbmi avx512vbmi2 avx512vpopcntdq gfni bmi lzcnt popcnt movbe x87 64bit prefer-256-bit"),
-		("sapphirerapids emeraldrapids graniterapids graniterapids-d graniterapids_d",
-			"avx512dq avx512cd avx512vl avx512bitalg avx512vbmi avx512vbmi2 avx512vpopcntdq avx512fp16 avx512bf16 gfni bmi lzcnt popcnt movbe x87 64bit prefer-256-bit"),
-		("alderlake gracemont raptorlake meteorlake",
-			"avx2 gfni f16c fma bmi lzcnt popcnt movbe x87 64bit"),
-		("sierraforest grandridge arrowlake arrowlake-s arrowlake_s lunarlake pantherlake wildcatlake clearwaterforest",
-			"gfni f16c fma bmi lzcnt popcnt movbe x87 64bit avxneconvert"),
-		("novalake",
-			"avx512dq avx512cd avx512vl avx512bitalg avx512vbmi avx512vbmi2 avx512vpopcntdq avx512fp16 avx512bf16 gfni bmi lzcnt popcnt movbe x87 64bit avxneconvert"),
-		("diamondrapids",
-			"avx512dq avx512cd avx512vl avx512bitalg avx512vbmi avx512vbmi2 avx512vpopcntdq avx512fp16 avx512bf16 gfni bmi lzcnt popcnt movbe x87 64bit prefer-256-bit avxneconvert"),
-		("k8 opteron athlon64 athlon-fx x86-64",
-			"sse2 x87 64bit"),
-		("amdfam10 barcelona",
-			"sse4a lzcnt popcnt x87 64bit"),
-		("btver1",
-			"ssse3 sse4a lzcnt popcnt x87 64bit"),
-		("btver2",
-			"sse4a f16c bmi lzcnt popcnt movbe x87 64bit fast-movbe"),
-		("bdver1",
-			"xop lzcnt popcnt x87 64bit"),
-		("bdver2 bdver3",
-			"xop f16c fma bmi lzcnt popcnt x87 64bit fast-movbe"),
-		("bdver4",
-			"avx2 xop f16c fma bmi lzcnt popcnt movbe x87 64bit fast-movbe"),
-		("znver1 znver2 znver3",
-			"sse4a avx2 f16c fma bmi lzcnt popcnt movbe x87 64bit fast-movbe"),
-		("znver4 znver5",
-			"sse4a avx512dq avx512cd avx512vl avx512bitalg avx512vbmi avx512vbmi2 avx512vpopcntdq avx512bf16 gfni bmi lzcnt popcnt movbe x87 64bit fast-movbe"));
+	/// A line of the table.
+	struct Entry
+	{
+		public StringView mName;
+		public FeatureBits mBits;
+		public FeatureBits mTuneBits;
+		public StringView mSchedModel;
+		public int mMicroOpBufferSize;
+	}
 
-	uint64 mFeatures;
+	/// With all that they imply.
+	static List<Entry> sFeatures = new .() ~ delete _;
+	static Dictionary<StringView, Entry> sProcessors = new .() ~ delete _;
+
+	static this()
+	{
+		Compiler.Assert(cFeatureCount <= 256);
+		for (let line in cData.Split('\n', .RemoveEmptyEntries))
+		{
+			let parts = scope List<StringView>(line.Split(' '));
+			if (parts[0] == "F")
+				sFeatures.Add(.() { mName = parts[1], mBits = ParseBits(parts[2], sFeatures.Count) });
+			else
+				sProcessors.Add(parts[1], .() { mName = parts[1], mSchedModel = parts[2], mMicroOpBufferSize = int.Parse(parts[3]).Value, mBits = ParseBits(parts[4]), mTuneBits = ParseBits(parts[5]) });
+		}
+		// Features may imply later ones.
+		bool changed;
+		repeat
+		{
+			changed = false;
+			for (var entry in ref sFeatures)
+			{
+				let bits = WithImplied(entry.mBits);
+				changed |= bits != entry.mBits;
+				entry.mBits = bits;
+			}
+		}
+		while (changed);
+		for (var entry in ref sProcessors.Values)
+		{
+			entry.mBits = WithImplied(entry.mBits);
+			entry.mTuneBits = WithImplied(entry.mTuneBits);
+		}
+	}
+
+	static FeatureBits ParseBits(StringView list, int also = -1)
+	{
+		FeatureBits result = .();
+		if (also >= 0)
+			SetBit(ref result, also);
+		if (list != "-")
+		{
+			for (let number in list.Split(','))
+				SetBit(ref result, int.Parse(number).Value);
+		}
+		return result;
+	}
+
+	static void SetBit(ref FeatureBits bits, int index) => bits[index / 64] |= 1UL << (index % 64);
+	static bool TestBit(FeatureBits bits, int index) => (bits[index / 64] & (1UL << (index % 64))) != 0;
+
+	static void Merge(ref FeatureBits bits, FeatureBits more)
+	{
+		for (int i < bits.Count)
+			bits[i] |= more[i];
+	}
+
+	static FeatureBits WithImplied(FeatureBits bits)
+	{
+		var result = bits;
+		for (int i < cFeatureCount)
+		{
+			if (TestBit(bits, i))
+				Merge(ref result, sFeatures[i].mBits);
+		}
+		return result;
+	}
+
+	static int FindFeature(StringView name)
+	{
+		for (int i < sFeatures.Count)
+		{
+			if (sFeatures[i].mName == name)
+				return i;
+		}
+		return -1;
+	}
+
+	/// Sets or clears a feature with a sign in front of its name. Unknown ones do nothing.
+	void ApplyFeature(StringView feature)
+	{
+		if (!feature.StartsWith('+') && !feature.StartsWith('-'))
+			return;
+		let index = FindFeature(feature.Substring(1));
+		if (index < 0)
+			return;
+		if (feature[0] == '+')
+		{
+			Merge(ref mFeatures, sFeatures[index].mBits);
+			return;
+		}
+		// Takes along everything that needs the feature.
+		for (int i < cFeatureCount)
+		{
+			if (TestBit(sFeatures[i].mBits, index))
+				mFeatures[i / 64] &= ~(1UL << (i % 64));
+		}
+	}
+
+	FeatureBits mFeatures;
 	/// The processor to optimize for.
 	public readonly StringView mTuneCPU;
-	StringView mTriple;
+	/// Of the processor to optimize for.
+	public readonly StringView mSchedModel;
+	public readonly int mMicroOpBufferSize;
+	public readonly StringView mTriple;
 	public readonly bool mIs64Bit;
+	/// Null for analyses of IR without a code generator.
+	public readonly TargetMachine mTM;
 	int mPreferVectorWidth = int32.MaxValue;
 	int mRequiredVectorWidth = int32.MaxValue;
 
@@ -141,8 +156,9 @@ class X86Subtarget
 		return IsArch64(arch) || (arch == "x86") || ((arch.Length == 4) && arch.StartsWith('i') && arch.EndsWith("86"));
 	}
 
-	public this(IRFunction func, AnalysisManager analyses)
+	public this(IRFunction func, AnalysisManager analyses, TargetMachine machine = null)
 	{
+		mTM = machine;
 		mTriple = func.mModule.mTargetTriple;
 		mIs64Bit = IsArch64(Arch(mTriple));
 		StringView Attribute(StringView name) => func.GetFnAttribute(name)?.mString ?? default(StringView);
@@ -157,32 +173,31 @@ class X86Subtarget
 		if (tune.IsEmpty)
 			tune = "i586";
 		mTuneCPU = tune;
-		const uint64 cTuning = ~((1UL << X86Feature.Prefer128Bit.Underlying) - 1);
-		mFeatures = (ProcessorFeatures(cpu, analyses) & ~cTuning) | (ProcessorFeatures(tune, analyses) & cTuning);
+		mFeatures = FindProcessor(cpu, analyses).mBits;
+		let tuneProcessor = FindProcessor(tune, analyses);
+		Merge(ref mFeatures, tuneProcessor.mTuneBits);
+		mSchedModel = tuneProcessor.mSchedModel;
+		mMicroOpBufferSize = tuneProcessor.mMicroOpBufferSize;
+		ApplyFeature(mIs64Bit ? "+64bit-mode" : "+32bit-mode");
 		if (mIs64Bit)
-			mFeatures |= WithImplied("sse2");
-		if (Attribute("use-soft-float") == "true")
-			mFeatures |= WithImplied("soft-float");
-		for (var item in Attribute("target-features").Split(','))
+			ApplyFeature("+sse2");
+		if (IsWindows)
 		{
-			if (item.StartsWith('+'))
-				mFeatures |= WithImplied(item.Substring(1));
-			else if (item.StartsWith('-'))
-			{
-				// Takes along everything that needs the feature.
-				let gone = item.Substring(1);
-				let index = cNames.IndexOf(scope String(gone));
-				if (index < 0)
-					continue;
-				for (int i < cNames.Count)
-				{
-					if ((WithImplied(cNames[i]) & (1UL << index)) != 0)
-						mFeatures &= ~(1UL << i);
-				}
-			}
+			ApplyFeature("-push2pop2");
+			ApplyFeature("-ppx");
 		}
+		if (Attribute("use-soft-float") == "true")
+			ApplyFeature("+soft-float");
+		for (let item in Attribute("target-features").Split(','))
+			ApplyFeature(item);
 		if (!mIs64Bit)
-			mFeatures &= ~(1UL << X86Feature.CF.Underlying);
+		{
+			for (let name in StringView[?]("-egpr", "-push2pop2", "-ppx", "-ndd", "-ccmp", "-nf", "-cf", "-zu", "-uintr"))
+				ApplyFeature(name);
+		}
+
+		if (Has(.SSE42) || Has(.SSE4A))
+			ApplyFeature("-slow-unaligned-mem-16");
 
 		if (int.Parse(Attribute("prefer-vector-width")) case .Ok(let width))
 			mPreferVectorWidth = width;
@@ -192,48 +207,84 @@ class X86Subtarget
 			mRequiredVectorWidth = required;
 	}
 
-	static uint64 WithImplied(StringView feature)
+	static Entry FindProcessor(StringView name, AnalysisManager analyses)
 	{
-		uint64 result = 0;
-		for (int i < cNames.Count)
-		{
-			if (cNames[i] == feature)
-				result |= 1UL << i;
-		}
-		for (let (name, implied) in cImplied)
-		{
-			if (name == feature)
-			{
-				for (let other in implied.Split(' '))
-					result |= WithImplied(other);
-			}
-		}
-		return result;
+		if (sProcessors.TryGetValue(name, let entry))
+			return entry;
+		if (analyses != null)
+			analyses.ReportUnsupported(scope $"processor '{name}'");
+		return default;
 	}
 
-	static uint64 ProcessorFeatures(StringView cpu, AnalysisManager analyses)
-	{
-		for (let (names, features) in cProcessors)
-		{
-			for (let name in names.Split(' '))
-			{
-				if (name != cpu)
-					continue;
-				uint64 result = 0;
-				for (let feature in features.Split(' '))
-					result |= WithImplied(feature);
-				return result;
-			}
-		}
-		analyses.ReportUnsupported(scope $"processor '{cpu}'");
-		return 0;
-	}
-
-	public bool Has(X86Feature feature) => (mFeatures & (1UL << feature.Underlying)) != 0;
+	public bool Has(X86Feature feature) => TestBit(mFeatures, feature.Underlying);
 
 	public bool UsesAVX512Registers => Has(.AVX512) && (!Has(.VLX) || (mPreferVectorWidth >= 512) || (mRequiredVectorWidth > 256));
 
 	public bool PromotesFloatCalls => !mIs64Bit && IsWindows && !mTriple.Contains("gnu") && !mTriple.Contains("mingw") && !mTriple.Contains("cygwin");
+
+	/// Whether the processor executes past a predicted branch.
+	public bool IsOutOfOrder => mMicroOpBufferSize > 1;
+
+	// The target triple. The code generator only takes ELF for x86-64.
+	public bool IsOSWindows => IsWindows;
+	public bool IsTargetWin64 => Is64Bit && IsWindows;
+	public bool IsTargetWin32 => !Is64Bit && IsWindows;
+	public bool IsTargetUEFI64 => Is64Bit && mTriple.Contains("uefi");
+	public bool IsTargetDarwin => IsDarwin;
+	public bool IsTargetMachO => IsDarwin;
+	public bool IsTargetELF => !IsWindows && !IsDarwin && !mTriple.Contains("uefi");
+	public bool IsTargetCOFF => IsWindows || mTriple.Contains("uefi");
+	public bool IsTargetLinux => mTriple.Contains("linux");
+	public bool IsTargetAndroid => mTriple.Contains("android");
+	public bool IsTargetFuchsia => mTriple.Contains("fuchsia");
+	public bool IsTargetPS => mTriple.Contains("-ps4") || mTriple.Contains("-ps5") || mTriple.Contains("-scei-");
+	public bool IsTargetCygMing => mTriple.Contains("mingw") || mTriple.Contains("cygwin") || mTriple.Contains("windows-gnu");
+	public bool IsTargetWindowsItanium => mTriple.Contains("windows-itanium");
+	public bool IsTargetWindowsMSVC => IsWindows && !IsTargetCygMing && !IsTargetWindowsItanium;
+	/// 64-bit mode with 32-bit pointers.
+	public bool IsTarget64BitILP32 => Is64Bit && IsX32;
+	public bool IsTarget64BitLP64 => Is64Bit && !IsX32;
+
+	// What follows from several features.
+	public bool CanUseCMPXCHG8B => HasCX8;
+	public bool CanUseCMPXCHG16B => HasCX16 && Is64Bit;
+	public bool CanUseCMOV => HasCMOV || HasSSE1 || Is64Bit;
+	public bool HasInt256 => HasAVX2;
+	public bool HasAnyFMA => HasFMA || HasFMA4;
+	public bool HasPrefetchW => HasPRFCHW;
+	public bool HasSSEPrefetch => HasSSE1 || HasPRFCHW || HasPREFETCHI;
+	public bool CanUseLAHFSAHF => HasLAHFSAHF64 || !Is64Bit;
+	public bool UseIndirectThunkCalls => UseRetpolineIndirectCalls || UseLVIControlFlowIntegrity;
+	public bool UseIndirectThunkBranches => UseRetpolineIndirectBranches || UseLVIControlFlowIntegrity;
+	public int PreferVectorWidth => mPreferVectorWidth;
+	public int RequiredVectorWidth => mRequiredVectorWidth;
+	public bool CanExtendTo512DQ => HasAVX512 && (!HasVLX || (mPreferVectorWidth >= 512));
+	public bool CanExtendTo512BW => HasBWI && CanExtendTo512DQ;
+	public bool HasNoDomainDelay => NoDomainDelay;
+	public bool HasNoDomainDelayMov => NoDomainDelay || NoDomainDelayMov;
+	public bool HasNoDomainDelayBlend => NoDomainDelay || NoDomainDelayBlend;
+	public bool HasNoDomainDelayShuffle => NoDomainDelay || NoDomainDelayShuffle;
+	public bool UseAVX512Regs => UsesAVX512Registers;
+	public bool UseLight256BitInstructions => (mPreferVectorWidth >= 256) || AllowLight256Bit;
+	public bool UseBWIRegs => HasBWI && UseAVX512Regs;
+	public bool HasBitScanPassThrough => Is64Bit;
+	public bool HasCLFLUSH => HasSSE2 || Is64Bit;
+	public bool HasMFence => HasSSE2 || Is64Bit;
+	public bool AvoidMFence => Is64Bit;
+	public uint64 StackAlignment => (Is64Bit || IsDarwin || IsTargetLinux) ? 16 : 4;
+	public int MaxInlineSizeThreshold => 128;
+
+	public bool IsCallingConvWin64(uint32 convention)
+	{
+		switch (convention)
+		{
+		case CallingConv.cC, CallingConv.cFast, CallingConv.cTail: return IsTargetWin64 || IsTargetUEFI64;
+		// swiftcc, swifttailcc, x86_stdcallcc, x86_fastcallcc, x86_thiscallcc, x86_vectorcallcc, intel_ocl_bicc
+		case 16, 20, 64, 65, 70, 80, 77: return IsTargetWin64;
+		case CallingConv.cWin64: return true;
+		default: return false;
+		}
+	}
 
 	bool IsWindows => mTriple.Contains("windows") || mTriple.Contains("win32") || mTriple.Contains("mingw") || mTriple.Contains("cygwin");
 	bool IsDarwin => mTriple.Contains("darwin") || mTriple.Contains("macos") || mTriple.Contains("-ios");

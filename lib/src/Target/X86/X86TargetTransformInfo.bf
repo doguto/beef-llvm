@@ -178,7 +178,7 @@ class X86TTIImpl : TargetTransformInfo
 					IsExtendedWord(operands[1], size2))
 					legal = .Vector(.i16, legal.Count * 2);
 			}
-			if (Has(.SLMArithCosts) && (legal == .v4i32))
+			if (Has(.UseSLMArithCosts) && (legal == .v4i32))
 			{
 				if (size <= (isSigned ? 7 : 8))
 					return count * 3;
@@ -251,8 +251,8 @@ class X86TTIImpl : TargetTransformInfo
 				(((legal == .v16i16) || (legal == .v8i32)) && Has(.AVX))))
 				op = .MUL;
 		}
-		Lookup!(found, Has(.GLMDivSqrtCosts), X86CostTables.cArithmeticGLM, op, legal, kind);
-		Lookup!(found, Has(.SLMArithCosts), X86CostTables.cArithmeticSLM, op, legal, kind);
+		Lookup!(found, Has(.UseGLMDivSqrtCosts), X86CostTables.cArithmeticGLM, op, legal, kind);
+		Lookup!(found, Has(.UseSLMArithCosts), X86CostTables.cArithmeticSLM, op, legal, kind);
 		Lookup!(found, Has(.AVX2), X86CostTables.cArithmeticAVX2, op, legal, kind);
 		Lookup!(found, Has(.AVX), X86CostTables.cArithmeticAVX1, op, legal, kind);
 		Lookup!(found, Has(.SSE42), X86CostTables.cArithmeticSSE42, op, legal, kind);
@@ -436,7 +436,7 @@ class X86TTIImpl : TargetTransformInfo
 			}
 			let op = (opcode == .Select) ? X86CostOp.SELECT : X86CostOp.SETCC;
 			int? found = null;
-			Lookup!(found, Has(.SLMArithCosts), X86CostTables.cCmpSelSLM, op, legal, kind);
+			Lookup!(found, Has(.UseSLMArithCosts), X86CostTables.cCmpSelSLM, op, legal, kind);
 			Lookup!(found, Has(.BWI), X86CostTables.cCmpSelAVX512BW, op, legal, kind);
 			Lookup!(found, Has(.AVX512), X86CostTables.cCmpSelAVX512, op, legal, kind);
 			Lookup!(found, Has(.AVX2), X86CostTables.cCmpSelAVX2, op, legal, kind);
@@ -559,8 +559,8 @@ class X86TTIImpl : TargetTransformInfo
 	{
 		let is64Bit = mSubtarget.mIs64Bit;
 		int? found = null;
-		Lookup!(found, Has(.GLMDivSqrtCosts), X86CostTables.cIntrinsicGLM, op, legal, kind);
-		Lookup!(found, Has(.SLMArithCosts), X86CostTables.cIntrinsicSLM, op, legal, kind);
+		Lookup!(found, Has(.UseGLMDivSqrtCosts), X86CostTables.cIntrinsicGLM, op, legal, kind);
+		Lookup!(found, Has(.UseSLMArithCosts), X86CostTables.cIntrinsicSLM, op, legal, kind);
 		Lookup!(found, Has(.VBMI2), X86CostTables.cIntrinsicAVX512VBMI2, op, legal, kind);
 		Lookup!(found, Has(.BITALG), X86CostTables.cIntrinsicAVX512BITALG, op, legal, kind);
 		Lookup!(found, Has(.VPOPCNTDQ), X86CostTables.cIntrinsicAVX512VPOPCNTDQ, op, legal, kind);
