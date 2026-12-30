@@ -4,6 +4,7 @@ using System.Collections;
 using BeefLLVM.ADT;
 using BeefLLVM.Analysis;
 using BeefLLVM.IR;
+using BeefLLVM.Transforms.Utils;
 
 namespace BeefLLVM.Transforms.Scalar;
 

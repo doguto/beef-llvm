@@ -5,6 +5,18 @@ namespace BeefLLVM.TargetParser;
 
 extension Triple
 {
+	public bool IsOSBinFormatELF
+	{
+		get
+		{
+			// The environment may name the format.
+			if (mEnvironment.EndsWith("elf"))
+				return true;
+			if (mEnvironment.EndsWith("coff") || mEnvironment.EndsWith("macho") || mEnvironment.EndsWith("wasm") || mEnvironment.EndsWith("goff"))
+				return false;
+			return !IsWindows && !IsDarwin && !IsAIX && !IsWasm && !IsDXIL && !IsPhysicalSPIRV && !mOS.StartsWith("uefi") && !mOS.StartsWith("zos");
+		}
+	}
 	public bool IsDXIL => mArch.StartsWith("dxil");
 	public bool IsNVPTX => mArch.StartsWith("nvptx");
 	public bool IsMIPS => mArch.StartsWith("mips");

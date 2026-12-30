@@ -212,8 +212,23 @@ extension Instruction
 	public bool IsIdenticalTo(Instruction other) => IsIdenticalWhenDefined(other) && (mFlags == other.mFlags);
 }
 
+extension BasicBlock
+{
+	/// Moves all instructions and debug records in front of before and its records.
+	public void SpliceBefore(Instruction before)
+	{
+		if (mTrailingRecords != null)
+			before.AbsorbDbgRecords(mTrailingRecords, true);
+		while (mFirst != null)
+			mFirst.MoveTo(before.mParent, before, true, true);
+	}
+}
+
 extension CallBase
 {
+	public BasicBlock NormalDest => (BasicBlock)GetOperand(NumOperands - 3);
+	public BasicBlock UnwindDest => (BasicBlock)GetOperand(NumOperands - 2);
+
 	/// An intrinsic with its volatile flag set.
 	public bool IsVolatileIntrinsic
 	{
@@ -241,9 +256,9 @@ extension AllocaInst
 
 extension CallBase
 {
-	public Instruction CloneCall(List<Value> operands)
+	public CallBase CloneCall(List<Value> operands, Opcode? opcode = null)
 	{
-		let copy = new CallBase(mOpcode, mFunctionType, operands.Back, operands.GetRange(0, mNumArgs));
+		let copy = new CallBase(opcode ?? mOpcode, mFunctionType, operands.Back, operands.GetRange(0, mNumArgs));
 		copy.InsertOperands(mNumArgs, operands.GetRange(mNumArgs, operands.Count - 1 - mNumArgs));
 		copy.mCallingConv = mCallingConv;
 		copy.mTailKind = mTailKind;

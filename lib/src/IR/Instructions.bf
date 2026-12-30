@@ -268,7 +268,7 @@ class Instruction : User
 			switch (mOpcode)
 			{
 			case .Store, .Fence, .AtomicCmpXchg, .AtomicRMW, .VAArg, .CatchPad, .CatchRet: return true;
-			case .Load: return ((MemoryInst)this).mOrdering > .Unordered;
+			case .Load: return IsVolatile || (((MemoryInst)this).mOrdering > .Unordered);
 			case .Call, .Invoke, .CallBr: return (((CallBase)this).MemoryEffects & 0xAAA) != 0;
 			default: return false;
 			}
@@ -387,10 +387,15 @@ class GetElementPtrInst : Instruction
 	}
 
 	/// Type that indexing sourceType reaches, or null when the indices do not fit it.
-	public static IRType GetIndexedType(IRType sourceType, Span<Value> indices)
+	public static IRType GetIndexedType(IRType sourceType, Span<Value> operands) => IndexedType(sourceType, operands, 2);
+
+	/// The same for indices without the pointer.
+	public static IRType GetTypeAtIndices(IRType sourceType, Span<Value> indices) => IndexedType(sourceType, indices, 1);
+
+	static IRType IndexedType(IRType sourceType, Span<Value> indices, int start)
 	{
 		var type = sourceType;
-		for (int i = 2; i < indices.Length; i++)
+		for (int i = start; i < indices.Length; i++)
 		{
 			if (type.IsStruct)
 			{

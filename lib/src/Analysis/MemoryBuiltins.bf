@@ -272,7 +272,8 @@ static class MemoryBuiltins
 
 	/// The size of the object that a pointer is the start of. With roundToAlign it includes the padding behind it. Fails for
 	/// objects of a scalable or unknown size.
-	public static bool GetObjectSize(Value pointer, DataLayout layout, TargetLibraryInfo library, bool nullIsUnknownSize, bool roundToAlign, out uint64 size)
+	public static bool GetObjectSize(Value pointer, DataLayout layout, TargetLibraryInfo library, bool nullIsUnknownSize, bool roundToAlign, out uint64 size,
+		bool isMinimum = false)
 	{
 		size = 0;
 		bool Aligned(uint64 bytes, uint64 align, out uint64 size)
@@ -287,7 +288,7 @@ static class MemoryBuiltins
 		if (let global = pointer as GlobalVariable)
 		{
 			let type = global.mValueType;
-			if (!type.IsSized || (global.mLinkage == .ExternalWeak) || (global.Initializer == null) || global.IsInterposable || type.IsScalable)
+			if (!type.IsSized || (global.mLinkage == .ExternalWeak) || (!isMinimum && ((global.Initializer == null) || global.IsInterposable)) || (type.IsScalable && !isMinimum))
 				return false;
 			return Aligned(layout.AllocSize(type), global.mAlign, out size);
 		}
@@ -302,7 +303,7 @@ static class MemoryBuiltins
 		{
 			if (!alloca.GetAllocationSize(layout, let bytes))
 				return false;
-			return !alloca.mAllocatedType.IsScalable && Aligned(bytes, alloca.mAlign, out size);
+			return (isMinimum || !alloca.mAllocatedType.IsScalable) && Aligned(bytes, alloca.mAlign, out size);
 		}
 		if (let call = pointer as CallBase)
 		{

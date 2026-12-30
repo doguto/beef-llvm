@@ -7,12 +7,10 @@ glob Transforms/EarlyCSE/**/*.ll
 glob Transforms/LoopVectorize/*.ll
 pipeline aa-eval -print-all-alias-modref-info -evaluate-aa-metadata
 output stderr
-diff Analysis/MemorySSA/phi-translation.ll
 diff Analysis/ValueTracking/memory-dereferenceable.ll
 diff Transforms/DeadStoreElimination/merge-stores.ll
 diff Transforms/EarlyCSE/gc_relocate.ll
 diff Transforms/GVN/gc_relocate.ll
 diff Transforms/LICM/gc-relocate.ll
-diff Transforms/LICM/hoist-phi.ll
 diff Transforms/LoopVectorize/scalable-noalias-scope-decl.ll
 diff Transforms/MemCpyOpt/vscale-crashes.ll

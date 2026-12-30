@@ -418,15 +418,27 @@ static class BasicBlockUtils
 		}
 		for (let block in blocks)
 		{
-			// The address of a block that is gone is any value but null.
-			while ((block.mUseList != null) && (block.mUseList.mUser is BlockAddress))
-			{
-				let address = (BlockAddress)block.mUseList.mUser;
-				let context = block.Context;
-				address.ReplaceAllUsesWith(ConstantFold.GetCast(.IntToPtr, context.GetInt(context.Int32Type, 1), address.mType));
-				address.SetOperand(1, null);
-			}
+			ForgetAddress(block);
 			block.EraseFromParent();
+		}
+	}
+
+	/// Replaces blockaddress constants of a block that is about to go by some value that is not null.
+	public static void ForgetAddress(BasicBlock block)
+	{
+		while (true)
+		{
+			BlockAddress address = null;
+			for (let use in block.Uses)
+			{
+				if (let found = use.mUser as BlockAddress)
+					address = found;
+			}
+			if (address == null)
+				return;
+			let context = block.Context;
+			address.ReplaceAllUsesWith(ConstantFold.GetCast(.IntToPtr, context.GetInt(context.Int32Type, 1), address.mType));
+			address.SetOperand(1, null);
 		}
 	}
 

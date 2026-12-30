@@ -24,7 +24,7 @@ static class ConstantFolding
 {
 	typealias ConstantPair = (Constant, Constant);
 
-	static IRType IndexedType(IRType source, Span<Constant> indices) => GetElementPtrInst.GetIndexedType(source, ToValues(indices, .. scope .()));
+	static IRType IndexedType(IRType source, Span<Constant> indices) => GetElementPtrInst.GetTypeAtIndices(source, ToValues(indices, .. scope .()));
 
 	static void ToValues(Span<Constant> constants, List<Value> values)
 	{

@@ -49,6 +49,8 @@ class PassBuilder
 			}
 		case "aa-eval": return new AAEvaluator();
 		case "break-crit-edges": return new BreakCriticalEdgesPass();
+		case "dce": return new DCEPass();
+		case "instsimplify": return new InstSimplifyPass();
 		case "lcssa": return new LCSSAPass();
 		case "loop-simplify": return new LoopSimplifyPass();
 		case "mem2reg": return new PromotePass();

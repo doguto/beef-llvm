@@ -7078,7 +7078,7 @@ static class ValueTracking
 
 		let inst = valAssumedPoison as Instruction;
 		if ((inst != null) && (!CanCreatePoison((User)inst)))
-			return AllOf(inst.Operands, scope (op) => ImpliesPoison(op, v, depth + 1));
+			return AllOf(inst.OperandUses, scope (use) => ImpliesPoison(use.mValue, v, depth + 1));
 		return false;
 	}
 

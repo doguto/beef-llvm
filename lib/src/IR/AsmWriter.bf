@@ -675,6 +675,14 @@ class AsmWriter
 		}
 		else if (let expr = constant as ConstantExpr)
 		{
+			let splat = (expr.mOpcode == .ShuffleVector) ? expr.SplatValue : null;
+			if ((splat is ConstantInt) || (splat is ConstantFP))
+			{
+				mOut.Append("splat (");
+				WriteOperand(splat, true);
+				mOut.Append(')');
+				return;
+			}
 			mOut.Append(expr.mOpcode.Name);
 			WriteFlags(expr.mOpcode, expr.mFlags, false);
 			if (expr.mHasInRange)

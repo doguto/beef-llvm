@@ -150,9 +150,11 @@ struct OperandUseEnumerator : IEnumerator<Use*>, IEnumerable<Use*>
 {
 	Use* mNext;
 	Use* mEnd;
+	int mStep;
 
-	public this(Use* start, Use* end)
+	public this(Use* start, Use* end, int step = 1)
 	{
+		mStep = step;
 		mNext = start;
 		mEnd = end;
 	}
@@ -163,7 +165,9 @@ struct OperandUseEnumerator : IEnumerator<Use*>, IEnumerable<Use*>
 	{
 		if (mNext == mEnd)
 			return .Err;
-		return mNext++;
+		let use = mNext;
+		mNext += mStep;
+		return use;
 	}
 }
 
@@ -288,7 +292,7 @@ extension Value
 extension User
 {
 	public OperandEnumerator Operands => .(this, 0, NumOperands);
-	public OperandUseEnumerator OperandUses => .(mOperands, mOperands + NumOperands);
+	public OperandUseEnumerator OperandUses => .(mOperands, mOperands + NumOperands, (this is PHINode) ? 2 : 1);
 	public OperandEnumerator OperandsFrom(int start) => .(this, start, NumOperands);
 
 	/// Flags of an instruction or constant expression.
