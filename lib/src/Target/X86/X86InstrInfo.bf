@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/Target/X86/{X86InstrInfo,X86RegisterInfo,X86FrameLowering,X86ExpandPseudo}.cpp, for System V x86-64
 using System;
 using System.Collections;

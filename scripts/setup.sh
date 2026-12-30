@@ -1,4 +1,8 @@
 #!/bin/bash
+# Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+# under the Apache License v2.0 with LLVM Exceptions.
+# See LICENSE for license information.
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 # Installs the pinned toolchain into .toolchain/ : LLVM 22.1.8 (test oracle and
 # Beef's own backend), the Beef compiler, and the LLVM sources being ported.
 set -euo pipefail

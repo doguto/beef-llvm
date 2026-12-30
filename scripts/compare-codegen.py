@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+# Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+# under the Apache License v2.0 with LLVM Exceptions.
+# See LICENSE for license information.
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 """Checks the code bllc generates against upstream's llc.
 
 usage: compare-codegen.py programs <.ll file>...

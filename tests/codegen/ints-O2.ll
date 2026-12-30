@@ -1,3 +1,7 @@
+; Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+; under the Apache License v2.0 with LLVM Exceptions.
+; See LICENSE for license information.
+; SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 
 target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"

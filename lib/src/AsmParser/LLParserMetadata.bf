@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of the metadata parts of llvm/lib/AsmParser/LLParser.cpp, of node uniquing in llvm/lib/IR/Metadata.cpp and of
 // DIExpression::isValid in llvm/lib/IR/DebugInfoMetadata.cpp
 using System;

@@ -1,4 +1,8 @@
 #!/bin/bash
+# Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+# under the Apache License v2.0 with LLVM Exceptions.
+# See LICENSE for license information.
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 # Prints current Claude usage: "<weekly %> <5-hour %> <weekly reset, epoch seconds>".
 set -euo pipefail
 cd "$(mktemp -d)"

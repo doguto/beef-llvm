@@ -1,3 +1,7 @@
+# Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+# under the Apache License v2.0 with LLVM Exceptions.
+# See LICENSE for license information.
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 # Directives and expressions; llvm-mc has to produce the same object file.
 	.file "directives.s"
 	.ident "some compiler"
