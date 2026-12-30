@@ -678,7 +678,8 @@ class ScalarEvolution : IAnalysis<ScalarEvolution>, IValueHandle
 				mConstantEvolutionLoopExitValue.Remove(phi);
 			EraseValueFromMap(value);
 		}
-		else
+		// Without an expression for the value, those of its users stay as upstream, although they may be less exact than new ones.
+		else if (mValueExprMap.ContainsKey(value))
 			ForgetValue(value);
 
 		if (mUnknowns.GetAndRemove(value) case .Ok(let pair))

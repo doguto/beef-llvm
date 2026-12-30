@@ -166,6 +166,41 @@ class Loop : GenericLoop<BasicBlock>
 		}
 	}
 
+	/// The block that enters the loop and the only one that goes back, if there are just these.
+	public bool GetIncomingAndBackEdge(out BasicBlock incoming, out BasicBlock backedge)
+	{
+		incoming = backedge = null;
+		let preds = Header.GetPredecessors(.. scope .());
+		if (preds.Count != 2)
+			return false;
+		incoming = preds[0];
+		backedge = preds[1];
+		if (Contains(incoming))
+			Swap!(incoming, backedge);
+		return !Contains(incoming) && Contains(backedge);
+	}
+
+	/// A phi node that starts at zero and is incremented by one.
+	public PHINode CanonicalInductionVariable
+	{
+		get
+		{
+			if (!GetIncomingAndBackEdge(let incoming, let backedge))
+				return null;
+			for (let phi in Header.Phis)
+			{
+				let start = phi.GetValueFor(incoming) as ConstantInt;
+				let next = phi.GetValueFor(backedge) as Instruction;
+				if ((start == null) || !start.mValue.IsZero || (next == null) || (next.mOpcode != .Add) || (next.GetOperand(0) != phi))
+					continue;
+				let step = next.GetOperand(1) as ConstantInt;
+				if ((step != null) && step.mValue.IsOne)
+					return phi;
+			}
+			return null;
+		}
+	}
+
 	static bool ContainsAny(HashSet<Metadata> set, List<Metadata> items)
 	{
 		for (let item in items)
@@ -188,6 +223,39 @@ class LoopInfo : GenericLoopInfo<BasicBlock, Loop>, IAnalysis<LoopInfo>
 	public this(DominatorTree tree) : base(=> CreateLoop)
 	{
 		Analyze(tree);
+	}
+
+	/// Whether inst can move in front of target without a use outside of a loop that defines the value.
+	public bool MovementPreservesLCSSA(Instruction inst, Instruction target)
+	{
+		let block = target.mParent;
+		if (inst.mParent == block)
+			return true;
+		let from = GetLoop(inst.mParent), to = GetLoop(block);
+		if (from == to)
+			return true;
+		if ((to != null) && !to.Contains(from))
+		{
+			for (let use in inst.Uses)
+			{
+				let user = (Instruction)use.mUser;
+				let usedIn = (user is PHINode) ? ((PHINode)user).GetIncomingBlock(use.OperandIndex / 2) : user.mParent;
+				if ((usedIn != block) && (GetLoop(usedIn) != to))
+					return false;
+			}
+		}
+		if ((from != null) && !from.Contains(to))
+		{
+			if (inst is PHINode)
+				return false;
+			for (let operand in inst.Operands)
+			{
+				let source = operand as Instruction;
+				if ((source == null) || ((source.mParent != block) && (GetLoop(source.mParent) != to)))
+					return false;
+			}
+		}
+		return true;
 	}
 
 	/// Whether uses of from can be replaced by to without a use outside of a loop that defines to.

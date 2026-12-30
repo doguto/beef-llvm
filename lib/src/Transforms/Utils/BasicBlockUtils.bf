@@ -34,6 +34,7 @@ static class BasicBlockUtils
 	}
 
 	/// Moves start and everything behind it into a new block, which the old one jumps to.
+	/// Debug records in front of start stay behind.
 	public static BasicBlock SplitBasicBlock(Instruction start, StringView name = "")
 	{
 		let block = start.mParent, func = block.mFunc;
@@ -44,6 +45,7 @@ static class BasicBlockUtils
 		block.MoveTail(start, result);
 		let branch = new Instruction(.Br, block.Context.VoidType, result);
 		block.Insert(branch);
+		branch.AbsorbDbgRecords(start.mDbgRecords, false);
 		branch.DebugLoc = location;
 		ReplaceSuccessorsPhiUses(result, block, result);
 		return result;
@@ -96,6 +98,8 @@ static class BasicBlockUtils
 		}
 		var pred = block;
 		let result = SplitBlockPredecessors(successor, .(&pred, 1), "", tree, loops);
+		// Upstream splits the successor behind its debug records.
+		result.Terminator.AbsorbDbgRecords(successor.FirstNonPhi.mDbgRecords, false);
 		result.SetName(name.IsEmpty ? scope:: $"{successor.Name}.split" : name);
 		return result;
 	}
@@ -278,7 +282,7 @@ static class BasicBlockUtils
 			PHINode merged = null;
 			if (common == null)
 			{
-				merged = new PHINode(phi.mType);
+				merged = new PHINode(phi.mType, moved.Count);
 				merged.InsertBefore(branch);
 				old.mFunc.mSymbols.SetName(merged, scope $"{phi.Name}.ph");
 			}
@@ -323,7 +327,7 @@ static class BasicBlockUtils
 			let secondPad = ClonePad(second, otherSuffix);
 			if (pad.HasUses)
 			{
-				let phi = new PHINode(pad.mType);
+				let phi = new PHINode(pad.mType, 2);
 				phi.InsertBefore(pad);
 				symbols.SetName(phi, "lpad.phi");
 				phi.AddIncoming(firstPad, first);
@@ -347,7 +351,7 @@ static class BasicBlockUtils
 			let value = phi.GetIncomingValue(index);
 			if ((value is PHINode) && (((PHINode)value).mParent == split))
 				continue;
-			let merged = new PHINode(phi.mType);
+			let merged = new PHINode(phi.mType, preds.Count);
 			merged.InsertBefore((split.LandingPad != null) ? split.mFirst : split.Terminator);
 			split.mFunc.mSymbols.SetName(merged, "split");
 			for (let pred in preds)
@@ -502,21 +506,42 @@ static class BasicBlockUtils
 	{
 		for (let block in blocks)
 		{
-			for (let successor in block.GetSuccessors(.. scope .()))
-				successor.RemovePredecessor(block, foldPhis);
-			while (block.mLast != null)
+			let pad = block.FirstNonPhi;
+			if ((pad != null) && ((pad.mOpcode == .CleanupPad) || (pad.mOpcode == .CatchPad)))
 			{
-				let inst = block.mLast;
-				if (inst.HasUses)
-					inst.ReplaceAllUsesWith(block.Context.GetPoison(inst.mType));
-				inst.EraseFromParent();
+				// Returns from the funclet may be in other blocks and would not be valid without the pad.
+				let returns = scope List<BasicBlock>();
+				for (let use in pad.Uses)
+				{
+					let user = (Instruction)use.mUser;
+					if (((user.mOpcode == .CleanupRet) || (user.mOpcode == .CatchRet)) && !returns.Contains(user.mParent))
+						returns.Add(user.mParent);
+				}
+				for (let other in returns)
+					ReplaceByUnreachable(other, foldPhis);
 			}
+			ReplaceByUnreachable(block, foldPhis);
 		}
 		for (let block in blocks)
 		{
 			ForgetAddress(block);
 			block.EraseFromParent();
 		}
+	}
+
+	/// Leaves nothing of a block that cannot be reached but its end.
+	static void ReplaceByUnreachable(BasicBlock block, bool foldPhis)
+	{
+		for (let successor in block.GetSuccessors(.. scope .()))
+			successor.RemovePredecessor(block, foldPhis);
+		while (block.mLast != null)
+		{
+			let inst = block.mLast;
+			if (inst.HasUses)
+				inst.ReplaceAllUsesWith(block.Context.GetPoison(inst.mType));
+			inst.EraseFromParent();
+		}
+		block.Insert(new Instruction(.Unreachable, block.Context.VoidType));
 	}
 
 	/// Replaces blockaddress constants of a block that is about to go by some value that is not null.

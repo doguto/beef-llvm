@@ -23,6 +23,14 @@ class ValueMap
 	public BasicBlock Map(BasicBlock block) => (BasicBlock)Map((Value)block);
 	public void Set(Value from, Value to) => mValues[from] = to;
 
+	public void Remove(Value value) => mValues.Remove(value);
+
+	public void AddAll(ValueMap other)
+	{
+		for (let entry in other.mValues)
+			mValues[entry.key] = entry.value;
+	}
+
 	List<(uint64 from, uint64 to)> GetAtoms(MDNode inlinedAt)
 	{
 		if (inlinedAt == null)
@@ -47,7 +55,7 @@ class ValueMap
 		atoms.Add((group, ++location.mContext.mLastAtomGroup));
 	}
 
-	void RemapAtom(Instruction inst)
+	public void RemapAtom(Instruction inst)
 	{
 		let location = inst.DebugLoc;
 		if ((location == null) || (location.GetField("atomGroup") == null))
@@ -121,11 +129,11 @@ static class Cloning
 {
 	/// Copies a block with its instructions and debug records to the end of its function. The copies still refer to the
 	/// original values; the map gets an entry for each instruction, but not for the block.
-	public static BasicBlock CloneBasicBlock(BasicBlock block, ValueMap map, StringView suffix, bool mapAtoms = true)
+	public static BasicBlock CloneBasicBlock(BasicBlock block, ValueMap map, StringView suffix, bool mapAtoms = true, bool nameLast = false)
 	{
 		let copy = new BasicBlock(block.Context);
 		block.mFunc.Insert(copy, null);
-		if (block.HasName)
+		if (block.HasName && !nameLast)
 			copy.SetName(scope $"{block.Name}{suffix}");
 		for (let inst in block.Instructions)
 		{
@@ -138,6 +146,8 @@ static class Cloning
 			if (mapAtoms)
 				map.AddAtom(clone.DebugLoc);
 		}
+		if (block.HasName && nameLast)
+			copy.SetName(scope $"{block.Name}{suffix}");
 		return copy;
 	}
 
@@ -154,6 +164,19 @@ static class Cloning
 
 	public static bool IsScopeDeclaration(Instruction inst) => (inst as CallBase)?.IntrinsicID == .ExperimentalNoaliasScopeDecl;
 	public static MDNode GetScopeList(Instruction declaration) => (MDNode)((MetadataAsValue)declaration.GetOperand(0)).mMetadata;
+
+	/// The lists of the noalias scopes declared in the blocks.
+	public static void FindDeclaredScopes(List<BasicBlock> blocks, List<MDNode> result)
+	{
+		for (let block in blocks)
+		{
+			for (let inst in block.Instructions)
+			{
+				if (IsScopeDeclaration(inst))
+					result.Add(GetScopeList(inst));
+			}
+		}
+	}
 
 	/// Makes a new scope for each one in the lists.
 	public static void CloneScopes(Span<MDNode> lists, StringView suffix, Dictionary<Metadata, MDNode> scopes)

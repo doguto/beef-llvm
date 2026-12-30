@@ -80,7 +80,8 @@ def oracle(arguments, path):
     if entry.exists():
         return json.loads(entry.read_text())
     result = run(ORACLE, arguments)
-    if result[0] == "timeout":
+    # Upstream ran out of time or was killed, which says nothing about the input.
+    if result[0] not in (0, 1):
         return result
     CACHE.mkdir(parents=True, exist_ok=True)
     temporary = entry.with_suffix(".%d" % threading.get_native_id())

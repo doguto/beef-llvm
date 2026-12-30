@@ -62,7 +62,9 @@ class AnalysisManager
 	/// Names of the alias analyses to use, in order. Null for the default ones.
 	public List<String> mAliasAnalyses ~ DeleteContainerAndItems!(_);
 	/// Options of the command line that passes for tests look at, by name.
-	HashSet<String> mFlags = new .() ~ DeleteContainerAndItems!(_);
+	public HashSet<String> mFlags = new .() ~ DeleteContainerAndItems!(_);
+	/// What a pass or analysis would have needed but is not ported, or empty. The results are worthless then.
+	public String mUnsupported = new .() ~ delete _;
 	/// Analyses being computed right now.
 	List<Entry> mActive = new .() ~ delete _;
 
@@ -93,6 +95,13 @@ class AnalysisManager
 	{
 		if (mFlags.TryAddAlt(name, let entry))
 			*entry = new .(name);
+	}
+
+	/// Makes the run fail at the end. For decisions that would differ from upstream's if they were made on a guess.
+	public void ReportUnsupported(StringView what)
+	{
+		if (mUnsupported.IsEmpty)
+			mUnsupported.AppendF($"{what} is not supported yet");
 	}
 
 	public T GetCached<T>(IRFunction func) where T : class

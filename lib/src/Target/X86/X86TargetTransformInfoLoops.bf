@@ -1,0 +1,102 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+// Port of the immediate costs and other queries of loop passes in llvm/lib/Target/X86/X86TargetTransformInfo.cpp,
+// with the loop buffers in llvm/lib/Target/X86/X86.td and X86Sched*.td
+using System;
+using BeefLLVM.ADT;
+using BeefLLVM.Analysis;
+using BeefLLVM.IR;
+using BeefLLVM.Support;
+
+namespace BeefLLVM.Target;
+
+extension X86TTIImpl
+{
+	public override bool IsTruncateFree(IRType from, IRType to) => from.IsInteger && to.IsInteger && (from.BitWidth > to.BitWidth);
+	public override bool HasFastPopcount(int bits) => Has(.POPCNT);
+	public override int AtomicMemIntrinsicMaxElementSize => 16;
+
+	static InstructionCost GetIntImmCost(int64 value) => (value == 0) ? cFree : ((value == (int32)value) ? cBasic : 2 * cBasic);
+
+	static InstructionCost GetIntImmCost(APInt value)
+	{
+		let bits = value.Width;
+		// Those are never hoisted.
+		if ((bits > 128) || value.IsZero)
+			return cFree;
+		// The sum of the parts with 64 bits.
+		let extended = value.SExtOrTrunc((bits + 63) / 64 * 64);
+		InstructionCost cost = 0;
+		for (int shift = 0; shift < bits; shift += 64)
+			cost += GetIntImmCost(extended.AShr(shift).SExtOrTrunc(64).SExtValue);
+		return (cost < 1) ? 1 : cost;
+	}
+
+	public override InstructionCost GetIntImmCostInst(Opcode opcode, int operand, APInt value, IRType type, TargetCostKind kind)
+	{
+		let isWide = (operand == 1) && (value.Width == 64);
+		int immediate = -1;
+		switch (opcode)
+		{
+		case .GetElementPtr:
+			// The address is always hoisted, so that folding offsets into it makes no new constants.
+			return (operand == 0) ? 2 * cBasic : cFree;
+		case .Store: immediate = 0;
+		case .ICmp:
+			// Whether a value fits in 32 bits is tested by a shift.
+			if (isWide && ((value.ZExtValue == 0x100000000) || (value.ZExtValue == 0xFFFFFFFF)))
+				return cFree;
+			immediate = 1;
+		case .And:
+			// Done with 32 bits, which clears the others.
+			if (isWide && value.IsIntN(32))
+				return cFree;
+			// BEXTR or BZHI take only a length.
+			if (isWide && mSubtarget.mIs64Bit && Has(.BMI) && value.IsMask)
+				return cBasic;
+			immediate = 1;
+		case .Add, .Sub:
+			// The opposite instruction can take this one.
+			if (isWide && (value.ZExtValue == 0x80000000))
+				return cFree;
+			immediate = 1;
+		case .Mul, .Or, .Xor: immediate = 1;
+		case .Shl, .LShr, .AShr:
+			if (operand == 1)
+				return cFree;
+		case .Trunc, .ZExt, .SExt, .IntToPtr, .PtrToInt, .BitCast, .PHI, .Call, .Select, .Ret, .Load:
+		default:
+			// Also for divisions, which become something else later.
+			return cFree;
+		}
+		let cost = GetIntImmCost(value);
+		return ((operand == immediate) && (cost <= (value.Width + 63) / 64 * cBasic)) ? cFree : cost;
+	}
+
+	public override uint32 LoopBufferSize
+	{
+		get
+		{
+			switch (mSubtarget.mTuneCPU)
+			{
+			case "generic", "yonah", "core2", "core_2_duo_ssse3", "penryn", "core_2_duo_sse4_1", "nehalem", "corei7", "core_i7_sse4_2", "westmere",
+				"core_aes_pclmulqdq", "sandybridge", "corei7-avx", "core_2nd_gen_avx", "ivybridge", "core-avx-i", "core_3rd_gen_avx", "x86-64",
+				"x86-64-v2": return 28;
+			case "haswell", "core-avx2", "core_4th_gen_avx", "core_4th_gen_avx_tsx", "knl", "mic_avx512", "knm", "x86-64-v3", "broadwell",
+				"core_5th_gen_avx", "core_5th_gen_avx_tsx", "skylake", "skylake-avx512", "skx", "skylake_avx512", "cascadelake", "cooperlake",
+				"cannonlake", "x86-64-v4", "icelake-client", "icelake_client", "rocketlake", "icelake-server", "icelake_server", "tigerlake": return 50;
+			case "bonnell", "atom", "silvermont", "slm", "atom_sse4_2", "atom_sse4_2_movbe", "goldmont", "goldmont_plus", "goldmont-plus", "tremont":
+				return 10;
+			case "sapphirerapids", "alderlake", "gracemont", "sierraforest", "grandridge", "raptorlake", "meteorlake", "arrowlake", "arrowlake-s",
+				"arrowlake_s", "pantherlake", "wildcatlake", "novalake", "clearwaterforest", "emeraldrapids", "graniterapids", "graniterapids-d",
+				"graniterapids_d", "diamondrapids": return 72;
+			case "lunarlake": return 200;
+			case "znver3": return 96;
+			case "znver4", "znver5": return 108;
+			default: return 0;
+			}
+		}
+	}
+}

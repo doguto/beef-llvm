@@ -85,6 +85,9 @@ class LoopGuards
 				incomingGuards[inBlock] = incoming;
 				CollectFromBlock(se, incoming, phi.mParent, inBlock, visitedBlocks, depth + 1);
 			}
+			// Not even asking keeps the set of analyzed values as small as upstream's.
+			if (incoming.mRewriteMap.IsEmpty)
+				return (null, .CouldNotCompute);
 			if (!incoming.mRewriteMap.TryGetValue(se.GetSCEV(phi.GetIncomingValue(incomingIdx)), let s))
 				return (null, .CouldNotCompute);
 			let bounded = s as SCEVMinMaxExpr;

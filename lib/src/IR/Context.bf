@@ -84,6 +84,7 @@ class Context
 	}
 
 	BumpAllocator mKeys = new .() ~ delete _;
+	Dictionary<String, InlineAsm> mInlineAsm = new .() ~ DeleteDictionaryAndKeys!(_);
 	Dictionary<UniqueKey, Object> mUnique = new .() ~ delete _;
 	List<int> mKey = new .() ~ delete _;
 
@@ -96,6 +97,7 @@ class Context
 
 	List<Value> mValues = new .() ~ DeleteContainerAndItems!(_);
 	int mNextConstantId;
+	Constant[2] mBools;
 	List<AttributeSet> mAttributeSets = new .() ~ DeleteContainerAndItems!(_);
 
 	List<Metadata> mMetadata = new .() ~ DeleteContainerAndItems!(_);
@@ -326,7 +328,14 @@ class Context
 
 	/// The value is truncated to the type's width.
 	public Constant GetInt(IRType type, uint64 value, bool isSigned = false) => GetInt(type, APInt(type.ScalarType.BitWidth, value, isSigned));
-	public Constant GetBool(bool value) => GetInt(Int1Type, value ? 1 : 0);
+	public Constant GetBool(bool value)
+	{
+		// Asked very often, so not looked up each time.
+		ref Constant known = ref mBools[value ? 1 : 0];
+		if (known == null)
+			known = GetInt(Int1Type, value ? 1 : 0);
+		return known;
+	}
 
 	public Constant GetFP(IRType type, APFloat value)
 	{
@@ -545,7 +554,22 @@ class Context
 		return Remember<Constant>(new ConstantPtrAuth(operands[0].mType, operands));
 	}
 
-	/// Takes ownership of a value that belongs to no module, such as inline assembly.
+	/// Takes over new inline assembly, and returns the object that stands for all that is equal to it.
+	public InlineAsm OwnInlineAsm(InlineAsm inlineAsm)
+	{
+		let key = new $"{inlineAsm.mSideEffect}{inlineAsm.mAlignStack}{inlineAsm.mIntelDialect}{inlineAsm.mCanThrow}{inlineAsm.mConstraints}\0{inlineAsm.mAsm}\0";
+		key.Append((int)Internal.UnsafeCastToPtr(inlineAsm.mFunctionType));
+		if (mInlineAsm.TryGetValue(key, let known))
+		{
+			delete key;
+			delete inlineAsm;
+			return known;
+		}
+		mInlineAsm[key] = inlineAsm;
+		return Own(inlineAsm);
+	}
+
+	/// Takes ownership of a value that belongs to no module.
 	public T Own<T>(T value) where T : Value
 	{
 		mValues.Add(value);

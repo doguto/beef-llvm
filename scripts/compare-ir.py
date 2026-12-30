@@ -37,7 +37,8 @@ CACHE = ROOT / "build/oracle-cache"
 
 def run(command, data):
     try:
-        result = subprocess.run(command, input=data, capture_output=True, timeout=60)
+        # Some inputs take upstream ten seconds as well, and the tests share the machine.
+        result = subprocess.run(command, input=data, capture_output=True, timeout=240)
     except subprocess.TimeoutExpired:
         return "timeout", "", ""
     return result.returncode, result.stdout.decode("latin1"), result.stderr.decode("latin1")

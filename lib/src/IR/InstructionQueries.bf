@@ -107,9 +107,7 @@ extension Instruction
 	/// Exchanges the successors of a conditional branch, with their weights.
 	public void SwapSuccessors()
 	{
-		let ifTrue = GetOperand(1), ifFalse = GetOperand(2);
-		SetOperand(1, ifFalse);
-		SetOperand(2, ifTrue);
+		SwapOperands(1, 2);
 		let weights = GetMetadata((.)MDKind.Prof);
 		if ((weights == null) || weights.mOperands.IsEmpty || ((weights.mOperands[0] as MDString)?.mString != "branch_weights"))
 			return;
@@ -120,6 +118,21 @@ extension Instruction
 			return;
 		Swap!(operands[first], operands[first + 1]);
 		SetMetadata((.)MDKind.Prof, Context.GetTuple(params operands));
+	}
+
+	/// The first place where the result can be used, in front of the records there. Null if there is no single one.
+	public Instruction InsertionPointAfterDef
+	{
+		get
+		{
+			switch (mOpcode)
+			{
+			case .PHI: return mParent.FirstInsertionPoint;
+			case .Invoke: return ((CallBase)this).NormalDest.FirstInsertionPoint;
+			case .CallBr: return null;
+			default: return mNext;
+			}
+		}
 	}
 
 	/// A copy without parent, name and debug records.
@@ -150,7 +163,7 @@ extension Instruction
 		case .ExtractValue, .InsertValue: copy = new ValueIndexInst(mOpcode, mType, ((ValueIndexInst)this).mIndices, params operands);
 		case .ShuffleVector: copy = new ShuffleVectorInst(mType, operands[0], operands[1], ((ShuffleVectorInst)this).mMask);
 		case .PHI:
-			copy = new PHINode(mType);
+			copy = new PHINode(mType, operands.Count / 2);
 			copy.AddOperands(operands);
 		case .LandingPad:
 			copy = new LandingPadInst(mType) { mCleanup = ((LandingPadInst)this).mCleanup };

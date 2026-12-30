@@ -21,12 +21,48 @@ extension ScalarEvolution
 		protected override SCEV VisitCouldNotCompute(SCEVCouldNotCompute s) => mSE.CouldNotCompute;
 	}
 
+	/// Blocks that are not only behind branches with a known result.
+	void GetReachableBlocks(HashSet<BasicBlock> result)
+	{
+		let work = scope List<BasicBlock>() { mFunc.mFirst };
+		while (!work.IsEmpty)
+		{
+			let block = work.PopBack();
+			if (!result.Add(block))
+				continue;
+			let branch = block.Terminator;
+			if ((branch.mOpcode == .Br) && (branch.NumSuccessors == 2))
+			{
+				let compare = branch.GetOperand(0) as CmpInst;
+				bool? known = null;
+				if (let constant = branch.GetOperand(0) as ConstantInt)
+					known = constant.mValue.IsOne;
+				else if (compare?.mOpcode == .ICmp)
+				{
+					let left = GetSCEV(compare.GetOperand(0)), right = GetSCEV(compare.GetOperand(1));
+					if (IsKnownPredicateViaConstantRanges(.(compare.mPredicate, compare.HasSameSign), left, right))
+						known = true;
+					else if (IsKnownPredicateViaConstantRanges(compare.mPredicate.Inverse, left, right))
+						known = false;
+				}
+				if (known != null)
+				{
+					work.Add(branch.GetSuccessor(known.Value ? 0 : 1));
+					continue;
+				}
+			}
+			work.AddRange(block.GetSuccessors(.. scope .()));
+		}
+	}
+
 	/// Whether everything that is cached still holds for the function. If a pass forgot to say what it changed, problems
 	/// tells what is wrong.
 	public bool Verify(String problems)
 	{
 		let fresh = scope ScalarEvolution(mFunc, mLibrary, mAssumptions, mTree, mLI);
 		let mapper = scope SCEVMapper(fresh);
+		// What is known about other blocks may contradict itself.
+		let reachable = fresh.GetReachableBlocks(.. scope .());
 
 		/// Differences that are not constant prove nothing.
 		SCEV GetDelta(SCEV old, SCEV now)
@@ -43,7 +79,7 @@ extension ScalarEvolution
 		for (let loop in loops)
 		{
 			valid.Add(loop);
-			if (!mTree.IsReachable(loop.Header) || !mBackedgeTakenCounts.ContainsKey(loop))
+			if (!reachable.Contains(loop.Header) || !mBackedgeTakenCounts.ContainsKey(loop))
 				continue;
 			var old = mapper.Visit(GetBackedgeTakenCount(loop));
 			var now = fresh.GetBackedgeTakenCount(loop);
@@ -69,7 +105,7 @@ extension ScalarEvolution
 			if (!mExprValueMap.TryGetValue(expr, let values) || !values.Contains(value))
 				problems.AppendF($"%{value.Name} has an expression that does not list it\n");
 			let inst = value as Instruction;
-			if ((inst == null) || !mTree.IsReachable(inst.mParent))
+			if ((inst == null) || !reachable.Contains(inst.mParent))
 				continue;
 			let old = mapper.Visit(expr);
 			let now = fresh.GetSCEV(inst);
@@ -89,7 +125,8 @@ extension ScalarEvolution
 		{
 			for (let (loop, disposition) in entries)
 			{
-				if (!valid.Contains(loop))
+				// Without a loop, everything is invariant.
+				if ((loop != null) && !valid.Contains(loop))
 					problems.AppendF($"The disposition of {expr} is cached for a deleted loop\n");
 				else if (fresh.GetLoopDisposition(expr, loop) != disposition)
 					problems.AppendF($"The cached disposition of {expr} for the loop at %{loop.Header.Name} is incorrect\n");

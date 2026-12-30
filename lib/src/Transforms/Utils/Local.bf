@@ -140,20 +140,20 @@ static class Local
 	}
 
 	/// Deletes a phi node whose value only goes in a circle or ends in a dead instruction.
-	public static bool RecursivelyDeleteDeadPHINode(PHINode phi, TargetLibraryInfo library = null)
+	public static bool RecursivelyDeleteDeadPHINode(PHINode phi, TargetLibraryInfo library = null, delegate void(Instruction) aboutToDelete = null)
 	{
 		let visited = scope HashSet<Instruction>();
 		Instruction inst = phi;
 		while (!inst.MayHaveSideEffects)
 		{
 			if (!inst.HasUses)
-				return RecursivelyDeleteTriviallyDeadInstructions(inst, library);
+				return RecursivelyDeleteTriviallyDeadInstructions(inst, library, aboutToDelete);
 			if (!inst.HasOneUser)
 				return false;
 			if (!visited.Add(inst))
 			{
 				inst.ReplaceAllUsesWith(PoisonValue.Get(inst.mType));
-				RecursivelyDeleteTriviallyDeadInstructions(inst, library);
+				RecursivelyDeleteTriviallyDeadInstructions(inst, library, aboutToDelete);
 				return true;
 			}
 			inst = (Instruction)inst.mUseList.mUser;
@@ -349,7 +349,10 @@ static class Local
 			RecursivelyDeleteTriviallyDeadInstructions(operand, library);
 		// The address no longer keeps its block from being removed.
 		if (!address.HasUses)
+		{
 			block.Context.ForgetConstant(address);
+			address.DropAllReferences();
+		}
 		// Jumping to a block that is not listed is undefined.
 		if (keep != null)
 		{
@@ -473,7 +476,7 @@ static class Local
 	public static bool CanReplaceOperandWithVariable(Instruction inst, int index)
 	{
 		let operand = inst.GetOperand(index);
-		if (operand.mType.IsMetadata || operand.mType.IsToken || operand.IsSwiftError)
+		if (operand.mType.IsMetadata || operand.mType.IsTokenLike || operand.IsSwiftError)
 			return false;
 		if ((operand.IntrinsicID == .ProtectedFieldPtr) || inst.IsLifetimeStartOrEnd)
 			return false;

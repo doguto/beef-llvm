@@ -149,15 +149,8 @@ class SwitchProfile
 
 	public ~this()
 	{
-		if (!mChanged)
-			return;
-		bool allZero = true;
-		for (let weight in mWeights)
-			allZero &= weight == 0;
-		if (allZero || (mWeights.Count < 2))
-			mSwitch.SetMetadata((.)MDKind.Prof, null);
-		else
-			ProfData.Set(mSwitch, mWeights, ProfData.HasOrigin(ProfData.GetBranchWeightNode(mSwitch)));
+		if (mChanged && (mWeights.Count >= 2))
+			ProfData.Set(mSwitch, mWeights, false);
 	}
 
 	public bool HasWeights => mWeights != null;

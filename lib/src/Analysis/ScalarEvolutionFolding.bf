@@ -3426,7 +3426,8 @@ extension ScalarEvolution
 			if (inst.HasPoisonGeneratingAnnotations)
 				dropPoisonGeneratingInsts.Add(inst);
 
-			worklist.AddRange(inst.Operands);
+			for (let use in inst.OperandUses)
+				worklist.Add(use.mValue);
 		}
 		return true;
 	}

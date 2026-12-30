@@ -2,7 +2,7 @@
 // under the Apache License v2.0 with LLVM Exceptions.
 // See LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-// Port of the parts of llvm/lib/Transforms/Utils/BuildLibCalls.cpp for calloc
+// Port of the parts of llvm/lib/Transforms/Utils/BuildLibCalls.cpp for calloc, strlen and wcslen
 using System;
 using System.Collections;
 using BeefLLVM.Analysis;
@@ -35,6 +35,59 @@ static class LibCalls
 		if (size.mType != sizeType)
 			return null;
 		let call = scope FoldingBuilder(malloc).CreateCall(func, scope Value[](ConstantInt.Get(sizeType, 1), size), name);
+		call.mCallingConv = func.mCallingConv;
+		return call;
+	}
+
+	/// The module can have calls of the function: the target has it, and nothing else has its name.
+	public static bool IsEmittable(Module module, TargetLibraryInfo library, LibFunc known)
+	{
+		if (!library.Has(known))
+			return false;
+		let existing = module.GetNamed(library.GetName(known));
+		if (existing == null)
+			return true;
+		let func = existing as IRFunction;
+		return (func != null) && library.IsValidPrototype(func.mValueType, known, module);
+	}
+
+	/// A call of strlen or wcslen, which must be emittable. With arguments in registers there is none.
+	public static CallBase EmitLength(FoldingBuilder builder, Value text, TargetLibraryInfo library, bool isWide)
+	{
+		let module = builder.Module;
+		if (module.GetModuleFlag("NumRegisterParameters") != null)
+			return null;
+		let context = module.mContext;
+		let name = library.GetName(isWide ? LibFunc.Wcslen : .Strlen);
+		let type = context.GetFunction(context.GetInt(library.GetSizeTSize(module)), scope IRType[](context.GetPointer()), false);
+		var func = module.GetNamed(name) as IRFunction;
+		if (func == null)
+			func = module.AddFunction(name, type);
+		if (func.mValueType != type)
+			return null;
+		let attrs = scope AttrBuilder();
+		attrs.AddAll(func.mAttributes.mFn);
+		if ((module.GetModuleFlag("RtLibUseGOT") != null) && !func.HasFnAttribute(.NonLazyBind))
+			attrs.Add(new .(.NonLazyBind));
+		// Reads memory that the argument points to, which is location 0 with two bits for each.
+		const uint64 cReadsArgument = 1;
+		let effects = func.GetFnAttribute(.Memory);
+		attrs.Remove(.Memory);
+		attrs.Add(new .(.Memory, (effects != null) ? effects.mInt & cReadsArgument : cReadsArgument));
+		for (let kind in AttrKind[?](.NoUnwind, .NoCallback, .WillReturn, .NoFree))
+		{
+			if (!func.HasFnAttribute(kind))
+				attrs.Add(new .(kind));
+		}
+		func.mAttributes.mFn = attrs.Build(context);
+		if (func.mAttributes.GetParam(0)?.Get(.Captures) == null)
+		{
+			let param = scope AttrBuilder();
+			param.AddAll(func.mAttributes.GetParam(0));
+			param.Add(new .(.Captures));
+			func.mAttributes.SetParam(0, param.Build(context));
+		}
+		let call = builder.CreateCall(func, scope Value[](text), name);
 		call.mCallingConv = func.mCallingConv;
 		return call;
 	}

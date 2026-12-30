@@ -55,3 +55,69 @@ extension Context
 			handle.OnValueChange(value, replacement);
 	}
 }
+
+/// Values, usually instructions to delete later, that may be erased or replaced in the meantime. (WeakTrackingVH)
+class WeakValueList : IValueHandle
+{
+	List<Value> mItems = new .() ~ delete _;
+	/// The number of places of each value.
+	Dictionary<Value, int> mCounts = new .() ~ delete _;
+
+	public ~this()
+	{
+		for (let value in mCounts.Keys)
+			value.Context.RemoveHandle(value, this);
+	}
+
+	public bool IsEmpty => mItems.IsEmpty;
+
+	public void Add(Value value)
+	{
+		mItems.Add(value);
+		if (value is Constant)
+			return;
+		if (mCounts.TryAdd(value, ?, var count))
+		{
+			*count = 0;
+			value.Context.AddHandle(value, this);
+		}
+		(*count)++;
+	}
+
+	/// The last value, or null if it no longer exists.
+	public Value PopBack()
+	{
+		let value = mItems.PopBack();
+		if ((value != null) && !(value is Constant) && (--mCounts[value] == 0))
+		{
+			mCounts.Remove(value);
+			value.Context.RemoveHandle(value, this);
+		}
+		return value;
+	}
+
+	public void OnValueChange(Value value, Value replacement)
+	{
+		if (mCounts.GetAndRemove(value) case .Ok(let found))
+		{
+			value.Context.RemoveHandle(value, this);
+			int moved = 0;
+			for (var item in ref mItems)
+			{
+				if (item == value)
+				{
+					item = replacement;
+					moved++;
+				}
+			}
+			if ((replacement == null) || (replacement is Constant))
+				return;
+			if (mCounts.TryAdd(replacement, ?, var count))
+			{
+				*count = 0;
+				replacement.Context.AddHandle(replacement, this);
+			}
+			*count += moved;
+		}
+	}
+}

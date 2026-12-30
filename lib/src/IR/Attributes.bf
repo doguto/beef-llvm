@@ -34,6 +34,9 @@ class IRAttribute
 		mType = type;
 	}
 
+	public static IRAttribute MakeRange(IRType type, ConstantRange range) =>
+		new .(.Range, 0, type) { mBounds = new .()..Add(range.Lower)..Add(range.Upper) };
+
 	public this(StringView key, StringView value)
 	{
 		mKind = .String;

@@ -79,7 +79,7 @@ class SSAUpdater
 
 	PHINode CreatePhi(BasicBlock block)
 	{
-		let phi = new PHINode(mType);
+		let phi = new PHINode(mType, FindPredecessors(block, .. scope .()).Count);
 		block.Insert(phi, block.mFirst);
 		block.mFunc.mSymbols.SetName(phi, mName);
 		return phi;

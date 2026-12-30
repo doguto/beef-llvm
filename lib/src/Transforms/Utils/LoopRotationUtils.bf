@@ -19,6 +19,7 @@ class LoopRotation
 	public ScalarEvolution mEvolution;
 	public MemorySSAUpdater mMemory;
 	public AssumptionCache mAssumptions;
+	public TargetTransformInfo mTarget;
 	public SimplifyQuery mQuery;
 	public int mMaxHeaderSize = int.MaxValue;
 	/// Leave the latch alone.
@@ -58,7 +59,7 @@ class LoopRotation
 	{
 		let ephemerals = CodeMetrics.GetEphemeralValues(mLoop, mAssumptions, .. scope .());
 		var metrics = CodeMetrics();
-		metrics.Add(header, ephemerals, mPrepareForLTO);
+		metrics.Add(header, mTarget, ephemerals, mPrepareForLTO);
 		return !metrics.mCannotDuplicate && (metrics.mConvergence == .None) && (metrics.mNumInsts <= mMaxHeaderSize)
 			&& (!mPrepareForLTO || (metrics.mNumInlineCandidates == 0));
 	}

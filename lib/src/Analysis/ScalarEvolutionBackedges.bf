@@ -30,7 +30,7 @@ extension ScalarEvolution
 			return 0;
 
 		// In case of integer overflow, this returns 0, which is correct.
-		return ((int)exitConst.ZExtValue) + 1;
+		return (int)((uint32)exitConst.ZExtValue &+ 1);
 	}
 
 	/// Push PHI nodes in the header of the given loop onto the given Worklist.

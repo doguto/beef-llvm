@@ -76,6 +76,8 @@ class IRType
 	public bool IsFloatingPoint => mKind <= .PPCFP128;
 	public bool IsLabel => mKind == .Label;
 	public bool IsToken => mKind == .Token;
+	/// Tokens and the target types that behave like them, which phi nodes cannot merge.
+	public bool IsTokenLike => IsToken || (IsTargetExt && mName.StartsWith("dx.") && (mName != "dx.Padding"));
 	public bool IsMetadata => mKind == .Metadata;
 	public bool IsTargetExt => mKind == .TargetExt;
 	public bool IsIntegerOf(int width) => IsInteger && (mNumber == (uint64)width);

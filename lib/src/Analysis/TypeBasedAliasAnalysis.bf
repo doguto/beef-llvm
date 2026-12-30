@@ -36,6 +36,23 @@ class TypeBasedAA : AliasAnalysis
 		return (type.mOperands.Count < 2) ? null : GetNode(type, 1);
 	}
 
+	/// The tag for an access of another length at the same address, or null. Only tags in the new format have a length.
+	public static MDNode ExtendTo(MDNode tag, int64 length)
+	{
+		if (length == 0)
+			return null;
+		if (!IsStructPath(tag) || !IsNewFormatTag(tag))
+			return tag;
+		if (length < 0)
+			return null;
+		let size = (ConstantInt)((ValueAsMetadata)tag.mOperands[3]).Value;
+		if (size.mValue.IsIntN(64) && (size.ZExtValue == (uint64)length))
+			return tag;
+		let fields = scope List<Metadata>(tag.mOperands.GetEnumerator());
+		fields[3] = tag.mContext.GetValueMetadata(tag.mContext.GetInt(size.mType, (.)length));
+		return tag.mContext.GetTuple(params fields);
+	}
+
 	/// The memory never changes while it is accessible.
 	static bool IsImmutable(MDNode tag)
 	{

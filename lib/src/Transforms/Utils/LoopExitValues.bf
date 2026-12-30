@@ -1,0 +1,142 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+// Port of llvm/lib/Transforms/Utils/LoopUtils.cpp (rewriteLoopExitValues)
+using System;
+using System.Collections;
+using BeefLLVM.Analysis;
+using BeefLLVM.IR;
+
+namespace BeefLLVM.Transforms.Utils;
+
+enum ReplaceExitValue { Never, OnlyCheap, NoHardUse, Always }
+
+extension LoopUtils
+{
+	/// A value that a phi node behind the loop gets from it.
+	struct ExitValue : this(PHINode phi, int index, SCEV expr, Instruction before, bool isHighCost);
+
+	/// Whether something with side effects in the loop depends on the instruction.
+	static bool HasHardUser(Loop loop, Instruction inst)
+	{
+		let seen = scope HashSet<Instruction>();
+		let work = scope List<Instruction>();
+		seen.Add(inst);
+		work.Add(inst);
+		while (!work.IsEmpty)
+		{
+			let current = work.PopBack();
+			if (!loop.Contains(current.mParent))
+				continue;
+			if (current.MayHaveSideEffects)
+				return true;
+			for (let user in current.Users)
+			{
+				if (seen.Add((Instruction)user))
+					work.Add((Instruction)user);
+			}
+		}
+		return false;
+	}
+
+	/// Whether loop-deletion could delete the loop once the exit values are replaced.
+	static bool CanBeDeletedAfterRewrite(Loop loop, List<ExitValue> values)
+	{
+		let exiting = loop.GetExitingBlocks(.. scope .());
+		let exits = loop.GetUniqueExitBlocks(.. scope .());
+		if ((loop.Preheader == null) || (exits.Count != 1) || (exiting.Count != 1))
+			return false;
+		for (let phi in exits[0].Phis)
+		{
+			let incoming = phi.GetValueFor(exiting[0]) as Instruction;
+			if (incoming == null)
+				continue;
+			bool isRewritten = false;
+			for (let value in values)
+			{
+				if ((value.phi == phi) && (phi.GetIncomingValue(value.index) == incoming))
+				{
+					isRewritten = true;
+					break;
+				}
+			}
+			if (!isRewritten && !loop.HasInvariantOperands(incoming))
+				return false;
+		}
+		for (let block in loop.mBlocks)
+		{
+			for (let inst in block.Instructions)
+			{
+				if (inst.MayHaveSideEffects)
+					return false;
+			}
+		}
+		return true;
+	}
+
+	/// Computes values that are used behind the loop there, if they are known as an expression. Returns how many.
+	public static int RewriteLoopExitValues(Loop loop, LoopInfo loops, TargetLibraryInfo library, ScalarEvolution evolution, TargetTransformInfo target,
+		SCEVExpander expander, ReplaceExitValue mode, WeakValueList dead, int budget = InductionUserSimplifier.cCheapExpansionBudget)
+	{
+		bool CanExpand(SCEV s) => !(s is SCEVCouldNotCompute) && evolution.IsLoopInvariant(s, loop) && expander.IsSafeToExpand(s);
+
+		let values = scope List<ExitValue>();
+		for (let exit in loop.GetUniqueExitBlocks(.. scope .()))
+		{
+			for (let phi in exit.Phis)
+			{
+				if (!phi.HasUses || !evolution.IsSCEVable(phi.mType))
+					continue;
+				for (int i < phi.NumIncoming)
+				{
+					let inst = phi.GetIncomingValue(i) as Instruction;
+					if ((inst == null) || (loops.GetLoop(phi.GetIncomingBlock(i)) != loop) || !loop.Contains(inst.mParent))
+						continue;
+					// One value for all exits is more likely to be shared than one for each.
+					var value = evolution.GetSCEVAtScope(inst, (Loop)loop.Parent);
+					if (!CanExpand(value))
+					{
+						let count = evolution.GetExitCount(loop, phi.GetIncomingBlock(i));
+						if (count is SCEVCouldNotCompute)
+							continue;
+						let recurrence = evolution.GetSCEV(inst) as SCEVAddRecExpr;
+						if ((recurrence != null) && (recurrence.mLoop == loop))
+							value = recurrence.EvaluateAtIteration(count, evolution);
+						if (!CanExpand(value))
+							continue;
+					}
+					if ((mode != .Always) && !(value is SCEVConstant) && !(value is SCEVUnknown) && HasHardUser(loop, inst))
+						continue;
+					// Expanding one value now would change the costs of the others.
+					let isHighCost = expander.IsHighCostExpansion(scope SCEV[](value), loop, budget, target, inst);
+					let before = ((inst is PHINode) || (inst.mOpcode == .LandingPad)) ? inst.mParent.FirstInsertionPoint : inst;
+					values.Add(.(phi, i, value, before, isHighCost));
+				}
+			}
+		}
+
+		let canBeDeleted = CanBeDeletedAfterRewrite(loop, values);
+		int count = 0;
+		for (let value in values)
+		{
+			if ((mode == .OnlyCheap) && !canBeDeleted && value.isHighCost)
+				continue;
+			let phi = value.phi;
+			let replacement = expander.ExpandCodeFor(value.expr, phi.mType, value.before);
+			count++;
+			let inst = (Instruction)phi.GetIncomingValue(value.index);
+			phi.SetIncomingValue(value.index, replacement);
+			// Users of the phi node may have expressions that refer to the loop.
+			evolution.ForgetValue(phi);
+			if (Local.IsTriviallyDead(inst, library))
+				dead.Add(inst);
+			if ((phi.NumIncoming == 1) && loops.ReplacementPreservesLCSSA(phi, replacement))
+			{
+				phi.ReplaceAllUsesWith(replacement);
+				phi.EraseFromParent();
+			}
+		}
+		return count;
+	}
+}

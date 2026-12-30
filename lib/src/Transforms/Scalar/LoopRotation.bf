@@ -34,6 +34,7 @@ class LoopRotatePass : LoopPass
 				mEvolution = context.mEvolution,
 				mMemory = (context.mMemory != null) ? scope:: MemorySSAUpdater(context.mMemory) : null,
 				mAssumptions = assumptions,
+				mTarget = analyses.Get<TargetTransformInfo>(func),
 				mQuery = .(func.mModule.mDataLayout, analyses.Get<TargetLibraryInfo>(func), context.mTree, assumptions),
 				mPrepareForLTO = mPrepareForLTO || (analyses.GetOption("rotation-prepare-for-lto", 0) != 0) || analyses.HasFlag("rotation-prepare-for-lto")
 			};

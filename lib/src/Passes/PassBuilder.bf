@@ -19,7 +19,17 @@ class PassBuilder
 	String mError;
 
 	/// A command line option for AnalysisManager.SetFlag.
-	static readonly String[?] cOptions = .("loop-deletion-enable-symbolic-execution", "rotation-max-header-size", "rotation-prepare-for-lto");
+	static readonly String[?] cOptions = .("disable-loop-idiom-all", "disable-loop-idiom-memset", "disable-loop-idiom-memcpy", "disable-loop-idiom-strlen",
+		"disable-loop-idiom-wcslen", "disable-loop-idiom-hashrecognize", "use-lir-code-size-heurs", "loop-idiom-force-memset-pattern-intrinsic",
+		"loop-deletion-enable-symbolic-execution", "rotation-max-header-size", "rotation-prepare-for-lto",
+		"scev-cheap-expansion-budget", "disable-lftr", "indvars-predicate-loops", "indvars-predicate-loop-traps", "indvars-widen-indvars",
+		"indvars-post-increment-ranges", "unroll-count", "unroll-threshold", "unroll-threshold-default", "unroll-threshold-aggressive",
+		"unroll-optsize-threshold", "unroll-partial-threshold", "unroll-max-percent-threshold-boost", "unroll-max-iteration-count-to-analyze",
+		"unroll-max-count", "unroll-full-max-count", "unroll-allow-partial", "unroll-allow-remainder", "unroll-runtime", "unroll-max-upperbound",
+		"unroll-remainder", "unroll-revisit-child-loops", "unroll-runtime-epilog", "unroll-runtime-multi-exit",
+		"unroll-runtime-other-exit-predictable", "unroll-add-parallel-reductions", "unroll-verify-domtree", "unroll-peel-count",
+		"unroll-peel-max-count", "unroll-force-peel-count", "unroll-allow-peeling", "unroll-allow-loop-nests-peeling", "disable-advanced-peeling",
+		"enable-peeling-for-iv", "pragma-unroll-threshold", "pragma-unroll-full-max-iterations", "flat-loop-tripcount-threshold");
 
 	public static bool IsFlag(StringView name)
 	{
@@ -38,7 +48,15 @@ class PassBuilder
 			if (name.StartsWith(option) && (name.Length > option.Length) && (name[option.Length] == '='))
 				return true;
 		}
-		return name.StartsWith("memssa-check-limit=");
+		if (name.StartsWith("memssa-check-limit="))
+			return true;
+		for (let flag in CostModelPrinterPass.cFlags)
+		{
+			if (flag == name)
+				return true;
+		}
+		var options = SimplifyCFGOptions();
+		return options.ApplyFlag(name);
 	}
 
 	/// Function passes by name. The text between angle brackets is passed as options.
@@ -52,6 +70,7 @@ class PassBuilder
 			case "domtree": return new PrintAnalysisPass<DominatorTree>("DominatorTree for function: ", "");
 			case "postdomtree": return new PrintAnalysisPass<PostDominatorTree>("PostDominatorTree for function: ", "");
 			case "loops": return new PrintAnalysisPass<LoopInfo>("Loop info for function '", "':");
+			case "cost-model": return new CostModelPrinterPass();
 			case "scalar-evolution": return new PrintAnalysisPass<ScalarEvolution>("Printing analysis 'Scalar Evolution Analysis' for function '", "':");
 			case "memoryssa": return new MemorySSAPrinterPass(false, true);
 			case "memoryssa><no-ensure-optimized-uses": return new MemorySSAPrinterPass(false, false);
@@ -98,10 +117,20 @@ class PassBuilder
 		case "dse": return new DSEPass();
 		case "instsimplify": return new InstSimplifyPass();
 		case "lcssa": return new LCSSAPass();
+		case "loop-unroll": return LoopUnrollOptions.Parse(options, let unrollOptions) ? new LoopUnrollPass(unrollOptions) : null;
 		case "loop-simplify": return new LoopSimplifyPass();
 		case "mem2reg": return new PromotePass();
 		case "memcpyopt": return new MemCpyOptPass();
 		case "mergereturn": return new UnifyFunctionExitNodesPass();
+		case "reassociate": return new ReassociatePass();
+		case "simplifycfg":
+			SimplifyCFGOptions simplifyOptions = .();
+			for (let option in options.Split(';', .RemoveEmptyEntries))
+			{
+				if (!SimplifyCFGPass.ParseOption(option, ref simplifyOptions))
+					return null;
+			}
+			return new SimplifyCFGPass(simplifyOptions);
 		case "sroa":
 			switch (options)
 			{
@@ -124,7 +153,17 @@ class PassBuilder
 			case "no-allowspeculation": return new LICMPass(false);
 			default: return null;
 			}
+		case "indvars":
+			switch (options)
+			{
+			case "", "widen-indvars": return new IndVarSimplifyPass();
+			case "no-widen-indvars": return new IndVarSimplifyPass(false);
+			default: return null;
+			}
 		case "loop-deletion": return options.IsEmpty ? new LoopDeletionPass() : null;
+		case "loop-idiom": return options.IsEmpty ? new LoopIdiomRecognizePass() : null;
+		case "print": return (options == "hash-recognize") ? new HashRecognizePrinterPass() : null;
+		case "loop-unroll-full": return options.IsEmpty ? new LoopFullUnrollPass() : null;
 		case "loop-rotate":
 			bool duplicateHeader = true, prepareForLTO = false;
 			for (let option in options.Split(';', .RemoveEmptyEntries))

@@ -91,13 +91,13 @@ class LoopSimplify
 			inst.EraseFromParent();
 			changed = true;
 		}
-		HoistFromExitingBlocks(loop, preheader, ref changed);
+		MergeExitingBlocks(loop, preheader, ref changed);
 		return changed;
 	}
 
-	/// If all exits lead to the same block, moves invariant code out of exiting blocks that end in a comparison.
-	/// Upstream then merges the exits with foldBranchToCommonDest, which is not done here.
-	void HoistFromExitingBlocks(Loop loop, BasicBlock preheader, ref bool changed)
+	/// If all exits lead to the same block, moves invariant code out of exiting blocks that end in a comparison. With nothing
+	/// else left in them, merges them into their predecessors.
+	void MergeExitingBlocks(Loop loop, BasicBlock preheader, ref bool changed)
 	{
 		if ((preheader == null) || (loop.UniqueExitBlock == null))
 			return;
@@ -109,13 +109,24 @@ class LoopSimplify
 			let compare = branch.GetOperand(0) as CmpInst;
 			if ((compare == null) || (compare.mParent != block))
 				continue;
+			bool isInvariant = true;
 			Instruction next;
-			for (var inst = block.mFirst; inst != branch; inst = next)
+			for (var inst = block.mFirst; isInvariant && (inst != branch); inst = next)
 			{
 				next = inst.mNext;
-				if ((inst != compare) && !loop.MakeInvariant(inst, ref changed, preheader.Terminator, null, mEvolution))
-					break;
+				isInvariant = (inst == compare) || loop.MakeInvariant(inst, ref changed, preheader.Terminator, null, mEvolution);
 			}
+			if (!isInvariant || !SimplifyCFG.FoldIntoPredecessor(branch))
+				continue;
+			changed = true;
+			mLoops.RemoveBlock(block);
+			let node = mTree.GetNode(block);
+			while (!node.mChildren.IsEmpty)
+				mTree.ChangeImmediateDominator(node.mChildren.Back.mBlock, node.mIDom.mBlock);
+			mTree.EraseNode(block);
+			for (int i < 2)
+				branch.GetSuccessor(i).RemovePredecessor(block, !mPreserveLCSSA);
+			block.EraseFromParent();
 		}
 	}
 
@@ -317,7 +328,7 @@ class LoopSimplify
 		for (var inst = header.mFirst; inst.mOpcode == .PHI; inst = inst.mNext)
 		{
 			let phi = (PHINode)inst;
-			let merged = new PHINode(phi.mType);
+			let merged = new PHINode(phi.mType, backedges.Count);
 			merged.InsertBefore(branch);
 			func.mSymbols.SetName(merged, scope $"{phi.Name}.be");
 			int entry = -1;

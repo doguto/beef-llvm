@@ -465,8 +465,13 @@ class ShuffleVectorInst : Instruction
 /// Operands alternate between incoming values and their blocks.
 class PHINode : Instruction
 {
-	public this(IRType type) : base(.PHI, type)
+	/// The number of entries that upstream has room for, or 0 if it is not known.
+	int32 mReserved;
+
+	/// Reserved is the number that upstream passes, for order of uses only.
+	public this(IRType type, int reserved = 0) : base(.PHI, type)
 	{
+		mReserved = (int32)reserved;
 	}
 
 	public int NumIncoming => NumOperands / 2;
@@ -477,6 +482,19 @@ class PHINode : Instruction
 
 	public void AddIncoming(Value value, BasicBlock block)
 	{
+		let count = NumIncoming;
+		if ((mReserved != 0) && (count >= mReserved))
+		{
+			// Upstream copies the entries to a larger array here, which makes their values' uses the latest ones. Passes that
+			// go through uses depend on the order.
+			mReserved = (int32)Math.Max(count + count / 2, 2);
+			for (int i < count)
+			{
+				let old = GetIncomingValue(i);
+				SetIncomingValue(i, null);
+				SetIncomingValue(i, old);
+			}
+		}
 		AddOperand(value);
 		AddOperand(block);
 	}
@@ -679,7 +697,8 @@ class CallBase : Instruction
 		}
 	}
 
-	public bool HasFnAttr(AttrKind kind) => mAttributes.HasFn(kind) || ((CalledFunction != null) && CalledFunction.mAttributes.HasFn(kind));
+	/// Attributes of functions count even if they are called with another type.
+	public bool HasFnAttr(AttrKind kind) => mAttributes.HasFn(kind) || ((Callee is IRFunction) && ((IRFunction)Callee).mAttributes.HasFn(kind));
 
 	/// Encoded as described at IRAttribute.cMemoryLocations.
 	public uint64 MemoryEffects

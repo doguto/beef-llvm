@@ -1,4 +1,3 @@
 glob Analysis/ScalarEvolution/**/*.ll
 passes scalar-evolution
 output stderr
-unsupported Analysis/ScalarEvolution/2010-09-03-RequiredTransitive.ll

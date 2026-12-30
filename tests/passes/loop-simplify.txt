@@ -2,13 +2,7 @@ glob Transforms/Loop*/**/*.ll
 glob Transforms/LCSSA/*.ll
 glob Transforms/LICM/*.ll
 passes loop-simplify lcssa break-crit-edges no-op-loop
-diff Transforms/LoopSimplify/2004-04-01-IncorrectDomUpdate.ll
-diff Transforms/LoopSimplify/preserve-llvm-loop-metadata.ll
 unsupported Transforms/LCSSA/basictest.ll
 unsupported Transforms/LoopSimplify/2010-07-15-IncorrectDomFrontierUpdate.ll
 unsupported Transforms/LoopSimplify/merge-exits.ll
-unsupported Transforms/LoopSimplify/pr26682.ll
-unsupported Transforms/LoopSimplify/pr28272.ll
-unsupported Transforms/LoopSimplify/pr33494.ll
 unsupported Transforms/LoopSimplify/pr68285.ll
-unsupported Transforms/LoopUnroll/2005-03-06-BadLoopInfoUpdate.ll

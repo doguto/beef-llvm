@@ -3,3 +3,6 @@ glob Analysis/TypeBasedAliasAnalysis/*.ll
 glob Analysis/ScopedNoAliasAA/*.ll
 passes aa-eval
 output stderr
+unsupported Analysis/BasicAA/libfuncs-darwin.ll
+unsupported Analysis/BasicAA/libfuncs.ll
+unsupported Analysis/BasicAA/memset-pattern.ll

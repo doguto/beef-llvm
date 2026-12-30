@@ -12,6 +12,7 @@ The expectation file starts with settings:
   passes <name>...  take from the RUN lines of each file the pipelines that contain one of these passes
   pipeline <text>   run this pipeline, maybe followed by options, on every file instead
   output stderr     compare what the passes print instead of the module
+  varies <path>     upstream's output for this file differs from run to run, as it goes through a set of pointers: accept "diff"
 The rest lists every file whose result is not the same as upstream's: "<result> <path>". The check fails when the results
 differ from the list in either direction; --update rewrites it, --show prints the differences of the files. Results:
   unsupported  bllc names something it does not support yet
@@ -43,14 +44,26 @@ spec.loader.exec_module(ir)
 SEVERITY = ["same", "unsupported", "diff", "reject", "invalid", "crash"]
 # Options of opt that do not change the output.
 HARMLESS = {"-S", "-o", "-", "<", "%s", "-disable-output", "-verify-each", "-verify-memoryssa", "-verify-dom-info", "-verify-loop-info",
-            "-verify-loop-lcssa", "-enable-new-pm=1", "-disable-verify", "2>&1"}
+            "-verify-loop-lcssa", "-enable-new-pm=1", "-disable-verify", "2>&1",
+            "-simplifycfg-require-and-preserve-domtree=1", "-simplifycfg-require-and-preserve-domtree"}
 
 
 # Options that both programs take.
 SHARED = re.compile("-(aa-pipeline=.*|print-all-alias-modref-info|evaluate-aa-metadata|print-(no|may|partial|must)-aliases|"
                     "print-(no-modref|ref|mod|modref)|memssa-check-limit=.*|"
                     "scalar-evolution-(classify-expressions|max-iterations|max-arith-depth|max-cast-depth|max-add-rec-size|huge-expr-threshold)=.*|"
-                    "scev-((mul|add)ops-inline|range-iter)-threshold=.*)$")
+                    "scev-((mul|add)ops-inline|range-iter)-threshold=.*|"
+                    "disable-loop-idiom-[a-z]+|use-lir-code-size-heurs=.*|loop-idiom-force-memset-pattern-intrinsic|"
+                    "((pragma-)?unroll-[a-z-]+|flat-loop-tripcount-threshold|enable-peeling-for-iv|disable-advanced-peeling)(=.*)?|"
+                    # The command line options of simplifycfg.
+                    "(bonus-inst-threshold|forward-switch-cond|switch-range-to-icmp|switch-to-lookup|keep-loops|hoist-common-insts|"
+                    "hoist-loads-stores-with-cond-faulting|sink-common-insts|speculate-unpredictables|phi-node-folding-threshold|"
+                    "two-entry-phi-node-folding-threshold|speculate-one-expensive-inst|hoist-loads-stores-with-cond-faulting-threshold|"
+                    "simplifycfg-hoist-loads-with-cond-faulting|simplifycfg-hoist-stores-with-cond-faulting|simplifycfg-hoist-common-skip-limit|"
+                    "simplifycfg-merge-cond-stores|simplifycfg-merge-cond-stores-aggressively|simplifycfg-max-small-block-size|"
+                    "max-jump-threading-live-blocks)(=.*)?)$")
+# Options of opt that change the module before the passes run, so that the input of bllc has to say it instead.
+MODULE = re.compile("-(mtriple|mcpu|mattr|data-layout)=")
 
 
 def oracle(data, pipeline, options):
@@ -73,7 +86,8 @@ def pipelines(data, names):
     found = []
     for line in re.findall(r"^[;#]\s*RUN:\s*(.*)$", text, re.M):
         try:
-            words = shlex.split(re.split(r"\||&&", line.replace("2>&1", ""))[0])
+            line = re.sub(r"2>&1| -o %t| -p(?= )|(?<=<)(?=%s)", lambda match: {" -p": " -p=", "": " "}.get(match[0], ""), line).replace("-p= ", "-p=")
+            words = shlex.split(re.split(r"\||&&", line)[0])
         except ValueError:
             continue
         if not words or words[0] != "opt":
@@ -81,9 +95,9 @@ def pipelines(data, names):
         chosen, options = None, []
         for word in words[1:]:
             word = re.sub("^--", "-", word)
-            if word.startswith("-passes="):
-                chosen = word[8:]
-            elif SHARED.match(word):
+            if word.startswith(("-passes=", "-p=")):
+                chosen = word.split("=", 1)[1]
+            elif SHARED.match(word) or MODULE.match(word):
                 options.append(word)
             elif word not in HARMLESS:
                 break
@@ -111,7 +125,9 @@ def compare(path, settings, show):
         code, module, messages = oracle(data, pipeline, options)
         if code != 0:
             continue
-        ours = ir.run([ir.BLLC, "-emit-llvm", "-passes=" + pipeline, *options], with_layout(data, module))
+        changes = tuple(option for option in options if MODULE.match(option))
+        source = oracle(data, "no-op-module", changes)[1].encode("latin1") if changes else with_layout(data, module)
+        ours = ir.run([ir.BLLC, "-emit-llvm", "-passes=" + pipeline, *(option for option in options if option not in changes)], source)
         if ours[0] == 1:
             result = "unsupported" if "not supported yet" in ours[2] else "reject"
             report.append(ours[2])
@@ -120,6 +136,9 @@ def compare(path, settings, show):
             report.append("%s\n%s" % (ours[0], ours[2][-1500:]))
         else:
             want, got = (messages, ours[2]) if use_stderr else (ir.normalize(module), ir.normalize(ours[1]))
+            if changes:
+                # opt puts these on the declarations of its own intrinsics as well.
+                want, got = (re.sub(r' "target-(cpu|features)"="[^"]*"', "", text) for text in (want, got))
             result = "same" if want == got else "diff"
             if result == "diff":
                 if not use_stderr:
@@ -139,7 +158,7 @@ def compare(path, settings, show):
 def main():
     expectation = pathlib.Path(sys.argv[-1])
     show = "--show" in sys.argv
-    settings = {"glob": [], "passes": [], "pipeline": [], "output": []}
+    settings = {"glob": [], "passes": [], "pipeline": [], "output": [], "varies": []}
     header, expected = [], set()
     for line in expectation.read_text().splitlines():
         key, _, value = line.partition(" ")
@@ -153,6 +172,7 @@ def main():
     with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as executor:
         results = list(executor.map(lambda file: compare(file, settings, show), files))
     actual = {"%s %s" % (result, file[len(ir.TESTS):]) for result, file in zip(results, files) if result not in ("same", "skipped")}
+    actual -= {"diff " + path for path in settings["varies"]}
     print(expectation.name, dict(collections.Counter(results)))
     if "--update" in sys.argv:
         expectation.write_text("\n".join(header + sorted(actual)) + "\n")

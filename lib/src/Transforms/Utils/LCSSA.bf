@@ -20,6 +20,10 @@ class LCSSA
 	LoopInfo mLoops;
 	/// Learns about new phi nodes, if there is one.
 	public ScalarEvolution mEvolution;
+	/// If set, gets all new phi nodes.
+	public List<PHINode> mInserted;
+	/// If set, gets new phi nodes that turned out to be useless, which are erased otherwise.
+	public List<PHINode> mUnused;
 	Dictionary<Loop, List<BasicBlock>> mExitBlocks = new .() ~ DeleteDictionaryAndValues!(_);
 
 	public this(DominatorTree tree, LoopInfo loops)
@@ -117,7 +121,9 @@ class LCSSA
 		}
 		for (let phi in unused.mItems)
 		{
-			if (!phi.HasUses)
+			if (mUnused != null)
+				mUnused.Add(phi);
+			else if (!phi.HasUses)
 				phi.EraseFromParent();
 		}
 		return changed;
@@ -149,11 +155,12 @@ class LCSSA
 		{
 			if (!mTree.Dominates(defNode, mTree.GetNode(exit)) || (updater.FindValue(exit) != null))
 				continue;
-			let phi = new PHINode(inst.mType);
+			let preds = exit.GetPredecessors(.. scope .());
+			let phi = new PHINode(inst.mType, preds.Count);
 			exit.Insert(phi, exit.mFirst, true);
 			symbols.SetName(phi, scope $"{inst.Name}.lcssa");
 			phi.DebugLoc = inst.DebugLoc;
-			for (let pred in exit.GetPredecessors(.. scope .()))
+			for (let pred in preds)
 				phi.AddIncoming(inst, pred);
 			// Adding entries moves the uses, so collect them afterwards.
 			for (int i < phi.NumIncoming)
@@ -162,6 +169,7 @@ class LCSSA
 					uses.Add(&phi.mOperands[i * 2]);
 			}
 			added.Add(phi);
+			mInserted?.Add(phi);
 			updater.AddAvailableValue(exit, phi);
 			// The exit may be in a loop that the value now has to leave too.
 			let other = mLoops.GetLoop(exit);
@@ -194,6 +202,7 @@ class LCSSA
 
 		for (let phi in inserted)
 		{
+			mInserted?.Add(phi);
 			let other = mLoops.GetLoop(phi.mParent);
 			if ((other != null) && !loop.Contains(other))
 				followUp.Add(phi);
