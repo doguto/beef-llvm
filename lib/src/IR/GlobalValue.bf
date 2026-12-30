@@ -90,6 +90,8 @@ abstract class GlobalValue : Constant
 	}
 
 	public abstract bool IsDeclaration { get; }
+	/// The linker may pick a different definition with other contents.
+	public bool IsInterposable => (mLinkage == .WeakAny) || (mLinkage == .LinkOnceAny) || (mLinkage == .Common) || (mLinkage == .ExternalWeak);
 
 	/// dso_local follows from local linkage or a non-default visibility, and is not written then.
 	public bool ImpliesDSOLocal => mLinkage.IsLocal || ((mVisibility != .Default) && (mLinkage != .ExternalWeak));
@@ -145,7 +147,7 @@ class GlobalVariable : GlobalObject
 }
 
 /// An alias or ifunc; operand 0 is the aliasee or resolver.
-class GlobalIndirect : GlobalValue
+class GlobalIndirect : GlobalObject
 {
 	public readonly bool mIsIFunc;
 

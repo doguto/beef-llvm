@@ -17,13 +17,15 @@ static class StringExtras
 		return -1;
 	}
 
-	/// Escapes backslashes, quotes and unprintable bytes as \\XX, as IR strings do.
+	/// Doubles backslashes and writes quotes and unprintable bytes as \\XX, as IR strings do.
 	public static void AppendEscaped(String strBuffer, StringView str)
 	{
 		for (let c in str.RawChars)
 		{
 			if ((c >= ' ') && (c <= '~') && (c != '"') && (c != '\\'))
 				strBuffer.Append(c);
+			else if (c == '\\')
+				strBuffer.Append(@"\\");
 			else
 			{
 				strBuffer.Append('\\');

@@ -217,6 +217,12 @@ enum AttrKind
 		"range",
 		"initializes");
 
+	/// Where each kind may appear: function = 1, parameter = 2, return value = 4.
+	const uint8[?] cUsage = .(2, 2, 1, 1, 1, 1, 1, 1, 2, 2, 1, 1, 1, 1, 2, 6, 1, 1, 1, 1, 1, 2, 6, 1, 1, 1, 1, 1, 1, 6, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 6, 1, 1, 6, 1, 1, 1, 1, 1, 1, 2, 2, 2, 1, 6, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 1, 2, 2, 6, 2, 2, 2, 2, 3, 2, 6, 1, 1, 2, 6, 6, 1, 6, 7, 1, 1, 6, 2);
+	public bool AppliesToFunction => (cUsage[(int)this] & 1) != 0;
+	public bool AppliesToParam => (cUsage[(int)this] & 2) != 0;
+	public bool AppliesToReturn => (cUsage[(int)this] & 4) != 0;
+
 	public StringView Name => cNames[(int)this];
 
 	/// Finds a non-string kind by its IR spelling.

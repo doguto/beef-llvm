@@ -61,6 +61,20 @@ class MDNode : Metadata
 	/// Specialized nodes only. Holds the fields that differ from their defaults, in printing order.
 	public List<DIField> mFields ~ DeleteContainerAndItems!(_);
 
+	/// The nodes this one refers to, in the order that numbers them.
+	public void GetReferences(List<Metadata> references)
+	{
+		references.AddRange(mOperands);
+		if (mFields == null)
+			return;
+		for (let index in mKind.mNodeOrder)
+		{
+			let field = GetField(mKind.mFields[index].mName);
+			if ((field != null) && (field.mNode != null))
+				references.Add(field.mNode);
+		}
+	}
+
 	public DIField GetField(StringView name)
 	{
 		if (mFields != null)
@@ -82,6 +96,8 @@ class DIField
 	public Metadata mNode;
 	/// Null when the field refers to metadata.
 	public String mText ~ delete _;
+	/// Not printed, but makes the node differ from one without the field: an explicit size of 0, for example.
+	public bool mHidden;
 }
 
 class NamedMDNode
@@ -109,13 +125,4 @@ class DbgRecord
 	/// The part after #dbg_: value, declare, assign, label or declare_value.
 	public String mKind ~ delete _;
 	public List<Metadata> mArgs = new .() ~ delete _;
-}
-
-/// A specialized node class.
-class DINodeKind
-{
-	public StringView mName;
-
-	/// Written out at every use instead of being numbered.
-	public bool IsInline => mName == "DIExpression";
 }

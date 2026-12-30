@@ -257,7 +257,7 @@ class GetElementPtrInst : Instruction
 	public static IRType GetIndexedType(IRType sourceType, Span<Value> indices)
 	{
 		var type = sourceType;
-		for (int i = 1; i < indices.Length; i++)
+		for (int i = 2; i < indices.Length; i++)
 		{
 			if (type.IsStruct)
 			{

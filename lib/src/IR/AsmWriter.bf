@@ -126,12 +126,12 @@ class TypeFinder
 		{
 			AddType(func.mValueType);
 			AddAttributes(func.mAttributes);
-			if (func.mPersonality != null)
-				AddValue(func.mPersonality);
-			if (func.mPrefixData != null)
-				AddValue(func.mPrefixData);
-			if (func.mPrologueData != null)
-				AddValue(func.mPrologueData);
+			if (func.Personality != null)
+				AddValue(func.Personality);
+			if (func.PrefixData != null)
+				AddValue(func.PrefixData);
+			if (func.PrologueData != null)
+				AddValue(func.PrologueData);
 			for (let block in func.Blocks)
 			{
 				for (let inst in block.Instructions)
@@ -219,13 +219,10 @@ class TypeFinder
 		{
 			if (!mVisited.Add(node))
 				return;
-			for (let operand in node.mOperands)
-				AddMetadata(operand);
-			if (node.mFields != null)
-			{
-				for (let field in node.mFields)
-					AddMetadata(field.mNode);
-			}
+			let references = scope List<Metadata>();
+			node.GetReferences(references);
+			for (let reference in references)
+				AddMetadata(reference);
 		}
 	}
 
@@ -350,7 +347,10 @@ class AsmWriter
 		for (let alias in mModule.mAliases)
 			Global(alias);
 		for (let ifunc in mModule.mIFuncs)
+		{
 			Global(ifunc);
+			AddNodes(ifunc.mMetadata);
+		}
 		for (let named in mModule.mNamedMetadata)
 		{
 			for (let node in named.mOperands)
@@ -375,13 +375,10 @@ class AsmWriter
 		if ((node == null) || ((node.mKind != null) && node.mKind.IsInline) || !mNodeSlots.TryAdd(node, mNodes.Count))
 			return;
 		mNodes.Add(node);
-		for (let operand in node.mOperands)
-			AddNode(operand as MDNode);
-		if (node.mFields != null)
-		{
-			for (let field in node.mFields)
-				AddNode(field.mNode as MDNode);
-		}
+		let references = scope List<Metadata>();
+		node.GetReferences(references);
+		for (let reference in references)
+			AddNode(reference as MDNode);
 	}
 
 	/// Copies attachments in printing order.
@@ -588,8 +585,18 @@ class AsmWriter
 		}
 		else if (let splat = constant as ConstantSplat)
 		{
+			let element = splat.Element;
+			if (!(element is ConstantInt) && !(element is ConstantFP))
+			{
+				// Not a real expression, but this is how other splats are written.
+				let poison = scope String()..AppendF($"{constant.mType} poison");
+				mOut.AppendF($"shufflevector ({constant.mType} insertelement ({poison}, ");
+				WriteOperand(element, true);
+				mOut.AppendF($", i64 0), {poison}, <vscale x {constant.mType.NumElements} x i32> zeroinitializer)");
+				return;
+			}
 			mOut.Append("splat (");
-			WriteOperand(splat.Element, true);
+			WriteOperand(element, true);
 			mOut.Append(')');
 		}
 		else if (constant is ConstantAggregate)
@@ -824,6 +831,8 @@ class AsmWriter
 		{
 			for (let field in node.mFields)
 			{
+				if (field.mHidden)
+					continue;
 				if (!isFirst)
 					mOut.Append(", ");
 				isFirst = false;
@@ -1096,6 +1105,7 @@ class AsmWriter
 		mOut.Append(", ");
 		WriteOperand(global.Target, !(global.Target is ConstantExpr));
 		WriteStringProperty(", partition ", global.mPartition);
+		WriteAttachments(global.mMetadata, ", ");
 		mOut.Append('\n');
 	}
 
@@ -1176,20 +1186,20 @@ class AsmWriter
 			mOut.AppendF($" align {func.mAlign}");
 		if (func.mGC != null)
 			mOut.AppendF($" gc \"{func.mGC}\"");
-		if (func.mPrefixData != null)
+		if (func.PrefixData != null)
 		{
 			mOut.Append(" prefix ");
-			WriteOperand(func.mPrefixData, true);
+			WriteOperand(func.PrefixData, true);
 		}
-		if (func.mPrologueData != null)
+		if (func.PrologueData != null)
 		{
 			mOut.Append(" prologue ");
-			WriteOperand(func.mPrologueData, true);
+			WriteOperand(func.PrologueData, true);
 		}
-		if (func.mPersonality != null)
+		if (func.Personality != null)
 		{
 			mOut.Append(" personality ");
-			WriteOperand(func.mPersonality, true);
+			WriteOperand(func.Personality, true);
 		}
 		if (func.IsDeclaration)
 		{

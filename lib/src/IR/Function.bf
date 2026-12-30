@@ -215,9 +215,6 @@ class IRFunction : GlobalObject
 	public AttributeList mAttributes = new .() ~ delete _;
 	public uint32 mCallingConv;
 	public String mGC ~ delete _;
-	public Constant mPrefixData;
-	public Constant mPrologueData;
-	public Constant mPersonality;
 
 	public this(IRType pointerType, IRType functionType) : base(pointerType, functionType)
 	{
@@ -234,6 +231,20 @@ class IRFunction : GlobalObject
 			delete block;
 			block = next;
 		}
+	}
+
+	// Kept as operands so that they follow replaced globals.
+	public Constant PrefixData { get => GetData(0); set => SetData(0, value); }
+	public Constant PrologueData { get => GetData(1); set => SetData(1, value); }
+	public Constant Personality { get => GetData(2); set => SetData(2, value); }
+
+	Constant GetData(int index) => (NumOperands > 0) ? (Constant)GetOperand(index) : null;
+
+	void SetData(int index, Constant value)
+	{
+		if (NumOperands == 0)
+			AddOperands(scope Value[](null, null, null));
+		SetOperand(index, value);
 	}
 
 	public IRType FunctionType => mValueType;

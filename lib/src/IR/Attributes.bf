@@ -289,6 +289,22 @@ class AttrBuilder
 			AddCopy(attr);
 	}
 
+	public void AddAll(AttrBuilder other)
+	{
+		for (let attr in other.mAttrs)
+			AddCopy(attr);
+	}
+
+	public IRAttribute Get(AttrKind kind)
+	{
+		for (let attr in mAttrs)
+		{
+			if (attr.mKind == kind)
+				return attr;
+		}
+		return null;
+	}
+
 	public void Remove(AttrKind kind)
 	{
 		for (let attr in mAttrs)

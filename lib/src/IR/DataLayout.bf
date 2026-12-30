@@ -450,7 +450,7 @@ class DataLayout
 		case .Struct: return GetStructLayout(type).mSize * 8;
 		case .FixedVector, .ScalableVector: return type.NumElements * SizeInBits(type.ElementType);
 		case .X86AMX: return 8192;
-		case .TargetExt: Runtime.FatalError("target types have no size yet");
+		case .TargetExt: return SizeInBits(type.LayoutType);
 		default: return (uint64)type.PrimitiveSizeInBits;
 		}
 	}
@@ -510,6 +510,8 @@ class DataLayout
 			return PowerOf2Ceil(StoreSize(type));
 		case .X86AMX:
 			return 64;
+		case .TargetExt:
+			return GetAlign(type.LayoutType, abi);
 		default:
 			Runtime.FatalError("alignment of an unsized type");
 		}

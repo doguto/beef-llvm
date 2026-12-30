@@ -62,7 +62,7 @@ static class IRSample
 
 		// A loop with memory, calls, a switch and exception handling.
 		let main = module.AddFunction("main", context.GetFunction(i32, IRType[?](i32, ptr)), .External);
-		main.mPersonality = personality;
+		main.Personality = personality;
 		main.mSymbols.SetName(main.mArgs[0], "argc");
 		attrs.Add(new IRAttribute(.NoUndef));
 		attrs.Add(new IRAttribute(.Alignment, 8));

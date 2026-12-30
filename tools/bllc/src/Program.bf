@@ -1,17 +1,72 @@
 using System;
+using System.IO;
+using BeefLLVM.AsmParser;
+using BeefLLVM.IR;
 
 namespace bllc;
 
 class Program
 {
+	static int Fail(StringView message)
+	{
+		Console.Error.WriteLine(scope $"bllc: error: {message}");
+		return 1;
+	}
+
 	public static int Main(String[] args)
 	{
-		if ((args.Count == 1) && (args[0] == "--version"))
+		StringView input = "-", output = "-";
+		bool emitIR = false;
+		for (int i < args.Count)
 		{
-			Console.WriteLine("bllc (LLVM 22.1.8 port)");
-			return 0;
+			let arg = args[i];
+			switch (arg)
+			{
+			case "--version":
+				Console.WriteLine("bllc (LLVM 22.1.8 port)");
+				return 0;
+			case "-emit-llvm": emitIR = true;
+			case "-o":
+				if (++i == args.Count)
+					return Fail("-o needs a file name");
+				output = args[i];
+			default:
+				if (arg.StartsWith('-') && (arg.Length > 1))
+					return Fail(scope $"unknown option '{arg}'");
+				input = arg;
+			}
 		}
-		Console.Error.WriteLine("usage: bllc --version");
-		return 1;
+		if (!emitIR)
+			return Fail("only -emit-llvm is supported so far; usage: bllc -emit-llvm [-o output] [input.ll]");
+
+		let source = scope String();
+		if (input == "-")
+		{
+			let data = scope System.Collections.List<uint8>();
+			let buffer = new uint8[65536];
+			defer delete buffer;
+			let stream = scope FileStream();
+			stream.OpenStd(.In);
+			while ((stream.TryRead(buffer) case .Ok(let count)) && (count > 0))
+				data.AddRange(buffer[0 ..< count]);
+			source.Append(StringView((char8*)data.Ptr, data.Count));
+		}
+		else if (File.ReadAllText(input, source, true) case .Err)
+			return Fail(scope $"cannot read '{input}'");
+
+		let context = scope Context();
+		let error = scope String();
+		if (!(LLParser.Parse(context, source, (input == "-") ? "<stdin>" : input, error) case .Ok(let module)))
+		{
+			Console.Error.WriteLine(scope $"bllc: {error}");
+			return 1;
+		}
+		let text = scope String();
+		module.ToString(text);
+		if (output == "-")
+			Console.Write(text);
+		else if (File.WriteAllText(output, text) case .Err)
+			return Fail(scope $"cannot write '{output}'");
+		return 0;
 	}
 }

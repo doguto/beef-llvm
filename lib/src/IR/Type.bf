@@ -138,6 +138,36 @@ class IRType
 	/// The same shape with another scalar type: a vector for vectors, otherwise the scalar.
 	public IRType WithScalarType(IRType scalar) => IsVector ? mContext.GetVector(scalar, mNumber, IsScalableVector) : scalar;
 
+	/// Target types only: the type they are laid out like in memory, or void for those that never are in memory.
+	public IRType LayoutType
+	{
+		get
+		{
+			if ((mName == "spirv.Image") || (mName == "spirv.SignedImage"))
+				return mContext.GetPointer();
+			if (mName == "spirv.Type")
+			{
+				let size = mIntParams[1], align = mIntParams[2];
+				return ((size > 0) && (align > 0)) ? mContext.GetArray(mContext.GetInt((int)align), size * 8 / align) : mContext.Int32Type;
+			}
+			if ((mName == "spirv.IntegralConstant") || (mName == "spirv.Literal"))
+				return mContext.VoidType;
+			if ((mName == "spirv.Padding") || (mName == "dx.Padding"))
+				return mContext.GetArray(mContext.Int8Type, mIntParams[0]);
+			if (mName.StartsWith("spirv.") || mName.StartsWith("dx."))
+				return mContext.GetPointer();
+			if (mName == "aarch64.svcount")
+				return mContext.GetVector(mContext.Int1Type, 16, true);
+			if (mName == "riscv.vector.tuple")
+				return mContext.GetVector(mContext.Int8Type, Math.Max(mContained[0].NumElements, 8) * mIntParams[0], true);
+			if (mName == "amdgcn.named.barrier")
+				return mContext.GetVector(mContext.Int32Type, 4);
+			if (mName == "llvm.test.vectorelement")
+				return mContext.Int32Type;
+			return mContext.VoidType;
+		}
+	}
+
 	/// Has a size in memory.
 	public bool IsSized
 	{
@@ -156,7 +186,7 @@ class IRType
 						return false;
 				}
 				return true;
-			case .TargetExt: return (mName == "aarch64.svcount") || mName.StartsWith("spirv.") || (mName == "riscv.vector.tuple");
+			case .TargetExt: return LayoutType.IsSized;
 			default: return true;
 			}
 		}

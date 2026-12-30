@@ -114,6 +114,31 @@ abstract class Value
 		}
 	}
 
+	/// The uses that count for use list orders. Incoming blocks of phi nodes do not.
+	public void GetOrderedUses(List<Use*> uses)
+	{
+		for (Use* use = mUseList; use != null; use = use.mNext)
+		{
+			if (!(this is BasicBlock) || !(use.mUser is PHINode))
+				uses.Add(use);
+		}
+	}
+
+	/// Reorders the use list: the ordered use at position i moves to position indexes[i].
+	public void SortUses(Span<uint32> indexes)
+	{
+		let uses = scope List<Use*>();
+		GetOrderedUses(uses);
+		let order = scope Use*[indexes.Length];
+		for (let use in uses)
+			order[indexes[@use.Index]] = use;
+		// Each use goes to the front of the list, so the last one is added first.
+		for (let use in order)
+			use.Set(null);
+		for (int i = order.Count - 1; i >= 0; i--)
+			order[i].Set(this);
+	}
+
 	/// Appends the value as an operand would print it, with its type.
 	public override void ToString(String strBuffer) => AsmWriter.PrintOperand(this, strBuffer, true);
 }

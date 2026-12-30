@@ -18,6 +18,14 @@ lines += ["\t/// A string attribute, identified by its key.", "\tcase String;", 
           f"\t/// Has no argument.", f"\tpublic bool IsFlag => this < .{kinds[first_type][0]};", "",
           "\tpublic const StringView[?] cNames = .("]
 lines += [f'\t\t"{n}"' + ("," if i + 1 < len(kinds) else ");") for i, (_, n) in enumerate(kinds)]
+props = dict(re.findall(r'^def (\w+)\s*:\s*\w+<"[^"]*",\s*\w+,\s*\[([^\]]*)\]>', (llvm / "llvm/IR/Attributes.td").read_text(), re.M))
+bits = {"FnAttr": 1, "ParamAttr": 2, "RetAttr": 4}
+usage = [str(sum(bits[p.strip()] for p in props[k].split(","))) for k, _ in kinds]
+lines += ["", "\t/// Where each kind may appear: function = 1, parameter = 2, return value = 4.",
+          "\tconst uint8[?] cUsage = .(" + ", ".join(usage) + ");",
+          "\tpublic bool AppliesToFunction => (cUsage[(int)this] & 1) != 0;",
+          "\tpublic bool AppliesToParam => (cUsage[(int)this] & 2) != 0;",
+          "\tpublic bool AppliesToReturn => (cUsage[(int)this] & 4) != 0;"]
 lines += ["", "\tpublic StringView Name => cNames[(int)this];", "",
           "\t/// Finds a non-string kind by its IR spelling.", "\tpublic static bool FromName(StringView name, out AttrKind kind)", "\t{",
           "\t\tfor (int i < cNames.Count)", "\t\t{", "\t\t\tif (cNames[i] == name)", "\t\t\t{", "\t\t\t\tkind = (.)i;",
