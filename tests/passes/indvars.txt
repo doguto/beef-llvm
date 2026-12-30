@@ -10,11 +10,9 @@ unsupported Transforms/IndVarSimplify/ARM/code-size.ll
 unsupported Transforms/IndVarSimplify/ARM/indvar-cost.ll
 unsupported Transforms/IndVarSimplify/ARM/indvar-unroll-imm-cost.ll
 unsupported Transforms/IndVarSimplify/NVPTX/no-widen-expensive.ll
-unsupported Transforms/IndVarSimplify/X86/2009-04-15-shorten-iv-vars-2.ll
 unsupported Transforms/IndVarSimplify/bec-cmp.ll
 unsupported Transforms/IndVarSimplify/dangling-use.ll
 unsupported Transforms/IndVarSimplify/deterministic-sign.ll
 unsupported Transforms/IndVarSimplify/iv-cmp-sext.ll
 unsupported Transforms/IndVarSimplify/pr24783.ll
 unsupported Transforms/IndVarSimplify/single-element-range.ll
-unsupported Transforms/IndVarSimplify/variable-stride-ivs-0.ll
