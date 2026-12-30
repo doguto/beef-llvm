@@ -349,6 +349,12 @@ extension SelectionDAG
 	}
 
 	public SDValue GetNegative(SDValue value, SDLoc loc, EVT type) => GetNode(ISD.SUB, loc, type, GetConstant(0, loc, type), value);
+	/// The part of a register that an index names.
+	public SDValue GetTargetExtractSubreg(int index, SDLoc loc, EVT type, SDValue value) =>
+		.(GetMachineNode(TargetOpcode.EXTRACT_SUBREG, loc, type, value, GetTargetConstant((uint64)index, loc, MVT.i32)), 0);
+	/// The value with another part.
+	public SDValue GetTargetInsertSubreg(int index, SDLoc loc, EVT type, SDValue value, SDValue part) =>
+		.(GetMachineNode(TargetOpcode.INSERT_SUBREG, loc, type, value, part, GetTargetConstant((uint64)index, loc, MVT.i32)), 0);
 	public SDValue GetNot(SDLoc loc, SDValue value, EVT type) => GetNode(ISD.XOR, loc, type, value, GetAllOnesConstant(loc, type));
 	/// Of a boolean as the target represents it.
 	public SDValue GetLogicalNot(SDLoc loc, SDValue value, EVT type) => GetNode(ISD.XOR, loc, type, value, GetBoolConstant(true, loc, type, type));
@@ -597,14 +603,14 @@ extension SelectionDAG
 		{
 			mTLI.GetVectorTypeBreakdown(type, let intermediate, ?, ?);
 			result = Math.Min(result, Align(intermediate));
-			if (!mMF.mIsStackRealignable)
+			if (!mMF.mFrame.mIsStackRealignable)
 				result = Math.Min(result, stackAlign);
 		}
 		return result;
 	}
 	public SDValue CreateStackTemporary(int size, uint64 alignment)
 	{
-		let index = mMF.CreateStackObject(size, alignment);
+		let index = mMF.mFrame.CreateObject(size, alignment);
 		return GetFrameIndex(index, mTLI.GetFrameIndexTy(mDataLayout));
 	}
 	public SDValue CreateStackTemporary(EVT type, uint64 minAlign = 1)

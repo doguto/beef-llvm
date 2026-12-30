@@ -210,7 +210,7 @@ class CCState
 	void EnsureMaxAlign(uint64 alignment)
 	{
 		if (!mIsAnalyzingForwarded)
-			mMF.EnsureMaxAlign(alignment);
+			mMF.mFrame.EnsureMaxAlign(alignment);
 	}
 
 	/// Copies an argument itself to the stack.
@@ -305,7 +305,7 @@ class CCState
 			let registers = scope List<MCRegister>();
 			GetRemainingRegParmsForType(registers, type, assign);
 			for (let register in registers)
-				forwards.Add(.() { mVirtual = mMF.AddLiveIn(register, mTLI.GetRegClassFor(type)), mPhysical = register, mType = type });
+				forwards.Add(.() { mVirtual = mMF.mRegInfo.GetOrAddLiveIn(register, mTLI.GetRegClassFor(type)), mPhysical = register, mType = type });
 		}
 		mIsVarArg = isVarArg;
 		mIsAnalyzingForwarded = false;

@@ -9,6 +9,7 @@ using BeefLLVM.ADT;
 using BeefLLVM.Analysis;
 using BeefLLVM.CodeGen;
 using BeefLLVM.IR;
+using BeefLLVM.TargetParser;
 
 namespace BeefLLVM.Target;
 
@@ -236,6 +237,8 @@ class X86Subtarget
 	public bool IsTargetCOFF => IsWindows || mTriple.Contains("uefi");
 	public bool IsTargetLinux => mTriple.Contains("linux");
 	public bool IsTargetAndroid => mTriple.Contains("android");
+	public bool IsTargetGlibc => Triple(mTriple).IsOSGlibc;
+	public bool IsTargetMusl => Triple(mTriple).IsMusl;
 	public bool IsTargetFuchsia => mTriple.Contains("fuchsia");
 	public bool IsTargetPS => mTriple.Contains("-ps4") || mTriple.Contains("-ps5") || mTriple.Contains("-scei-");
 	public bool IsTargetCygMing => mTriple.Contains("mingw") || mTriple.Contains("cygwin") || mTriple.Contains("windows-gnu");

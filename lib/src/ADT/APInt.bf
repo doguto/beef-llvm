@@ -539,6 +539,13 @@ struct APInt : IHashable
 		return (this & ~mask) | part.ZExt(Width).Shl(lo);
 	}
 
+	/// Like Insert, but changes this number.
+	public void InsertBits(APInt part, int lo) mut => this = Insert(part, lo);
+	public void SetBit(int bit) mut => this = this | OneBit(mWidth, bit);
+	public void ClearBit(int bit) mut => this = this & ~OneBit(mWidth, bit);
+	/// Sets the bits from lo up to hi, without hi.
+	public void SetBits(int lo, int hi) mut => this = this | BitsSet(mWidth, lo, hi);
+
 	public APInt Concat(APInt low) => ZExt(Width + low.Width).Shl(low.Width) | low.ZExt(Width + low.Width);
 
 	// ---- Arithmetic ----

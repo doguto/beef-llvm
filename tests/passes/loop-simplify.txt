@@ -4,5 +4,4 @@ glob Transforms/LICM/*.ll
 passes loop-simplify lcssa break-crit-edges no-op-loop
 unsupported Transforms/LCSSA/basictest.ll
 unsupported Transforms/LoopSimplify/2010-07-15-IncorrectDomFrontierUpdate.ll
-unsupported Transforms/LoopSimplify/merge-exits.ll
 unsupported Transforms/LoopSimplify/pr68285.ll

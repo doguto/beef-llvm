@@ -23,6 +23,22 @@ extension MachinePointerInfo
 	}
 }
 
+extension MachineFunction
+{
+	/// Whether the prologue will align the stack more than callers do.
+	public bool HasStackRealignment
+	{
+		get
+		{
+			if (!mFrame.mIsStackRealignable)
+				return false;
+			if (mSource.HasFnAttribute(.StackAlignment) || mSource.HasFnAttribute("stackrealign"))
+				return true;
+			return mFrame.mMaxAlign > mFrame.mStackAlign;
+		}
+	}
+}
+
 extension SelectionDAG
 {
 	/// The byte value as each byte of a type.

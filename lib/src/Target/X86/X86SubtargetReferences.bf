@@ -12,39 +12,12 @@ namespace BeefLLVM.Target;
 
 extension X86II
 {
-	/// Target flags of operands with symbols.
-	public const uint8 MO_NO_FLAG = 0;
-	public const uint8 MO_GOT_ABSOLUTE_ADDRESS = 1;
-	public const uint8 MO_PIC_BASE_OFFSET = 2;
-	public const uint8 MO_GOT = 3;
-	public const uint8 MO_GOTOFF = 4;
-	public const uint8 MO_GOTPCREL = 5;
-	public const uint8 MO_GOTPCREL_NORELAX = 6;
-	public const uint8 MO_PLT = 7;
-	public const uint8 MO_TLSGD = 8;
-	public const uint8 MO_TLSLD = 9;
-	public const uint8 MO_TLSLDM = 10;
-	public const uint8 MO_GOTTPOFF = 11;
-	public const uint8 MO_INDNTPOFF = 12;
-	public const uint8 MO_TPOFF = 13;
-	public const uint8 MO_DTPOFF = 14;
-	public const uint8 MO_NTPOFF = 15;
-	public const uint8 MO_GOTNTPOFF = 16;
-	public const uint8 MO_DLLIMPORT = 17;
-	public const uint8 MO_DARWIN_NONLAZY = 18;
-	public const uint8 MO_DARWIN_NONLAZY_PIC_BASE = 19;
-	public const uint8 MO_TLVP = 20;
-	public const uint8 MO_TLVP_PIC_BASE = 21;
-	public const uint8 MO_SECREL = 22;
-	public const uint8 MO_ABS8 = 23;
-	public const uint8 MO_COFFSTUB = 24;
-
 	/// Whether the operand is a place with the address of the symbol, so that a load is needed.
-	public static bool IsGlobalStubReference(uint8 flag) => (flag == MO_DLLIMPORT) || (flag == MO_GOTPCREL) || (flag == MO_GOTPCREL_NORELAX) || (flag == MO_GOT) ||
+	public static bool IsGlobalStubReference(uint16 flag) => (flag == MO_DLLIMPORT) || (flag == MO_GOTPCREL) || (flag == MO_GOTPCREL_NORELAX) || (flag == MO_GOT) ||
 		(flag == MO_DARWIN_NONLAZY) || (flag == MO_DARWIN_NONLAZY_PIC_BASE) || (flag == MO_COFFSTUB);
 
 	/// Whether the operand is relative to the PIC base register of 32-bit code.
-	public static bool IsGlobalRelativeToPICBase(uint8 flag) => (flag == MO_GOTOFF) || (flag == MO_GOT) || (flag == MO_PIC_BASE_OFFSET) ||
+	public static bool IsGlobalRelativeToPICBase(uint16 flag) => (flag == MO_GOTOFF) || (flag == MO_GOT) || (flag == MO_PIC_BASE_OFFSET) ||
 		(flag == MO_DARWIN_NONLAZY_PIC_BASE) || (flag == MO_TLVP);
 }
 
@@ -56,10 +29,10 @@ extension X86Subtarget
 	public bool IsPICStyleRIPRel => Is64Bit && IsPositionIndependent;
 	public bool IsPICStyleStubPIC => !Is64Bit && IsTargetDarwin && IsPositionIndependent;
 
-	public uint8 ClassifyBlockAddressReference() => ClassifyLocalReference(null);
+	public uint16 ClassifyBlockAddressReference() => ClassifyLocalReference(null);
 
 	/// The flag for something in this module.
-	public uint8 ClassifyLocalReference(GlobalValue global)
+	public uint16 ClassifyLocalReference(GlobalValue global)
 	{
 		if (AllowTaggedGlobals && (mTM.mCodeModel != .Large) && (global != null) && !(global is IRFunction))
 			return X86II.MO_GOTPCREL_NORELAX;
@@ -88,7 +61,7 @@ extension X86Subtarget
 	}
 
 	/// The flag for a symbol whose address is taken. The global may be null for a symbol without one.
-	public uint8 ClassifyGlobalReference(GlobalValue global)
+	public uint16 ClassifyGlobalReference(GlobalValue global)
 	{
 		// The static large model uses 64-bit immediates.
 		if ((mTM.mCodeModel == .Large) && !IsPositionIndependent)
@@ -119,7 +92,7 @@ extension X86Subtarget
 	}
 
 	/// The flag for the callee of a call in a module. The global is null for functions of the runtime library.
-	public uint8 ClassifyGlobalFunctionReference(GlobalValue global, Module module)
+	public uint16 ClassifyGlobalFunctionReference(GlobalValue global, Module module)
 	{
 		if (mTM.ShouldAssumeDSOLocal(global))
 			return X86II.MO_NO_FLAG;

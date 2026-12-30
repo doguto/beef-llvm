@@ -104,7 +104,7 @@ class FunctionLoweringInfo
 		let returnOuts = scope List<OutputArg>();
 		mTLI.GetReturnInfo(mFunc, returnOuts);
 		mCanLowerReturn = mTLI.CanLowerReturn(mFunc.mCallingConv, func, mFunc.FunctionType.mVarArg, returnOuts, mFunc.ReturnType);
-		let stackAlign = layout.mStackAlign;
+		let stackAlign = func.mFrameLowering.mStackAlign;
 
 		for (let block in mFunc.Blocks)
 		{
@@ -114,26 +114,26 @@ class FunctionLoweringInfo
 				{
 					let type = alloca.mAllocatedType;
 					let alignment = alloca.mAlign;
-					if (alloca.IsStatic && (func.mIsStackRealignable || (alignment <= stackAlign)))
+					if (alloca.IsStatic && (func.mFrameLowering.mIsStackRealignable || (alignment <= stackAlign)))
 					{
 						var size = layout.AllocSize(type) * ((ConstantInt)alloca.GetOperand(0)).ZExtValue;
 						if (size == 0)
 							size = 1;
-						mStaticAllocaMap[alloca] = func.CreateStackObject((.)size, alignment, alloca);
+						mStaticAllocaMap[alloca] = func.mFrame.CreateObject((.)size, alignment, false, alloca);
 					}
 					else
-						func.CreateVariableSizedObject((alignment <= stackAlign) ? 1 : alignment, alloca);
+						func.mFrame.CreateVariableSizedObject((alignment <= stackAlign) ? 1 : alignment, alloca);
 				}
 				else if (let call = inst as CallBase)
 				{
 					if (call.Callee is InlineAsm)
 						NoteInlineAsm(call, dag);
 					if (call.IntrinsicID == .VaStart)
-						func.mHasVAStart = true;
+						func.mFrame.mHasVAStart = true;
 					else if (call.IntrinsicID == .FakeUse)
 						func.mHasFakeUses = true;
 					if ((call.mTailKind == .MustTail) && mFunc.FunctionType.mVarArg)
-						func.mHasMustTailInVarArgFunc = true;
+						func.mFrame.mHasMustTailInVarArgFunc = true;
 					if (call.HasFnAttr(.ReturnsTwice))
 						func.mExposesReturnsTwice = true;
 				}
@@ -152,7 +152,7 @@ class FunctionLoweringInfo
 			if (block.IsEHPad && !(first is LandingPadInst))
 				CodeGenError.Fatal(scope $"function '{mFunc.Name}' has an exception pad of the kind that Windows uses");
 			let machineBlock = func.AddBlock(block);
-			machineBlock.mIsLandingPad = block.IsEHPad;
+			machineBlock.mIsEHPad = block.IsEHPad;
 			mBlockMap[block] = machineBlock;
 			for (let phi in block.Phis)
 			{
@@ -165,7 +165,7 @@ class FunctionLoweringInfo
 				{
 					for (int i < mTLI.GetNumRegisters(type))
 					{
-						func.BuildPHI(machineBlock, register);
+						func.Build(machineBlock, null, TargetOpcode.PHI).Def(register);
 						register.mID++;
 					}
 				}
@@ -179,7 +179,7 @@ class FunctionLoweringInfo
 		for (let register in mTLI.GetInlineAsmClobbers(call, .. scope List<MCRegister>()))
 		{
 			if (register == mTLI.mStackPointerRegister.Physical)
-				mMF.mHasOpaqueSPAdjustment = true;
+				mMF.mFrame.mHasOpaqueSPAdjustment = true;
 		}
 	}
 

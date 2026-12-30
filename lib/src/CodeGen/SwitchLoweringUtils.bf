@@ -300,7 +300,7 @@ class SwitchLowering
 		header.mFirst = clusters[first].mLow.mValue;
 		header.mLast = clusters[last].mHigh.mValue;
 		header.mValue = inst.GetOperand(0);
-		header.mTable = mFuncInfo.mMF.CreateJumpTableIndex(table);
+		header.mTable = mFuncInfo.mMF.GetOrCreateJumpTables(mFuncInfo.mTLI.GetJumpTableEncoding()).Add(new .(table.GetEnumerator()));
 		header.mBlock = block;
 		header.mLoc = loc;
 		mJumpTables.Add(header);

@@ -2,7 +2,7 @@
 // under the Apache License v2.0 with LLVM Exceptions.
 // See LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-// Port of llvm/lib/CodeGen/{MachineFunction,MachineBasicBlock,MachineRegisterInfo,MachineFrameInfo}.cpp
+// Port of llvm/include/llvm/CodeGen/MachineFunction.h and llvm/lib/CodeGen/MachineFunction.cpp
 using System;
 using System.Collections;
 using BeefLLVM.IR;
@@ -11,158 +11,112 @@ using BeefLLVM.Support;
 
 namespace BeefLLVM.CodeGen;
 
-class MachineBasicBlock : IHashable, IGraphNode<MachineBasicBlock>
+/// What holds for a function between passes.
+enum MachineFunctionProperties : uint16
 {
-	public MachineFunction mFunc;
-	/// Position in the function, assigned by MachineFunction.RenumberBlocks.
-	public int mNumber;
-	/// The block this was made from; null for blocks without a counterpart.
-	public BasicBlock mSource;
-	public MachineInstr mFirst;
-	public MachineInstr mLast;
-	/// Each successor once.
-	public List<MachineBasicBlock> mSuccessors = new .() ~ delete _;
-	public List<MachineBasicBlock> mPredecessors = new .() ~ delete _;
-	/// Physical registers that have a value at the start.
-	public List<MCRegister> mLiveIns = new .() ~ delete _;
-	public bool mIsLandingPad;
-	public uint64 mAlign = 1;
+	case None = 0;
+	/// Each virtual register has one definition.
+	case IsSSA = 1 << 0;
+	case NoPHIs = 1 << 1;
+	/// Live-in lists and flags of last uses are right.
+	case TracksLiveness = 1 << 2;
+	case NoVRegs = 1 << 3;
+	case FailedISel = 1 << 4;
+	case Legalized = 1 << 5;
+	case RegBankSelected = 1 << 6;
+	case Selected = 1 << 7;
+	/// Tied operands are the same register.
+	case TiedOpsRewritten = 1 << 8;
+	case FailsVerification = 1 << 9;
+	case FailedRegAlloc = 1 << 10;
+	case TracksDebugUserValues = 1 << 11;
+}
 
-	public ~this()
+/// Gets to know changes of a function, for example to keep an analysis up to date.
+abstract class MachineFunctionObserver
+{
+	public abstract void OnInsert(MachineInstr inst);
+	/// The instruction is still in its place.
+	public abstract void OnRemove(MachineInstr inst);
+	public virtual void OnChangeDesc(MachineInstr inst, MCInstrDesc desc)
 	{
-		var inst = mFirst;
-		while (inst != null)
-		{
-			let next = inst.mNext;
-			delete inst;
-			inst = next;
-		}
-	}
-
-	public int GetHashCode() => (int)Internal.UnsafeCastToPtr(this) >> 4;
-
-	public void AddSuccessor(MachineBasicBlock block)
-	{
-		if (mSuccessors.Contains(block))
-			return;
-		mSuccessors.Add(block);
-		block.mPredecessors.Add(this);
-	}
-
-	/// Hands all successors to a block that ends the way this one did.
-	public void MoveSuccessorsTo(MachineBasicBlock block)
-	{
-		for (let successor in mSuccessors)
-		{
-			successor.mPredecessors.Remove(this);
-			block.AddSuccessor(successor);
-		}
-		mSuccessors.Clear();
-	}
-
-	public void GetSuccessors(List<MachineBasicBlock> successors) => successors.AddRange(mSuccessors);
-	public void GetPredecessors(List<MachineBasicBlock> predecessors) => predecessors.AddRange(mPredecessors);
-	public void PrintName(String strBuffer) => strBuffer.AppendF($"%bb.{mNumber}");
-
-	/// Inserts before an instruction, or at the end if that is null.
-	public void Insert(MachineInstr inst, MachineInstr before = null)
-	{
-		inst.mParent = this;
-		inst.mNext = before;
-		inst.mPrev = (before != null) ? before.mPrev : mLast;
-		if (inst.mPrev != null)
-			inst.mPrev.mNext = inst;
-		else
-			mFirst = inst;
-		if (before != null)
-			before.mPrev = inst;
-		else
-			mLast = inst;
-	}
-
-	public void Remove(MachineInstr inst)
-	{
-		if (inst.mPrev != null)
-			inst.mPrev.mNext = inst.mNext;
-		else
-			mFirst = inst.mNext;
-		if (inst.mNext != null)
-			inst.mNext.mPrev = inst.mPrev;
-		else
-			mLast = inst.mPrev;
-		inst.mParent = null;
-	}
-
-	/// The first of the instructions that leave the block, or null.
-	public MachineInstr FirstTerminator
-	{
-		get
-		{
-			MachineInstr result = null;
-			for (var inst = mLast; (inst != null) && inst.mDesc.IsTerminator; inst = inst.mPrev)
-				result = inst;
-			return result;
-		}
 	}
 }
 
-/// Walks a block. The current instruction may be erased.
-struct MachineInstrEnumerator : IEnumerator<MachineInstr>, IEnumerable<MachineInstr>
+/// Makes an instruction out of parts of others: a new number for a value stands for a part of an old one.
+struct DebugSubstitution
 {
-	MachineInstr mNext;
-
-	public this(MachineBasicBlock block)
-	{
-		mNext = block.mFirst;
-	}
-
-	public Self GetEnumerator() => this;
-
-	public Result<MachineInstr> GetNext() mut
-	{
-		if (mNext == null)
-			return .Err;
-		let inst = mNext;
-		mNext = inst.mNext;
-		return inst;
-	}
+	public int32 mSourceInst;
+	public int32 mSourceOperand;
+	public int32 mDestInst;
+	public int32 mDestOperand;
+	public int32 mSubReg;
 }
 
-extension MachineBasicBlock
+/// A variable that lives in one place for the whole function.
+struct VariableDbgInfo
 {
-	public MachineInstrEnumerator Instructions => .(this);
+	public MDNode mVariable;
+	public Metadata mExpression;
+	public MDNode mLocation;
+	/// Otherwise mRegister holds the variable on entry.
+	public bool mIsInStackSlot;
+	public int32 mSlot;
+	public MCRegister mRegister;
 }
 
-/// Something in the stack frame.
-struct FrameObject
-{
-	public int64 mSize;
-	public uint64 mAlign;
-	/// Relative to the stack pointer before the call pushed the return address.
-	public int64 mOffset;
-	/// Has its place from the start, like arguments.
-	public bool mIsFixed;
-	/// Nothing in the function writes it.
-	public bool mIsImmutable;
-	/// Made for a spilled register.
-	public bool mIsSpillSlot;
-	/// IR may have a pointer to it.
-	public bool mIsAliased;
-}
-
+/// The machine code of a function. Blocks are a linked list, in which null stands for the place behind the last one.
 class MachineFunction
 {
 	public readonly IRFunction mSource;
 	public readonly MCContext mContext;
-	public readonly MCInstrInfo mInstrInfo;
-	public readonly MCRegisterInfo mRegisterInfo;
+	public readonly TargetSubtargetInfo mSubtarget;
+	public readonly TargetInstrInfo mInstrInfo;
+	public readonly TargetRegisterInfo mRegisterInfo;
+	public readonly TargetFrameLowering mFrameLowering;
 	public int mNumber;
-	/// In the order they are emitted.
-	public List<MachineBasicBlock> mBlocks = new .() ~ DeleteContainerAndItems!(_);
-	/// The class of each virtual register.
-	public List<MCRegisterClass> mVirtualRegisters = new .() ~ delete _;
-	public List<FrameObject> mFrameObjects = new .() ~ delete _;
-	public List<List<MachineBasicBlock>> mJumpTables = new .() ~ DeleteContainerAndItems!(_);
+	/// Memory that lives as long as the function.
+	public BumpAllocator mAlloc = new .() ~ delete _;
+	public MachineRegisterInfo mRegInfo;
+	public MachineFrameInfo mFrame ~ delete _;
+	public MachineConstantPool mConstantPool ~ delete _;
+	/// Null if there are no jump tables.
+	public MachineJumpTableInfo mJumpTables ~ delete _;
+	/// Of the target, or null.
+	public MachineFunctionInfo mInfo ~ delete _;
+	public PseudoSourceValueManager mPseudoSourceValues = new .() ~ delete _;
+	public MachineFunctionProperties mProperties = .IsSSA | .TracksLiveness;
+	public MachineFunctionObserver mObserver;
+	public uint64 mAlign;
+
+	MachineBasicBlock mFirst;
+	MachineBasicBlock mLast;
+	/// By number; null for blocks that are gone.
+	List<MachineBasicBlock> mNumbering = new .() ~ delete _;
+	/// Changes when blocks get new numbers.
+	public int32 mNumberingEpoch;
+
+	/// What CFI_INSTRUCTION operands refer to.
+	public List<MCCFIInstruction> mFrameInstructions = new .() ~ DeleteContainerAndItems!(_);
+	public Dictionary<MachineInstr, CallSiteInfo> mCallSites = new .() ~ DeleteDictionaryAndValues!(_);
+	public List<VariableDbgInfo> mVariables = new .() ~ delete _;
+	public List<DebugSubstitution> mDebugSubstitutions = new .() ~ delete _;
+	public int32 mDebugInstrCount;
+	public bool mUseDebugInstrRef;
+	public bool mHasInlineAsm;
+	/// Calls of llvm.fake.use.
+	public bool mHasFakeUses;
+	public bool mExposesReturnsTwice;
+	public bool mHasWinCFI;
+	public bool mHasEHContTarget;
+	public bool mHasEHScopes;
+	public bool mHasEHFunclets;
+	public bool mCallsEHReturn;
+	public bool mCallsUnwindInit;
+	public bool mIsOutlined;
+	/// Whether blocks go to more than one section.
+	public bool mHasSections;
+
 	// Exceptions
 	public List<LandingPadInfo> mLandingPads = new .() ~ DeleteContainerAndItems!(_);
 	/// The types that landing pads catch; null stands for all of them.
@@ -170,8 +124,318 @@ class MachineFunction
 	/// Lists of types, each ended by 0.
 	public List<int> mFilterIDs = new .() ~ delete _;
 	List<int> mFilterEnds = new .() ~ delete _;
-	/// The pseudo instruction for labels.
-	public uint16 mLabelOpcode;
+
+	/// Names of library functions.
+	public List<String> mStrings = new .() ~ DeleteContainerAndItems!(_);
+	/// Of the simple pipeline: largest space for the arguments of a call.
+	public int64 mMaxCallFrameSize;
+	/// Of the simple pipeline: callee-saved registers that the register allocator used.
+	public List<MCRegister> mSavedRegisters = new .() ~ delete _;
+
+	public this(IRFunction source, MCContext context, TargetSubtargetInfo subtarget)
+	{
+		mSource = source;
+		mContext = context;
+		mSubtarget = subtarget;
+		mInstrInfo = subtarget.InstrInfo;
+		mRegisterInfo = subtarget.RegisterInfo;
+		mFrameLowering = subtarget.FrameLowering;
+		mRegInfo = new .(this);
+		let stackAlign = source.GetFnAttribute(.StackAlignment);
+		let canRealign = mFrameLowering.mIsStackRealignable && !source.HasFnAttribute("no-realign-stack");
+		mFrame = new .((stackAlign != null) ? stackAlign.mInt : mFrameLowering.mStackAlign, canRealign,
+			canRealign && ((stackAlign != null) || source.HasFnAttribute("stackrealign")));
+		if (stackAlign != null)
+			mFrame.EnsureMaxAlign(stackAlign.mInt);
+		mConstantPool = new .(source.mModule.mDataLayout);
+		mAlign = subtarget.MinFunctionAlign;
+		if (!source.HasOptSize)
+			mAlign = Math.Max(mAlign, subtarget.PrefFunctionAlign);
+		mInfo = subtarget.CreateFunctionInfo(this);
+	}
+
+	public ~this()
+	{
+		var block = mFirst;
+		while (block != null)
+		{
+			let next = block.mNext;
+			delete block;
+			block = next;
+		}
+		delete mRegInfo;
+	}
+
+	public TargetMachine TargetMachine => mSubtarget.TargetMachine;
+	public DataLayout DataLayout => mSource.mModule.mDataLayout;
+
+	public bool Has(MachineFunctionProperties property) => (mProperties & property) == property;
+	public void SetProperty(MachineFunctionProperties property, bool value = true)
+	{
+		if (value)
+			mProperties |= property;
+		else
+			mProperties &= ~property;
+	}
+
+	// Blocks
+
+	public MachineBasicBlock FirstBlock => mFirst;
+	public MachineBasicBlock LastBlock => mLast;
+	/// In the order they are emitted. The current one may be erased.
+	public BlockEnumerator Blocks => .(mFirst);
+	/// All numbers are less than this.
+	public int NumBlockIDs => mNumbering.Count;
+	/// The block with a number, or null.
+	public MachineBasicBlock GetBlock(int number) => mNumbering[number];
+	public int BlockCount
+	{
+		get
+		{
+			int count = 0;
+			for (var block = mFirst; block != null; block = block.mNext)
+				count++;
+			return count;
+		}
+	}
+
+	public struct BlockEnumerator : IEnumerator<MachineBasicBlock>, IEnumerable<MachineBasicBlock>
+	{
+		MachineBasicBlock mNext;
+
+		public this(MachineBasicBlock first)
+		{
+			mNext = first;
+		}
+
+		public Self GetEnumerator() => this;
+
+		public Result<MachineBasicBlock> GetNext() mut
+		{
+			if (mNext == null)
+				return .Err;
+			let block = mNext;
+			mNext = block.mNext;
+			return block;
+		}
+	}
+
+	/// A block that is not in the function yet. Belongs to the caller until it is inserted.
+	public MachineBasicBlock CreateBlock(BasicBlock source = null)
+	{
+		let block = new MachineBasicBlock();
+		block.mFunc = this;
+		block.mSource = source;
+		return block;
+	}
+
+	void Link(MachineBasicBlock block, MachineBasicBlock before)
+	{
+		block.mNext = before;
+		block.mPrev = (before != null) ? before.mPrev : mLast;
+		if (block.mPrev != null)
+			block.mPrev.mNext = block;
+		else
+			mFirst = block;
+		if (before != null)
+			before.mPrev = block;
+		else
+			mLast = block;
+	}
+
+	void Unlink(MachineBasicBlock block)
+	{
+		if (block.mPrev != null)
+			block.mPrev.mNext = block.mNext;
+		else
+			mFirst = block.mNext;
+		if (block.mNext != null)
+			block.mNext.mPrev = block.mPrev;
+		else
+			mLast = block.mPrev;
+		block.mPrev = block.mNext = null;
+	}
+
+	/// Inserts a new block before another one, or at the end if that is null.
+	public void InsertBlock(MachineBasicBlock block, MachineBasicBlock before = null)
+	{
+		Link(block, before);
+		block.mNumber = mNumbering.Count;
+		mNumbering.Add(block);
+	}
+
+	/// Adds a new block after another one, or at the end.
+	public MachineBasicBlock AddBlock(BasicBlock source = null, MachineBasicBlock after = null)
+	{
+		let block = CreateBlock(source);
+		InsertBlock(block, after?.mNext);
+		return block;
+	}
+
+	/// Changes only the order.
+	public void MoveBlock(MachineBasicBlock block, MachineBasicBlock before)
+	{
+		if ((block == before) || (block.mNext == before))
+			return;
+		Unlink(block);
+		Link(block, before);
+	}
+
+	/// Deletes a block. Nothing must refer to it any more, apart from the edges to its successors.
+	public void EraseBlock(MachineBasicBlock block)
+	{
+		while (!block.mSuccessors.IsEmpty)
+			block.RemoveSuccessor(block.mSuccessors.Count - 1);
+		block.Clear();
+		Unlink(block);
+		mNumbering[block.mNumber] = null;
+		delete block;
+	}
+
+	/// Gives the blocks numbers in their order, starting with one of them if it is not null.
+	public void RenumberBlocks(MachineBasicBlock start = null)
+	{
+		var block = start ?? mFirst;
+		int number = (block?.mPrev != null) ? block.mPrev.mNumber + 1 : 0;
+		for (; block != null; block = block.mNext)
+		{
+			if (block.mNumber != number)
+			{
+				if (block.mNumber != -1)
+					mNumbering[block.mNumber] = null;
+				if (mNumbering[number] != null)
+					mNumbering[number].mNumber = -1;
+				mNumbering[number] = block;
+				block.mNumber = number;
+			}
+			number++;
+		}
+		mNumbering.Count = number;
+		mNumberingEpoch++;
+	}
+
+	// Instructions
+
+	/// A new instruction with the implicit operands of its opcode.
+	public MachineInstr CreateInstr(int opcode, MDNode debugLoc = null) => new .(mInstrInfo.Get(opcode), true, debugLoc);
+
+	public MachineInstr Build(MachineBasicBlock block, MachineInstr before, int opcode, MDNode debugLoc = null)
+	{
+		let inst = CreateInstr(opcode, debugLoc);
+		block.Insert(inst, before);
+		return inst;
+	}
+
+	/// Copies an instruction with those that follow it in its bundle.
+	public MachineInstr CloneBundle(MachineBasicBlock block, MachineInstr before, MachineInstr original)
+	{
+		MachineInstr first = null;
+		for (let inst in original.Bundle)
+		{
+			let copy = inst.Clone();
+			block.Insert(copy, before);
+			if (first == null)
+				first = copy;
+			else
+				copy.BundleWithPred();
+		}
+		if (original.ShouldUpdateAdditionalCallInfo)
+			CopyCallSite(original, first);
+		return first;
+	}
+
+	/// The instruction of a bundle that has the additional information about a call.
+	static MachineInstr CallOf(MachineInstr inst)
+	{
+		if (!inst.IsBundle)
+			return inst;
+		for (let part in inst.Bundle)
+		{
+			if (part.IsCandidateForAdditionalCallInfo())
+				return part;
+		}
+		return inst;
+	}
+	public void CopyCallSite(MachineInstr old, MachineInstr added)
+	{
+		if (!mCallSites.TryGetValue(CallOf(old), let info))
+			return;
+		let copy = new CallSiteInfo();
+		copy.mArgRegs.AddRange(info.mArgRegs);
+		copy.mCalleeTypeIDs.AddRange(info.mCalleeTypeIDs);
+		mCallSites[CallOf(added)] = copy;
+	}
+	public void MoveCallSite(MachineInstr old, MachineInstr added)
+	{
+		if (mCallSites.GetAndRemove(CallOf(old)) case .Ok(let entry))
+			mCallSites[CallOf(added)] = entry.value;
+	}
+	public void EraseCallSite(MachineInstr inst)
+	{
+		if (mCallSites.GetAndRemove(CallOf(inst)) case .Ok(let entry))
+			delete entry.value;
+	}
+
+	public MachineMemOperand CreateMemOperand(MachinePointerInfo pointer, MachineMemOperand.Flags flags, LLT type, uint64 baseAlign, AAMDNodes aaInfo = default,
+		MDNode ranges = null, String syncScope = null, AtomicOrdering ordering = .NotAtomic, AtomicOrdering failureOrdering = .NotAtomic) =>
+		new:mAlloc MachineMemOperand(pointer, flags, type, baseAlign, aaInfo, ranges, syncScope, ordering, failureOrdering);
+
+	/// A part of an access: at an offset, and with another type.
+	public MachineMemOperand CreateMemOperand(MachineMemOperand memory, int64 offset, LLT type)
+	{
+		// Without a base the alignment cannot be told from the offset.
+		var align = memory.mBaseAlign;
+		if (memory.mPointer.IsUnknown)
+		{
+			let bits = memory.Align | (uint64)offset;
+			align = bits & (0 &- bits);
+		}
+		return CreateMemOperand(memory.mPointer.WithOffset(offset), memory.mFlags, type, align, default, null, memory.mSyncScope,
+			memory.mOrdering, memory.mFailureOrdering);
+	}
+
+	/// A name that lives as long as the function, for MachineOperand.External.
+	public String CreateSymbolName(StringView name)
+	{
+		let copy = new String(name);
+		mStrings.Add(copy);
+		return copy;
+	}
+
+	/// Mask without any preserved register.
+	public uint8* CreateRegisterMask()
+	{
+		let mask = new:mAlloc uint8[mRegisterInfo.MaskSize]*;
+		Internal.MemSet(mask, 0, mRegisterInfo.MaskSize);
+		return mask;
+	}
+
+	/// The function deletes the instruction. Returns the index for a CFI_INSTRUCTION.
+	public int AddFrameInst(MCCFIInstruction instruction)
+	{
+		mFrameInstructions.Add(instruction);
+		return mFrameInstructions.Count - 1;
+	}
+
+	/// Number for an instruction that a debug instruction refers to.
+	public int32 GetDebugInstrNum(MachineInstr inst)
+	{
+		if (inst.mDebugInstrNum == 0)
+			inst.mDebugInstrNum = ++mDebugInstrCount;
+		return inst.mDebugInstrNum;
+	}
+
+	public MachineJumpTableInfo GetOrCreateJumpTables(MachineJumpTableInfo.EntryKind kind) => mJumpTables ?? (mJumpTables = new .(kind));
+
+	// Shortcuts
+
+	public Register CreateVirtual(TargetRegisterClass regClass) => mRegInfo.CreateVirtual(regClass);
+	public TargetRegisterClass GetClass(Register register) => mRegInfo.GetClass(register);
+	public bool IsImmutableObject(int frameIndex) => mFrame.IsImmutable(frameIndex);
+	public bool IsSpillSlotObject(int frameIndex) => mFrame[frameIndex].mIsSpillSlot;
+	public bool IsAliasedObject(int frameIndex) => mFrame[frameIndex].mIsAliased;
+
+	// Exceptions
 
 	public LandingPadInfo GetLandingPad(MachineBasicBlock block)
 	{
@@ -214,141 +478,5 @@ class MachineFunction
 		mFilterEnds.Add(mFilterIDs.Count);
 		mFilterIDs.Add(0);
 		return id;
-	}
-
-	/// Names of library functions.
-	public List<String> mStrings = new .() ~ DeleteContainerAndItems!(_);
-	/// Memory that lives as long as the function.
-	public BumpAllocator mAlloc = new .() ~ delete _;
-	public PseudoSourceValueManager mPseudoSourceValues = new .() ~ delete _;
-
-	public MachineMemOperand CreateMemOperand(MachinePointerInfo pointer, MachineMemOperand.Flags flags, LLT type, uint64 baseAlign, AAMDNodes aaInfo = default,
-		MDNode ranges = null, String syncScope = null, AtomicOrdering ordering = .NotAtomic, AtomicOrdering failureOrdering = .NotAtomic) =>
-		new:mAlloc MachineMemOperand(pointer, flags, type, baseAlign, aaInfo, ranges, syncScope, ordering, failureOrdering);
-
-	public bool IsImmutableObject(int frameIndex) => mFrameObjects[frameIndex].mIsImmutable;
-	public bool IsSpillSlotObject(int frameIndex) => mFrameObjects[frameIndex].mIsSpillSlot;
-	public bool IsAliasedObject(int frameIndex) => mFrameObjects[frameIndex].mIsAliased;
-
-	/// The stack pointer changes at run time, so that the frame has to be addressed another way.
-	public bool mHasVariableSizedObjects;
-	public bool mHasFramePointer;
-	public bool mHasCalls;
-	/// Largest space needed for the arguments of a call.
-	public int64 mMaxCallFrameSize;
-	/// Callee-saved registers that are used.
-	public List<MCRegister> mSavedRegisters = new .() ~ delete _;
-
-	public this(IRFunction source, MCContext context, MCInstrInfo instrInfo, MCRegisterInfo registerInfo)
-	{
-		mSource = source;
-		mContext = context;
-		mInstrInfo = instrInfo;
-		mRegisterInfo = registerInfo;
-	}
-
-	/// Adds a block after another one, or at the end.
-	public MachineBasicBlock AddBlock(BasicBlock source = null, MachineBasicBlock after = null)
-	{
-		let block = new MachineBasicBlock();
-		block.mFunc = this;
-		block.mSource = source;
-		mBlocks.Insert((after != null) ? mBlocks.IndexOf(after) + 1 : mBlocks.Count, block);
-		return block;
-	}
-
-	public void RenumberBlocks()
-	{
-		for (let block in mBlocks)
-			block.mNumber = @block.Index;
-	}
-
-	public Register CreateVirtual(MCRegisterClass regClass)
-	{
-		mVirtualRegisters.Add(regClass);
-		return .Virtual(mVirtualRegisters.Count - 1);
-	}
-
-	public MCRegisterClass GetClass(Register register) => mVirtualRegisters[register.VirtualIndex];
-
-	/// Whether the stack pointer may be aligned more than on entry.
-	public bool mIsStackRealignable = true;
-
-	public int CreateFrameObject(int64 size, uint64 alignment)
-	{
-		mFrameObjects.Add(.() { mSize = size, mAlign = alignment });
-		return mFrameObjects.Count - 1;
-	}
-
-	/// An object the caller put at an offset from the stack pointer before the call.
-	public int CreateFixedObject(int64 size, int64 offset)
-	{
-		mFrameObjects.Add(.() { mSize = size, mAlign = 1, mOffset = offset, mIsFixed = true });
-		return mFrameObjects.Count - 1;
-	}
-
-	/// A new instruction with the implicit operands of its opcode.
-	public MachineInstr CreateInstr(int opcode)
-	{
-		let inst = new MachineInstr(mInstrInfo.Get(opcode));
-		inst.AddImplicitOperands();
-		return inst;
-	}
-
-	public MachineInstr Build(MachineBasicBlock block, MachineInstr before, int opcode)
-	{
-		let inst = CreateInstr(opcode);
-		block.Insert(inst, before);
-		return inst;
-	}
-
-	/// For debugging, close to upstream's MIR.
-	public override void ToString(String strBuffer)
-	{
-		void AppendRegister(Register register, int subReg)
-		{
-			if (register.IsVirtual)
-				strBuffer.AppendF($"%{register.VirtualIndex}:{GetClass(register).mName}");
-			else
-				strBuffer.AppendF($"${register.IsValid ? mRegisterInfo.GetName(register.Physical) : "noreg"}");
-			if (subReg != 0)
-				strBuffer.AppendF($".{mRegisterInfo.GetSubRegIndexInfo(subReg).mName}");
-		}
-
-		RenumberBlocks();
-		strBuffer.AppendF($"# Machine code for function {mSource.Name}:\n");
-		for (let block in mBlocks)
-		{
-			strBuffer.AppendF($"bb.{block.mNumber}:");
-			for (let successor in block.mSuccessors)
-				strBuffer.AppendF($" ->%bb.{successor.mNumber}");
-			strBuffer.Append('\n');
-			for (let inst in block.Instructions)
-			{
-				strBuffer.AppendF($"  {inst.mSlot}\t{mInstrInfo.GetName(inst.Opcode)}");
-				for (let operand in ref inst.mOperands)
-				{
-					strBuffer.Append((@operand.Index == 0) ? " " : ", ");
-					if (operand.mIsImplicit)
-						strBuffer.Append(operand.mIsDef ? "implicit-def " : "implicit ");
-					else if (operand.mIsDef)
-						strBuffer.Append("def ");
-					switch (operand.mKind)
-					{
-					case .Register: AppendRegister(operand.mReg, operand.mSubReg);
-					case .Immediate: strBuffer.AppendF($"{operand.mImm}");
-					case .Block: operand.Block.PrintName(strBuffer);
-					case .FrameIndex: strBuffer.AppendF($"%stack.{operand.FrameIndex}+{operand.mImm}");
-					case .Global: strBuffer.AppendF($"@{((GlobalValue)operand.mObject).Name}+{operand.mImm}");
-					case .ExternalSymbol: strBuffer.AppendF($"&{(String)operand.mObject}");
-					case .Symbol: strBuffer.AppendF($"<{((MCSymbol)operand.mObject).mName}>");
-					case .JumpTable: strBuffer.AppendF($"%jump-table.{operand.mImm}");
-					case .RegisterMask: strBuffer.Append("<regmask>");
-					case .Asm: strBuffer.Append("<asm>");
-					}
-				}
-				strBuffer.Append('\n');
-			}
-		}
 	}
 }

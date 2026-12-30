@@ -13,17 +13,18 @@ namespace BeefLLVM.Target;
 static class X86MCTargetDesc
 {
 	const String cRegisters = Compiler.ReadText("data/x86-registers.txt");
+	const String cTargetRegisters = Compiler.ReadText("data/x86-target-registers.txt");
 	const String cInstructions = Compiler.ReadText("data/x86-instructions.txt");
 	const String cOperands = Compiler.ReadText("data/x86-operands.txt");
 	const String cAsm = Compiler.ReadText("data/x86-asm.txt");
 	const String cNames = Compiler.ReadText("data/x86-instruction-names.txt");
 
-	static MCRegisterInfo sRegisterInfo ~ delete _;
+	static X86RegisterInfo sRegisterInfo ~ delete _;
 	static MCInstrInfo sInstrInfo ~ delete _;
 	static X86ELFMCAsmInfo sAsmInfo ~ delete _;
 
 	/// Registers and register classes, numbered by X86.RAX and X86RegClass.GR64. Created on first use, like the other tables.
-	public static MCRegisterInfo RegisterInfo => sRegisterInfo ?? (sRegisterInfo = new .(cRegisters, X86.RIP));
+	public static X86RegisterInfo RegisterInfo => sRegisterInfo ?? (sRegisterInfo = new .(cRegisters, cTargetRegisters));
 	/// Instructions, numbered by X86.ADD64rr.
 	public static MCInstrInfo InstrInfo => sInstrInfo ?? (sInstrInfo = new .(cInstructions, cOperands, cAsm, cNames));
 	public static MCAsmInfo AsmInfo => sAsmInfo ?? (sAsmInfo = new .());

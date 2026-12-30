@@ -216,7 +216,7 @@ class EHStreamer
 		{
 			if (operand.mKind == .Global)
 			{
-				let callee = operand.mObject as IRFunction;
+				let callee = operand.Object as IRFunction;
 				return (callee != null) && callee.mAttributes.HasFn(.NoUnwind);
 			}
 		}
@@ -234,17 +234,17 @@ class EHStreamer
 		}
 		MCSymbol lastLabel = null;
 		bool mayThrow = false, previousIsInvoke = false;
-		for (let block in func.mBlocks)
+		for (let block in func.Blocks)
 		{
 			for (let inst in block.Instructions)
 			{
-				if (inst.Opcode != func.mLabelOpcode)
+				if (inst.Opcode != TargetOpcode.EH_LABEL)
 				{
 					if (inst.mDesc.IsCall && !CannotThrow(inst))
 						mayThrow = true;
 					continue;
 				}
-				let begin = (MCSymbol)inst[0].mObject;
+				let begin = (MCSymbol)inst[0].Object;
 				if (begin == lastLabel)
 					mayThrow = false;
 				if (!ranges.TryGetValue(begin, let place))

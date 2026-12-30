@@ -9,11 +9,11 @@ using System.Collections;
 namespace BeefLLVM.CodeGen;
 
 /// Gives source and destination of copies the same register where possible, which makes the copy unnecessary.
-static class RegisterCoalescer
+static class SimpleRegisterCoalescer
 {
-	public static void Run(MachineFunction func, LiveIntervals intervals, TargetInstrInfo instrInfo)
+	public static void Run(MachineFunction func, SimpleLiveIntervals intervals, SimpleTarget instrInfo)
 	{
-		let count = func.mVirtualRegisters.Count;
+		let count = func.mRegInfo.NumVirtual;
 		let representative = scope int32[count];
 		for (int i < count)
 			representative[i] = (.)i;
@@ -28,16 +28,16 @@ static class RegisterCoalescer
 			return current;
 		}
 
-		for (let block in func.mBlocks)
+		for (let block in func.Blocks)
 		{
 			for (let inst in block.Instructions)
 			{
-				if ((inst.Opcode != instrInfo.CopyOpcode) || !inst[0].mReg.IsVirtual || !inst[1].mReg.IsVirtual || (inst[1].mSubReg != 0) || inst[1].mIsUndef)
+				if ((inst.Opcode != instrInfo.CopyOpcode) || !inst[0].Reg.IsVirtual || !inst[1].Reg.IsVirtual || (inst[1].SubReg != 0) || inst[1].IsUndef)
 					continue;
-				let dest = Find(inst[0].mReg.VirtualIndex), source = Find(inst[1].mReg.VirtualIndex);
+				let dest = Find(inst[0].Reg.VirtualIndex), source = Find(inst[1].Reg.VirtualIndex);
 				if (dest == source)
 					continue;
-				if (func.mVirtualRegisters[dest] != func.mVirtualRegisters[source])
+				if (func.GetClass(.Virtual(dest)) != func.GetClass(.Virtual(source)))
 					continue;
 				let destInterval = intervals.mIntervals[dest], sourceInterval = intervals.mIntervals[source];
 				if (destInterval.Overlaps(sourceInterval))
@@ -49,16 +49,16 @@ static class RegisterCoalescer
 			}
 		}
 
-		for (let block in func.mBlocks)
+		for (let block in func.Blocks)
 		{
 			for (let inst in block.Instructions)
 			{
 				for (var operand in ref inst.mOperands)
 				{
-					if (operand.IsReg && operand.mReg.IsVirtual)
-						operand.mReg = .Virtual(Find(operand.mReg.VirtualIndex));
+					if (operand.IsReg && operand.Reg.IsVirtual)
+						operand.Reg = .Virtual(Find(operand.Reg.VirtualIndex));
 				}
-				if ((inst.Opcode == instrInfo.CopyOpcode) && (inst[0].mReg == inst[1].mReg) && (inst[1].mSubReg == 0))
+				if ((inst.Opcode == instrInfo.CopyOpcode) && (inst[0].Reg == inst[1].Reg) && (inst[1].SubReg == 0))
 					inst.Erase();
 			}
 		}

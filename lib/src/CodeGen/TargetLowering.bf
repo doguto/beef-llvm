@@ -25,6 +25,8 @@ abstract class TargetLowering : TargetLoweringBase
 	/// Whether zeros extend a value for free.
 	public virtual bool IsZExtFree(EVT from, EVT to) => false;
 	/// Whether an offset can be part of the address of a symbol.
+	/// The register for llvm.read_register and llvm.write_register, or none.
+	public virtual Register GetRegisterByName(StringView name, EVT type, MachineFunction func) => Runtime.FatalError("Named registers not implemented for this target");
 	public virtual bool IsOffsetFoldingLegal(GlobalAddressSDNode address) => mTM.ShouldAssumeDSOLocal(address.mGlobal) && !mTM.IsPositionIndependent;
 	public virtual bool IsVScaleKnownToBeAPowerOfTwo => false;
 	/// How atomic operations extend results that are narrower than the register.
@@ -36,7 +38,7 @@ abstract class TargetLowering : TargetLoweringBase
 	public virtual Constant GetTargetConstantFromLoad(LoadSDNode load) => null;
 	public virtual void ComputeKnownBitsForTargetNode(SDValue op, ref KnownBits known, APInt demanded, SelectionDAG dag, int depth) => known.ResetAll();
 	public virtual void ComputeKnownBitsForFrameIndex(int index, ref KnownBits known, MachineFunction func) =>
-		known.mZero.SetLowBits(APInt(64, func.mFrameObjects[index].mAlign).LogBase2);
+		known.mZero.SetLowBits(APInt(64, func.mFrame[index].mAlign).LogBase2);
 	public virtual int ComputeNumSignBitsForTargetNode(SDValue op, APInt demanded, SelectionDAG dag, int depth) => 1;
 	public virtual bool IsSplatValueForTargetNode(SDValue op, APInt demanded, ref APInt undefs, SelectionDAG dag, int depth) => false;
 	public virtual bool IsKnownNeverNaNForTargetNode(SDValue op, APInt demanded, SelectionDAG dag, bool isSignaling, int depth) => false;

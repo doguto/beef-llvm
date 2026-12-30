@@ -1,5 +1,4 @@
 glob Transforms/InstCombine/[f-i]*.ll
 passes instcombine
 unsupported Transforms/InstCombine/fold-fcmp-trunc.ll
-unsupported Transforms/InstCombine/get_vector_length.ll
 unsupported Transforms/InstCombine/inline-intrinsic-assert.ll

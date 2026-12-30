@@ -14,6 +14,8 @@ class SelectionDAGTargetInfo
 	public virtual StringView GetTargetNodeName(int32 opcode) => "";
 	public virtual bool IsTargetMemoryOpcode(int32 opcode) => false;
 	public virtual bool IsTargetStrictFPOpcode(int32 opcode) => false;
+	/// All opcodes that access memory count, as upstream.
+	public virtual bool MayRaiseFPException(int32 opcode) => IsTargetStrictFPOpcode(opcode) || IsTargetMemoryOpcode(opcode);
 	public virtual bool DisableGenericCombines(CodeGenOptLevel optLevel) => false;
 
 	/// These return the chain.

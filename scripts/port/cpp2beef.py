@@ -329,8 +329,9 @@ class Converter:
                 parameters = []
         result = []
         for i, argument in enumerate(arguments):
-            text = self.expression(argument)
-            if i < len(parameters) and self.wants_ref(parameters[i]) and re.fullmatch(r"[\w.\[\]]+", text):
+            wanted = self.type(parameters[i]) if i < len(parameters) else ""
+            text = self.converted(argument, wanted) if wanted in self.BITS else self.expression(argument)
+            if i < len(parameters) and self.wants_ref(parameters[i]) and re.fullmatch(r"[\w.]+(\[[^\[\]()]*\][\w.]*)*", text):
                 text = f"ref {text}"
             result.append(text)
         return result
@@ -564,7 +565,7 @@ class Converter:
         if operator == "[]":
             return f"{self.operand(arguments[0])}[{self.expression(arguments[1])}]"
         if operator == "()":
-            return f"{self.expression(arguments[0])}({', '.join(self.expression(argument) for argument in arguments[1:])})"
+            return f"{self.expression(arguments[0])}({', '.join(self.argument_list(cursor, arguments[1:]))})"
         if len(arguments) == 1:
             text = self.operand(arguments[0])
             if operator == "*":
@@ -599,6 +600,8 @@ class Converter:
                 ours = path[0]
             if ours == "TargetOpcode":
                 ours = "TargetOpcode"
+        if path and path[0] == "Intrinsic":
+            return "IntrinsicID." + "".join(part[:1].upper() + part[1:] for part in name.split("_"))
         name = names.ENUMERATORS.get(f"{ours}.{name}", name)
         return f"{ours}.{name}" if ours else name
 
@@ -606,11 +609,9 @@ class Converter:
         kind = cursor.kind
         if kind in WRAPPERS:
             children = [child for child in self.children(cursor) if child.kind.is_expression()]
-            if len(children) == 1:
-                return self.expression(children[0])
-            if not children:
+            if len(children) != 1:
                 return self.raw(cursor)
-            return self.raw(cursor)
+            return self.implicit_cast(cursor, children[0]) if kind == K.UNEXPOSED_EXPR else self.expression(children[0])
         if kind == K.CALL_EXPR:
             return self.call(cursor)
         if kind == K.DECL_REF_EXPR:
@@ -666,8 +667,8 @@ class Converter:
             if operator == ",":
                 return f"{self.expression(children[0])}, {self.expression(children[1])}"
             if operator == "=":
-                return f"{self.expression(children[0])} = {self.expression(children[1])}"
-            left = self.operand(children[0])
+                return f"{self.expression(children[0])} = {self.converted(children[1], self.type(children[0].type))}"
+            left, right = self.numbers(children) if operator not in ("<<", ">>") else [self.operand(self.unwrapped(child)) for child in children]
             if operator == "<<":
                 # A shift does not widen a small type in Beef.
                 inner = strip_type(self.bare(children[0]).type).kind
@@ -676,9 +677,11 @@ class Converter:
                     left = f"(int){left}"
                 elif self.bare(children[0]).kind == K.INTEGER_LITERAL and wide in (T.ULONG, T.ULONGLONG):
                     left = f"((uint64){left})"
-            return f"{left} {operator} {self.operand(children[1])}"
+            return f"{left} {operator} {right}"
         if kind == K.COMPOUND_ASSIGNMENT_OPERATOR:
-            return f"{self.expression(children[0])} {binary_operator(cursor)} {self.expression(children[1])}"
+            operator = binary_operator(cursor)
+            value = self.expression(self.unwrapped(children[1])) if operator in ("<<=", ">>=") else self.converted(children[1], self.type(children[0].type))
+            return f"{self.expression(children[0])} {operator} {value}"
         if kind == K.UNARY_OPERATOR:
             operator = unary_operator(cursor)
             inner = children[0]
@@ -705,7 +708,12 @@ class Converter:
             inner = self.bare(values[-1])
             if strip_type(cursor.type).kind == T.RECORD or self.type(values[-1].type) == type:
                 return self.expression(values[-1])
-            return f"({type}){self.operand(values[-1])}"
+            value = values[-1]
+            while value.kind == K.UNEXPOSED_EXPR and len(self.children(value)) == 1:
+                value = self.children(value)[0]
+            if self.type(value.type) == type:
+                return self.expression(value)
+            return f"({type}){self.operand(value)}"
         if kind == K.INIT_LIST_EXPR:
             texts = [self.expression(child) for child in children]
             type = strip_type(cursor.type)
@@ -725,6 +733,94 @@ class Converter:
         if kind == K.TYPE_REF:
             return ""
         return self.raw(cursor)
+
+    BITS = {"bool": 1, "char8": 8, "int8": 8, "uint8": 8, "int16": 16, "uint16": 16, "int32": 32, "uint32": 32, "int": 64, "int64": 64, "uint64": 64}
+
+    # What returns int here, although it is an unsigned 64-bit number in C++.
+    SIZES = {"getScalarSizeInBits", "getSizeInBits", "getFixedSizeInBits", "getStoreSize", "getStoreSizeInBits", "getFixedValue", "getKnownMinValue", "size", "getValueSizeInBits",
+             "getScalarValueSizeInBits", "getScalarStoreSize", "operator unsigned long", "getTypeSizeInBits", "getTypeAllocSize", "getTypeStoreSize", "getFixedStoreSize", "use_size", "count"}
+
+    def unwrapped(self, cursor):
+        """An expression without parentheses and implicit conversions, but with explicit ones."""
+        while cursor.kind in WRAPPERS:
+            children = [child for child in self.children(cursor) if child.kind.is_expression()]
+            if len(children) != 1:
+                break
+            cursor = children[0]
+        return cursor
+
+    def own_type(self, cursor):
+        """The type that an expression has here."""
+        cursor = self.unwrapped(cursor)
+        type = self.type(cursor.type)
+        if cursor.kind in (K.INTEGER_LITERAL, K.CHARACTER_LITERAL):
+            return "literal"
+        if cursor.kind == K.CALL_EXPR and cursor.spelling in self.SIZES and type in ("uint64", "int"):
+            return "int"
+        if cursor.kind == K.CALL_EXPR and type == "int" and re.search(r"Opcode$", cursor.spelling or "") or cursor.kind == K.DECL_REF_EXPR and re.search(r"Opc(ode)?\d*$|^Opc", cursor.spelling):
+            return "int32" if type == "int" else type
+        if cursor.kind == K.UNARY_OPERATOR and unary_operator(cursor) in ("-", "+", "~"):
+            return self.own_type(self.children(cursor)[0])
+        if cursor.kind == K.BINARY_OPERATOR and type in self.BITS and type != "bool":
+            left, right = (self.own_type(child) for child in self.children(cursor))
+            if binary_operator(cursor) in ("<<", ">>"):
+                return type if left == "literal" else left if left in self.BITS else type
+            if left == "literal" or right == "literal":
+                return right if left == "literal" else left
+            return type if "uint64" in (left, right) else "int" if type in ("int", "uint64") else type
+        return type
+
+    def converts(self, source, target):
+        """Whether Beef converts between integer types by itself."""
+        if source == target or source not in self.BITS or target not in self.BITS or source == "literal":
+            return True
+        signs = target.startswith("u"), source.startswith("u")
+        return self.BITS[target] > self.BITS[source] and (signs[1] or not signs[0]) or self.BITS[target] == self.BITS[source] and signs[0] == signs[1]
+
+    def converted(self, cursor, target):
+        """An expression where a value of a type is wanted."""
+        inner = self.unwrapped(cursor)
+        source = self.own_type(inner)
+        kind = strip_type(inner.type).kind
+        if target == "bool":
+            return self.condition(cursor)
+        if target not in self.BITS:
+            return self.expression(cursor)
+        if kind == T.ENUM and source not in ("int32", target) and source in names.ENUMS.values():
+            return f"({target}){self.operand(inner)}"
+        if source == "bool":
+            text = self.condition(inner)
+            return f"({text}) ? 1 : 0" if " " in text else f"{text} ? 1 : 0"
+        if source == "literal":
+            return f"({target}){self.expression(inner)}" if self.expression(inner).startswith("-") and target.startswith("u") else self.expression(inner)
+        if inner.kind == K.CONDITIONAL_OPERATOR and not self.converts(source, target):
+            test, first, second = self.children(inner)
+            return f"{self.logical(test)} ? {self.parenthesized(self.converted(first, target))} : {self.parenthesized(self.converted(second, target))}"
+        return self.expression(inner) if self.converts(source, target) else f"({target}){self.operand(inner)}"
+
+    @staticmethod
+    def parenthesized(text):
+        return f"({text})" if " ? " in text else text
+
+    def numbers(self, children):
+        """Both operands of an operator, with a conversion where one is unsigned and the other signed."""
+        inner = [self.unwrapped(child) for child in children]
+        types = [self.own_type(child) for child in inner]
+        texts = [self.operand(child) for child in inner]
+        if "uint64" in types:
+            for i in range(2):
+                if types[i] != "uint64" and types[i] in self.BITS and not self.converts(types[i], "uint64"):
+                    texts[i] = f"(uint64){texts[i]}"
+                elif types[i] == "literal" and texts[i].startswith("-"):
+                    texts[i] = f"(uint64)({texts[i]})"
+        return texts
+
+    def implicit_cast(self, cursor, child):
+        """An implicit conversion, which Beef only does where no value can change."""
+        target = self.type(cursor.type)
+        if strip_type(cursor.type).kind not in INTEGERS or target not in self.BITS or strip_type(child.type).kind not in INTEGERS and strip_type(child.type).kind != T.ENUM:
+            return self.expression(child)
+        return self.converted(child, target)
 
     def logical(self, cursor, chain=None):
         """An operand of a logical operator. A chain of the same operator needs no parentheses."""
@@ -878,6 +974,8 @@ class Converter:
             text = "default" if not self.children(bare) or not self.arguments(bare) and bare.kind == K.CALL_EXPR else text
         if self.returns_bool and result.kind == T.BOOL:
             text = self.condition(children[0])
+        elif self.type(children[0].type) in self.BITS and not self.returns_bool:
+            text = self.converted(children[0], self.type(children[0].type))
         return self.wrap(f"return {text};", 2)
 
     def is_modified(self, declaration, scope):
@@ -980,7 +1078,7 @@ class Converter:
         if type == "bool":
             text = self.condition(initial)
         else:
-            text = self.expression(initial)
+            text = self.converted(initial, type)
         keyword = "var" if modified else "let"
         if "static" in spelled and "const" in spelled:
             return f"const {type} {name} = {text}"
@@ -1066,6 +1164,9 @@ class Converter:
             lines = self.wrap(f"{head} => {text};", 2)
         else:
             lines = [head] + self.block(body)
+            for parameter in parameters:
+                if self.modified_cache.get(parameter.hash) and not self.wants_ref(parameter.type):
+                    lines.insert(2, f"\tvar {camel(parameter.spelling)};")
         self.returns_bool = outer
         return lines
 
@@ -1216,7 +1317,7 @@ class Converter:
             nonlocal position
             if statement.kind in (K.CASE_STMT, K.DEFAULT_STMT):
                 parts = self.children(statement)
-                label = None if statement.kind == K.DEFAULT_STMT else self.expression(parts[0])
+                label = None if statement.kind == K.DEFAULT_STMT else self.expression(self.unwrapped(parts[0]))
                 comments = self.comments_between(position, statement.extent.start.offset)
                 if groups and not groups[-1][1] and not comments:
                     groups[-1][0].append(label)
@@ -1244,7 +1345,7 @@ class Converter:
         for child in self.children(body):
             add(child, False)
         trailing = self.comments_between(position, body.extent.end.offset)
-        lines += self.wrap(f"switch ({self.expression(value)})", 2) + ["{"]
+        lines += self.wrap(f"switch ({self.expression(self.unwrapped(value))})", 2) + ["{"]
         groups.sort(key=lambda group: None in group[0])
         for i, (labels, statements, comments) in enumerate(groups):
             lines += comments
@@ -1373,7 +1474,11 @@ def main():
     options = parser.parse_args()
     path = options.file if options.file.is_absolute() else LLVM / "lib" / options.file
     converter = Converter(path, Index([ROOT / "lib/src"]), options.into, options.included)
-    print("\n".join(converter.convert(options.first, options.last)))
+    text = "\n".join(converter.convert(options.first, options.last))
+    # Sizes and indices of lists are int here.
+    text = re.sub(r"\[\(uint64\)(\w+|\([^\[\]]*\))\]", lambda match: f"[{match[1].removeprefix('(').removesuffix(')') if match[1].startswith('(') else match[1]}]", text)
+    text = re.sub(r"(\.(?:Resize|Reserve|AddRange)\()\(uint64\)", r"\1", text)
+    print(text)
     print("Not found here:", ", ".join(f"{name} ×{count}" for name, count in converter.missing.most_common()), file=sys.stderr)
 
 

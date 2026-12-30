@@ -53,7 +53,7 @@ extension AsmPrinter
 
 	protected void EmitInlineAsm(MachineInstr inst)
 	{
-		let source = (InlineAsm)inst[0].mObject;
+		let source = (InlineAsm)inst[0].Object;
 		mAsmCounter++;
 		if (source.mAsm.IsEmpty)
 			return;
@@ -156,13 +156,13 @@ extension AsmPrinter
 			for (int i < number)
 			{
 				if (index < inst.NumOperands)
-					index += AsmOperandInfo(inst[index].mImm).mCount + 1;
+					index += AsmOperandInfo(inst[index].Imm).mCount + 1;
 			}
 			if ((index >= inst.NumOperands) || !inst[index].IsImm)
 				return Fail("Invalid $ operand number");
 			if (!isUsed)
 				continue;
-			let info = AsmOperandInfo(inst[index].mImm);
+			let info = AsmOperandInfo(inst[index].Imm);
 			index++;
 			Result<void> result = .Ok;
 			if (inst[index].mKind == .Block)

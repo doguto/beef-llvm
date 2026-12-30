@@ -317,7 +317,7 @@ extension X86ISel
 				let label = mPrinter.GetBlockAddressSymbol(address.Block);
 				mPrinter.mContext.RegisterInlineAsmLabel(label);
 				operand = .Symbol(label);
-				operand.mImm = offset;
+				operand.Offset = offset;
 				return true;
 			}
 			let global = (GlobalValue)symbol;
@@ -364,7 +364,7 @@ extension X86ISel
 		{
 			let register = (MCRegister)i;
 			if (registerInfo.GetAsmName(register).Equals(name, true) &&
-				((X86InstrInfo.GetGR64(register) != 0) || (X86InstrInfo.GetVectorIndex(register) >= 0) || X86InstrInfo.IsMaskReg(register)))
+				((X86SimpleTarget.GetGR64(register) != 0) || (X86SimpleTarget.GetVectorIndex(register) >= 0) || X86SimpleTarget.IsMaskReg(register)))
 				return register;
 		}
 		return 0;
@@ -448,7 +448,7 @@ extension X86ISel
 		case "Yz":
 			let size = GetVectorClass(type);
 			if (size >= 0)
-				operand.mRegisters.Add(X86InstrInfo.GetVectorRegister(0, Math.Max(BitsOf(type), 128)));
+				operand.mRegisters.Add(X86SimpleTarget.GetVectorRegister(0, Math.Max(BitsOf(type), 128)));
 			return;
 		case "q", "r", "l", "jr", "jR": regClass = GetIntegerClass(type, cAll);
 		case "R": regClass = GetIntegerClass(type, cLegacy);
@@ -459,7 +459,7 @@ extension X86ISel
 		}
 		if (regClass < 0)
 			return;
-		let count = (X86InstrInfo.GetGR64(mRegisterInfo.GetRegClass(regClass).mRegisters[0]) != 0) ? Math.Max((BitsOf(type) + 63) / 64, 1) : 1;
+		let count = (X86SimpleTarget.GetGR64(mRegisterInfo.GetRegClass(regClass).mRegisters[0]) != 0) ? Math.Max((BitsOf(type) + 63) / 64, 1) : 1;
 		for (int i < count)
 			operand.mRegisters.Add(NewRegister((uint16)regClass));
 	}
@@ -489,7 +489,7 @@ extension X86ISel
 			Unsupported(scope $"the register {name} as an operand of inline assembly is");
 			return;
 		}
-		let whole = X86InstrInfo.GetGR64(register);
+		let whole = X86SimpleTarget.GetGR64(register);
 		if (whole != 0)
 		{
 			switch (bits)
@@ -501,13 +501,13 @@ extension X86ISel
 			}
 			return;
 		}
-		if (X86InstrInfo.IsMaskReg(register))
+		if (X86SimpleTarget.IsMaskReg(register))
 		{
 			if (GetMaskClass(type) >= 0)
 				operand.mRegisters.Add(register);
 			return;
 		}
-		let index = X86InstrInfo.GetVectorIndex(register);
+		let index = X86SimpleTarget.GetVectorIndex(register);
 		if (GetVectorClass(type) < 0)
 			return;
 		if (index >= 16)
@@ -516,7 +516,7 @@ extension X86ISel
 				Unsupported(scope $"the register {name} as an operand of inline assembly is");
 			return;
 		}
-		operand.mRegisters.Add(X86InstrInfo.GetVectorRegister(index, Math.Max(bits, 128)));
+		operand.mRegisters.Add(X86SimpleTarget.GetVectorRegister(index, Math.Max(bits, 128)));
 	}
 
 	/// The class for copies from and to a register that holds a value of a type.
@@ -525,9 +525,9 @@ extension X86ISel
 		if (register.IsVirtual)
 			return mFunc.GetClass(register);
 		let physical = register.Physical;
-		if (X86InstrInfo.IsMaskReg(physical))
+		if (X86SimpleTarget.IsMaskReg(physical))
 			return mRegisterInfo.GetRegClass(GetMaskClass(type));
-		if (X86InstrInfo.GetVectorIndex(physical) >= 0)
+		if (X86SimpleTarget.GetVectorIndex(physical) >= 0)
 			return mRegisterInfo.GetRegClass(GetVectorClass(type));
 		const uint16[4] cAll = .(X86RegClass.GR8, X86RegClass.GR16, X86RegClass.GR32, X86RegClass.GR64);
 		for (let regClass in cAll)
@@ -543,9 +543,9 @@ extension X86ISel
 	{
 		let sample = regClass.mRegisters[0];
 		kind = .I64;
-		if (X86InstrInfo.IsMaskReg(sample))
+		if (X86SimpleTarget.IsMaskReg(sample))
 			return false;
-		if (X86InstrInfo.GetVectorIndex(sample) >= 0)
+		if (X86SimpleTarget.GetVectorIndex(sample) >= 0)
 		{
 			kind = (regClass.mSpillSize == 32) ? .F32 : .F64;
 			return regClass.mSpillSize <= 64;
@@ -577,7 +577,7 @@ extension X86ISel
 		StoreValue(parts, type, .FromFrame(slot));
 		for (int i < registers.Count)
 		{
-			X86InstrInfo.GetMemoryOpcodes(regClass, let load, ?);
+			X86SimpleTarget.GetMemoryOpcodes(regClass, let load, ?);
 			result[i] = mFunc.CreateVirtual(regClass);
 			AddAddress(Emit(load).Def(result[i]), .FromFrame(slot, i * 8));
 		}
@@ -600,7 +600,7 @@ extension X86ISel
 		let slot = CreateSlot(Math.Max(64, (int)mLayout.AllocSize(type)));
 		for (int i < registers.Length)
 		{
-			X86InstrInfo.GetMemoryOpcodes(regClass, ?, let store);
+			X86SimpleTarget.GetMemoryOpcodes(regClass, ?, let store);
 			AddAddress(Emit(store), .FromFrame(slot, i * 8)).Use(registers[i]);
 		}
 		return LoadValue(type, .FromFrame(slot));
@@ -698,7 +698,7 @@ extension X86ISel
 			return .();
 		}
 		if (source.mAlignStack)
-			mFunc.mHasCalls = true;
+			mFunc.mFrame.mHasCalls = true;
 		let constraints = scope List<AsmConstraint>();
 		defer { ClearAndDeleteItems!(constraints); }
 		if (AsmConstraint.ParseAll(source.mConstraints, constraints) case .Err)
@@ -872,14 +872,15 @@ extension X86ISel
 
 		let inst = Emit(isBranch ? X86.INLINEASM_BR : X86.INLINEASM);
 		inst.mIsVolatile = true;
-		inst.Add(.() { mKind = .Asm, mObject = source });
+		inst.Add(.Asm(source));
+		bool definesFlags = false;
 		for (let operand in operands)
 		{
 			let constraint = operand.mConstraint;
 			if (constraint.mKind == .Clobber)
 			{
 				for (let register in operand.mRegisters)
-					inst.mOperands.Add(.() { mReg = register, mIsDef = true, mIsImplicit = true, mIsEarlyClobber = true });
+					inst.Def(register, .ImplicitDefine | .EarlyClobber);
 				continue;
 			}
 			if (constraint.mKind == .Label)
@@ -898,7 +899,7 @@ extension X86ISel
 				{
 					// Takes a number, but cannot be printed.
 					inst.Imm(AsmOperandInfo(.Register, 0).Encoded);
-					inst.ImplicitDef((MCRegister)X86.EFLAGS);
+					definesFlags = true;
 					continue;
 				}
 				inst.Imm(AsmOperandInfo(.Immediate, 1).Encoded);
@@ -908,21 +909,24 @@ extension X86ISel
 				for (let register in operand.mRegisters)
 				{
 					MachineOperand machineOperand = (constraint.mKind == .Output) ? .Def(register) : .Use(register);
-					machineOperand.mIsEarlyClobber = constraint.mIsEarlyClobber;
+					machineOperand.IsEarlyClobber = constraint.mIsEarlyClobber;
 					inst.Add(machineOperand);
 				}
 			}
 		}
+		// Behind the numbered operands.
+		if (definesFlags)
+			inst.ImplicitDef((MCRegister)X86.EFLAGS);
 		if (isBranch)
 		{
 			let start = mBlock;
 			for (let operand in operands)
 			{
 				if (operand.mLabel != null)
-					start.AddSuccessor(mBlocks[operand.mLabel]);
+					AddEdge(start, mBlocks[operand.mLabel]);
 			}
 			let next = StartBlock();
-			start.AddSuccessor(next);
+			AddEdge(start, next);
 		}
 
 		// First save the registers, then the flags, and only then compute.

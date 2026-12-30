@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/CodeGen/SelectionDAG/SelectionDAGISel.cpp, llvm/include/llvm/CodeGen/SelectionDAGISel.h
 using System;
 using System.Collections;
@@ -260,6 +264,8 @@ abstract class SelectionDAGISel
 	public const int32 OPFL_VariadicInfo = 240;
 
 	const int cStackMapConstantOp = 2;
+	/// Chain, text, !srcloc and flags come before the groups of operands of INLINEASM.
+	const int cInlineAsmFirstOperand = 4;
 
 	public TargetMachine mTM;
 	public TargetLowering mTLI;
@@ -302,6 +308,15 @@ abstract class SelectionDAGISel
 		}
 	}
 
+	/// Has to be called before a function is selected.
+	public virtual void SetFunction(MachineFunction func, SelectionDAG dag)
+	{
+		mMF = func;
+		mDAG = dag;
+		mTLI = dag.mTLI;
+		mTII = func.mInstrInfo;
+	}
+
 	public this(TargetMachine tm, CodeGenOptLevel optLevel)
 	{
 		mTM = tm;
@@ -325,7 +340,7 @@ abstract class SelectionDAGISel
 
 	/// Select the specified address as a target addressing mode, according to the specified constraint.
 	/// If this does not match or is not implemented, return true.
-	protected virtual bool SelectInlineAsmMemoryOperand(SDValue op, InlineAsmConstraint constraint, List<SDValue> outOps) => true;
+	protected virtual bool SelectInlineAsmMemoryOperand(SDValue op, int constraint, List<SDValue> outOps) => true;
 
 	// What the matcher table refers to by number
 
@@ -413,8 +428,7 @@ abstract class SelectionDAGISel
 	/// pruning.
 	protected static void InvalidateNodeId(SDNode n)
 	{
-		int invalidId = -(n.mNodeID + 1);
-		n.mNodeID = invalidId;
+		n.mNodeID = -(n.mNodeID + 1);
 	}
 
 	/// getUninvalidatedNodeId - get original uninvalidated node id.
@@ -426,7 +440,7 @@ abstract class SelectionDAGISel
 		return id;
 	}
 
-	void DoInstructionSelection()
+	public void DoInstructionSelection()
 	{
 		PreprocessISelDAG();
 		// Select target instructions for the DAG.
@@ -497,7 +511,7 @@ abstract class SelectionDAGISel
 		let actualMask = rhs.APIntValue;
 		// TODO: Avoid implicit trunc?
 		// See https://github.com/llvm/llvm-project/issues/112510.
-		let desiredMask = APInt(lhs.Bits, desiredMaskS, false, true);
+		let desiredMask = APInt(lhs.Bits, (uint64)desiredMaskS);
 		// If the actual mask exactly matches, success!
 		if (actualMask == desiredMask)
 			return true;
@@ -523,7 +537,7 @@ abstract class SelectionDAGISel
 		let actualMask = rhs.APIntValue;
 		// TODO: Avoid implicit trunc?
 		// See https://github.com/llvm/llvm-project/issues/112510.
-		let desiredMask = APInt(lhs.Bits, desiredMaskS, false, true);
+		let desiredMask = APInt(lhs.Bits, (uint64)desiredMaskS);
 		// If the actual mask exactly matches, success!
 		if (actualMask == desiredMask)
 			return true;
@@ -556,9 +570,9 @@ abstract class SelectionDAGISel
 				delete handles.PopBack();
 		}
 		void Add(SDValue value) => handles.Add(new HandleSDNode(value));
-		for (int i < InlineAsm.cFirstOperand)
+		for (int i < cInlineAsmFirstOperand)
 			Add(ops[i]);
-		int i = InlineAsm.cFirstOperand;
+		int i = cInlineAsmFirstOperand;
 		int e = ops.Count;
 		if (ops[e - 1].Type == MVT.Glue)
 			e--;
@@ -566,34 +580,35 @@ abstract class SelectionDAGISel
 		while (i != e)
 		{
 			var flags = InlineAsmFlag((.)ops[i].mNode.AsZExtValue);
-			if (!flags.IsMemKind && !flags.IsFuncKind)
+			if (!flags.IsMem && !flags.IsFunc)
 			{
 				// Just skip over this operand, copying the operands verbatim.
-				for (int k < flags.NumOperandRegisters + 1)
+				for (int k < flags.mCount + 1)
 					Add(ops[i + k]);
-				i += flags.NumOperandRegisters + 1;
+				i += flags.mCount + 1;
 				continue;
 			}
-			if (flags.IsUseOperandTiedToDef(var tiedToOperand))
+			var tiedToOperand = flags.MatchedGroup;
+			if (tiedToOperand >= 0)
 			{
 				// We need the constraint ID from the operand this is tied to.
-				int curOp = InlineAsm.cFirstOperand;
+				int curOp = cInlineAsmFirstOperand;
 				flags = InlineAsmFlag((.)ops[curOp].mNode.AsZExtValue);
 				for (; tiedToOperand != 0; tiedToOperand--)
 				{
-					curOp += flags.NumOperandRegisters + 1;
+					curOp += flags.mCount + 1;
 					flags = InlineAsmFlag((.)ops[curOp].mNode.AsZExtValue);
 				}
 			}
 			// Otherwise, this is a memory operand.  Ask the target to select it.
 			let selOps = scope List<SDValue>();
-			let constraint = flags.MemoryConstraint;
+			let constraint = flags.MemConstraint;
 			if (SelectInlineAsmMemoryOperand(ops[i + 1], constraint, selOps))
 				Runtime.FatalError("Could not match memory address.  Inline asm failure!");
 			// Add this to the output node.
-			flags = InlineAsmFlag(flags.IsMemKind ? .Mem : .Func, selOps.Count);
-			flags.SetMemConstraint(constraint);
-			Add(mDAG.GetTargetConstant(flags.mData, loc, MVT.i32));
+			flags = InlineAsmFlag(flags.IsMem ? .Mem : .Func, selOps.Count);
+			flags.MemConstraint = constraint;
+			Add(mDAG.GetTargetConstant(flags.mBits, loc, MVT.i32));
 			for (let value in selOps)
 				Add(value);
 			i += 2;
@@ -738,7 +753,7 @@ abstract class SelectionDAGISel
 		let reg = mTLI.GetRegisterByName(regStr, type, mDAG.mMF);
 		SDValue newValue;
 		if (reg == 0)
-			CodeGenError.Fail(scope $"invalid register \"{regStr}\" for llvm.read_register");
+			CodeGenError.Fatal(scope $"invalid register \"{regStr}\" for llvm.read_register");
 		else
 			newValue = mDAG.GetCopyFromReg(op[0], loc, reg, op.GetType(0));
 		newValue.mNode.mNodeID = -1;
@@ -754,7 +769,7 @@ abstract class SelectionDAGISel
 		let type = op[2].Type;
 		let reg = mTLI.GetRegisterByName(regStr, type, mDAG.mMF);
 		if (reg == 0)
-			CodeGenError.Fail(scope $"invalid register \"{regStr}\" for llvm.write_register");
+			CodeGenError.Fatal(scope $"invalid register \"{regStr}\" for llvm.write_register");
 		let newValue = mDAG.GetCopyToReg(op[0], loc, reg, op[2]);
 		newValue.mNode.mNodeID = -1;
 		ReplaceUses(op, newValue.mNode);
@@ -1106,7 +1121,7 @@ abstract class SelectionDAGISel
 		int predNo = (twoBytePredNo || (opcode == OPC_CheckPatternPredicate)) ?
 			matcherTable[matcherIndex++] : (opcode - OPC_CheckPatternPredicate0);
 		if (twoBytePredNo)
-			predNo |= (int)matcherTable[matcherIndex++] << 8;
+			predNo |= (.)((int32)matcherTable[matcherIndex++] << 8);
 		return sdiSel.CheckPatternPredicate(predNo);
 	}
 
@@ -1119,8 +1134,8 @@ abstract class SelectionDAGISel
 
 	static bool CheckOpcode(uint8* matcherTable, ref int matcherIndex, SDNode n)
 	{
-		uint16 opc = matcherTable[matcherIndex++];
-		opc |= (int)matcherTable[matcherIndex++] << 8;
+		int32 opc = matcherTable[matcherIndex++];
+		opc |= (.)((int32)matcherTable[matcherIndex++] << 8);
 		return n.mOpcode == opc;
 	}
 
@@ -1168,7 +1183,7 @@ abstract class SelectionDAGISel
 		var n;
 		let val = GetSignedVBR(matcherTable, ref matcherIndex);
 		let c = n.mNode as ConstantSDNode;
-		return (c != null) && (c.APIntValue.TrySExtValue == val);
+		return (c != null) && (c.APIntValue.SignificantBits <= 64) && (c.SExtValue == val);
 	}
 
 	static bool CheckChildInteger(uint8* matcherTable, ref int matcherIndex, SDValue n, int childNo)
@@ -1424,8 +1439,8 @@ abstract class SelectionDAGISel
 				if (caseSize == 0)
 					break;
 				// Get the opcode, add the index to the table.
-				uint16 opc = matcherTable[idx++];
-				opc |= (int)matcherTable[idx++] << 8;
+				int32 opc = matcherTable[idx++];
+				opc |= (int32)matcherTable[idx++] << 8;
 				if (opc >= mOpcodeOffset.Count)
 					mOpcodeOffset.Resize((opc + 1) * 2);
 				mOpcodeOffset[opc] = idx;
@@ -1593,13 +1608,15 @@ abstract class SelectionDAGISel
 				// If target can modify DAG during matching, keep the matching state
 				// consistent.
 				bool matches;
+				// The list may move while the pattern adds to it.
+				let recorded = recordedNodes[recNo];
 				if (ComplexPatternFuncMutatesDAG())
 				{
 					let updater = scope MatchStateUpdater(mDAG, &nodeToMatch, recordedNodes, scopeNodes);
-					matches = CheckComplexPattern(nodeToMatch, recordedNodes[recNo].1, recordedNodes[recNo].0, cpNum, recordedNodes);
+					matches = CheckComplexPattern(nodeToMatch, recorded.1, recorded.0, cpNum, recordedNodes);
 				}
 				else
-					matches = CheckComplexPattern(nodeToMatch, recordedNodes[recNo].1, recordedNodes[recNo].0, cpNum, recordedNodes);
+					matches = CheckComplexPattern(nodeToMatch, recorded.1, recorded.0, cpNum, recordedNodes);
 				if (!matches)
 					break;
 				continue;
@@ -1638,8 +1655,8 @@ abstract class SelectionDAGISel
 						caseSize = (int)GetVBR((uint64)caseSize, matcherTable, ref matcherIndex);
 					if (caseSize == 0)
 						break;
-					uint16 opc = matcherTable[matcherIndex++];
-					opc |= (int)matcherTable[matcherIndex++] << 8;
+					int32 opc = matcherTable[matcherIndex++];
+					opc |= (.)((int32)matcherTable[matcherIndex++] << 8);
 					// If the opcode matches, then we will execute this case.
 					if (curNodeOpcode == opc)
 						break;
@@ -1803,7 +1820,7 @@ abstract class SelectionDAGISel
 					type = GetSimpleVT(matcherTable, ref matcherIndex);
 				}
 				int regNo = matcherTable[matcherIndex++];
-				recordedNodes.Add((mDAG.GetRegister(Register(regNo), type), null));
+				recordedNodes.Add((mDAG.GetRegister(Register((.)regNo), type), null));
 				continue;
 			case OPC_EmitRegister2:
 				// For targets w/ more than 256 register names, the register enum
@@ -1811,8 +1828,8 @@ abstract class SelectionDAGISel
 				// opcodes).
 				let type = GetSimpleVT(matcherTable, ref matcherIndex);
 				int regNo = matcherTable[matcherIndex++];
-				regNo |= (int)matcherTable[matcherIndex++] << 8;
-				recordedNodes.Add((mDAG.GetRegister(Register(regNo), type), null));
+				regNo |= (.)((int32)matcherTable[matcherIndex++] << 8);
+				recordedNodes.Add((mDAG.GetRegister(Register((.)regNo), type), null));
 				continue;
 			case OPC_EmitConvertToTarget, OPC_EmitConvertToTarget0, OPC_EmitConvertToTarget1,
 				OPC_EmitConvertToTarget2, OPC_EmitConvertToTarget3, OPC_EmitConvertToTarget4,
@@ -1822,12 +1839,12 @@ abstract class SelectionDAGISel
 				var imm = recordedNodes[recNo].0;
 				if (imm.mNode.mOpcode == ISD.Constant)
 				{
-					let val = ((ConstantSDNode)imm.mNode).mValue;
+					let val = ((ConstantSDNode)imm.mNode).APIntValue;
 					imm = mDAG.GetTargetConstant(val, nodeToMatch, imm.Type);
 				}
 				else if (imm.mNode.mOpcode == ISD.ConstantFP)
 				{
-					let val = ((ConstantFPSDNode)imm.mNode).mValue;
+					let val = ((ConstantFPSDNode)imm.mNode).APFValue;
 					imm = mDAG.GetTargetConstantFP(val, nodeToMatch, imm.Type);
 				}
 				recordedNodes.Add((imm, recordedNodes[recNo].1));
@@ -1892,10 +1909,10 @@ abstract class SelectionDAGISel
 					(opcode <= OPC_EmitCopyToReg7)) ? (opcode - OPC_EmitCopyToReg0) : matcherTable[matcherIndex++];
 				int destPhysReg = matcherTable[matcherIndex++];
 				if (opcode == OPC_EmitCopyToRegTwoByte)
-					destPhysReg |= (int)matcherTable[matcherIndex++] << 8;
+					destPhysReg |= (.)((int32)matcherTable[matcherIndex++] << 8);
 				if (inputChain.mNode == null)
 					inputChain = mDAG.EntryNode;
-				inputChain = mDAG.GetCopyToReg(inputChain, nodeToMatch, Register(destPhysReg), recordedNodes[recNo].0, inputGlue);
+				inputChain = mDAG.GetCopyToReg(inputChain, nodeToMatch, Register((.)destPhysReg), recordedNodes[recNo].0, inputGlue);
 				inputGlue = inputChain.GetValue(1);
 				continue;
 			case OPC_EmitNodeXForm:
@@ -1908,7 +1925,7 @@ abstract class SelectionDAGISel
 				// This is emitted right before MorphNode/EmitNode.
 				// So it should be safe to assume that this node has been selected
 				int index = matcherTable[matcherIndex++];
-				index |= (int)matcherTable[matcherIndex++] << 8;
+				index |= (.)((int32)matcherTable[matcherIndex++] << 8);
 				index |= (int)matcherTable[matcherIndex++] << 16;
 				index |= (int)matcherTable[matcherIndex++] << 24;
 				continue;
@@ -1919,8 +1936,8 @@ abstract class SelectionDAGISel
 				OPC_MorphNodeTo0Chain, OPC_MorphNodeTo1Chain, OPC_MorphNodeTo2Chain,
 				OPC_MorphNodeTo1GlueInput, OPC_MorphNodeTo2GlueInput, OPC_MorphNodeTo1GlueOutput,
 				OPC_MorphNodeTo2GlueOutput:
-				uint16 targetOpc = matcherTable[matcherIndex++];
-				targetOpc |= (int)matcherTable[matcherIndex++] << 8;
+				int32 targetOpc = matcherTable[matcherIndex++];
+				targetOpc |= (.)((int32)matcherTable[matcherIndex++] << 8);
 				int emitNodeInfo = 0;
 				if ((opcode >= OPC_EmitNode1None) && (opcode <= OPC_EmitNode2Chain))
 				{
@@ -2180,7 +2197,7 @@ abstract class SelectionDAGISel
 		if (n.IsMachineOpcode)
 		{
 			let mcid = mTII.Get(n.MachineOpcode);
-			return mcid.MayRaiseFPException();
+			return mcid.Has(.MayRaiseFPException);
 		}
 		// For ISD opcodes, only StrictFP opcodes may raise an FP
 		// exception.
@@ -2200,12 +2217,12 @@ abstract class SelectionDAGISel
 		// Detect when "or" is used to add an offset to a stack object.
 		if (let fn = n[0].mNode as FrameIndexSDNode)
 		{
-			let mfi = mMF.mFrameInfo;
-			let a = mfi.GetObjectAlign(fn.mIndex);
-			int32 off = c.SExtValue;
+			let mfi = mMF.mFrame;
+			let a = mfi[fn.mIndex].mAlign;
+			let off = c.SExtValue;
 			// If the alleged offset fits in the zero bits guaranteed by
 			// the alignment, then this or is really an add.
-			return (off >= 0) && (((a - 1) & off) == off);
+			return (off >= 0) && (((int64)(a - 1) & off) == off);
 		}
 		return false;
 	}
@@ -2218,9 +2235,9 @@ abstract class SelectionDAGISel
 		else
 		{
 			let id = n.GetConstantOperand((n[0].Type == MVT.Other) ? 1 : 0);
-			message.AppendF("intrinsic %{}", Intrinsics.GetBaseName((.)id));
+			message.AppendF("intrinsic %{}", (IntrinsicID)id);
 		}
-		message.AppendF("\nIn function: {}", mMF.Name);
-		CodeGenError.Fail(message);
+		message.AppendF("\nIn function: {}", mMF.mSource.Name);
+		CodeGenError.Fatal(message);
 	}
 }

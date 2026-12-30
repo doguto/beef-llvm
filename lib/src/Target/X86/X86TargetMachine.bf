@@ -29,22 +29,23 @@ static class X86TargetMachine
 			error.AppendF($"data layout '{module.mDataLayout.mText}' does not fit the target");
 			return .Err;
 		}
-		let instrInfo = scope X86InstrInfo();
+		let instrInfo = scope X86SimpleTarget();
 		let printer = scope X86AsmPrinter(module, streamer);
 		bool failed = false;
 		printer.Run(scope [&] (source) =>
 			{
 				if (failed)
 					return;
-				let func = scope MachineFunction(source, streamer.mContext, X86MCTargetDesc.InstrInfo, X86MCTargetDesc.RegisterInfo);
-				func.mLabelOpcode = X86.EH_LABEL;
+				let features = scope X86Subtarget(source, null);
+				let subtarget = scope X86CodeGenSubtarget(features);
+				let func = scope MachineFunction(source, streamer.mContext, subtarget);
 				if (X86ISel.Run(func, module, printer, error) case .Err)
 				{
 					failed = true;
 					return;
 				}
-				DeadMachineInstructionElim.Run(func, instrInfo);
-				RegAllocBasic.Run(func, instrInfo);
+				SimpleDeadMachineInstructionElim.Run(func, instrInfo);
+				SimpleRegAllocBasic.Run(func, instrInfo);
 				instrInfo.LowerFrame(func);
 				if (streamer.mContext.HadError)
 					failed = true;
