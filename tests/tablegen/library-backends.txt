@@ -1,0 +1,54 @@
+glob tools/*/*.td
+glob unittests/Option/*.td
+glob examples/OptSubcommand/Opts.td
+glob lib/ToolDrivers/*/Options.td
+glob lib/ExecutionEngine/JITLink/COFFOptions.td
+action -gen-opt-parser-defs
+action -gen-opt-rst
+action -gen-ctags
+glob include/llvm/IR/Attributes.td
+action -gen-attrs
+glob include/llvm/CodeGen/ValueTypes.td
+action -gen-vt
+glob include/llvm/Analysis/TargetLibraryInfo.td
+action -gen-target-library-info
+glob include/llvm/IR/RuntimeLibcalls.td
+action -gen-runtime-libcalls
+glob include/llvm/Frontend/OpenACC/ACC.td
+glob include/llvm/Frontend/OpenMP/OMP.td
+action -gen-directive-decl
+action -gen-directive-impl
+glob include/llvm/IR/Intrinsics.td
+action -gen-intrinsic-impl
+action -gen-intrinsic-enums
+action -gen-intrinsic-enums -intrinsic-prefix=aarch64
+action -gen-intrinsic-enums -intrinsic-prefix=amdgcn
+action -gen-intrinsic-enums -intrinsic-prefix=arm
+action -gen-intrinsic-enums -intrinsic-prefix=bpf
+action -gen-intrinsic-enums -intrinsic-prefix=dx
+action -gen-intrinsic-enums -intrinsic-prefix=hexagon
+action -gen-intrinsic-enums -intrinsic-prefix=loongarch
+action -gen-intrinsic-enums -intrinsic-prefix=mips
+action -gen-intrinsic-enums -intrinsic-prefix=nvvm
+action -gen-intrinsic-enums -intrinsic-prefix=ppc
+action -gen-intrinsic-enums -intrinsic-prefix=r600
+action -gen-intrinsic-enums -intrinsic-prefix=riscv
+action -gen-intrinsic-enums -intrinsic-prefix=spv
+action -gen-intrinsic-enums -intrinsic-prefix=s390
+action -gen-intrinsic-enums -intrinsic-prefix=wasm
+action -gen-intrinsic-enums -intrinsic-prefix=x86
+action -gen-intrinsic-enums -intrinsic-prefix=xcore
+action -gen-intrinsic-enums -intrinsic-prefix=ve
+glob lib/Target/ARM/ARM.td
+glob lib/Target/AArch64/AArch64.td
+action -gen-arm-target-def
+glob lib/Target/RISCV/RISCV.td
+action -gen-riscv-target-def
+glob lib/Target/AArch64/AArch64.td
+glob lib/Target/Mips/Mips.td
+glob lib/Target/PowerPC/PPC.td
+glob lib/Target/RISCV/RISCV.td
+glob lib/Target/X86/X86.td
+action -gen-exegesis
+glob lib/Target/DirectX/DXIL.td
+action -gen-dxil-operation

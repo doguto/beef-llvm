@@ -37,4 +37,3 @@ glob test/TableGen/ResolveSchedClass.td
 glob test/TableGen/SchedModelError.td
 glob test/TableGen/SubtargetFeatureUniqueNames.td
 action -gen-subtarget
-diff -gen-subtarget -I include -I lib/Target/CSKY lib/Target/CSKY/CSKY.td

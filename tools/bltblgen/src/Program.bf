@@ -47,6 +47,24 @@ class Program
 		  -gen-x86-mnemonic-tables generate functions that tell the mnemonic of x86 instructions
 		  -gen-x86-instr-mapping   generate tables from x86 instructions to equivalent ones
 		  -gen-x86-fold-tables     generate tables from x86 instructions to those with a memory operand
+		  -gen-opt-parser-defs     generate the tables of command line options
+		  -gen-opt-rst             generate the documentation of command line options
+		  -gen-ctags               generate an index of all records for editors
+		  -gen-instr-docs          generate the documentation of a target's instructions
+		  -gen-exegesis            generate the performance counters of processors
+		  -gen-vt                  generate the machine value types
+		  -gen-target-library-info generate the library functions that optimizations know
+		  -gen-attrs               generate the attributes of functions
+		  -gen-arm-target-def      generate the extensions and processors of ARM and AArch64
+		  -gen-riscv-target-def    generate the extensions and processors of RISC-V
+		  -gen-intrinsic-enums     generate the enumeration of intrinsics
+		  -gen-intrinsic-impl      generate the tables of intrinsics
+		  -gen-runtime-libcalls    generate the functions that generated code calls
+		  -gen-directive-decl      generate the declarations for directives like those of OpenMP
+		  -gen-directive-impl      generate the functions for directives
+		  -gen-dxil-operation      generate the operations of DXIL
+		options for -gen-intrinsic-enums:
+		  -intrinsic-prefix=target       only the intrinsics of a target
 		options for -gen-asm-matcher:
 		  -asmparsernum=number     which AsmParser of the target to use
 		  -match-prefix=prefix     only match instructions whose names begin like this
@@ -161,7 +179,10 @@ class Program
 				"gen-dag-isel", "gen-callingconv", "gen-emitter", "gen-sd-node-info",
 				"gen-disassembler", "gen-asm-matcher", "gen-x86-mnemonic-tables", "gen-x86-instr-mapping", "gen-x86-fold-tables",
 				"gen-pseudo-lowering", "gen-compress-inst-emitter", "gen-macro-fusion-pred", "gen-register-bank", "gen-dfa-packetizer",
-				"gen-automata", "gen-searchable-tables", "gen-fast-isel", "gen-global-isel", "gen-global-isel-combiner":
+				"gen-automata", "gen-searchable-tables", "gen-fast-isel", "gen-global-isel", "gen-global-isel-combiner",
+				"gen-opt-parser-defs", "gen-opt-rst", "gen-ctags", "gen-instr-docs", "gen-exegesis", "gen-vt", "gen-target-library-info",
+				"gen-attrs", "gen-arm-target-def", "gen-riscv-target-def", "gen-intrinsic-enums", "gen-intrinsic-impl",
+				"gen-runtime-libcalls", "gen-directive-decl", "gen-directive-impl", "gen-dxil-operation":
 				if (hasAction)
 					return Fail("only one action is allowed");
 				hasAction = true;
@@ -242,6 +263,8 @@ class Program
 				GlobalISelEmitter.sCoverageFile = value;
 			else if (TakeValue("combiners", false, ref value))
 				GlobalISelCombinerEmitter.sCombiners = value;
+			else if (TakeValue("intrinsic-prefix", false, ref value))
+				IntrinsicEmitter.sPrefix = value;
 			else if (TakeValue("match-prefix", false, ref value))
 				AsmMatcherInfo.sPrefix.Set(value);
 			else if (TakeValue("asmparsernum", false, ref value))
@@ -320,6 +343,22 @@ class Program
 		case "gen-fast-isel": scope FastISelEmitter(records).Run(text);
 		case "gen-global-isel": scope GlobalISelEmitter(records).Run(text);
 		case "gen-global-isel-combiner": scope GlobalISelCombinerEmitter(records).Run(text);
+		case "gen-opt-parser-defs": scope OptionParserEmitter(records).Run(text);
+		case "gen-opt-rst": OptionRSTEmitter.Emit(records, text);
+		case "gen-ctags": CTagsEmitter.Emit(records, text);
+		case "gen-instr-docs": scope InstrDocsEmitter(records).Run(text);
+		case "gen-exegesis": scope ExegesisEmitter(records).Run(text);
+		case "gen-vt": VTEmitter.Emit(records, text);
+		case "gen-target-library-info": scope TargetLibraryInfoEmitter(records).Run(text);
+		case "gen-attrs": AttributesEmitter.Emit(records, text);
+		case "gen-arm-target-def": scope ARMTargetDefEmitter(records).Run(text);
+		case "gen-riscv-target-def": scope RISCVTargetDefEmitter(records).Run(text);
+		case "gen-intrinsic-enums": scope IntrinsicEmitter(records).EmitEnums(text);
+		case "gen-intrinsic-impl": scope IntrinsicEmitter(records).EmitImplementation(text);
+		case "gen-runtime-libcalls": scope RuntimeLibcallsEmitter(records).Run(text);
+		case "gen-directive-decl": scope DirectiveDeclEmitter(records).Run(text);
+		case "gen-directive-impl": scope DirectiveImplEmitter(records).Run(text);
+		case "gen-dxil-operation": scope DXILEmitter(records).Run(text);
 		case "gen-dag-isel": scope DAGISelEmitter(records).Run(text);
 		case "gen-register-info":
 			let emitter = scope RegisterInfoEmitter(records);

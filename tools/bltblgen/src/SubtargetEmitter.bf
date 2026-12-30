@@ -66,7 +66,7 @@ class SubtargetEmitter : TargetFeaturesEmitter
 	{
 		let features = scope List<Record>();
 		features.AddRange(mRecords.GetAllDerivedDefinitions("SubtargetFeature"));
-		StableSort.Sort(features, scope (a, b) => Record.CompareNames(a.GetString("FieldName"), b.GetString("FieldName")));
+		UnstableSort.Sort(features, scope (a, b) => Record.CompareNames(a.GetString("FieldName"), b.GetString("FieldName")));
 		for (let feature in features)
 		{
 			let field = feature.GetString("FieldName");

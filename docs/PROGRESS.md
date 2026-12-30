@@ -56,10 +56,12 @@ M7(最適化パス)、E2(TableGen のバックエンド、SelectionDAG)。M5 の
     `-gen-dag-isel`(命令選択のテーブル)、`-gen-callingconv`、`-gen-emitter`、`-gen-sd-node-info`、
     `-gen-disassembler`、`-gen-asm-matcher`、`-gen-fast-isel`、`-gen-global-isel`、`-gen-global-isel-combiner`、`-gen-register-bank`、`-gen-pseudo-lowering`、
     `-gen-compress-inst-emitter`、`-gen-macro-fusion-pred`、`-gen-dfa-packetizer`、`-gen-automata`、`-gen-searchable-tables`、
-    `-gen-x86-mnemonic-tables`、`-gen-x86-instr-mapping`、`-gen-x86-fold-tables`。
+    `-gen-x86-mnemonic-tables`、`-gen-x86-instr-mapping`、`-gen-x86-fold-tables`、
+    `-gen-opt-parser-defs`、`-gen-opt-rst`、`-gen-ctags`、`-gen-instr-docs`、`-gen-exegesis`、`-gen-vt`、`-gen-target-library-info`、`-gen-attrs`、
+    `-gen-arm-target-def`、`-gen-riscv-target-def`、`-gen-intrinsic-enums`、`-gen-intrinsic-impl`、`-gen-runtime-libcalls`、
+    `-gen-directive-decl`、`-gen-directive-impl`、`-gen-dxil-operation`。これで本家 `llvm-tblgen` の `-gen-*` は全て揃った。
     命令選択のパターン(`CodeGenDAGPatterns`: 型推論、断片の展開、可換・結合による変形、命令のフラグの推定)も読む。
     全25ターゲットと、これらを使う `test/TableGen` のファイルで `llvm-tblgen` と一致する(`tests/tablegen-*.sh`)。
-    例外は CSKY の `-gen-subtarget` で、同じフィールドの2行の順が違う(本家のソートで順序が決まらない箇所)。ほかの `-gen-*` は未移植で、エラーにする
 - M7(途中): 共有の解析(ValueTracking、InstructionSimplify、ConstantFolding、AssumptionCache、TargetLibraryInfo、DemandedBits、
   BasicAA / TBAA / ScopedNoAlias、MemorySSA、MemoryDependenceAnalysis ほか)と、次のパス。
   結果は `tests/passes/*.txt` に、本家と一致しない入力だけを並べる

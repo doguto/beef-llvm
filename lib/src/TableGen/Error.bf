@@ -46,6 +46,12 @@ class Diagnostics
 		Print(.(&loc, 1), .Warning, message);
 	}
 
+	/// Upstream doesn't count errors without a location.
+	public void Error(StringView message)
+	{
+		Console.Error.Write(scope $"error: {message}\n");
+	}
+
 	public void Error(SMLoc loc, StringView message)
 	{
 		var loc;

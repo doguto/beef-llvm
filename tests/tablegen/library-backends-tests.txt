@@ -1,0 +1,15 @@
+glob test/TableGen/directive*.td
+action -gen-directive-decl
+action -gen-directive-impl
+glob test/TableGen/RuntimeLibcall*.td
+action -gen-runtime-libcalls
+glob test/TableGen/TargetLibraryInfo.td
+action -gen-target-library-info
+glob test/TableGen/riscv-target-def.td
+action -gen-riscv-target-def
+glob test/TableGen/*ntrinsic*.td
+action -gen-intrinsic-enums
+action -gen-intrinsic-enums -intrinsic-prefix=gen3
+action -gen-intrinsic-impl
+glob test/TableGen/**/*.td
+action -gen-ctags
