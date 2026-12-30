@@ -3,6 +3,7 @@ using System;
 using System.Collections;
 using BeefLLVM.Analysis;
 using BeefLLVM.IR;
+using BeefLLVM.Transforms.Utils;
 
 namespace BeefLLVM.Passes;
 
@@ -25,6 +26,15 @@ class PassBuilder
 			case "loops": return new PrintAnalysisPass<LoopInfo>("Loop info for function '", "':");
 			default: return null;
 			}
+		case "require":
+			switch (options)
+			{
+			case "domtree": return new RequireAnalysisPass<DominatorTree>();
+			case "postdomtree": return new RequireAnalysisPass<PostDominatorTree>();
+			case "loops": return new RequireAnalysisPass<LoopInfo>();
+			default: return null;
+			}
+		case "mem2reg": return new PromotePass();
 		default: return null;
 		}
 	}

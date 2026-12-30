@@ -1,0 +1,15 @@
+glob Transforms/SROA/*.ll
+glob Transforms/PhaseOrdering/**/*.ll
+glob Transforms/LICM/*.ll
+glob Transforms/GVN/*.ll
+glob Transforms/Util/**/*.ll
+glob CodeGen/X86/*dbg*.ll
+glob CodeGen/X86/*debug*.ll
+pipeline mem2reg
+diff CodeGen/X86/dbg-changes-codegen-branch-folding.ll
+diff CodeGen/X86/misched-code-difference-with-debug.ll
+diff CodeGen/X86/stack-protector-dbginfo.ll
+diff Transforms/SROA/dbg-single-piece.ll
+diff Transforms/Util/clone-dicompileunit.ll
+diff Transforms/Util/strip-nonlinetable-debuginfo-cus.ll
+unsupported Transforms/PhaseOrdering/openmp-opt-module.ll

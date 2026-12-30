@@ -8,6 +8,8 @@ namespace BeefLLVM.IR;
 abstract class Metadata
 {
 	public int mId;
+	/// Debug records that refer to this function-local value or DIAssignID, oldest first. Null when there are none.
+	public List<DbgRecord> mDbgUsers ~ delete _;
 }
 
 class MDString : Metadata
@@ -33,16 +35,17 @@ class ValueAsMetadata : Metadata
 		mValue = value;
 	}
 
-	public Value Value
+	public Value Value => Resolve().mValue;
+
+	public ValueAsMetadata Resolve()
 	{
-		get
-		{
-			var current = this;
-			while (current.mForward != null)
-				current = current.mForward;
-			return current.mValue;
-		}
+		var current = this;
+		while (current.mForward != null)
+			current = current.mForward;
+		return current;
 	}
+
+	public bool TracksDbgUsers => (mValue is Instruction) || (mValue is Argument);
 }
 
 /// Function-local values listed in a debug record: !DIArgList(...).
@@ -56,10 +59,16 @@ class MDNode : Metadata
 {
 	public List<Metadata> mOperands = new .() ~ delete _;
 	public bool mDistinct;
+	public readonly Context mContext;
 	/// Null for tuples; otherwise the name after the exclamation mark, such as DILocation.
 	public DINodeKind mKind;
 	/// Specialized nodes only. Holds the fields that differ from their defaults, in printing order.
 	public List<DIField> mFields ~ DeleteContainerAndItems!(_);
+
+	public this(Context context)
+	{
+		mContext = context;
+	}
 
 	/// The nodes this one refers to, in the order that numbers them.
 	public void GetReferences(List<Metadata> references)
@@ -124,5 +133,134 @@ class DbgRecord
 {
 	/// The part after #dbg_: value, declare, assign, label or declare_value.
 	public String mKind ~ delete _;
+	/// Location, variable, expression, for assign also the id, address and address expression, and last the source location.
 	public List<Metadata> mArgs = new .() ~ delete _;
+	/// The instruction that carries the record. Null while the record is not tracked.
+	public Instruction mInst;
+
+	public this()
+	{
+	}
+
+	public this(StringView kind, params Span<Metadata> args)
+	{
+		mKind = new .(kind);
+		mArgs.AddRange(args);
+	}
+
+	public bool IsDeclare => mKind == "declare";
+	public bool IsLabel => mKind == "label";
+	public bool IsAssign => mKind == "assign";
+	/// The location is the variable's value, not its address.
+	public bool IsValue => (mKind == "value") || (mKind == "declare_value");
+	public Metadata Location => mArgs[0];
+	public MDNode Variable => (MDNode)mArgs[1];
+	public MDNode Expression => (MDNode)mArgs[2];
+	public MDNode AssignID => IsAssign ? (MDNode)mArgs[3] : null;
+	public Metadata Address => mArgs[4];
+	public MDNode AddressExpression => (MDNode)mArgs[5];
+	public MDNode DebugLoc => (MDNode)mArgs.Back;
+
+	/// The only location operand, or null for lists and empty locations.
+	public Value LocationValue => (Location as ValueAsMetadata)?.Value;
+
+	/// Calls action for every piece of metadata that keeps a list of its records.
+	void ForEachTracked(delegate void(Metadata) action)
+	{
+		for (var arg in ref mArgs)
+		{
+			if (let list = arg as DIArgList)
+			{
+				for (var item in ref list.mArgs)
+				{
+					item = item.Resolve();
+					if (item.TracksDbgUsers)
+						action(item);
+				}
+			}
+			else if (let value = arg as ValueAsMetadata)
+			{
+				arg = value.Resolve();
+				if (value.Resolve().TracksDbgUsers)
+					action(arg);
+			}
+		}
+		if (IsAssign)
+			action(mArgs[3]);
+	}
+
+	/// Makes the record known to what it refers to. Records that change must be untracked first and tracked again.
+	public void Track(Instruction inst)
+	{
+		mInst = inst;
+		ForEachTracked(scope (metadata) =>
+			{
+				if (metadata.mDbgUsers == null)
+					metadata.mDbgUsers = new .();
+				if (metadata.mDbgUsers.IsEmpty || (metadata.mDbgUsers.Back != this))
+					metadata.mDbgUsers.Add(this);
+			});
+	}
+
+	public void Untrack()
+	{
+		if (mInst == null)
+			return;
+		mInst = null;
+		ForEachTracked(scope (metadata) => { metadata.mDbgUsers?.Remove(this); });
+	}
+
+	/// Exchanges one argument of a tracked record.
+	public void SetArg(int index, Metadata metadata)
+	{
+		let inst = mInst;
+		Untrack();
+		mArgs[index] = metadata;
+		Track(inst);
+	}
+
+	/// Exchanges a location, also inside lists and assign addresses.
+	public void ReplaceValue(ValueAsMetadata from, ValueAsMetadata to)
+	{
+		for (var arg in ref mArgs)
+		{
+			if (let list = arg as DIArgList)
+			{
+				for (var item in ref list.mArgs)
+				{
+					if (item == from)
+						item = to;
+				}
+			}
+			else if (arg == from)
+				arg = to;
+		}
+	}
+
+	public DbgRecord Clone()
+	{
+		let copy = new DbgRecord(mKind);
+		for (let arg in mArgs)
+		{
+			if (let list = arg as DIArgList)
+			{
+				// Lists are edited in place, so every record has its own.
+				let listCopy = DebugLoc.mContext.CreateArgList();
+				listCopy.mArgs.AddRange(list.mArgs);
+				copy.mArgs.Add(listCopy);
+			}
+			else
+				copy.mArgs.Add(arg);
+		}
+		return copy;
+	}
+
+	/// Removes the record from its instruction and frees it.
+	public void EraseFromParent()
+	{
+		let inst = mInst;
+		Untrack();
+		inst.mDbgRecords.Remove(this);
+		delete this;
+	}
 }

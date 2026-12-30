@@ -72,6 +72,26 @@ class LLParser
 		ParseTopLevelEntities();
 		if (!mFailed)
 			FinishModule();
+		if (!mFailed)
+			TrackDebugRecords();
+	}
+
+	/// Values and nodes are final now, so debug records can be registered with them.
+	void TrackDebugRecords()
+	{
+		for (let func in mModule.mFunctions)
+		{
+			for (let block in func.Blocks)
+			{
+				for (let inst in block.Instructions)
+				{
+					if (inst.mDbgRecords == null)
+						continue;
+					for (let record in inst.mDbgRecords)
+						record.Track(inst);
+				}
+			}
+		}
 	}
 
 	/// Hands the stand-ins that are still referenced to the context.

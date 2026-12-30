@@ -71,6 +71,8 @@ class BasicBlock : Value, IGraphNode<BasicBlock>
 	public Instruction mLast;
 	public BasicBlock mPrev;
 	public BasicBlock mNext;
+	/// In order of creation within the function; stays the same when the block moves.
+	public int mNumber = -1;
 
 	public this(Context context) : base(context.LabelType)
 	{
@@ -91,8 +93,12 @@ class BasicBlock : Value, IGraphNode<BasicBlock>
 	public Instruction Terminator => ((mLast != null) && mLast.IsTerminator) ? mLast : null;
 	public InstEnumerator Instructions => .(mFirst);
 
-	/// Inserts in front of next, or at the end when next is null.
-	public void Insert(Instruction inst, Instruction next = null)
+	/// Debug records behind the last instruction, while the block has no terminator.
+	List<DbgRecord> mTrailingRecords ~ DeleteContainerAndItems!(_);
+
+	/// Inserts in front of next, or at the end when next is null. Debug records in front of next stay in front of the
+	/// new instruction, unless atHead is set.
+	public void Insert(Instruction inst, Instruction next = null, bool atHead = false)
 	{
 		Debug.Assert(inst.mParent == null);
 		inst.mParent = this;
@@ -107,11 +113,28 @@ class BasicBlock : Value, IGraphNode<BasicBlock>
 			next.mPrev = inst;
 		else
 			mLast = inst;
+
+		let records = (next != null) ? next.mDbgRecords : mTrailingRecords;
+		if ((records != null) && ((next == null) || (!atHead && (inst.mOpcode != .PHI))))
+			inst.AbsorbDbgRecords(records, false);
 	}
 
+	/// Debug records of the instruction move to the one behind it.
 	public void Unlink(Instruction inst)
 	{
 		Debug.Assert(inst.mParent == this);
+		if (inst.HasDbgRecords)
+		{
+			if (inst.mNext != null)
+				inst.mNext.AbsorbDbgRecords(inst.mDbgRecords, true);
+			else
+			{
+				if (mTrailingRecords == null)
+					mTrailingRecords = new .();
+				mTrailingRecords.Insert(0, inst.mDbgRecords);
+				inst.mDbgRecords.Clear();
+			}
+		}
 		if (inst.mPrev != null)
 			inst.mPrev.mNext = inst.mNext;
 		else
@@ -133,6 +156,17 @@ class BasicBlock : Value, IGraphNode<BasicBlock>
 			while ((inst != null) && (inst.mOpcode == .PHI))
 				inst = inst.mNext;
 			return inst;
+		}
+	}
+
+	/// The first instruction behind phi nodes and exception pads, or null if there is no such place. Upstream inserts
+	/// here in front of attached debug records.
+	public Instruction FirstInsertionPoint
+	{
+		get
+		{
+			let inst = FirstNonPhi;
+			return ((inst != null) && inst.IsEHPad) ? inst.mNext : inst;
 		}
 	}
 
@@ -211,7 +245,15 @@ class BasicBlock : Value, IGraphNode<BasicBlock>
 	public void EraseFromParent()
 	{
 		for (var inst = mFirst; inst != null; inst = inst.mNext)
+		{
 			inst.DropAllReferences();
+			inst.DropDbgRecords();
+		}
+		if (mTrailingRecords != null)
+		{
+			for (let record in mTrailingRecords)
+				record.Untrack();
+		}
 		while (mFirst != null)
 			mFirst.EraseFromParent();
 		mFunc.mSymbols.Remove(this);
@@ -253,6 +295,8 @@ class IRFunction : GlobalObject
 	public String mGC ~ delete _;
 	/// Kept in step with the name. Null for other functions and for unknown names in the llvm. namespace.
 	public Intrinsic mIntrinsic;
+	/// One more than the highest block number so far.
+	public int mNextBlockNumber;
 
 	public this(IRType pointerType, IRType functionType) : base(pointerType, functionType)
 	{
@@ -307,6 +351,8 @@ class IRFunction : GlobalObject
 	{
 		Debug.Assert(block.mFunc == null);
 		block.mFunc = this;
+		if (block.mNumber < 0)
+			block.mNumber = mNextBlockNumber++;
 		block.mNext = next;
 		block.mPrev = (next != null) ? next.mPrev : mLast;
 		if (block.mPrev != null)

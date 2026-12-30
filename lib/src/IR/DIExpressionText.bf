@@ -12,7 +12,7 @@ static class DIExpressionText
 	const uint64 cFragment = 0x1000, cConvert = 0x1001, cTagOffset = 0x1002, cEntryValue = 0x1003, cImplicitPointer = 0x1004, cArg = 0x1005,
 		cExtractBitsSext = 0x1006, cExtractBitsZext = 0x1007;
 
-	static int NumArgs(uint64 op)
+	public static int NumArgs(uint64 op)
 	{
 		if ((op >= cBreg0) && (op < cBreg0 + 32))
 			return 1;
