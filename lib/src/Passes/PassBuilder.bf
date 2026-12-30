@@ -67,6 +67,7 @@ class PassBuilder
 			}
 		case "gvn": return GVNOptions.Parse(options, let gvnOptions) ? new GVNPass(gvnOptions) : null;
 		case "dce": return new DCEPass();
+		case "dse": return new DSEPass();
 		case "instsimplify": return new InstSimplifyPass();
 		case "lcssa": return new LCSSAPass();
 		case "loop-simplify": return new LoopSimplifyPass();
