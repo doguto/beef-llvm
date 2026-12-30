@@ -72,6 +72,12 @@ class CodeGenTarget
 	public Record AsmWriter => GetAsmDef("AssemblyWriters", "AsmWriter", sAsmWriterNumber);
 	public Record AsmParser => GetAsmDef("AssemblyParsers", "AsmParser", sAsmParserNumber);
 
+	/// Adds the ways to write assembly that the parser accepts.
+	public void GetAsmParserVariants(List<Record> variants) => mDef.GetListOfDefs("AssemblyParserVariants", variants);
+
+	/// The classes that stand for a register class in each hardware mode.
+	public Span<Record> RegClassesByHwMode => mRecords.GetAllDerivedDefinitions("RegClassByHwMode");
+
 	Record GetAsmDef(StringView field, StringView kind, int number)
 	{
 		let defs = mDef.GetListOfDefs(field, .. scope .());

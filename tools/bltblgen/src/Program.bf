@@ -32,6 +32,10 @@ class Program
 		  -gen-emitter             generate the functions that encode instructions
 		  -gen-sd-node-info        generate the descriptors of the target's nodes
 		  -gen-disassembler        generate the functions that decode instructions
+		  -gen-asm-matcher         generate the functions that match parsed assembly
+		options for -gen-asm-matcher:
+		  -asmparsernum=number     which AsmParser of the target to use
+		  -match-prefix=prefix     only match instructions whose names begin like this
 		options for -gen-disassembler:
 		  -suppress-per-hwmode-duplicates=O0|O1|O2  how far tables of hardware modes leave out common instructions
 		  -use-fn-table-in-decode-to-mcinst  decode operands with a table of functions
@@ -111,7 +115,7 @@ class Program
 			case "print-records", "print-detailed-records", "dump-json", "print-enums", "print-sets", "null-backend",
 				"gen-register-info", "gen-asm-writer", "gen-subtarget", "gen-target-features", "gen-instr-info",
 				"gen-dag-isel", "gen-callingconv", "gen-emitter", "gen-sd-node-info",
-				"gen-disassembler":
+				"gen-disassembler", "gen-asm-matcher":
 				if (hasAction)
 					return Fail("only one action is allowed");
 				hasAction = true;
@@ -188,6 +192,13 @@ class Program
 				className = value;
 			else if (TakeValue("sdnode-namespace", false, ref value))
 				SDNodeInfoEmitter.sNamespace = value;
+			else if (TakeValue("match-prefix", false, ref value))
+				AsmMatcherInfo.sPrefix.Set(value);
+			else if (TakeValue("asmparsernum", false, ref value))
+			{
+				if (!(int.Parse(value) case .Ok(out CodeGenTarget.sAsmParserNumber)) || (CodeGenTarget.sAsmParserNumber < 0))
+					return Fail(scope $"-asmparsernum: '{value}' is not a number");
+			}
 			else if (TakeValue("asmwriternum", false, ref value))
 			{
 				if (!(int.Parse(value) case .Ok(out CodeGenTarget.sAsmWriterNumber)) || (CodeGenTarget.sAsmWriterNumber < 0))
@@ -245,6 +256,7 @@ class Program
 		case "gen-emitter": scope CodeEmitterGen(records).Run(text);
 		case "gen-sd-node-info": scope SDNodeInfoEmitter(records).Run(text);
 		case "gen-disassembler": DecoderEmitter.EmitDisassembler(records, text);
+		case "gen-asm-matcher": scope AsmMatcherEmitter(records).Run(text);
 		case "gen-dag-isel": scope DAGISelEmitter(records).Run(text);
 		case "gen-register-info":
 			let emitter = scope RegisterInfoEmitter(records);

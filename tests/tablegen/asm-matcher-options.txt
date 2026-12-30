@@ -1,0 +1,5 @@
+glob lib/Target/X86/X86.td
+glob lib/Target/ARM/ARM.td
+glob lib/Target/RISCV/RISCV.td
+action -gen-asm-matcher -match-prefix=A
+action -gen-asm-matcher -asmparsernum=1

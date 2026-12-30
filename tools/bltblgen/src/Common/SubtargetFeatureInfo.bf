@@ -9,8 +9,66 @@ using BeefLLVM.TableGen;
 
 namespace bltblgen;
 
+/// A predicate that the assembler checks.
+class SubtargetFeature
+{
+	public Record mDef;
+	public int mIndex;
+	/// The name of its bit.
+	public String mBitName ~ delete _;
+
+	public this(Record def, int index)
+	{
+		mDef = def;
+		mIndex = index;
+		mBitName = new $"Feature_{def.Name}Bit";
+	}
+}
+
 static class SubtargetFeatureInfo
 {
+	/// Adds the predicates of the assembler in the order of their definitions.
+	public static void GetAll(RecordKeeper records, List<SubtargetFeature> features)
+	{
+		for (let predicate in records.GetAllDerivedDefinitions("Predicate"))
+		{
+			if (!predicate.GetBit("AssemblerMatcherPredicate"))
+				continue;
+			if (predicate.Name.IsEmpty)
+				records.mDiag.Fatal(predicate, "Predicate has no name!");
+			// Those that always hold need no feature.
+			if (!predicate.GetString("CondString").IsEmpty)
+				features.Add(new .(predicate, features.Count));
+		}
+		features.Sort(scope (a, b) => a.mDef.mId <=> b.mDef.mId);
+	}
+
+	/// Appends the enumeration of the bits.
+	public static void EmitBits(String os, List<SubtargetFeature> features)
+	{
+		os.Append("// Bits for subtarget features that participate in instruction matching.\n");
+		os.AppendF($"enum SubtargetFeatureBits : {CodeGenTypes.GetMinimalType((uint64)features.Count)} {{\n");
+		for (let feature in features)
+			os.AppendF($"  {feature.mBitName} = {feature.mIndex},\n");
+		os.Append("};\n\n");
+	}
+
+	/// Appends the function that computes the bits from the features of the subtarget.
+	public static void EmitComputeAssemblerFeatures(String os, StringView targetName, StringView className, StringView functionName, List<SubtargetFeature> features)
+	{
+		os.Append("FeatureBitset ");
+		if (!className.IsEmpty)
+			os.AppendF($"{targetName}{className}::\n");
+		os.AppendF($"{functionName}(const FeatureBitset &FB) {className.IsEmpty ? "" : "const "}{{\n  FeatureBitset Features;\n");
+		for (let feature in features)
+		{
+			os.Append("  if (");
+			EmitFeatures(os, targetName, feature.mDef, false);
+			os.AppendF($")\n    Features.set({feature.mBitName});\n");
+		}
+		os.Append("  return Features;\n}\n\n");
+	}
+
 	/// Appends the C++ conditions of predicates.
 	public static void EmitPredicateCheck(String os, List<Record> predicates)
 	{

@@ -8,15 +8,18 @@ using System.Collections;
 
 namespace bltblgen;
 
-/// A table of strings that each end with a zero, in the order in which they were added. The empty string comes first.
+/// A table of strings in the order in which they were added. The empty string comes first.
 class StringToOffsetTable
 {
 	Dictionary<String, int> mOffsets = new .() ~ DeleteDictionaryAndKeys!(_);
 	List<String> mStrings = new .() ~ delete _;
 	int mSize;
+	/// Whether each string ends with a zero.
+	bool mAppendsZero;
 
-	public this()
+	public this(bool appendsZero = true)
 	{
+		mAppendsZero = appendsZero;
 		Add("");
 	}
 
@@ -31,8 +34,36 @@ class StringToOffsetTable
 		let copy = new String(str);
 		mOffsets.Add(copy, offset);
 		mStrings.Add(copy);
-		mSize += str.Length + 1;
+		mSize += str.Length + (mAppendsZero ? 1 : 0);
 		return offset;
+	}
+
+	/// Appends all strings as one literal.
+	public void EmitString(String os)
+	{
+		let text = scope String(mSize);
+		for (let str in mStrings)
+		{
+			StringOffsetTable.AppendEscaped(text, str);
+			if (mAppendsZero)
+				text.Append("\\000");
+		}
+		os.Append("    \"");
+		int width = 0;
+		for (int i = 0; i < text.Length;)
+		{
+			if (width > 70)
+			{
+				os.Append("\"\n    \"");
+				width = 0;
+			}
+			// Escape sequences are not split.
+			let length = (text[i] != '\\') ? 1 : (text[i + 1].IsDigit ? 4 : 2);
+			os.Append(text.Substring(i, length));
+			width += length;
+			i += length;
+		}
+		os.Append('"');
 	}
 
 	/// Appends the definition of a llvm::StringTable.
