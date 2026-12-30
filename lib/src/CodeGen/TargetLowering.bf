@@ -29,6 +29,13 @@ abstract class TargetLowering : TargetLoweringBase
 	public virtual Register GetRegisterByName(StringView name, EVT type, MachineFunction func) => Runtime.FatalError("Named registers not implemented for this target");
 	public virtual bool IsOffsetFoldingLegal(GlobalAddressSDNode address) => mTM.ShouldAssumeDSOLocal(address.mGlobal) && !mTM.IsPositionIndependent;
 	public virtual bool IsVScaleKnownToBeAPowerOfTwo => false;
+	/// The preferred order of a node, .None for that of the scheduler.
+	public virtual SchedPreference GetSchedulingPreference(SDNode node) => .None;
+	/// What a function with the strictfp attribute may change at a call.
+	public virtual Span<MCRegister> GetRoundingControlRegisters() => .();
+	/// For instructions with HasPostISelHook, right after they were made.
+	public virtual void AdjustInstrPostInstrSelection(MachineInstr inst, SDNode node) =>
+		CodeGenError.Fatal("an instruction asks for a post-isel hook that the target does not have");
 	/// How atomic operations extend results that are narrower than the register.
 	public virtual int32 ExtendForAtomicOps => ISD.ZERO_EXTEND;
 
