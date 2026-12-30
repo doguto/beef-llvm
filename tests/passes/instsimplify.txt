@@ -17,10 +17,3 @@ diff Transforms/InstSimplify/ConstProp/ARM/mve-vctp.ll
 diff Transforms/InstSimplify/ConstProp/WebAssembly/any_all_true.ll
 diff Transforms/InstSimplify/ConstProp/WebAssembly/dot.ll
 diff Transforms/InstSimplify/ConstProp/WebAssembly/trunc.ll
-unsupported Transforms/InstSimplify/ConstProp/icmp-global.ll
-unsupported Transforms/InstSimplify/ConstProp/vector-calls.ll
-unsupported Transforms/InstSimplify/ConstProp/vscale-inseltpoison.ll
-unsupported Transforms/InstSimplify/ConstProp/vscale.ll
-unsupported Transforms/InstSimplify/get_active_lane_mask.ll
-unsupported Transforms/InstSimplify/vscale-inseltpoison.ll
-unsupported Transforms/InstSimplify/vscale.ll
