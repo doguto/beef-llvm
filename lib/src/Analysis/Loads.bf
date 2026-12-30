@@ -91,7 +91,7 @@ static class Loads
 			return true;
 		let instA = a as Instruction, instB = b as Instruction;
 		return (instA != null) && (instB != null) && (instA.mOpcode.IsCast || (instA.mOpcode == .PHI) || (instA.mOpcode == .GetElementPtr))
-			&& instA.IsIdenticalWhenDefined(instB);
+			&& instA.IsIdenticalToWhenDefined(instB);
 	}
 
 	/// The memory can be read in front of scanFrom: either always, or because the same block already accessed it.

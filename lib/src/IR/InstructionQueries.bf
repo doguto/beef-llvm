@@ -161,55 +161,6 @@ extension Instruction
 		copy.CopyMetadata(this);
 		return copy;
 	}
-
-	static bool AreEqual<T>(List<T> a, List<T> b) where bool : operator T != T
-	{
-		if (a.Count != b.Count)
-			return false;
-		for (int i < a.Count)
-		{
-			if (a[i] != b[i])
-				return false;
-		}
-		return true;
-	}
-
-	/// Whether the parts besides opcode, type and operands are equal.
-	public bool HasSameState(Instruction other, bool ignoreAlignment = false)
-	{
-		switch (mOpcode)
-		{
-		case .Alloca:
-			let a = (AllocaInst)this, b = (AllocaInst)other;
-			return (a.mAllocatedType == b.mAllocatedType) && (ignoreAlignment || (a.mAlign == b.mAlign));
-		case .Load, .Store, .Fence, .AtomicCmpXchg, .AtomicRMW:
-			let a = (MemoryInst)this, b = (MemoryInst)other;
-			return (IsVolatile == other.IsVolatile) && (ignoreAlignment || (a.mAlign == b.mAlign)) && (a.mOrdering == b.mOrdering)
-				&& (a.mFailureOrdering == b.mFailureOrdering) && (a.mWeak == b.mWeak) && (a.mOperation == b.mOperation)
-				&& ((a.mSyncScope == b.mSyncScope) || ((a.mSyncScope != null) && (b.mSyncScope != null) && a.mSyncScope.Equals(b.mSyncScope)));
-		case .ICmp, .FCmp: return ((CmpInst)this).mPredicate == ((CmpInst)other).mPredicate;
-		case .Call, .Invoke, .CallBr: return ((CallBase)this).HasSameCallState((CallBase)other);
-		case .ExtractValue, .InsertValue: return AreEqual(((ValueIndexInst)this).mIndices, ((ValueIndexInst)other).mIndices);
-		case .ShuffleVector: return AreEqual(((ShuffleVectorInst)this).mMask, ((ShuffleVectorInst)other).mMask);
-		case .GetElementPtr: return ((GetElementPtrInst)this).mSourceType == ((GetElementPtrInst)other).mSourceType;
-		default: return true;
-		}
-	}
-
-	/// Computes the same value as other, apart from flags that make it poison.
-	public bool IsIdenticalWhenDefined(Instruction other)
-	{
-		if ((mOpcode != other.mOpcode) || (NumOperands != other.NumOperands) || (mType != other.mType))
-			return false;
-		for (int i < NumOperands)
-		{
-			if (GetOperand(i) != other.GetOperand(i))
-				return false;
-		}
-		return HasSameState(other);
-	}
-
-	public bool IsIdenticalTo(Instruction other) => IsIdenticalWhenDefined(other) && (mFlags == other.mFlags);
 }
 
 extension BasicBlock
@@ -270,28 +221,6 @@ extension CallBase
 				copy.mBundles.Add(.() { mTag = new .(bundle.mTag), mBegin = bundle.mBegin, mCount = bundle.mCount });
 		}
 		return copy;
-	}
-
-	public bool HasSameCallState(CallBase other)
-	{
-		if ((mCallingConv != other.mCallingConv) || ((mTailKind == .Tail) || (mTailKind == .MustTail)) != ((other.mTailKind == .Tail) || (other.mTailKind == .MustTail)))
-			return false;
-		if ((mAttributes.mFn != other.mAttributes.mFn) || (mAttributes.mRet != other.mAttributes.mRet) || (mNumArgs != other.mNumArgs))
-			return false;
-		for (int i < mNumArgs)
-		{
-			if (mAttributes.GetParam(i) != other.mAttributes.GetParam(i))
-				return false;
-		}
-		let count = mBundles?.Count ?? 0;
-		if (count != (other.mBundles?.Count ?? 0))
-			return false;
-		for (int i < count)
-		{
-			if ((mBundles[i].mCount != other.mBundles[i].mCount) || !mBundles[i].mTag.Equals(other.mBundles[i].mTag))
-				return false;
-		}
-		return true;
 	}
 
 	/// Drops noundef and the like from arguments and result.

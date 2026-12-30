@@ -52,6 +52,8 @@ class PassBuilder
 		case "adce": return new ADCEPass();
 		case "bdce": return new BDCEPass();
 		case "sccp": return new SCCPPass();
+		// The variant with MemorySSA is not there yet.
+		case "early-cse": return options.IsEmpty ? new EarlyCSEPass() : null;
 		case "dce": return new DCEPass();
 		case "instsimplify": return new InstSimplifyPass();
 		case "lcssa": return new LCSSAPass();

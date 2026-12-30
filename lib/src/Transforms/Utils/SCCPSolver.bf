@@ -1449,6 +1449,7 @@ class SCCPSolver
 			if (let old = set?.Get(.Range))
 				range = range.IntersectWith(ConstantRange(old.mBounds[0], old.mBounds[1]));
 			attr = new .(.Range);
+			attr.mType = ((index < 0) ? func.ReturnType : func.mArgs[index].mType).ScalarType;
 			attr.mBounds = new .();
 			attr.mBounds.Add(range.Lower);
 			attr.mBounds.Add(range.Upper);

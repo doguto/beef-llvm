@@ -304,7 +304,7 @@ extension Local
 				PHINode same = null;
 				for (let candidate in *bucket)
 				{
-					if ((candidate != phi) && phi.IsIdenticalWhenDefined(candidate))
+					if ((candidate != phi) && phi.IsIdenticalToWhenDefined(candidate))
 						same = candidate;
 				}
 				if (same != null)
