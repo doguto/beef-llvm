@@ -1,0 +1,6 @@
+glob lib/Target/AArch64/AArch64.td
+glob lib/Target/RISCV/RISCV.td
+glob lib/Target/Mips/Mips.td
+glob lib/Target/M68k/M68k.td
+action -gen-disassembler -suppress-per-hwmode-duplicates=O1 -use-fn-table-in-decode-to-mcinst
+action -gen-disassembler -suppress-per-hwmode-duplicates=O2 -use-fn-table-in-decode-to-mcinst -ignore-non-decodable-operands
