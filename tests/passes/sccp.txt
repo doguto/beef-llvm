@@ -1,2 +1,4 @@
 glob Transforms/SCCP/**/*.ll
 passes sccp
+unsupported Transforms/SCCP/calltest.ll
+unsupported Transforms/SCCP/loadtest.ll

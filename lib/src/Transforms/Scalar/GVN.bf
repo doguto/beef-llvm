@@ -655,7 +655,7 @@ class GVNPass : FunctionPass
 
 	bool ProcessLoad(MemoryInst load)
 	{
-		if ((mDependence == null) || !load.IsUnordered || load.IsVolatile || Verifier.IsTokenLike(load.mType))
+		if ((mDependence == null) || !load.IsUnordered || load.IsVolatile || load.mType.IsTokenLike)
 			return false;
 		if (!load.HasUses)
 		{
@@ -1237,7 +1237,7 @@ class GVNPass : FunctionPass
 	bool PerformScalarPRE(Instruction inst)
 	{
 		if ((inst is AllocaInst) || inst.IsTerminator || (inst is PHINode) || inst.mType.IsVoid || inst.MayReadMemory || inst.MayHaveSideEffects
-			|| Verifier.IsTokenLike(inst.mType))
+			|| inst.mType.IsTokenLike)
 			return false;
 		// Comparisons should stay next to branches, and addresses next to their uses, where they become a part of them.
 		if ((inst is CmpInst) || (inst is GetElementPtrInst))

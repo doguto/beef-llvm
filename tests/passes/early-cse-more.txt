@@ -37,7 +37,6 @@ diff Transforms/InstSimplify/ConstProp/ARM/mve-vctp.ll
 diff Transforms/InstSimplify/ConstProp/WebAssembly/any_all_true.ll
 diff Transforms/InstSimplify/ConstProp/WebAssembly/dot.ll
 diff Transforms/InstSimplify/ConstProp/WebAssembly/trunc.ll
-diff Transforms/InstSimplify/ConstProp/loads.ll
 diff Transforms/InstSimplify/const-fold-nvvm-add.ll
 diff Transforms/InstSimplify/const-fold-nvvm-div.ll
 diff Transforms/InstSimplify/const-fold-nvvm-f2i-d2i.ll

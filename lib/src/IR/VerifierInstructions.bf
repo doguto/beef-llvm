@@ -56,7 +56,7 @@ extension Verifier
 		case .GetElementPtr: VisitGetElementPtr((GetElementPtrInst)inst);
 		case .PHI:
 			Check!((inst.mPrev == null) || (inst.mPrev.mOpcode == .PHI), "PHI nodes not grouped at top of basic block!", inst);
-			Check!(!IsTokenLike(inst.mType), "PHI nodes cannot have token type!");
+			Check!(!inst.mType.IsTokenLike, "PHI nodes cannot have token type!");
 			for (int i < ((PHINode)inst).NumIncoming)
 				Check!(((PHINode)inst).GetIncomingValue(i).mType == inst.mType, "PHI node operands are not the same type as the result!", inst);
 			VisitCommon(inst);
@@ -610,13 +610,13 @@ extension Verifier
 			for (int i < count)
 			{
 				Check!(!type.GetParam(i).IsMetadata, "Function has metadata parameter but isn't an intrinsic", call);
-				Check!(!IsTokenLike(type.GetParam(i)), "Function has token parameter but isn't an intrinsic", call);
+				Check!(!type.GetParam(i).IsTokenLike, "Function has token parameter but isn't an intrinsic", call);
 			}
 		}
 		let called = call.CalledFunction;
 		if (called == null)
 		{
-			Check!(!IsTokenLike(type.ReturnType), "Return type cannot be token for indirect call!");
+			Check!(!type.ReturnType.IsTokenLike, "Return type cannot be token for indirect call!");
 			Check!(type.ReturnType.mKind != .X86AMX, "Return type cannot be x86_amx for indirect call!");
 		}
 		else if (called.mIntrinsic != null)

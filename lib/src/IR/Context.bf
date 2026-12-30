@@ -84,6 +84,7 @@ class Context
 	}
 
 	BumpAllocator mKeys = new .() ~ delete _;
+	Dictionary<String, InlineAsm> mInlineAsm = new .() ~ DeleteDictionaryAndKeys!(_);
 	Dictionary<UniqueKey, Object> mUnique = new .() ~ delete _;
 	List<int> mKey = new .() ~ delete _;
 
@@ -545,7 +546,22 @@ class Context
 		return Remember<Constant>(new ConstantPtrAuth(operands[0].mType, operands));
 	}
 
-	/// Takes ownership of a value that belongs to no module, such as inline assembly.
+	/// Takes over new inline assembly, and returns the object that stands for all that is equal to it.
+	public InlineAsm OwnInlineAsm(InlineAsm inlineAsm)
+	{
+		let key = new $"{inlineAsm.mSideEffect}{inlineAsm.mAlignStack}{inlineAsm.mIntelDialect}{inlineAsm.mCanThrow}{inlineAsm.mConstraints}\0{inlineAsm.mAsm}\0";
+		key.Append((int)Internal.UnsafeCastToPtr(inlineAsm.mFunctionType));
+		if (mInlineAsm.TryGetValue(key, let known))
+		{
+			delete key;
+			delete inlineAsm;
+			return known;
+		}
+		mInlineAsm[key] = inlineAsm;
+		return Own(inlineAsm);
+	}
+
+	/// Takes ownership of a value that belongs to no module.
 	public T Own<T>(T value) where T : Value
 	{
 		mValues.Add(value);

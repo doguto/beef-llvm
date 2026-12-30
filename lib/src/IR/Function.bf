@@ -326,6 +326,8 @@ class BasicBlock : Value, IGraphNode<BasicBlock>
 		}
 		while (mFirst != null)
 			mFirst.EraseFromParent();
+		if (mHasMetadata)
+			Context.ReplaceValueMetadata(this, null);
 		mFunc.mSymbols.Remove(this);
 		mFunc.Unlink(this);
 		delete this;

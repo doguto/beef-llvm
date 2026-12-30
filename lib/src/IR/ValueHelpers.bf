@@ -403,12 +403,7 @@ extension User
 		}
 	}
 
-	public void SwapOperands(int a, int b)
-	{
-		let first = GetOperand(a);
-		SetOperand(a, GetOperand(b));
-		SetOperand(b, first);
-	}
+	public void SwapOperands(int a, int b) => mOperands[a].Swap(ref mOperands[b]);
 }
 
 extension Instruction
@@ -1016,6 +1011,7 @@ extension CallBase
 
 	public void AddParamAttr(int index, AttrKind kind, uint64 value = 0) => mAttributes.SetParam(index, Change(mAttributes.GetParam(index), kind, new .(kind, value)));
 	public void AddRetAttr(AttrKind kind, uint64 value = 0) { mAttributes.mRet = Change(mAttributes.mRet, kind, new .(kind, value)); }
+	public void AddRangeRetAttr(ConstantRange range) { mAttributes.mRet = Change(mAttributes.mRet, .Range, .MakeRange(mType.ScalarType, range)); }
 	public void AddFnAttr(AttrKind kind, uint64 value = 0) { mAttributes.mFn = Change(mAttributes.mFn, kind, new .(kind, value)); }
 
 	public void RemoveParamAttr(int index, AttrKind kind)

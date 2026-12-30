@@ -27,7 +27,15 @@ class PassBuilder
 			if (flag == name)
 				return true;
 		}
-		return name.StartsWith("memssa-check-limit=");
+		if (name.StartsWith("memssa-check-limit="))
+			return true;
+		for (let flag in CostModelPrinterPass.cFlags)
+		{
+			if (flag == name)
+				return true;
+		}
+		var options = SimplifyCFGOptions();
+		return options.ApplyFlag(name);
 	}
 
 	/// Function passes by name. The text between angle brackets is passed as options.
@@ -41,6 +49,7 @@ class PassBuilder
 			case "domtree": return new PrintAnalysisPass<DominatorTree>("DominatorTree for function: ", "");
 			case "postdomtree": return new PrintAnalysisPass<PostDominatorTree>("PostDominatorTree for function: ", "");
 			case "loops": return new PrintAnalysisPass<LoopInfo>("Loop info for function '", "':");
+			case "cost-model": return new CostModelPrinterPass();
 			case "memoryssa": return new MemorySSAPrinterPass(false, true);
 			case "memoryssa><no-ensure-optimized-uses": return new MemorySSAPrinterPass(false, false);
 			case "memoryssa-walker": return new MemorySSAPrinterPass(true, false);
@@ -83,6 +92,15 @@ class PassBuilder
 		case "mem2reg": return new PromotePass();
 		case "memcpyopt": return new MemCpyOptPass();
 		case "mergereturn": return new UnifyFunctionExitNodesPass();
+		case "reassociate": return new ReassociatePass();
+		case "simplifycfg":
+			SimplifyCFGOptions simplifyOptions = .();
+			for (let option in options.Split(';', .RemoveEmptyEntries))
+			{
+				if (!SimplifyCFGPass.ParseOption(option, ref simplifyOptions))
+					return null;
+			}
+			return new SimplifyCFGPass(simplifyOptions);
 		case "sroa":
 			switch (options)
 			{

@@ -43,6 +43,7 @@ diff Transforms/InstCombine/PowerPC/aligned-altivec.ll
 diff Transforms/InstCombine/PowerPC/vsx-unaligned.ll
 diff Transforms/InstCombine/RISCV/riscv-vsetvli-knownbits.ll
 diff Transforms/InstCombine/RISCV/riscv-vsetvlimax-knownbits.ll
+unsupported Transforms/InstCombine/AArch64/sme-intrinsic-opts-counting-elems.ll
 unsupported Transforms/InstCombine/AArch64/sve-intrinsic-strictfp.ll
 unsupported Transforms/InstCombine/X86/x86-avx2-inseltpoison.ll
 unsupported Transforms/InstCombine/X86/x86-avx2.ll
@@ -50,11 +51,3 @@ unsupported Transforms/InstCombine/X86/x86-f16c-inseltpoison.ll
 unsupported Transforms/InstCombine/X86/x86-f16c.ll
 unsupported Transforms/InstCombine/X86/x86-muldq-inseltpoison.ll
 unsupported Transforms/InstCombine/X86/x86-muldq.ll
-unsupported Transforms/InstCombine/X86/x86-sse-inseltpoison.ll
-unsupported Transforms/InstCombine/X86/x86-sse.ll
-unsupported Transforms/InstCombine/X86/x86-sse2-inseltpoison.ll
-unsupported Transforms/InstCombine/X86/x86-sse2.ll
-unsupported Transforms/InstCombine/X86/x86-vec_demanded_elts-inseltpoison.ll
-unsupported Transforms/InstCombine/X86/x86-vec_demanded_elts.ll
-unsupported Transforms/InstCombine/X86/x86-xop-inseltpoison.ll
-unsupported Transforms/InstCombine/X86/x86-xop.ll

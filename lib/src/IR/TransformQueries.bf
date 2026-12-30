@@ -213,15 +213,6 @@ extension CallBase
 		return copy;
 	}
 
-	public void AddRangeRetAttr(ConstantRange range)
-	{
-		let attr = new IRAttribute(.Range);
-		attr.mBounds = new .();
-		attr.mBounds.Add(range.Lower);
-		attr.mBounds.Add(range.Upper);
-		mAttributes.mRet = Change(mAttributes.mRet, .Range, attr);
-	}
-
 	public bool OnlyAccessesInaccessibleMemory => (MemoryEffects & 0xFFF & ~(uint64)0xC) == 0;
 
 	public void SetAttributes(AttributeList list) => mAttributes.CopyFrom(list);

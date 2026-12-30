@@ -131,6 +131,8 @@ class Program
 			delete manager.Run(module, analyses);
 			delete manager;
 			analyses.Clear();
+			if (!analyses.mUnsupported.IsEmpty)
+				return Fail(analyses.mUnsupported);
 			error.Clear();
 			if (verify && !(Verifier.Verify(module, error, let brokenDebugInfo) && !brokenDebugInfo))
 			{

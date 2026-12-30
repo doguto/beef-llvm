@@ -63,9 +63,13 @@ M7(最適化パス)、E2(TableGen のバックエンド、SelectionDAG)。M5 の
 - M7(途中): 共有の解析(ValueTracking、InstructionSimplify、ConstantFolding、AssumptionCache、TargetLibraryInfo、DemandedBits、
   BasicAA / TBAA / ScopedNoAlias、MemorySSA、MemoryDependenceAnalysis ほか)と、次のパス。
   結果は `tests/passes/*.txt` に、本家と一致しない入力だけを並べる
-  - `instsimplify`、`dce`、`adce`、`bdce`、`sccp`、`early-cse`、`mem2reg`、`sroa`、`gvn`、`memcpyopt`、`dse`、`instcombine`
+  - `instsimplify`、`dce`、`adce`、`bdce`、`sccp`、`early-cse`、`mem2reg`、`sroa`、`gvn`、`memcpyopt`、`dse`、`instcombine`、
+    `simplifycfg`、`reassociate`
   - `loop-simplify`、`lcssa`、`licm`、`break-crit-edges`、`mergereturn`
-  - 未移植: `simplifycfg`、`reassociate`、`loop-deletion`(ScalarEvolution が必要)
+  - 未移植: `loop-deletion`(ScalarEvolution が必要)
+  - `simplifycfg` は本家の全オプションに対応し、費用は `TargetTransformInfo`(`lib/src/Analysis`)で見積もる。x86-64 の `print<cost-model>` を
+    `scripts/compare-costs.py` で本家と比べた。見積もれない命令とほかのターゲットの費用が必要な入力は、対象を示すエラーになる
+  - `scripts/fuzz-passes.py` は乱数で作ったモジュールにパスを掛け、本家の出力と比べる
   - `instcombine` はライブラリ関数の変形(SimplifyLibCalls)と x86 の intrinsic の変形を含む。ほかのターゲットの intrinsic の変形、
     ヒープの熱さを渡す `operator new` への変形はない。旧 x86 intrinsic の更新が未対応なので、それを使う入力はエラーになる
   - `loop-simplify` は最後の1段(SimplifyCFG の `foldBranchToCommonDest`)がなく、`licm` の不一致の多くもこれによる。
