@@ -98,7 +98,7 @@ extension TargetLowering
 	public virtual MVT HasFastEqualityCompare(int numBits)
 	{
 		let type = MVT.Integer(numBits);
-		return IsTypeLegal(type) ? type : MVT.Invalid;
+		return ((type != .Invalid) && IsTypeLegal(type)) ? type : .Invalid;
 	}
 
 	/// Return true if the target should transform:
