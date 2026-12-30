@@ -206,7 +206,7 @@ class EarlyCSEPass : FunctionPass
 			let instA = keyA.mInst, instB = keyB.mInst;
 			if (instA.mOpcode != instB.mOpcode)
 				return false;
-			if (instA.IsIdenticalWhenDefined(instB, true))
+			if (instA.IsIdenticalToWhenDefined(instB, true))
 			{
 				let call = instA as CallBase;
 				return (call == null) || !call.IsConvergent || (instA.mParent == instB.mParent);
@@ -230,7 +230,7 @@ class EarlyCSEPass : FunctionPass
 						if (callA.GetOperand(i) != callB.GetOperand(i))
 							return false;
 					}
-					return callA.HasSameState(callB, false, true);
+					return callA.HasSameSpecialState(callB, false, true);
 				}
 				return InstCast.IsGCRelocateInst(callA) && (callA.GetOperand(0) == callB.GetOperand(0))
 					&& (callA.GetRelocated(1) == callB.GetRelocated(1)) && (callA.GetRelocated(2) == callB.GetRelocated(2));
@@ -273,7 +273,7 @@ class EarlyCSEPass : FunctionPass
 		{
 			if (a.mCall.IsConvergent && (a.mCall.mParent != b.mCall.mParent))
 				return false;
-			return a.mCall.IsIdenticalWhenDefined(b.mCall, true);
+			return a.mCall.IsIdenticalToWhenDefined(b.mCall, true);
 		}
 	}
 
@@ -311,7 +311,7 @@ class EarlyCSEPass : FunctionPass
 				return false;
 			if (a.mOffset.HasValue && b.mOffset.HasValue)
 				return a.mOffset.Value == b.mOffset.Value;
-			return a.mGEP.IsIdenticalWhenDefined(b.mGEP);
+			return a.mGEP.IsIdenticalToWhenDefined(b.mGEP);
 		}
 	}
 

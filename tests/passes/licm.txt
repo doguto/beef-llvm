@@ -19,7 +19,6 @@ unsupported Transforms/LICM/hoist-bitcast-load.ll
 unsupported Transforms/LICM/hoist-deref-load.ll
 unsupported Transforms/LICM/outer-loop-deleted-before-licm.ll
 unsupported Transforms/LICM/pr32129.ll
-unsupported Transforms/LICM/pr37323.ll
 unsupported Transforms/LICM/sinking-debugify.ll
 unsupported Transforms/LICM/strlen.ll
 unsupported Transforms/LICM/update-scev.ll

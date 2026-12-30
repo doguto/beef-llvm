@@ -66,6 +66,9 @@ class PassBuilder
 			default: return null;
 			}
 		case "gvn": return GVNOptions.Parse(options, let gvnOptions) ? new GVNPass(gvnOptions) : null;
+		case "adce": return new ADCEPass();
+		case "bdce": return new BDCEPass();
+		case "sccp": return new SCCPPass();
 		case "dce": return new DCEPass();
 		case "dse": return new DSEPass();
 		case "instsimplify": return new InstSimplifyPass();

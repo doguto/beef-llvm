@@ -1,0 +1,4 @@
+glob Transforms/SimplifyCFG/**/*.ll
+glob Transforms/InstCombine/*.ll
+glob Transforms/EarlyCSE/*.ll
+pipeline sccp

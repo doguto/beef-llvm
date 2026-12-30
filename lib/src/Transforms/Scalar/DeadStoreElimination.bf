@@ -1178,7 +1178,7 @@ class DSEPass : FunctionPass
 
 	bool IsRepeated(Instruction inst, MemoryLocation location, Instruction upper)
 	{
-		if (inst.IsIdenticalWhenDefined(upper, true))
+		if (inst.IsIdenticalToWhenDefined(upper, true))
 			return true;
 		if (!InstCast.IsMemSetInst(upper) || (inst.mOpcode != .Store))
 			return false;

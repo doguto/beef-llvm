@@ -277,7 +277,7 @@ class MemoryDependence : IAnalysis<MemoryDependence>
 				if (!mAA.GetModRefInfo(call, other).IsNone)
 					return .(.Clobber, inst);
 				// The same call without anything in between gives the same result.
-				if (isReadOnly && !effect.IsMod && call.IsIdenticalWhenDefined(other))
+				if (isReadOnly && !effect.IsMod && call.IsIdenticalToWhenDefined(other))
 					return .(.Def, inst);
 				continue;
 			}

@@ -17,7 +17,7 @@ extension Constant
 			return ConstantRange.GetFull(width);
 		if (let splat = GetSplatValue(true) as ConstantInt)
 			return ConstantRange(splat.mValue);
-		if (mType.IsScalableVector)
+		if (mType.IsScalableVector || (this is UndefValue) || (this is PoisonValue))
 			return ConstantRange.GetFull(width);
 		var result = ConstantRange.GetEmpty(width);
 		for (int i < (int)mType.NumElements)
