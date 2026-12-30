@@ -1,0 +1,466 @@
+// Port of llvm/lib/MC/{MCAsmStreamer,MCAsmInfoELF}.cpp
+using System;
+using System.Collections;
+using BeefLLVM.BinaryFormat;
+using BeefLLVM.Support;
+
+namespace BeefLLVM.MC;
+
+/// Writes assembly text for the GNU assembler.
+class MCAsmStreamer : MCStreamer
+{
+	String mOutput;
+	MCInstPrinter mInstPrinter ~ delete _;
+	MCAsmInfo mAsmInfo;
+	bool mEmittedSectionDirective;
+
+	/// Appends to output. Takes ownership of instPrinter.
+	public this(MCContext context, MCInstPrinter instPrinter, String output) : base(context)
+	{
+		mOutput = output;
+		mInstPrinter = instPrinter;
+		mAsmInfo = context.mAsmInfo;
+	}
+
+	void PrintSymbol(MCSymbol symbol) => mAsmInfo.PrintName(mOutput, symbol.mName);
+
+	/// An assembler starts in .text, too, so that needs no directive.
+	public override void InitSections() => mCurrentSection = mContext.ObjectFileInfo.TextSection;
+
+	public override void SwitchSection(MCSection section)
+	{
+		if (!mEmittedSectionDirective || (section != mCurrentSection))
+		{
+			mEmittedSectionDirective = true;
+			PrintSwitchToSection(section);
+		}
+		base.SwitchSection(section);
+	}
+
+	void PrintSwitchToSection(MCSection section)
+	{
+		if (!section.IsUnique && ((section.mName == ".text") || (section.mName == ".data") || (section.mName == ".bss")))
+		{
+			mOutput.AppendF("\t{}\n", section.mName);
+			return;
+		}
+		mOutput.Append("\t.section\t");
+		PrintSectionName(section.mName);
+		mOutput.Append(",\"");
+		const (uint32, char8)[?] cFlags = .((ELF.SHF_ALLOC, 'a'), (ELF.SHF_EXCLUDE, 'e'), (ELF.SHF_EXECINSTR, 'x'), (ELF.SHF_WRITE, 'w'),
+			(ELF.SHF_MERGE, 'M'), (ELF.SHF_STRINGS, 'S'), (ELF.SHF_TLS, 'T'), (ELF.SHF_LINK_ORDER, 'o'), (ELF.SHF_GROUP, 'G'),
+			(ELF.SHF_GNU_RETAIN, 'R'), (ELF.SHF_X86_64_LARGE, 'l'));
+		var rest = section.mFlags;
+		for (let (flag, letter) in cFlags)
+		{
+			if ((section.mFlags & flag) != 0)
+				mOutput.Append(letter);
+			rest &= ~flag;
+		}
+		if (rest != 0)
+			Runtime.FatalError(scope $"section {section.mName} has unsupported flags {rest}");
+		mOutput.Append("\",@");
+		switch (section.mType)
+		{
+		case ELF.SHT_INIT_ARRAY: mOutput.Append("init_array");
+		case ELF.SHT_FINI_ARRAY: mOutput.Append("fini_array");
+		case ELF.SHT_PREINIT_ARRAY: mOutput.Append("preinit_array");
+		case ELF.SHT_NOBITS: mOutput.Append("nobits");
+		case ELF.SHT_NOTE: mOutput.Append("note");
+		case ELF.SHT_PROGBITS: mOutput.Append("progbits");
+		case ELF.SHT_X86_64_UNWIND: mOutput.Append("unwind");
+		default: mOutput.AppendF("0x{:X}", section.mType);
+		}
+		if (section.mEntrySize != 0)
+		{
+			if ((section.mFlags & ELF.SHF_MERGE) == 0)
+				Runtime.FatalError(scope $"section {section.mName} has an entry size but cannot be merged");
+			mOutput.AppendF(",{}", section.mEntrySize);
+		}
+		if ((section.mFlags & ELF.SHF_LINK_ORDER) != 0)
+		{
+			mOutput.Append(',');
+			if (section.mLinkedToSym != null)
+				PrintSectionName(section.mLinkedToSym.mName);
+			else
+				mOutput.Append('0');
+		}
+		if ((section.mFlags & ELF.SHF_GROUP) != 0)
+		{
+			mOutput.Append(',');
+			PrintSectionName(section.mGroup.mName);
+			if (section.mIsComdat)
+				mOutput.Append(",comdat");
+		}
+		if (section.IsUnique)
+			mOutput.AppendF(",unique,{}", section.mUniqueID);
+		mOutput.Append('\n');
+	}
+
+	/// Section names have their own quoting rules.
+	void PrintSectionName(StringView name)
+	{
+		var needsQuotes = false;
+		for (let c in name.RawChars)
+			needsQuotes |= !(((c >= '0') && (c <= '9')) || ((c >= 'a') && (c <= 'z')) || ((c >= 'A') && (c <= 'Z')) || (c == '_') || (c == '.'));
+		if (!needsQuotes)
+		{
+			mOutput.Append(name);
+			return;
+		}
+		mOutput.Append('"');
+		for (int i < name.Length)
+		{
+			let c = name[i];
+			if (c == '"')
+				mOutput.Append("\\\"");
+			else if (c != '\\')
+				mOutput.Append(c);
+			else if (i + 1 == name.Length)
+				mOutput.Append(@"\\");
+			else
+				// Keeps escapes that are in the name.
+				mOutput.Append(name.Substring(i++, 2));
+		}
+		mOutput.Append('"');
+	}
+
+	public override void EmitLabel(MCSymbol symbol)
+	{
+		base.EmitLabel(symbol);
+		PrintSymbol(symbol);
+		mOutput.Append(":\n");
+	}
+
+	void PrintLine(StringView directive, MCSymbol symbol, MCExpr value)
+	{
+		mOutput.Append(directive);
+		PrintSymbol(symbol);
+		mOutput.Append(", ");
+		value.Print(mOutput, mAsmInfo);
+		mOutput.Append('\n');
+	}
+
+	public override void EmitAssignment(MCSymbol symbol, MCExpr value)
+	{
+		PrintLine(".set ", symbol, value);
+		base.EmitAssignment(symbol, value);
+	}
+
+	public override void EmitSymbolAttribute(MCSymbol symbol, MCSymbolAttr attribute)
+	{
+		StringView directive;
+		StringView type = default;
+		switch (attribute)
+		{
+		case .Global: directive = "\t.globl\t";
+		case .Weak: directive = "\t.weak\t";
+		case .Local: directive = "\t.local\t";
+		case .Hidden: directive = "\t.hidden\t";
+		case .Internal: directive = "\t.internal\t";
+		case .Protected: directive = "\t.protected\t";
+		case .TypeFunction: directive = "\t.type\t"; type = ",@function";
+		case .TypeIndFunction: directive = "\t.type\t"; type = ",@gnu_indirect_function";
+		case .TypeObject: directive = "\t.type\t"; type = ",@object";
+		case .TypeTLS: directive = "\t.type\t"; type = ",@tls_object";
+		case .TypeCommon: directive = "\t.type\t"; type = ",@common";
+		case .TypeNoType: directive = "\t.type\t"; type = ",@notype";
+		case .TypeGnuUniqueObject: directive = "\t.type\t"; type = ",@gnu_unique_object";
+		}
+		mOutput.Append(directive);
+		PrintSymbol(symbol);
+		mOutput.Append(type, "\n");
+	}
+
+	public override void EmitELFSize(MCSymbol symbol, MCExpr value) => PrintLine("\t.size\t", symbol, value);
+
+	public override void EmitCommonSymbol(MCSymbol symbol, uint64 size, uint64 alignment)
+	{
+		mOutput.Append("\t.comm\t");
+		PrintSymbol(symbol);
+		mOutput.AppendF(",{},{}\n", size, alignment);
+	}
+
+	public override void EmitWeakReference(MCSymbol alias, MCSymbol target)
+	{
+		mOutput.Append(".weakref ");
+		PrintSymbol(alias);
+		mOutput.Append(", ");
+		PrintSymbol(target);
+		mOutput.Append('\n');
+	}
+
+	void PrintQuotedString(Span<uint8> data)
+	{
+		mOutput.Append('"');
+		for (let byte in data)
+		{
+			let c = (char8)byte;
+			switch (c)
+			{
+			case '"', '\\': mOutput..Append('\\').Append(c);
+			case '\b': mOutput.Append("\\b");
+			case '\f': mOutput.Append("\\f");
+			case '\n': mOutput.Append("\\n");
+			case '\r': mOutput.Append("\\r");
+			case '\t': mOutput.Append("\\t");
+			default:
+				if ((byte >= 32) && (byte < 127))
+					mOutput.Append(c);
+				else
+					mOutput..Append('\\')..Append((char8)('0' + (byte >> 6)))..Append((char8)('0' + ((byte >> 3) & 7))).Append((char8)('0' + (byte & 7)));
+			}
+		}
+		mOutput.Append('"');
+	}
+
+	public override void EmitBytes(Span<uint8> data)
+	{
+		if (data.IsEmpty)
+			return;
+		if (data.Length == 1)
+		{
+			mOutput.AppendF("\t.byte\t{}\n", data[0]);
+			return;
+		}
+		if (data[data.Length - 1] == 0)
+		{
+			mOutput.Append("\t.asciz\t");
+			PrintQuotedString(data.Slice(0, data.Length - 1));
+		}
+		else
+		{
+			mOutput.Append("\t.ascii\t");
+			PrintQuotedString(data);
+		}
+		mOutput.Append('\n');
+	}
+
+	public override void EmitIntValue(uint64 value, int size) => EmitValue(MCConstantExpr.Create((.)value, mContext), size);
+
+	public override void EmitValue(MCExpr value, int size)
+	{
+		switch (size)
+		{
+		case 1: mOutput.Append("\t.byte\t");
+		case 2: mOutput.Append("\t.short\t");
+		case 4: mOutput.Append("\t.long\t");
+		case 8: mOutput.Append("\t.quad\t");
+		default:
+			int64 intValue = 0;
+			if ((size < 1) || (size > 8) || !value.EvaluateAsAbsolute(out intValue))
+				Runtime.FatalError(scope $"cannot emit a value of {size} bytes");
+			// Smaller powers of two that add up.
+			int emitted = 0;
+			while (emitted < size)
+			{
+				int piece = 4;
+				while (piece > size - emitted)
+					piece /= 2;
+				EmitIntValue(((uint64)intValue >> (emitted * 8)) & (((uint64)1 << (piece * 8)) - 1), piece);
+				emitted += piece;
+			}
+			return;
+		}
+		value.Print(mOutput, mAsmInfo);
+		mOutput.Append('\n');
+	}
+
+	public override void EmitULEB128Value(MCExpr value)
+	{
+		if (value.EvaluateAsAbsolute(let intValue))
+		{
+			EmitULEB128IntValue((.)intValue);
+			return;
+		}
+		mOutput.Append("\t.uleb128 ");
+		value.Print(mOutput, mAsmInfo);
+		mOutput.Append('\n');
+	}
+
+	public override void EmitSLEB128Value(MCExpr value)
+	{
+		if (value.EvaluateAsAbsolute(let intValue))
+		{
+			EmitSLEB128IntValue(intValue);
+			return;
+		}
+		mOutput.Append("\t.sleb128 ");
+		value.Print(mOutput, mAsmInfo);
+		mOutput.Append('\n');
+	}
+
+	public override void EmitFill(MCExpr numBytes, uint8 value)
+	{
+		if (numBytes.EvaluateAsAbsolute(let count) && (count == 0))
+			return;
+		mOutput.Append("\t.zero\t");
+		numBytes.Print(mOutput, mAsmInfo);
+		if (value != 0)
+			mOutput.AppendF(",{}", value);
+		mOutput.Append('\n');
+	}
+
+	public override void EmitFill(MCExpr numValues, int size, int64 value)
+	{
+		mOutput.Append("\t.fill\t");
+		numValues.Print(mOutput, mAsmInfo);
+		mOutput.AppendF(", {}, 0x{:x}\n", size, (uint32)value);
+	}
+
+	public override void EmitValueToAlignment(uint64 alignment, int64 fill = 0, int fillLength = 1, uint64 maxBytesToEmit = 0)
+	{
+		switch (fillLength)
+		{
+		case 1: mOutput.Append("\t.p2align\t");
+		case 2: mOutput.Append(".p2alignw ");
+		case 4: mOutput.Append(".p2alignl ");
+		default: Runtime.FatalError(scope $"cannot align with a value of {fillLength} bytes");
+		}
+		mOutput.AppendF("{}, 0x{:x}", Log2(alignment), (uint64)fill & (((uint64)1 << (fillLength * 8)) - 1));
+		if (maxBytesToEmit != 0)
+			mOutput.AppendF(", {}", maxBytesToEmit);
+		mOutput.Append('\n');
+	}
+
+	static int Log2(uint64 alignment)
+	{
+		if (!MathExtras.IsPowerOf2(alignment))
+			Runtime.FatalError(scope $"alignment {alignment} is not a power of 2");
+		int result = 0;
+		while (((uint64)1 << result) != alignment)
+			result++;
+		return result;
+	}
+
+	public override void EmitCodeAlignment(uint64 alignment, uint64 maxBytesToEmit = 0)
+	{
+		mOutput.AppendF("\t.p2align\t{}", Log2(alignment));
+		if (maxBytesToEmit != 0)
+			mOutput.AppendF(", , {}", maxBytesToEmit);
+		mOutput.Append('\n');
+	}
+
+	public override void EmitValueToOffset(MCExpr offset, uint8 value)
+	{
+		mOutput.Append(".org ");
+		offset.Print(mOutput, mAsmInfo);
+		mOutput.AppendF(", {}\n", value);
+	}
+
+	public override void EmitFileDirective(StringView fileName)
+	{
+		mOutput.Append("\t.file\t");
+		PrintQuotedString(.((.)fileName.Ptr, fileName.Length));
+		mOutput.Append('\n');
+	}
+
+	public override void EmitIdent(StringView text)
+	{
+		mOutput.Append("\t.ident\t");
+		PrintQuotedString(.((.)text.Ptr, text.Length));
+		mOutput.Append('\n');
+	}
+
+	public override void EmitInstruction(MCInst instruction)
+	{
+		mInstPrinter.PrintInst(instruction, mOutput);
+		mOutput.Append('\n');
+	}
+
+	protected override void EmitCFIStartProcImpl(MCDwarfFrameInfo frame) =>
+		mOutput.Append(frame.mIsSimple ? "\t.cfi_startproc simple\n" : "\t.cfi_startproc\n");
+	protected override void EmitCFIEndProcImpl(MCDwarfFrameInfo frame) => mOutput.Append("\t.cfi_endproc\n");
+
+	void PrintDwarfRegister(int register)
+	{
+		let found = mContext.mRegisterInfo.GetRegisterFromDwarf(register);
+		if (found != 0)
+			mInstPrinter.PrintRegName(mOutput, found);
+		else
+			register.ToString(mOutput);
+	}
+
+	protected override void EmitCFIInstruction(MCCFIInstruction instruction)
+	{
+		mixin PrintRegister(StringView directive)
+		{
+			mOutput.Append(directive);
+			PrintDwarfRegister(instruction.mRegister);
+		}
+
+		mixin PrintRegisterAndOffset(StringView directive)
+		{
+			PrintRegister!(directive);
+			mOutput.AppendF(", {}", instruction.mOffset);
+		}
+
+		switch (instruction.mOperation)
+		{
+		case .SameValue: PrintRegister!("\t.cfi_same_value ");
+		case .RememberState: mOutput.Append("\t.cfi_remember_state");
+		case .RestoreState: mOutput.Append("\t.cfi_restore_state");
+		case .Offset: PrintRegisterAndOffset!("\t.cfi_offset ");
+		case .DefCfaRegister: PrintRegister!("\t.cfi_def_cfa_register ");
+		case .DefCfaOffset: mOutput.AppendF("\t.cfi_def_cfa_offset {}", instruction.mOffset);
+		case .DefCfa: PrintRegisterAndOffset!("\t.cfi_def_cfa ");
+		case .RelOffset: PrintRegisterAndOffset!("\t.cfi_rel_offset ");
+		case .AdjustCfaOffset: mOutput.AppendF("\t.cfi_adjust_cfa_offset {}", instruction.mOffset);
+		case .Escape: PrintEscape(instruction.mBytes);
+		case .Restore: PrintRegister!("\t.cfi_restore ");
+		case .Undefined: PrintRegister!("\t.cfi_undefined ");
+		case .Register:
+			PrintRegister!("\t.cfi_register ");
+			mOutput.Append(", ");
+			PrintDwarfRegister(instruction.mRegister2);
+		case .GnuArgsSize:
+			let bytes = scope List<uint8>();
+			bytes.Add(MCDwarf.DW_CFA_GNU_args_size);
+			LEB128.EncodeULEB128((.)instruction.mOffset, bytes);
+			PrintEscape(bytes);
+		case .ValOffset: PrintRegisterAndOffset!("\t.cfi_val_offset ");
+		}
+		mOutput.Append('\n');
+		base.EmitCFIInstruction(instruction);
+	}
+
+	void PrintEscape(Span<uint8> bytes)
+	{
+		mOutput.Append("\t.cfi_escape ");
+		for (int i < bytes.Length)
+			mOutput.AppendF("{}0x{:x2}", (i == 0) ? "" : ", ", bytes[i]);
+	}
+
+	void PrintCFISymbol(StringView directive, int encoding, MCSymbol symbol)
+	{
+		mOutput.AppendF("{}{}, ", directive, encoding);
+		PrintSymbol(symbol);
+		mOutput.Append('\n');
+	}
+
+	public override void EmitCFIPersonality(MCSymbol symbol, int encoding)
+	{
+		base.EmitCFIPersonality(symbol, encoding);
+		PrintCFISymbol("\t.cfi_personality ", encoding, symbol);
+	}
+
+	public override void EmitCFILsda(MCSymbol symbol, int encoding)
+	{
+		base.EmitCFILsda(symbol, encoding);
+		PrintCFISymbol("\t.cfi_lsda ", encoding, symbol);
+	}
+
+	public override void EmitCFISignalFrame()
+	{
+		base.EmitCFISignalFrame();
+		mOutput.Append("\t.cfi_signal_frame\n");
+	}
+
+	public override void EmitCFIReturnColumn(int register)
+	{
+		base.EmitCFIReturnColumn(register);
+		mOutput.Append("\t.cfi_return_column ");
+		PrintDwarfRegister(register);
+		mOutput.Append('\n');
+	}
+}

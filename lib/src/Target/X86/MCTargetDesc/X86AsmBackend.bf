@@ -1,0 +1,140 @@
+// Port of llvm/lib/Target/X86/MCTargetDesc/X86AsmBackend.cpp
+using System;
+using System.Collections;
+using BeefLLVM.MC;
+using BeefLLVM.Support;
+
+namespace BeefLLVM.Target;
+
+class X86AsmBackend : MCAsmBackend
+{
+	const int cMaxNopSize = 10;
+	/// Instructions without effect of 1 to 10 bytes.
+	const uint8[cMaxNopSize][cMaxNopSize] cNops = .(
+		.(0x90, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+		.(0x66, 0x90, 0, 0, 0, 0, 0, 0, 0, 0),
+		.(0x0F, 0x1F, 0x00, 0, 0, 0, 0, 0, 0, 0),
+		.(0x0F, 0x1F, 0x40, 0x00, 0, 0, 0, 0, 0, 0),
+		.(0x0F, 0x1F, 0x44, 0x00, 0x00, 0, 0, 0, 0, 0),
+		.(0x66, 0x0F, 0x1F, 0x44, 0x00, 0x00, 0, 0, 0, 0),
+		.(0x0F, 0x1F, 0x80, 0x00, 0x00, 0x00, 0x00, 0, 0, 0),
+		.(0x0F, 0x1F, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00, 0, 0),
+		.(0x66, 0x0F, 0x1F, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00, 0),
+		.(0x66, 0x2E, 0x0F, 0x1F, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00));
+
+	/// By opcode the longer form, or 0.
+	static uint16[] sRelaxedOpcodes ~ delete _;
+
+	MCContext mContext;
+
+	public this(MCContext context)
+	{
+		mContext = context;
+		if (sRelaxedOpcodes == null)
+		{
+			sRelaxedOpcodes = new uint16[X86MCTargetDesc.InstrInfo.NumOpcodes];
+			for (let (shortForm, longForm) in X86.cLongImmediateForms)
+				sRelaxedOpcodes[shortForm] = longForm;
+			sRelaxedOpcodes[X86.JCC_1] = X86.JCC_4;
+			sRelaxedOpcodes[X86.JMP_1] = X86.JMP_4;
+		}
+	}
+
+	public override void EvaluateFixup(ref MCFixup fixup, ref MCValue target)
+	{
+		if (!fixup.mPCRel)
+			return;
+		switch (fixup.mKind)
+		{
+		case FixupKind.FK_Data_1: target.mConstant &-= 1;
+		case FixupKind.FK_Data_2: target.mConstant &-= 2;
+		default:
+			target.mConstant &-= 4;
+			// leaq _GLOBAL_OFFSET_TABLE_(%rip), %r15 has a relocation of its own.
+			if ((target.mAddSym != null) && (target.mAddSym.mName == "_GLOBAL_OFFSET_TABLE_"))
+				fixup = .(fixup.mOffset, fixup.mValue, X86.reloc_global_offset_table);
+		}
+	}
+
+	/// In bytes.
+	public static int GetFixupSize(MCFixupKind kind)
+	{
+		switch (kind)
+		{
+		case FixupKind.FK_NONE: return 0;
+		case FixupKind.FK_Data_1: return 1;
+		case FixupKind.FK_Data_2: return 2;
+		case FixupKind.FK_Data_8: return 8;
+		case FixupKind.FK_Data_4, X86.reloc_riprel_4byte, X86.reloc_riprel_4byte_movq_load, X86.reloc_riprel_4byte_movq_load_rex2,
+			X86.reloc_riprel_4byte_relax, X86.reloc_riprel_4byte_relax_rex, X86.reloc_riprel_4byte_relax_rex2,
+			X86.reloc_riprel_4byte_relax_evex, X86.reloc_signed_4byte, X86.reloc_signed_4byte_relax, X86.reloc_global_offset_table,
+			X86.reloc_branch_4byte_pcrel:
+			return 4;
+		default: Runtime.FatalError(scope $"unknown fixup kind {kind}");
+		}
+	}
+
+	public override void ApplyFixup(MCAssembler assembler, MCFragment fragment, MCFixup fixup, MCValue target, uint8* data, uint64 value, bool isResolved)
+	{
+		var value;
+		// A specifier needs a relocation, even where the GNU assembler does without.
+		let isFinal = isResolved && (target.mSpecifier == 0);
+		if (!isFinal)
+			assembler.mWriter.RecordRelocation(fragment, fixup, target, ref value);
+		if (FixupKind.IsRelocation(fixup.mKind))
+			return;
+		let size = GetFixupSize(fixup.mKind);
+		if (size == 0)
+			return;
+		if (isFinal && fixup.mPCRel)
+		{
+			if (!MathExtras.IsIntN(size * 8, (.)value))
+				mContext.ReportError(scope $"value of {(int64)value} is too large for field of {size} {(size == 1) ? "byte." : "bytes."}");
+		}
+		else if ((size < 8) && !MathExtras.IsIntN(size * 8 + 1, (.)value))
+			mContext.ReportError(scope $"value of {(int64)value} is too large for field of {size} {(size == 1) ? "byte." : "bytes."}");
+		for (int i < size)
+			data[i] = (uint8)(value >> (i * 8));
+	}
+
+	static bool IsCCMP(uint16 opcode)
+	{
+		switch (opcode)
+		{
+		case X86.CCMP16mi8, X86.CCMP16ri8, X86.CCMP32mi8, X86.CCMP32ri8, X86.CCMP64mi8, X86.CCMP64ri8: return true;
+		default: return false;
+		}
+	}
+
+	public override bool MayNeedRelaxation(MCInst instruction)
+	{
+		let opcode = (uint16)instruction.mOpcode;
+		if ((opcode == X86.JCC_1) || (opcode == X86.JMP_1))
+			return true;
+		return (sRelaxedOpcodes[opcode] != 0) && instruction[instruction.NumOperands - 1 - (IsCCMP(opcode) ? 2 : 0)].IsExpr;
+	}
+
+	public override bool FixupNeedsRelaxation(MCFixup fixup, MCValue target, uint64 value, bool isResolved)
+	{
+		if (isResolved)
+			return !MathExtras.IsIntN(8, (.)value) || (target.mSpecifier != 0);
+		return !((fixup.mKind == FixupKind.FK_Data_1) && (target.mAddSym != null) && (target.mSpecifier == X86.S_ABS8));
+	}
+
+	public override void RelaxInstruction(MCInst instruction)
+	{
+		instruction.mOpcode = sRelaxedOpcodes[instruction.mOpcode];
+	}
+
+	public override void WriteNopData(List<uint8> bytes, uint64 count)
+	{
+		var nops = cNops;
+		var rest = (int)count;
+		while (rest > 0)
+		{
+			let size = Math.Min(rest, cMaxNopSize);
+			bytes.AddRange(Span<uint8>(&nops[size - 1], size));
+			rest -= size;
+		}
+	}
+}

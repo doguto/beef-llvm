@@ -1,0 +1,281 @@
+// Port of llvm/lib/MC/MCStreamer.cpp
+using System;
+using System.Collections;
+using BeefLLVM.BinaryFormat;
+using BeefLLVM.Support;
+
+namespace BeefLLVM.MC;
+
+enum MCSymbolAttr
+{
+	case Global, Weak, Local, Hidden, Internal, Protected, TypeFunction, TypeIndFunction, TypeObject, TypeTLS, TypeCommon, TypeNoType,
+		TypeGnuUniqueObject;
+}
+
+/// Receives the contents of an output file: section by section, labels, data, instructions and unwind information.
+/// MCAsmStreamer writes assembly text, MCObjectStreamer an ELF object. Registers of the CFI methods are DWARF numbers,
+/// see MCRegisterInfo.GetDwarfRegNum. Errors end up in MCContext.Errors.
+abstract class MCStreamer
+{
+	public MCContext mContext;
+	/// Null before the first SwitchSection or InitSections.
+	public MCSection mCurrentSection;
+	List<MCSection> mSectionStack = new .() ~ delete _;
+	protected List<MCDwarfFrameInfo> mFrames = new .() ~ DeleteContainerAndItems!(_);
+	/// The frame between .cfi_startproc and .cfi_endproc.
+	MCDwarfFrameInfo mCurrentFrame;
+
+	protected this(MCContext context)
+	{
+		mContext = context;
+	}
+
+	/// Starts the file in .text. Call this first.
+	public abstract void InitSections();
+	/// Emits what is left. Call this last.
+	public virtual void Finish()
+	{
+		if (mCurrentFrame != null)
+			mContext.ReportError("Unfinished frame!");
+	}
+
+	public virtual void SwitchSection(MCSection section)
+	{
+		if (section == mCurrentSection)
+			return;
+		ChangeSection(section);
+		mCurrentSection = section;
+	}
+
+	protected virtual void ChangeSection(MCSection section)
+	{
+	}
+
+	/// Remembers the current section for PopSection.
+	public void PushSection() => mSectionStack.Add(mCurrentSection);
+	public void PopSection() => SwitchSection(mSectionStack.PopBack());
+
+	protected virtual void VisitUsedSymbol(MCSymbol symbol)
+	{
+	}
+
+	protected void VisitUsedExpr(MCExpr expr)
+	{
+		switch (expr.mKind)
+		{
+		case .Constant:
+		case .Binary:
+			VisitUsedExpr(((MCBinaryExpr)expr).mLHS);
+			VisitUsedExpr(((MCBinaryExpr)expr).mRHS);
+		case .SymbolRef:
+			VisitUsedSymbol(((MCSymbolRefExpr)expr).mSymbol);
+		case .Unary:
+			VisitUsedExpr(((MCUnaryExpr)expr).mExpr);
+		}
+	}
+
+	/// Defines symbol here.
+	public virtual void EmitLabel(MCSymbol symbol)
+	{
+		if (symbol.IsDefined || symbol.IsVariable)
+		{
+			mContext.ReportError(scope $"symbol '{symbol.mName}' is already defined");
+			return;
+		}
+		if (mCurrentSection == null)
+			Runtime.FatalError(scope $"cannot emit label {symbol.mName} before a section is set");
+		symbol.mFragment = mCurrentSection.mLast;
+		symbol.mOffset = 0;
+	}
+
+	/// Makes symbol a name for value: .set
+	public virtual void EmitAssignment(MCSymbol symbol, MCExpr value)
+	{
+		VisitUsedExpr(value);
+		symbol.SetVariableValue(value);
+	}
+
+	public abstract void EmitSymbolAttribute(MCSymbol symbol, MCSymbolAttr attribute);
+	/// Sets the size in the symbol table.
+	public abstract void EmitELFSize(MCSymbol symbol, MCExpr value);
+	/// Reserves zeroed space the linker merges with that of common symbols of the same name.
+	public abstract void EmitCommonSymbol(MCSymbol symbol, uint64 size, uint64 alignment);
+	/// Makes alias another name for target that makes the reference weak if there is no other: .weakref
+	public abstract void EmitWeakReference(MCSymbol alias, MCSymbol target);
+
+	/// A common symbol that is not visible outside of the object.
+	public virtual void EmitLocalCommonSymbol(MCSymbol symbol, uint64 size, uint64 alignment)
+	{
+		EmitSymbolAttribute(symbol, .Local);
+		EmitCommonSymbol(symbol, size, alignment);
+	}
+
+	public abstract void EmitBytes(Span<uint8> data);
+	public void EmitBytes(StringView data) => EmitBytes(Span<uint8>((.)data.Ptr, data.Length));
+
+	/// Emits the low size bytes of value.
+	public virtual void EmitIntValue(uint64 value, int size)
+	{
+		if ((size < 1) || (size > 8) || (!MathExtras.IsUIntN(size * 8, value) && !MathExtras.IsIntN(size * 8, (.)value)))
+			Runtime.FatalError(scope $"the value {value} does not fit in {size} bytes");
+		uint8[8] bytes = ?;
+		for (int i < size)
+			bytes[i] = (uint8)(value >> (i * 8));
+		EmitBytes(Span<uint8>(&bytes, size));
+	}
+
+	public void EmitInt8(uint64 value) => EmitIntValue(value, 1);
+	public void EmitInt16(uint64 value) => EmitIntValue(value, 2);
+	public void EmitInt32(uint64 value) => EmitIntValue(value, 4);
+	public void EmitInt64(uint64 value) => EmitIntValue(value, 8);
+
+	/// Emits value in size bytes, as a relocation if necessary.
+	public abstract void EmitValue(MCExpr value, int size);
+	public void EmitSymbolValue(MCSymbol symbol, int size) => EmitValue(MCSymbolRefExpr.Create(symbol, mContext), size);
+	/// Emits the distance hi - lo.
+	public void EmitAbsoluteSymbolDiff(MCSymbol hi, MCSymbol lo, int size) => EmitValue(MCBinaryExpr.CreateSub(hi, lo, mContext), size);
+
+	public abstract void EmitULEB128Value(MCExpr value);
+	public abstract void EmitSLEB128Value(MCExpr value);
+
+	public void EmitULEB128IntValue(uint64 value)
+	{
+		let bytes = scope List<uint8>();
+		LEB128.EncodeULEB128(value, bytes);
+		EmitBytes((Span<uint8>)bytes);
+	}
+
+	public void EmitSLEB128IntValue(int64 value)
+	{
+		let bytes = scope List<uint8>();
+		LEB128.EncodeSLEB128(value, bytes);
+		EmitBytes((Span<uint8>)bytes);
+	}
+
+	/// Emits numBytes times value: .space
+	public abstract void EmitFill(MCExpr numBytes, uint8 value);
+
+	public void EmitFill(uint64 numBytes, uint8 value)
+	{
+		if (numBytes != 0)
+			EmitFill(MCConstantExpr.Create((.)numBytes, mContext), value);
+	}
+
+	public void EmitZeros(uint64 numBytes) => EmitFill(numBytes, 0);
+
+	/// Emits numValues times the low four bytes of value extended to size bytes: .fill
+	public abstract void EmitFill(MCExpr numValues, int size, int64 value);
+
+	/// Pads with fill until the offset is a multiple of alignment, unless that takes more than maxBytesToEmit.
+	public abstract void EmitValueToAlignment(uint64 alignment, int64 fill = 0, int fillLength = 1, uint64 maxBytesToEmit = 0);
+	/// Pads with instructions without effect.
+	public abstract void EmitCodeAlignment(uint64 alignment, uint64 maxBytesToEmit = 0);
+	/// Emits value until offset in the section is reached: .org
+	public abstract void EmitValueToOffset(MCExpr offset, uint8 value);
+
+	public abstract void EmitFileDirective(StringView fileName);
+	/// Adds text to the .comment section.
+	public abstract void EmitIdent(StringView text);
+	public abstract void EmitInstruction(MCInst instruction);
+
+	/// Returns the label CFI instructions refer to for the current location, null if there is none.
+	protected virtual MCSymbol EmitCFILabel() => null;
+	protected abstract void EmitCFIStartProcImpl(MCDwarfFrameInfo frame);
+	protected abstract void EmitCFIEndProcImpl(MCDwarfFrameInfo frame);
+
+	/// Starts the unwind information of a function. isSimple leaves out the initial instructions of the target.
+	public void EmitCFIStartProc(bool isSimple = false)
+	{
+		if (mCurrentFrame != null)
+		{
+			mContext.ReportError("starting new .cfi frame before finishing the previous one");
+			return;
+		}
+		let frame = new MCDwarfFrameInfo();
+		frame.mIsSimple = isSimple;
+		mFrames.Add(frame);
+		mCurrentFrame = frame;
+		EmitCFIStartProcImpl(frame);
+	}
+
+	public void EmitCFIEndProc()
+	{
+		if (let frame = GetCurrentFrame())
+		{
+			EmitCFIEndProcImpl(frame);
+			mCurrentFrame = null;
+		}
+	}
+
+	MCDwarfFrameInfo GetCurrentFrame()
+	{
+		if (mCurrentFrame == null)
+			mContext.ReportError("this directive must appear between .cfi_startproc and .cfi_endproc directives");
+		return mCurrentFrame;
+	}
+
+	protected virtual void EmitCFIInstruction(MCCFIInstruction instruction)
+	{
+		instruction.mLabel = EmitCFILabel();
+		if (let frame = GetCurrentFrame())
+			frame.mInstructions.Add(instruction);
+		else
+			delete instruction;
+	}
+
+	public void EmitCFIDefCfa(int register, int64 offset) => EmitCFIInstruction(new .(.DefCfa) { mRegister = register, mOffset = offset });
+	public void EmitCFIDefCfaOffset(int64 offset) => EmitCFIInstruction(new .(.DefCfaOffset) { mOffset = offset });
+	public void EmitCFIAdjustCfaOffset(int64 adjustment) => EmitCFIInstruction(new .(.AdjustCfaOffset) { mOffset = adjustment });
+	public void EmitCFIDefCfaRegister(int register) => EmitCFIInstruction(new .(.DefCfaRegister) { mRegister = register });
+	public void EmitCFIOffset(int register, int64 offset) => EmitCFIInstruction(new .(.Offset) { mRegister = register, mOffset = offset });
+	public void EmitCFIRelOffset(int register, int64 offset) => EmitCFIInstruction(new .(.RelOffset) { mRegister = register, mOffset = offset });
+	public void EmitCFIValOffset(int register, int64 offset) => EmitCFIInstruction(new .(.ValOffset) { mRegister = register, mOffset = offset });
+	public void EmitCFIRememberState() => EmitCFIInstruction(new .(.RememberState));
+	public void EmitCFIRestoreState() => EmitCFIInstruction(new .(.RestoreState));
+	public void EmitCFISameValue(int register) => EmitCFIInstruction(new .(.SameValue) { mRegister = register });
+	public void EmitCFIRestore(int register) => EmitCFIInstruction(new .(.Restore) { mRegister = register });
+	public void EmitCFIUndefined(int register) => EmitCFIInstruction(new .(.Undefined) { mRegister = register });
+	public void EmitCFIRegister(int register1, int register2) =>
+		EmitCFIInstruction(new .(.Register) { mRegister = register1, mRegister2 = register2 });
+	public void EmitCFIGnuArgsSize(int64 size) => EmitCFIInstruction(new .(.GnuArgsSize) { mOffset = size });
+
+	/// Emits the bytes of a CFI instruction as they are.
+	public void EmitCFIEscape(Span<uint8> bytes)
+	{
+		let instruction = new MCCFIInstruction(.Escape);
+		instruction.mBytes = new List<uint8>();
+		instruction.mBytes.AddRange(bytes);
+		EmitCFIInstruction(instruction);
+	}
+
+	/// encoding is a combination of the DW_EH_PE_ constants of MCDwarf.
+	public virtual void EmitCFIPersonality(MCSymbol symbol, int encoding)
+	{
+		if (let frame = GetCurrentFrame())
+		{
+			frame.mPersonality = symbol;
+			frame.mPersonalityEncoding = (.)encoding;
+		}
+	}
+
+	public virtual void EmitCFILsda(MCSymbol symbol, int encoding)
+	{
+		if (let frame = GetCurrentFrame())
+		{
+			frame.mLsda = symbol;
+			frame.mLsdaEncoding = (.)encoding;
+		}
+	}
+
+	public virtual void EmitCFISignalFrame()
+	{
+		if (let frame = GetCurrentFrame())
+			frame.mIsSignalFrame = true;
+	}
+
+	public virtual void EmitCFIReturnColumn(int register)
+	{
+		if (let frame = GetCurrentFrame())
+			frame.mRAReg = (.)register;
+	}
+}

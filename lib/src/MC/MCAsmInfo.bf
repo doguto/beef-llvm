@@ -1,0 +1,62 @@
+// Port of llvm/lib/MC/{MCAsmInfo,MCAsmInfoELF}.cpp
+using System;
+using System.Collections;
+
+namespace BeefLLVM.MC;
+
+/// Properties of the assembly dialect. The defaults are those of GNU assembler syntax for 64-bit ELF targets.
+class MCAsmInfo
+{
+	public int32 mCodePointerSize = 8;
+	/// Minimum instruction length, which scales the unwind tables.
+	public int32 mMinInstAlignment = 1;
+	/// Growth of the stack per slot, the data alignment factor of the unwind tables.
+	public int32 mStackGrowth = -8;
+	public String mPrivateGlobalPrefix = new .(".L") ~ delete _;
+	/// The CFI every CIE starts with.
+	public List<MCCFIInstruction> mInitialFrameState = new .() ~ DeleteContainerAndItems!(_);
+	/// Names of relocation specifiers, printed after '@'.
+	public Dictionary<uint16, StringView> mSpecifierNames = new .() ~ delete _;
+
+	public StringView GetSpecifierName(uint16 specifier)
+	{
+		if (mSpecifierNames.TryGetValue(specifier, let name))
+			return name;
+		Runtime.FatalError(scope $"unknown relocation specifier {specifier}");
+	}
+
+	public bool IsValidUnquotedName(StringView name)
+	{
+		if (name.IsEmpty)
+			return false;
+		for (let c in name.RawChars)
+		{
+			if (!(((c >= '0') && (c <= '9')) || ((c >= 'a') && (c <= 'z')) || ((c >= 'A') && (c <= 'Z')) || (c == '_') || (c == '$') || (c == '.')))
+				return false;
+		}
+		return true;
+	}
+
+	/// Writes a symbol name, quoted if it needs to be.
+	public void PrintName(String strBuffer, StringView name)
+	{
+		if (IsValidUnquotedName(name))
+		{
+			strBuffer.Append(name);
+			return;
+		}
+		strBuffer.Append('"');
+		for (let c in name.RawChars)
+		{
+			if (c == '\n')
+				strBuffer.Append("\\n");
+			else if (c == '"')
+				strBuffer.Append("\\\"");
+			else if (c == '\\')
+				strBuffer.Append(@"\\");
+			else
+				strBuffer.Append(c);
+		}
+		strBuffer.Append('"');
+	}
+}

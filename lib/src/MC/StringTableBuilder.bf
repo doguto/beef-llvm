@@ -1,0 +1,67 @@
+// Port of llvm/lib/MC/StringTableBuilder.cpp
+using System;
+using System.Collections;
+
+namespace BeefLLVM.MC;
+
+/// An ELF string table, in which strings share space with others they are the end of. The strings must outlive it.
+class StringTableBuilder
+{
+	Dictionary<StringView, int> mOffsets = new .() ~ delete _;
+	List<uint8> mData = new .() ~ delete _;
+
+	public void Add(StringView string) => mOffsets.TryAdd(string, 0);
+
+	/// Compares from the end, putting strings behind those they are the end of.
+	static int CompareTails(StringView lhs, StringView rhs)
+	{
+		for (int i = 1;; i++)
+		{
+			let l = (i <= lhs.Length) ? (int)(uint8)lhs[lhs.Length - i] : -1;
+			let r = (i <= rhs.Length) ? (int)(uint8)rhs[rhs.Length - i] : -1;
+			if (l != r)
+				return r <=> l;
+			if (l == -1)
+				return 0;
+		}
+	}
+
+	/// Assigns the offsets. No string can be added after that.
+	public void Finalize()
+	{
+		let strings = scope List<StringView>(mOffsets.Keys);
+		strings.Sort(scope (lhs, rhs) => CompareTails(lhs, rhs));
+		mData.Add(0);
+		StringView previous = default;
+		for (let string in strings)
+		{
+			if (previous.EndsWith(string))
+			{
+				mOffsets[string] = mData.Count - string.Length - 1;
+				continue;
+			}
+			mOffsets[string] = mData.Count;
+			mData.AddRange(Span<uint8>((.)string.Ptr, string.Length));
+			mData.Add(0);
+			previous = string;
+		}
+		mOffsets[""] = 0;
+	}
+
+	public uint32 GetOffset(StringView string) => (.)mOffsets[string];
+	public Span<uint8> Data => mData;
+
+	[Test]
+	static void TestTailMerging()
+	{
+		let table = scope StringTableBuilder();
+		for (let string in StringView[?](".text", ".rela.text", "text", "", "b", "ab"))
+			table.Add(string);
+		table.Finalize();
+		Test.Assert(table.GetOffset("") == 0);
+		Test.Assert(table.GetOffset(".text") == table.GetOffset(".rela.text") + 5);
+		Test.Assert(table.GetOffset("text") == table.GetOffset(".text") + 1);
+		Test.Assert(table.GetOffset("b") == table.GetOffset("ab") + 1);
+		Test.Assert(table.Data.Length == 1 + 11 + 3);
+	}
+}
