@@ -5,7 +5,6 @@ unsupported Transforms/Reassociate/2002-05-15-SubReassociate.ll
 unsupported Transforms/Reassociate/2005-09-01-ArrayOutOfBounds.ll
 unsupported Transforms/Reassociate/basictest.ll
 unsupported Transforms/Reassociate/canonicalize-made-change.ll
-unsupported Transforms/Reassociate/canonicalize-neg-const.ll
 unsupported Transforms/Reassociate/erase_inst_made_change.ll
 unsupported Transforms/Reassociate/fast-ArrayOutOfBounds.ll
 unsupported Transforms/Reassociate/fast-MissedTree.ll

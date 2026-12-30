@@ -75,6 +75,55 @@ struct GEPOperator
 		return AccumulateConstantOffset(mSourceType, indices, layout, ref offset);
 	}
 
+	/// Splits the distance from the base pointer into products of an index and a scale, and a constant. Fails for scalable
+	/// types and vectors of structs. The offset has the width of indices.
+	public bool CollectOffset(DataLayout layout, List<(Value index, APInt scale)> variable, ref APInt offset)
+	{
+		let width = offset.Width;
+		var type = mSourceType;
+		for (int i < NumIndices)
+		{
+			let container = type;
+			let isStruct = (i > 0) && container.IsStruct;
+			let index = GetIndex(i);
+			var constant = index as ConstantInt;
+			if ((constant != null) && !constant.mType.IsInteger)
+				constant = null;
+			if (i > 0)
+			{
+				if (isStruct && (constant == null))
+					return false;
+				type = container.GetTypeAtIndex(isStruct ? constant.ZExtValue : 0);
+			}
+			if ((constant != null) && constant.IsNullValue)
+				continue;
+			if (type.IsScalable)
+				return false;
+			if (isStruct)
+			{
+				offset += APInt(width, layout.GetStructLayout(container).mOffsets[(int)constant.ZExtValue]);
+				continue;
+			}
+			// Elements of a vector lie as close as their size allows.
+			let stride = APInt(width, container.IsVector && (i > 0) ? layout.StoreSize(type) : layout.AllocSize(type));
+			if (constant != null)
+			{
+				offset += constant.mValue.SExtOrTrunc(width) * stride;
+				continue;
+			}
+			if (stride.IsZero)
+				continue;
+			int known = 0;
+			while ((known < variable.Count) && (variable[known].index != index))
+				known++;
+			if (known == variable.Count)
+				variable.Add((index, stride));
+			else
+				variable[known].scale += stride;
+		}
+		return true;
+	}
+
 	public static bool AccumulateConstantOffset(IRType sourceType, Span<Value> indices, DataLayout layout, ref APInt offset)
 	{
 		let width = offset.Width;
@@ -281,8 +330,8 @@ extension Value
 				var index = gep.GetIndex(i);
 				if (i < common)
 				{
-					// The type that the later indices apply to must not change.
-					if (!(index is ConstantInt))
+					// The type that the later indices apply to must not change, which never depends on the first one.
+					if ((i == 0) || !(index is ConstantInt))
 						index = index.Context.GetInt(index.mType, 0);
 				}
 				indices.Add(index);
@@ -299,40 +348,6 @@ extension Value
 	{
 		let node = inst.GetMetadata((.)kind);
 		return (node != null) ? ((ConstantInt)((ValueAsMetadata)node.mOperands[0]).Value).mValue.LimitedValue() : 0;
-	}
-
-	/// Whether the memory behind the pointer may be freed while the pointer is live in its function.
-	public bool CanBeFreed
-	{
-		get
-		{
-			if (this is Constant)
-				return false;
-			var func = (this as Instruction)?.Func;
-			if (let argument = this as Argument)
-			{
-				func = argument.mFunc;
-				let attributes = func.mAttributes.GetParam(argument.mIndex);
-				for (let kind in AttrKind[](.ByVal, .ByRef, .StructRet, .InAlloca, .Preallocated))
-				{
-					if (attributes?.Get(kind) != null)
-						return false;
-				}
-				if (func.HasFnAttribute(.NoFree) && func.HasNoSync)
-					return false;
-			}
-			if ((OperatorOpcode == .IntToPtr) && (((Instruction)this).GetMetadata(Context.GetMDKind("nofree")) != null))
-				return false;
-			// This collector frees only at statepoints.
-			if ((func?.mGC == null) || (func.mGC != "statepoint-example") || (mType.AddressSpace != 1))
-				return true;
-			for (let other in func.mModule.mFunctions)
-			{
-				if (other.IsIntrinsic && other.Name.StartsWith("llvm.experimental.gc.statepoint"))
-					return true;
-			}
-			return false;
-		}
 	}
 
 	/// The alignment that the pointer is known to have, at least 1.

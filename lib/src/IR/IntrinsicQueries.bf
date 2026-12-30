@@ -101,6 +101,28 @@ extension CallBase
 	StringView MetadataArgument(int index) => (((GetOperand(index) as MetadataAsValue)?.mMetadata as MDString)?.mString) ?? "";
 
 	/// Of constrained floating-point operations; null for those that have none.
+	/// The pointer that operand 1 (the base) or 2 of llvm.experimental.gc.relocate stands for, or undef.
+	public Value GetRelocated(int operand)
+	{
+		var token = GetOperand(0);
+		if (token.mType.IsToken && (token is UndefValue))
+			return token;
+		// On the unwind path, the token is the landing pad of the statepoint.
+		if (let pad = token as LandingPadInst)
+			token = pad.mParent.UniquePredecessor.Terminator;
+		let statepoint = (CallBase)token;
+		let index = (int)((ConstantInt)GetOperand(operand)).ZExtValue;
+		if (statepoint.mBundles != null)
+		{
+			for (let bundle in statepoint.mBundles)
+			{
+				if (bundle.mTag == "gc-live")
+					return statepoint.GetOperand(bundle.mBegin + index);
+			}
+		}
+		return statepoint.GetOperand(index);
+	}
+
 	public RoundingMode? RoundingMode
 	{
 		get

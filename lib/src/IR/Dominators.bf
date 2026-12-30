@@ -16,6 +16,7 @@ class PostDominatorTree : GenericDomTree<BasicBlock>, IAnalysis<PostDominatorTre
 {
 	public static PostDominatorTree Run(IRFunction func, AnalysisManager analyses) => new .(func);
 	public static bool DependsOnlyOnCFG => true;
+	public static bool IsStateless => false;
 
 	public this(IRFunction func) : base(true)
 	{
@@ -35,6 +36,7 @@ class DominatorTree : GenericDomTree<BasicBlock>, IAnalysis<DominatorTree>
 {
 	public static DominatorTree Run(IRFunction func, AnalysisManager analyses) => new .(func);
 	public static bool DependsOnlyOnCFG => true;
+	public static bool IsStateless => false;
 
 	public this(IRFunction func) : base(false)
 	{

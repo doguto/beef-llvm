@@ -26,6 +26,8 @@ class PassBuilder
 			if (flag == name)
 				return true;
 		}
+		if (name.StartsWith("memssa-check-limit="))
+			return true;
 		for (let flag in CostModelPrinterPass.cFlags)
 		{
 			if (flag == name)
@@ -47,8 +49,13 @@ class PassBuilder
 			case "postdomtree": return new PrintAnalysisPass<PostDominatorTree>("PostDominatorTree for function: ", "");
 			case "loops": return new PrintAnalysisPass<LoopInfo>("Loop info for function '", "':");
 			case "cost-model": return new CostModelPrinterPass();
+			case "memoryssa": return new MemorySSAPrinterPass(false, true);
+			case "memoryssa><no-ensure-optimized-uses": return new MemorySSAPrinterPass(false, false);
+			case "memoryssa-walker": return new MemorySSAPrinterPass(true, false);
 			default: return null;
 			}
+		case "verify":
+			return (options == "memoryssa") ? new MemorySSAVerifierPass() : null;
 		case "require":
 			switch (options)
 			{
@@ -56,20 +63,32 @@ class PassBuilder
 			case "domtree": return new RequireAnalysisPass<DominatorTree>();
 			case "postdomtree": return new RequireAnalysisPass<PostDominatorTree>();
 			case "loops": return new RequireAnalysisPass<LoopInfo>();
+			case "memoryssa": return new RequireAnalysisPass<MemorySSA>();
+			// Not ported, but having them computed changes no output.
+			case "target-ir", "opt-remark-emit", "scalar-evolution": return new NoOpFunctionPass();
 			default: return null;
 			}
+		case "no-op-function": return new NoOpFunctionPass();
 		case "aa-eval": return new AAEvaluator();
 		case "break-crit-edges": return new BreakCriticalEdgesPass();
+		case "early-cse":
+			switch (options)
+			{
+			case "": return new EarlyCSEPass(false);
+			case "memssa": return new EarlyCSEPass(true);
+			default: return null;
+			}
+		case "gvn": return GVNOptions.Parse(options, let gvnOptions) ? new GVNPass(gvnOptions) : null;
 		case "adce": return new ADCEPass();
 		case "bdce": return new BDCEPass();
 		case "sccp": return new SCCPPass();
-		// The variant with MemorySSA is not there yet.
-		case "early-cse": return options.IsEmpty ? new EarlyCSEPass() : null;
 		case "dce": return new DCEPass();
+		case "dse": return new DSEPass();
 		case "instsimplify": return new InstSimplifyPass();
 		case "lcssa": return new LCSSAPass();
 		case "loop-simplify": return new LoopSimplifyPass();
 		case "mem2reg": return new PromotePass();
+		case "memcpyopt": return new MemCpyOptPass();
 		case "mergereturn": return new UnifyFunctionExitNodesPass();
 		case "reassociate": return new ReassociatePass();
 		case "simplifycfg":
@@ -95,6 +114,13 @@ class PassBuilder
 	{
 		switch (name)
 		{
+		case "licm":
+			switch (options)
+			{
+			case "", "allowspeculation": return new LICMPass(true);
+			case "no-allowspeculation": return new LICMPass(false);
+			default: return null;
+			}
 		case "no-op-loop": return new NoOpLoopPass();
 		default: return null;
 		}
@@ -102,7 +128,7 @@ class PassBuilder
 
 	static ModulePass CreateModulePass(StringView name, StringView options)
 	{
-		if (name == "verify")
+		if ((name == "verify") && options.IsEmpty)
 			return new VerifierPass();
 		return null;
 	}
@@ -132,7 +158,7 @@ class PassBuilder
 		return true;
 	}
 
-	/// Reads name<options>.
+	/// Reads name<options>. Two lists of options, as in print<analysis><options>, are returned as one text.
 	void ParseName(out StringView name, out StringView options)
 	{
 		int length = 0;
@@ -149,7 +175,7 @@ class PassBuilder
 		{
 			if (mText[length] == '<')
 				depth++;
-			else if ((mText[length] == '>') && (--depth == 0))
+			else if ((mText[length] == '>') && (--depth == 0) && !mText.Substring(length + 1).StartsWith('<'))
 				break;
 			length++;
 		}
@@ -167,9 +193,10 @@ class PassBuilder
 			return ParseNestedFunction(manager);
 		if (let pass = CreateLoopPass(first, firstOptions))
 		{
+			let useMemorySSA = pass.NeedsMemorySSA;
 			delete pass;
 			let passes = new LoopPassManager();
-			manager.mPasses.Add(new FunctionToModuleAdaptor(new FunctionToLoopAdaptor(passes)));
+			manager.mPasses.Add(new FunctionToModuleAdaptor(new FunctionToLoopAdaptor(passes, useMemorySSA)));
 			return ParseLoopPasses(passes);
 		}
 		if ((first != "module") && (first != "function"))
@@ -230,14 +257,19 @@ class PassBuilder
 			if ((name == "loop") || (name == "loop-mssa"))
 			{
 				let passes = new LoopPassManager();
-				manager.mPasses.Add(new FunctionToLoopAdaptor(passes));
+				manager.mPasses.Add(new FunctionToLoopAdaptor(passes, name == "loop-mssa"));
 				if (!Eat('(') || !ParseLoopPasses(passes) || !Eat(')'))
 					return false;
+				if ((name == "loop") && passes.NeedsMemorySSA)
+				{
+					mError.Set("LICM requires MemorySSA (loop-mssa)");
+					return false;
+				}
 				continue;
 			}
 			if (let loopPass = CreateLoopPass(name, options))
 			{
-				manager.mPasses.Add(new FunctionToLoopAdaptor(loopPass));
+				manager.mPasses.Add(new FunctionToLoopAdaptor(loopPass, loopPass.NeedsMemorySSA));
 				continue;
 			}
 			let pass = CreateFunctionPass(name, options);

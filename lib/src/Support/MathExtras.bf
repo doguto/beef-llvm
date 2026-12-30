@@ -25,6 +25,15 @@ static class MathExtras
 	public static int BitWidth(int value) => 64 - LeadingZeros((uint64)value);
 	/// 64 for 0.
 	public static int CountTrailingZeros(uint64 value) => (value == 0) ? 64 : Log2(value & (0 - value));
+	/// The number of bits that are set.
+	public static int PopCount(uint64 value)
+	{
+		int count = 0;
+		for (var rest = value; rest != 0; rest &= rest - 1)
+			count++;
+		return count;
+	}
+
 	/// The largest power of two that divides both.
 	public static uint64 MinAlign(uint64 a, uint64 b) => (a | b) & (0 - (a | b));
 	public static int Log2Ceil(uint64 value) => 64 - LeadingZeros(value - 1);

@@ -49,7 +49,7 @@ HARMLESS = {"-S", "-o", "-", "<", "%s", "-disable-output", "-verify-each", "-ver
 
 # Options that both programs take.
 SHARED = re.compile("-(aa-pipeline=.*|print-all-alias-modref-info|evaluate-aa-metadata|print-(no|may|partial|must)-aliases|"
-                    "print-(no-modref|ref|mod|modref)|"
+                    "print-(no-modref|ref|mod|modref)|memssa-check-limit=.*|"
                     # The command line options of simplifycfg.
                     "(bonus-inst-threshold|forward-switch-cond|switch-range-to-icmp|switch-to-lookup|keep-loops|hoist-common-insts|"
                     "hoist-loads-stores-with-cond-faulting|sink-common-insts|speculate-unpredictables|phi-node-folding-threshold|"

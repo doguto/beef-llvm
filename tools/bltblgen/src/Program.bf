@@ -22,6 +22,28 @@ class Program
 		  -print-enums             print the names of the records of a class
 		  -print-sets              print the elements of sets
 		  -null-backend            only parse
+		  -gen-register-info       generate the registers and register classes of a target
+		  -gen-asm-writer          generate the functions that print instructions
+		  -gen-subtarget           generate the features, processors and scheduling models
+		  -gen-target-features     generate the features and processors only
+		  -gen-instr-info          generate the instructions and their descriptors
+		  -gen-dag-isel            generate the instruction selector
+		  -gen-callingconv         generate the calling conventions
+		  -gen-emitter             generate the functions that encode instructions
+		  -gen-sd-node-info        generate the descriptors of the target's nodes
+		options for -gen-sd-node-info:
+		  -sdnode-namespace=name   the namespace of the nodes (default: <target>ISD)
+		  -warn-on-skipped-nodes=0 don't tell why nodes are left out
+		options for -gen-dag-isel:
+		  -omit-comments           don't write comments into the table
+		  -instrument-coverage     write tables that tell which patterns are used
+		options for -gen-instr-info:
+		  -instr-info-expand-mi-operand-info=0  don't split operands for getOperandType
+		options for -gen-asm-writer:
+		  -asmwriternum=number     which AsmWriter of the target to use
+		options for -gen-register-info:
+		  -register-info-debug     also print what is known about the registers
+		  -long-string-literals=0  write tables of strings as characters
 		""";
 
 	static int Fail(StringView message)
@@ -33,7 +55,7 @@ class Program
 	public static int Main(String[] args)
 	{
 		StringView action = "print-records", input = "-", output = "-", className = "";
-		bool hasAction = false, warnUnusedArgs = true;
+		bool hasAction = false, warnUnusedArgs = true, printsRegisters = false;
 		let macros = scope List<String>();
 		let records = scope RecordKeeper();
 		let sources = records.mDiag.mSourceMgr;
@@ -79,11 +101,46 @@ class Program
 			case "no-warn-on-unused-template-args":
 				warnUnusedArgs = false;
 				continue;
-			case "print-records", "print-detailed-records", "dump-json", "print-enums", "print-sets", "null-backend":
+			case "print-records", "print-detailed-records", "dump-json", "print-enums", "print-sets", "null-backend",
+				"gen-register-info", "gen-asm-writer", "gen-subtarget", "gen-target-features", "gen-instr-info",
+				"gen-dag-isel", "gen-callingconv", "gen-emitter", "gen-sd-node-info":
 				if (hasAction)
 					return Fail("only one action is allowed");
 				hasAction = true;
 				action = arg;
+				continue;
+			case "register-info-debug":
+				printsRegisters = true;
+				continue;
+			case "instr-info-expand-mi-operand-info", "instr-info-expand-mi-operand-info=1", "instr-info-expand-mi-operand-info=true":
+				InstrInfoEmitter.sExpandOperands = true;
+				continue;
+			case "instr-info-expand-mi-operand-info=0", "instr-info-expand-mi-operand-info=false":
+				InstrInfoEmitter.sExpandOperands = false;
+				continue;
+			case "warn-on-skipped-nodes", "warn-on-skipped-nodes=1", "warn-on-skipped-nodes=true":
+				SDNodeInfoEmitter.sWarnsOnSkipped = true;
+				continue;
+			case "warn-on-skipped-nodes=0", "warn-on-skipped-nodes=false":
+				SDNodeInfoEmitter.sWarnsOnSkipped = false;
+				continue;
+			case "omit-comments", "omit-comments=1", "omit-comments=true":
+				MatcherTableEmitter.sOmitsComments = true;
+				continue;
+			case "omit-comments=0", "omit-comments=false":
+				MatcherTableEmitter.sOmitsComments = false;
+				continue;
+			case "instrument-coverage", "instrument-coverage=1", "instrument-coverage=true":
+				MatcherTableEmitter.sInstrumentsCoverage = true;
+				continue;
+			case "instrument-coverage=0", "instrument-coverage=false":
+				MatcherTableEmitter.sInstrumentsCoverage = false;
+				continue;
+			case "long-string-literals", "long-string-literals=1", "long-string-literals=true":
+				StringOffsetTable.sAsCharacters = false;
+				continue;
+			case "long-string-literals=0", "long-string-literals=false":
+				StringOffsetTable.sAsCharacters = true;
 				continue;
 			}
 			if (TakeValue("I", true, ref value))
@@ -94,6 +151,13 @@ class Program
 				output = value;
 			else if (TakeValue("class", false, ref value))
 				className = value;
+			else if (TakeValue("sdnode-namespace", false, ref value))
+				SDNodeInfoEmitter.sNamespace = value;
+			else if (TakeValue("asmwriternum", false, ref value))
+			{
+				if (!(int.Parse(value) case .Ok(out CodeGenTarget.sAsmWriterNumber)) || (CodeGenTarget.sAsmWriterNumber < 0))
+					return Fail(scope $"-asmwriternum: '{value}' is not a number");
+			}
 			else
 				return Fail(scope $"unsupported option '-{arg}'; use --help for the options");
 		}
@@ -116,7 +180,9 @@ class Program
 		if (records.mDiag.mErrorCount > 0)
 			return Fail(scope $"{records.mDiag.mErrorCount} errors.");
 
-		let text = scope String();
+		let files = scope OutputFiles();
+		files.mPrefix.Set((output == "-") ? "-" : Path.GetFileNameWithoutExtension(output, .. scope .()));
+		let text = files.mMain;
 		switch (action)
 		{
 		case "print-records": records.ToString(text);
@@ -136,9 +202,37 @@ class Program
 					text.AppendF(" {}", element.Name);
 				text.Append(" ]\n");
 			}
+		case "gen-asm-writer": scope AsmWriterEmitter(records).Run(text);
+		case "gen-subtarget": scope SubtargetEmitter(records).Run(text);
+		case "gen-target-features": scope TargetFeaturesEmitter(records).Run(text);
+		case "gen-instr-info": scope InstrInfoEmitter(records).Run(text);
+		case "gen-callingconv": scope CallingConvEmitter(records).Run(text);
+		case "gen-emitter": scope CodeEmitterGen(records).Run(text);
+		case "gen-sd-node-info": scope SDNodeInfoEmitter(records).Run(text);
+		case "gen-dag-isel": scope DAGISelEmitter(records).Run(text);
+		case "gen-register-info":
+			let emitter = scope RegisterInfoEmitter(records);
+			emitter.Run(files);
+			if (printsRegisters)
+				Console.Error.Write(emitter.DebugDump(.. scope .()));
+		}
+		for (let file in files.mOthers)
+		{
+			if (output == "-")
+				continue;
+			// The others stand next to the main file.
+			let path = scope String(output);
+			path.RemoveFromEnd(Path.GetExtension(output, .. scope .()).Length);
+			path.Append(file.suffix);
+			if (File.WriteAllText(path, file.text) case .Err)
+				return Fail(scope $"error opening {path}");
 		}
 		if (output == "-")
+		{
 			Console.Write(text);
+			for (let file in files.mOthers)
+				Console.Write(file.text);
+		}
 		else if (File.WriteAllText(output, text) case .Err)
 			return Fail(scope $"error opening {output}");
 		if (records.mDiag.mErrorCount > 0)

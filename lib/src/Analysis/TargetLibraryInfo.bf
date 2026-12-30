@@ -77,6 +77,7 @@ class TargetLibraryInfo : IAnalysis<TargetLibraryInfo>
 
 	public static TargetLibraryInfo Run(IRFunction func, AnalysisManager analyses) => new .(func);
 	public static bool DependsOnlyOnCFG => true;
+	public static bool IsStateless => true;
 
 	void SetNoBuiltins(IRFunction func)
 	{

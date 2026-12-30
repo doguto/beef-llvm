@@ -25,7 +25,7 @@ static class MemoryBuiltins
 	}
 
 	/// Bits of the allockind attribute.
-	enum AllocFnKind : uint64
+	public enum AllocFnKind : uint64
 	{
 		Unknown = 0,
 		Alloc = 1,
@@ -268,7 +268,11 @@ static class MemoryBuiltins
 		if (GetLibFunc(call, library, let func))
 		{
 			let type = call.mFunctionType;
-			if (!GetFreeFamily(func, let numParams).IsEmpty && type.ReturnType.IsVoid && (type.NumParams == numParams) && type.GetParam(0).IsPointer)
+			let isListed = !GetFreeFamily(func, let numParams).IsEmpty;
+			// The C function free is only known by its attribute.
+			let kind = call.CalledFunction.mAttributes.mFn?.Get(.AllocKind);
+			if (isListed ? (type.ReturnType.IsVoid && (type.NumParams == numParams) && type.GetParam(0).IsPointer)
+				: ((kind != null) && ((kind.mInt & (uint64)AllocFnKind.Free) != 0)))
 				return call.GetOperand(0);
 		}
 		return HasAllocKind(call, .Free) ? GetArgWithAttr(call, .AllocatedPointer) : null;

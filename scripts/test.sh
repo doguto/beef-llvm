@@ -12,5 +12,5 @@ scripts/beef.sh -test
 export BLLC=$PWD/build/Release_Linux64/bllc/bllc
 export BLFUZZ=$PWD/build/Release_Linux64/blfuzz/blfuzz
 export BLTBLGEN=$PWD/build/Release_Linux64/bltblgen/bltblgen
-find tests -name '*.sh' -print0 | xargs -0 -r -n1 -P"$(nproc)" bash -euo pipefail
+find tests -name '*.sh' -print0 | xargs -0 -r -n1 -P"$(nproc)" bash -c 'bash -euo pipefail "$0" || { echo "FAILED: $0"; exit 1; }'
 echo "all tests passed"

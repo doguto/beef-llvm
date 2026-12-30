@@ -280,6 +280,16 @@ extension Local
 	/// Replaces phi nodes of a block by equal ones.
 	public static bool EliminateDuplicatePHINodes(BasicBlock block)
 	{
+		let duplicates = scope HashSet<PHINode>();
+		let changed = EliminateDuplicatePHINodes(block, duplicates);
+		for (let phi in duplicates)
+			phi.EraseFromParent();
+		return changed;
+	}
+
+	/// The same, but the caller has to erase the duplicates.
+	public static bool EliminateDuplicatePHINodes(BasicBlock block, HashSet<PHINode> duplicates)
+	{
 		bool changed = false;
 		let buckets = scope Dictionary<int, List<PHINode>>();
 		void Clear()
@@ -296,7 +306,6 @@ extension Local
 				hash = hash &* 31 &+ (int)Internal.UnsafeCastToPtr(phi.GetOperand(i));
 			return hash;
 		}
-		let duplicates = scope HashSet<PHINode>();
 		for (var inst = block.mFirst; inst is PHINode; )
 		{
 			let phi = (PHINode)inst;
@@ -326,8 +335,6 @@ extension Local
 				*bucket = new .();
 			(*bucket).Add(phi);
 		}
-		for (let phi in duplicates)
-			phi.EraseFromParent();
 		return changed;
 	}
 

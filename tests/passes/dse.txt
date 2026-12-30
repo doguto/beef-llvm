@@ -1,0 +1,6 @@
+glob Transforms/DeadStoreElimination/**/*.ll
+passes dse
+unsupported Transforms/DeadStoreElimination/debuginfo.ll
+unsupported Transforms/DeadStoreElimination/libcalls-chk.ll
+unsupported Transforms/DeadStoreElimination/libcalls-darwin.ll
+unsupported Transforms/DeadStoreElimination/libcalls.ll

@@ -64,27 +64,30 @@ static class Loads
 		}
 		if (opcode == .AddrSpaceCast)
 			return IsDereferenceable(((User)pointer).GetOperand(0), align, size, query, visited, depth - 1);
-		return IsAssumedDereferenceable(pointer, align, size, query);
+		return (query.mAssumptions != null) && IsAssumedDereferenceable(pointer, align, size, query);
 	}
 
+	/// By operand bundles of llvm.assume.
 	static bool IsAssumedDereferenceable(Value pointer, uint64 align, APInt size, SimplifyQuery query)
 	{
-		if ((query.mAssumptions == null) || (query.mContext == null))
+		if ((query.mContext == null) || (size.ActiveBits > 64))
 			return false;
 		let canBeFreed = pointer.CanBeFreed;
 		bool isAligned = pointer.GetPointerAlignment(query.mLayout) >= align;
-		bool isDereferenceable = false;
-		// The two facts may come from different assumptions.
-		return AssumeBundles.GetKnowledgeForValue(pointer, scope AttrKind[](.Dereferenceable, .Alignment), query.mAssumptions,
-			scope [&](knowledge, assume, bundle) =>
+		uint64 bytes = 0;
+		bool isKnown = false;
+		return AssumeBundles.GetKnowledgeForValue(pointer, AttrKind[?](.Dereferenceable, .Alignment), query.mAssumptions, scope [&](knowledge, assume, bundle) =>
 			{
 				if (!ValueTracking.IsValidAssumeForContext(assume, query.mContext, query.mTree))
 					return false;
-				if (knowledge.mAttrKind == .Alignment)
+				if (knowledge.mAttrKind.Value == .Alignment)
 					isAligned |= knowledge.mArgValue >= align;
 				else if (!canBeFreed || ValueTracking.WillNotFreeBetween(assume, query.mContext))
-					isDereferenceable |= knowledge.mArgValue >= size.LimitedValue();
-				return isAligned && isDereferenceable;
+				{
+					isKnown = true;
+					bytes = Math.Max(bytes, knowledge.mArgValue);
+				}
+				return isAligned && isKnown && (bytes >= size.ZExtValue);
 			}).IsValid;
 	}
 
@@ -172,7 +175,11 @@ static class Loads
 	public static bool CanReplacePointersInUseIfEqual(Use* use, Value to, DataLayout layout)
 	{
 		let type = to.mType;
-		if (!type.IsPointer || CanReplacePointersIfEqual(use.mValue, to, layout))
+		if (!type.IsPtrOrPtrVector)
+			return true;
+		if ((use.mUser as CallBase)?.IsLifetimeMarker == true)
+			return false;
+		if (CanReplacePointersIfEqual(use.mValue, to, layout))
 			return true;
 		let hasNonAddressBits = layout.IndexBits(type.AddressSpace) != layout.PointerBits(type.AddressSpace);
 		int limit = 40;

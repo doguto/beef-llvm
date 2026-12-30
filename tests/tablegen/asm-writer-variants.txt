@@ -1,0 +1,4 @@
+glob lib/Target/X86/X86.td
+glob lib/Target/AArch64/AArch64.td
+action -gen-asm-writer -asmwriternum=1
+action -gen-asm-writer -asmwriternum=2

@@ -180,6 +180,50 @@ extension Instruction
 	}
 }
 
+extension Value
+{
+	/// Whether the memory that the pointer refers to may be freed while the function runs.
+	public bool CanBeFreed
+	{
+		get
+		{
+			if (this is Constant)
+				return false;
+			IRFunction func = null;
+			if (let argument = this as Argument)
+			{
+				func = argument.mFunc;
+				let index = func.mArgs.IndexOf(argument);
+				for (let kind in AttrKind[?](.ByVal, .ByRef, .StructRet, .InAlloca, .Preallocated))
+				{
+					if (func.mAttributes.HasParam(index, kind))
+						return false;
+				}
+				// Memory that existed before the call can neither be freed here nor by another thread that is told to.
+				let effects = func.mAttributes.mFn?.Get(.Memory);
+				let onlyReads = (effects != null) && ((effects.mInt & 0xAAA) == 0);
+				if (func.HasFnAttribute(.NoSync) && (func.HasFnAttribute(.NoFree) || onlyReads))
+					return false;
+			}
+			if (let inst = this as Instruction)
+			{
+				func = inst.Func;
+				if ((inst.mOpcode == .IntToPtr) && (inst.GetMetadata(Context.GetMDKind("nofree")) != null))
+					return false;
+			}
+			// A collector only frees at safepoints, which statepoints make explicit.
+			if ((func?.mGC == null) || (func.mGC != "statepoint-example") || (mType.AddressSpace != 1))
+				return true;
+			for (let other in func.mModule.mFunctions)
+			{
+				if (other.Name.StartsWith("llvm.experimental.gc.statepoint"))
+					return true;
+			}
+			return false;
+		}
+	}
+}
+
 extension BasicBlock
 {
 	/// Moves all instructions and debug records in front of before and its records.
@@ -194,6 +238,26 @@ extension BasicBlock
 
 extension CallBase
 {
+	/// Replaces the bundle that says which funclet the call is in. Null for none.
+	public void SetFunclet(Instruction pad)
+	{
+		for (int i < (mBundles?.Count ?? 0))
+		{
+			let bundle = mBundles[i];
+			if (bundle.mTag != "funclet")
+				continue;
+			for (int j < bundle.mCount)
+				RemoveOperand(bundle.mBegin);
+			delete bundle.mTag;
+			mBundles.RemoveAt(i);
+			for (int j = i; j < mBundles.Count; j++)
+				mBundles[j].mBegin -= bundle.mCount;
+			break;
+		}
+		if (pad != null)
+			AddBundle("funclet", scope Value[](pad));
+	}
+
 	public BasicBlock NormalDest => (BasicBlock)GetOperand(NumOperands - 3);
 	public BasicBlock UnwindDest => (BasicBlock)GetOperand(NumOperands - 2);
 

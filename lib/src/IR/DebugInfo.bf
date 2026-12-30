@@ -537,6 +537,25 @@ static class DebugInfo
 		return result ?? GetLocation(a.mContext, 0, 0, GetNode(a, "scope"), null);
 	}
 
+	/// For an instruction that moved to where the source has nothing like it. Calls keep a scope, in case they are inlined.
+	public static void DropLocation(Instruction inst)
+	{
+		if (inst.DebugLoc == null)
+			return;
+		let call = inst as CallBase;
+		let mayCall = (call != null) && ((call.IntrinsicBase.IsEmpty) || call.IntrinsicBase.StartsWith("llvm.objc."));
+		MDNode subprogram = null;
+		if (mayCall && (inst.Func.mMetadata != null))
+		{
+			for (let attachment in inst.Func.mMetadata)
+			{
+				if (attachment.mKind == (.)MDKind.Dbg)
+					subprogram = attachment.mNode;
+			}
+		}
+		inst.DebugLoc = (subprogram != null) ? GetLocation(inst.Context, 0, 0, subprogram, null) : null;
+	}
+
 	/// The scope of a declaration, without a line.
 	static MDNode GetValueLocation(DbgRecord record)
 	{
@@ -563,6 +582,38 @@ static class DebugInfo
 		node.mKind = DINodeKind.Find("DIAssignID");
 		node.mDistinct = true;
 		return node;
+	}
+
+	/// Gives inst one id that stands for its own and those of all sources: stores that it replaces.
+	public static void MergeAssignIDs(Instruction inst, params Span<Instruction> sources)
+	{
+		MDNode merged = null;
+		void Add(Instruction source)
+		{
+			let id = source.GetMetadata((.)MDKind.DIAssignID);
+			if ((id == null) || (id == merged))
+				return;
+			if (merged == null)
+			{
+				merged = id;
+				return;
+			}
+			for (let record in GetAssignMarkers(source, .. scope .()))
+				record.SetAssignID(merged);
+			for (let block in inst.mParent.mFunc.Blocks)
+			{
+				for (let linked in block.Instructions)
+				{
+					if (linked.GetMetadata((.)MDKind.DIAssignID) == id)
+						linked.SetMetadata((.)MDKind.DIAssignID, merged);
+				}
+			}
+		}
+		for (let source in sources)
+			Add(source);
+		Add(inst);
+		if (merged != null)
+			inst.SetMetadata((.)MDKind.DIAssignID, merged);
 	}
 
 	/// The assign records linked to a store or alloca.

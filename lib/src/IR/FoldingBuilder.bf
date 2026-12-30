@@ -270,12 +270,23 @@ class FoldingBuilder
 	public CallBase CallIntrinsic(StringView intrinsic, Span<IRType> overloads, Span<Value> args, StringView name = default) =>
 		Call(Intrinsic.Get(intrinsic).Declare(Module, params overloads), args, name);
 
+	/// An alignment of 0 is left out.
 	public CallBase MemSet(Value pointer, Value value, Value size, uint64 align, bool isVolatile = false)
 	{
 		let call = CallIntrinsic("llvm.memset", scope IRType[](pointer.mType, size.mType),
 			scope Value[](pointer, value, size, mContext.GetBool(isVolatile)));
-		call.SetParamAlign(0, align);
+		if (align != 0)
+			call.SetParamAlign(0, align);
 		return call;
+	}
+
+	/// The size as i64, multiplied by vscale at run time if it is scalable.
+	public Value TypeSize(TypeSize size)
+	{
+		if (!size.IsScalable)
+			return GetInt64(size.mSize);
+		let vscale = CallIntrinsic("llvm.vscale", scope IRType[](mContext.Int64Type), default);
+		return (size.mSize == 1) ? vscale : Binary(.Mul, vscale, size.mSize, default, .NUW);
 	}
 
 	/// intrinsic is llvm.memcpy, llvm.memcpy.inline or llvm.memmove.
@@ -283,8 +294,10 @@ class FoldingBuilder
 	{
 		let call = CallIntrinsic(intrinsic, scope IRType[](dest.mType, source.mType, size.mType),
 			scope Value[](dest, source, size, mContext.GetBool(isVolatile)));
-		call.SetParamAlign(0, destAlign);
-		call.SetParamAlign(1, sourceAlign);
+		if (destAlign != 0)
+			call.SetParamAlign(0, destAlign);
+		if (sourceAlign != 0)
+			call.SetParamAlign(1, sourceAlign);
 		return call;
 	}
 

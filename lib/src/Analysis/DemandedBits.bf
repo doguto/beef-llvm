@@ -18,6 +18,7 @@ class DemandedBits : IAnalysis<DemandedBits>
 	public static Self Run(IRFunction func, AnalysisManager analyses) =>
 		new .(func, analyses.Get<AssumptionCache>(func), analyses.Get<DominatorTree>(func));
 	public static bool DependsOnlyOnCFG => false;
+	public static bool IsStateless => false;
 
 	IRFunction mFunc;
 	AssumptionCache mAssumptions;

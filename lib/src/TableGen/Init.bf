@@ -256,6 +256,21 @@ class BitsInit : TypedInit
 	public Span<Init> Bits => Operands<Init>(1, mKey.Length - 1);
 	public int Count => mKey.Length - 1;
 
+	/// The number that the bits make, with 0 for the unknown ones.
+	public uint64 KnownBits
+	{
+		get
+		{
+			uint64 value = 0;
+			for (let bit in Bits)
+			{
+				if ((let known = bit as BitInit) && known.mValue)
+					value |= (uint64)1 << @bit.Index;
+			}
+			return value;
+		}
+	}
+
 	public static BitsInit Get(RecordKeeper records, Span<Init> bits)
 	{
 		let key = scope int[bits.Length + 1];

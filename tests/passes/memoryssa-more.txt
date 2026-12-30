@@ -1,0 +1,10 @@
+glob Analysis/**/*.ll
+glob Transforms/GVN/**/*.ll
+glob Transforms/LICM/**/*.ll
+glob Transforms/DeadStoreElimination/**/*.ll
+glob Transforms/MemCpyOpt/**/*.ll
+glob Transforms/EarlyCSE/**/*.ll
+glob Transforms/LoopVectorize/*.ll
+pipeline print<memoryssa>,verify<memoryssa>,print<memoryssa-walker>
+output stderr
+diff Transforms/DeadStoreElimination/merge-stores.ll

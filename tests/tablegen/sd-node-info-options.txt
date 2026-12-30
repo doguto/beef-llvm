@@ -1,0 +1,3 @@
+glob test/TableGen/SDNodeInfoEmitter/*.td
+action -gen-sd-node-info -warn-on-skipped-nodes=0
+action -gen-sd-node-info -sdnode-namespace=EmptyISD

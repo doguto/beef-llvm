@@ -51,7 +51,17 @@ M7(最適化パス)、E2(TableGen のバックエンド、SelectionDAG)。M5 の
   壊れた入力は `scripts/fuzz-bc.py` で試す
 - E2: TableGen の言語(`lib/src/TableGen`)と `bltblgen`。`-print-records`、`-dump-json`、`-print-detailed-records`、`-print-sets`、`-print-enums` がある。
   本家 `test/TableGen` の全ファイルと、全25ターゲットの .td で、標準出力・メッセージ・終了コードが `llvm-tblgen` と一致する(`tests/tablegen*.sh`)。
-  `-print-detailed-records` の末尾にある本家のメモリ使用量は出力しない。`-gen-*`(`llvm/utils/TableGen`)は未移植で、エラーにする
-- M7(途中): 共有の解析(ValueTracking、InstructionSimplify、ConstantFolding、AssumptionCache、TargetLibraryInfo、DemandedBits ほか)と
-  `instsimplify`、`dce`、`adce`、`bdce`、`sccp`、`early-cse`(MemorySSA なし)。`simplifycfg`、`reassociate`、`instcombine` は未移植。
+  `-print-detailed-records` の末尾にある本家のメモリ使用量は出力しない。
+  - バックエンド(`tools/bltblgen/src`)は `-gen-register-info`、`-gen-asm-writer`、`-gen-subtarget`、`-gen-target-features`、`-gen-instr-info`、
+    `-gen-dag-isel`(命令選択のテーブル)、`-gen-callingconv`、`-gen-emitter`、`-gen-sd-node-info`。
+    命令選択のパターン(`CodeGenDAGPatterns`: 型推論、断片の展開、可換・結合による変形、命令のフラグの推定)も読む。
+    全25ターゲットと、これらを使う `test/TableGen` のファイルで `llvm-tblgen` と一致する(`tests/tablegen-*.sh`)。
+    例外は CSKY の `-gen-subtarget` で、同じフィールドの2行の順が違う(本家のソートで順序が決まらない箇所)。ほかの `-gen-*` は未移植で、エラーにする
+- M7(途中): 共有の解析(ValueTracking、InstructionSimplify、ConstantFolding、AssumptionCache、TargetLibraryInfo、DemandedBits、
+  BasicAA / TBAA / ScopedNoAlias、MemorySSA、MemoryDependenceAnalysis ほか)と、次のパス。
   結果は `tests/passes/*.txt` に、本家と一致しない入力だけを並べる
+  - `instsimplify`、`dce`、`adce`、`bdce`、`sccp`、`early-cse`、`mem2reg`、`sroa`、`gvn`、`memcpyopt`、`dse`
+  - `loop-simplify`、`lcssa`、`licm`、`break-crit-edges`、`mergereturn`
+  - 未移植: `simplifycfg`、`reassociate`、`instcombine`、`loop-deletion`(ScalarEvolution が必要)
+  - `loop-simplify` は最後の1段(SimplifyCFG の `foldBranchToCommonDest`)がなく、`licm` の不一致の多くもこれによる。
+    各ターゲットの intrinsic の定数畳み込みもなく、`gvn` と `early-cse<memssa>` の不一致の多くはこれによる

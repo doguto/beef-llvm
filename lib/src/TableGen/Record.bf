@@ -403,6 +403,28 @@ class Record
 		}
 	}
 
+	public void GetListOfInts(StringView field, List<int64> numbers)
+	{
+		for (let element in GetList(field).Elements)
+		{
+			let number = element as IntInit;
+			if (number == null)
+				FieldError(field, scope $"exists but does not have a list of ints value: {element}");
+			numbers.Add(number.mValue);
+		}
+	}
+
+	public void GetListOfStrings(StringView field, List<StringView> strings)
+	{
+		for (let element in GetList(field).Elements)
+		{
+			let str = element as StringInit;
+			if (str == null)
+				FieldError(field, scope $"exists but does not have a list of strings value: {element}");
+			strings.Add(str.mValue);
+		}
+	}
+
 	public int64 GetInt(StringView field)
 	{
 		let value = GetValueInit(field);
@@ -453,6 +475,47 @@ class Record
 	{
 		let order = Internal.MemCmp(a.Ptr, b.Ptr, Math.Min(a.Length, b.Length));
 		return (order != 0) ? order : a.Length <=> b.Length;
+	}
+
+	/// The order of registers: by PositionOrder, then by name with the numbers in it compared after its other parts.
+	public static int CompareRegisters(Record a, Record b)
+	{
+		let positionA = a.GetInt("PositionOrder"), positionB = b.GetInt("PositionOrder");
+		if (positionA != positionB)
+			return positionA <=> positionB;
+
+		/// Splits a name into parts that alternate between digits and others.
+		void Split(StringView name, List<StringView> parts)
+		{
+			int start = 0;
+			for (int i = 1; i <= name.Length; i++)
+			{
+				if ((i == name.Length) || (name[i].IsDigit != name[start].IsDigit))
+				{
+					parts.Add(name.Substring(start, i - start));
+					start = i;
+				}
+			}
+		}
+		let partsA = Split(a.Name, .. scope .(16)), partsB = Split(b.Name, .. scope .(16));
+		if (partsA.Count != partsB.Count)
+			return partsA.Count <=> partsB.Count;
+		for (int i = 0; i < partsA.Count; i += 2)
+		{
+			let order = CompareNames(partsA[i], partsB[i]);
+			if (order != 0)
+				return order;
+		}
+		for (int i = 1; i < partsA.Count; i += 2)
+		{
+			if (partsA[i].Length != partsB[i].Length)
+				return partsA[i].Length <=> partsB[i].Length;
+			// Of the same length, so that the order of the digits is the order of the numbers.
+			let order = CompareNames(partsA[i], partsB[i]);
+			if (order != 0)
+				return order;
+		}
+		return 0;
 	}
 
 	/// The order of the bytes, except that numbers in the names compare by their value.
@@ -709,6 +772,9 @@ class RecordKeeper
 		mAllRecords.Add(rec);
 		return rec;
 	}
+
+	/// The number that the next record gets.
+	public int RecordCount => mAllRecords.Count;
 
 	/// A copy of a record under a new number.
 	public Record CloneRecord(Record source)

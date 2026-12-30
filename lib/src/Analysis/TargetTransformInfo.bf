@@ -83,6 +83,7 @@ class TargetTransformInfo : IAnalysis<TargetTransformInfo>
 	AnalysisManager mAnalyses;
 
 	public static bool DependsOnlyOnCFG => true;
+	public static bool IsStateless => true;
 
 	public this(DataLayout layout, AnalysisManager analyses)
 	{

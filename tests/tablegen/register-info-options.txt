@@ -1,0 +1,23 @@
+glob lib/Target/X86/X86.td
+glob lib/Target/RISCV/RISCV.td
+glob test/TableGen/ArtificialSubregs.td
+glob test/TableGen/ConcatenatedSubregs.td
+glob test/TableGen/HwModeBitSet.td
+glob test/TableGen/HwModeSubRegs.td
+glob test/TableGen/RegisterClassCopyCost.td
+glob test/TableGen/RegisterInfoEmitter-BaseClassOrder.td
+glob test/TableGen/RegisterInfoEmitter-inherit-properties.td
+glob test/TableGen/RegisterInfoEmitter-regcost-list.td
+glob test/TableGen/RegisterInfoEmitter-regcost-tuple.td
+glob test/TableGen/RegisterInfoEmitter-regcost.td
+glob test/TableGen/RegisterInfoEmitter-tsflags.td
+glob test/TableGen/SubRegsAndAliases.td
+glob test/TableGen/ambiguous-composition.td
+glob test/TableGen/bare-minimum-psets.td
+glob test/TableGen/check-duplicate-tuple-regs.td
+glob test/TableGen/empty-psets.td
+glob test/TableGen/inhibit-pset.td
+glob test/TableGen/pset-enum.td
+glob test/TableGen/rc-weight-override.td
+action -gen-register-info -register-info-debug
+action -gen-register-info -long-string-literals=0

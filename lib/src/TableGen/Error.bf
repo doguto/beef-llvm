@@ -33,6 +33,13 @@ class Diagnostics
 
 	public void Note(Span<SMLoc> locs, StringView message) => Print(locs, .Note, message);
 
+	public void Warning(StringView message)
+	{
+		Console.Error.Write(scope $"warning: {message}\n");
+	}
+
+	public void Warning(Span<SMLoc> locs, StringView message) => Print(locs, .Warning, message);
+
 	public void Warning(SMLoc loc, StringView message)
 	{
 		var loc;
@@ -58,6 +65,14 @@ class Diagnostics
 	public void Fatal(Span<SMLoc> locs, StringView message)
 	{
 		Error(locs, message);
+		Exit();
+	}
+
+	/// Ends the process with a note on an error that has been reported.
+	[NoReturn]
+	public void FatalNote(Span<SMLoc> locs, StringView message)
+	{
+		Note(locs, message);
 		Exit();
 	}
 

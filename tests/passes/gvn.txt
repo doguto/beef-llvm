@@ -1,0 +1,12 @@
+glob Transforms/GVN/**/*.ll
+glob Analysis/MemoryDependenceAnalysis/*.ll
+passes gvn
+unsupported Transforms/GVN/PRE/2017-06-28-pre-load-dbgloc.ll
+unsupported Transforms/GVN/PRE/2018-06-08-pre-load-dbgloc-no-null-opt.ll
+unsupported Transforms/GVN/PRE/pre-after-rle.ll
+unsupported Transforms/GVN/PRE/pre-load-through-select.ll
+unsupported Transforms/GVN/intrinsics_in_cg.ll
+unsupported Transforms/GVN/load-constant-mem.ll
+unsupported Transforms/GVN/memdep-unknown-deadblocks.ll
+unsupported Transforms/GVN/pr24426.ll
+unsupported Transforms/GVN/pr36063.ll
