@@ -134,3 +134,8 @@ class RequireAnalysisPass<T> : FunctionPass where T : class, IAnalysis<T>
 		return .All();
 	}
 }
+
+class NoOpFunctionPass : FunctionPass
+{
+	public override PreservedAnalyses Run(IRFunction func, AnalysisManager analyses) => .All();
+}

@@ -533,6 +533,25 @@ static class DebugInfo
 		return result ?? GetLocation(a.mContext, 0, 0, GetNode(a, "scope"), null);
 	}
 
+	/// For an instruction that moved to where the source has nothing like it. Calls keep a scope, in case they are inlined.
+	public static void DropLocation(Instruction inst)
+	{
+		if (inst.DebugLoc == null)
+			return;
+		let call = inst as CallBase;
+		let mayCall = (call != null) && ((call.IntrinsicBase.IsEmpty) || call.IntrinsicBase.StartsWith("llvm.objc."));
+		MDNode subprogram = null;
+		if (mayCall && (inst.Func.mMetadata != null))
+		{
+			for (let attachment in inst.Func.mMetadata)
+			{
+				if (attachment.mKind == (.)MDKind.Dbg)
+					subprogram = attachment.mNode;
+			}
+		}
+		inst.DebugLoc = (subprogram != null) ? GetLocation(inst.Context, 0, 0, subprogram, null) : null;
+	}
+
 	/// The scope of a declaration, without a line.
 	static MDNode GetValueLocation(DbgRecord record)
 	{

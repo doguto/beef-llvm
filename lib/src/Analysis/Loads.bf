@@ -1,4 +1,4 @@
-// Port of llvm/lib/Analysis/Loads.cpp (pointers that are safe to load from). Facts from assume bundles are not used.
+// Port of llvm/lib/Analysis/Loads.cpp (pointers that are safe to load from).
 using System;
 using System.Collections;
 using BeefLLVM.ADT;
@@ -60,7 +60,31 @@ static class Loads
 		}
 		if (opcode == .AddrSpaceCast)
 			return IsDereferenceable(((User)pointer).GetOperand(0), align, size, query, visited, depth - 1);
-		return false;
+		return (query.mAssumptions != null) && IsAssumedDereferenceable(pointer, align, size, query);
+	}
+
+	/// By operand bundles of llvm.assume.
+	static bool IsAssumedDereferenceable(Value pointer, uint64 align, APInt size, SimplifyQuery query)
+	{
+		if ((query.mContext == null) || (size.ActiveBits > 64))
+			return false;
+		let canBeFreed = pointer.CanBeFreed;
+		bool isAligned = pointer.GetPointerAlignment(query.mLayout) >= align;
+		uint64 bytes = 0;
+		bool isKnown = false;
+		return AssumeBundles.GetKnowledgeForValue(pointer, AttrKind[?](.Dereferenceable, .Alignment), query.mAssumptions, scope [&](knowledge, assume, bundle) =>
+			{
+				if (!ValueTracking.IsValidAssumeForContext(assume, query.mContext, query.mTree))
+					return false;
+				if (knowledge.mAttrKind.Value == .Alignment)
+					isAligned |= knowledge.mArgValue >= align;
+				else if (!canBeFreed || ValueTracking.WillNotFreeBetween(assume, query.mContext))
+				{
+					isKnown = true;
+					bytes = Math.Max(bytes, knowledge.mArgValue);
+				}
+				return isAligned && isKnown && (bytes >= size.ZExtValue);
+			}).IsValid;
 	}
 
 	static bool IsKnownDereferenceable(Value pointer, APInt size, SimplifyQuery query)

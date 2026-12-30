@@ -14,6 +14,8 @@ class LoopPassContext
 	public AnalysisManager mAnalyses;
 	public DominatorTree mTree;
 	public LoopInfo mLoops;
+	/// Null in a pipeline without loop-mssa. Passes must keep it up to date otherwise.
+	public MemorySSA mMemory;
 	/// The loops left to visit; the last is next.
 	List<Loop> mWork = new .() ~ delete _;
 	HashSet<Loop> mQueued = new .() ~ delete _;
@@ -75,6 +77,7 @@ abstract class LoopPass
 	/// Returns whether anything changed.
 	public abstract bool Run(Loop loop, LoopPassContext context);
 	public virtual bool IsRequired => false;
+	public virtual bool NeedsMemorySSA => false;
 }
 
 /// Runs passes one after another on a loop.
@@ -82,6 +85,18 @@ class LoopPassManager : LoopPass
 {
 	public List<LoopPass> mPasses = new .() ~ DeleteContainerAndItems!(_);
 	public override bool IsRequired => true;
+	public override bool NeedsMemorySSA
+	{
+		get
+		{
+			for (let pass in mPasses)
+			{
+				if (pass.NeedsMemorySSA)
+					return true;
+			}
+			return false;
+		}
+	}
 
 	public override bool Run(Loop loop, LoopPassContext context)
 	{
@@ -102,11 +117,13 @@ class LoopPassManager : LoopPass
 class FunctionToLoopAdaptor : FunctionPass
 {
 	LoopPass mPass ~ delete _;
+	bool mUseMemorySSA;
 	FunctionPassManager mCanonicalize = new .() ~ delete _;
 	public override bool IsRequired => true;
 
-	public this(LoopPass pass)
+	public this(LoopPass pass, bool useMemorySSA)
 	{
+		mUseMemorySSA = useMemorySSA;
 		mPass = pass;
 		mCanonicalize.mPasses.Add(new LoopSimplifyPass());
 		mCanonicalize.mPasses.Add(new LCSSAPass());
@@ -118,7 +135,8 @@ class FunctionToLoopAdaptor : FunctionPass
 		let loops = analyses.Get<LoopInfo>(func);
 		if (loops.mTopLevel.IsEmpty)
 			return .All();
-		let context = scope LoopPassContext() { mFunc = func, mAnalyses = analyses, mTree = analyses.Get<DominatorTree>(func), mLoops = loops };
+		let context = scope LoopPassContext() { mFunc = func, mAnalyses = analyses, mTree = analyses.Get<DominatorTree>(func), mLoops = loops,
+			mMemory = mUseMemorySSA ? analyses.Get<MemorySSA>(func) : null };
 		context.AddReversed(loops.mTopLevel);
 		bool changed = false;
 		while (context.HasWork)
@@ -127,7 +145,10 @@ class FunctionToLoopAdaptor : FunctionPass
 			if (mPass.IsRequired || !func.mAttributes.HasFn(.OptimizeNone))
 				changed |= mPass.Run(loop, context);
 		}
-		return changed ? PreservedAnalyses.None().Preserve<DominatorTree>().Preserve<LoopInfo>() : .All();
+		if (!changed)
+			return .All();
+		let preserved = PreservedAnalyses.None().Preserve<DominatorTree>().Preserve<LoopInfo>();
+		return mUseMemorySSA ? preserved.Preserve<MemorySSA>() : preserved;
 	}
 }
 

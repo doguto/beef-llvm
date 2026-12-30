@@ -336,39 +336,10 @@ extension Verifier
 		}
 	}
 
-	/// Finds the funclets that each block belongs to. The entry block stands for the function itself.
 	void ColorFunclets(IRFunction func)
 	{
-		if (mFuncletColors != null)
-			return;
-		mFuncletColors = new .();
-		let entry = func.mFirst;
-		let worklist = scope List<(BasicBlock mBlock, BasicBlock mColor)>()..Add((entry, entry));
-		let successors = scope List<BasicBlock>();
-		while (!worklist.IsEmpty)
-		{
-			var (block, color) = worklist.PopBack();
-			if (IsEHPad(block.FirstNonPhi))
-				color = block;
-			if (!mFuncletColors.TryGetValue(block, var colors))
-			{
-				colors = new .();
-				mFuncletColors[block] = colors;
-			}
-			if (colors.Contains(color))
-				continue;
-			colors.Add(color);
-			let terminator = block.Terminator;
-			if (terminator.mOpcode == .CatchRet)
-			{
-				// The code after a catch belongs to what is around the catchswitch.
-				let parent = GetParentPad(GetParentPad(terminator.GetOperand(0)));
-				color = (parent is ConstantTokenNone) ? entry : ((Instruction)parent).mParent;
-			}
-			successors.Clear();
-			block.GetSuccessors(successors);
-			for (let successor in successors)
-				worklist.Add((successor, color));
-		}
+		if (mFuncletColors == null)
+			mFuncletColors = EHPersonality.ColorFunclets(func);
 	}
+
 }

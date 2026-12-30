@@ -11,6 +11,9 @@ interface IAnalysis<T>
 	static T Run(IRFunction func, AnalysisManager analyses);
 	/// Stays valid as long as blocks and edges stay the same.
 	static bool DependsOnlyOnCFG { get; }
+	/// No pass can make it wrong: it computes nothing in advance, or notices changes itself. It is only dropped together
+	/// with something that it uses.
+	static bool IsStateless { get; }
 }
 
 /// What a pass left intact.
@@ -46,6 +49,7 @@ class AnalysisManager
 		public Type mType;
 		public Object mResult ~ delete _;
 		public bool mOnlyCFG;
+		public bool mIsStateless;
 		public List<Type> mUsed = new .() ~ delete _;
 	}
 
@@ -103,7 +107,7 @@ class AnalysisManager
 			mActive.Back.mUsed.Add(typeof(T));
 		if (let cached = GetCached<T>(func))
 			return cached;
-		let entry = new Entry() { mType = typeof(T), mOnlyCFG = T.DependsOnlyOnCFG };
+		let entry = new Entry() { mType = typeof(T), mOnlyCFG = T.DependsOnlyOnCFG, mIsStateless = T.IsStateless };
 		mActive.Add(entry);
 		let result = T.Run(func, this);
 		mActive.PopBack();
@@ -123,7 +127,7 @@ class AnalysisManager
 		let dropped = scope List<Entry>();
 		for (let entry in entries)
 		{
-			bool keep = preserved.IsPreserved(entry.mType, entry.mOnlyCFG);
+			bool keep = entry.mIsStateless || preserved.IsPreserved(entry.mType, entry.mOnlyCFG);
 			for (let gone in dropped)
 				keep &= !entry.mUsed.Contains(gone.mType);
 			if (keep)

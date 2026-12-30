@@ -294,6 +294,7 @@ class AAResults : IAnalysis<AAResults>
 
 	/// Answers are computed when asked, so only the dominator tree can get outdated.
 	public static bool DependsOnlyOnCFG => true;
+	public static bool IsStateless => true;
 
 	public AliasResult Alias(MemoryLocation a, MemoryLocation b) => Alias(a, b, scope .(this), null);
 

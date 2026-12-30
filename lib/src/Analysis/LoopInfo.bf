@@ -172,4 +172,5 @@ class LoopInfo : GenericLoopInfo<BasicBlock, Loop>, IAnalysis<LoopInfo>
 	static Loop CreateLoop(BasicBlock header) => new .(header);
 	public static LoopInfo Run(IRFunction func, AnalysisManager analyses) => new .(analyses.Get<DominatorTree>(func));
 	public static bool DependsOnlyOnCFG => true;
+	public static bool IsStateless => false;
 }

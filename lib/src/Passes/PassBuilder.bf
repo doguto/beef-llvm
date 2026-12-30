@@ -51,8 +51,11 @@ class PassBuilder
 			case "postdomtree": return new RequireAnalysisPass<PostDominatorTree>();
 			case "loops": return new RequireAnalysisPass<LoopInfo>();
 			case "memoryssa": return new RequireAnalysisPass<MemorySSA>();
+			// Not ported, but having them computed changes no output.
+			case "target-ir", "opt-remark-emit", "scalar-evolution": return new NoOpFunctionPass();
 			default: return null;
 			}
+		case "no-op-function": return new NoOpFunctionPass();
 		case "aa-eval": return new AAEvaluator();
 		case "break-crit-edges": return new BreakCriticalEdgesPass();
 		case "early-cse":
@@ -85,6 +88,13 @@ class PassBuilder
 	{
 		switch (name)
 		{
+		case "licm":
+			switch (options)
+			{
+			case "", "allowspeculation": return new LICMPass(true);
+			case "no-allowspeculation": return new LICMPass(false);
+			default: return null;
+			}
 		case "no-op-loop": return new NoOpLoopPass();
 		default: return null;
 		}
@@ -157,9 +167,10 @@ class PassBuilder
 			return ParseNestedFunction(manager);
 		if (let pass = CreateLoopPass(first, firstOptions))
 		{
+			let useMemorySSA = pass.NeedsMemorySSA;
 			delete pass;
 			let passes = new LoopPassManager();
-			manager.mPasses.Add(new FunctionToModuleAdaptor(new FunctionToLoopAdaptor(passes)));
+			manager.mPasses.Add(new FunctionToModuleAdaptor(new FunctionToLoopAdaptor(passes, useMemorySSA)));
 			return ParseLoopPasses(passes);
 		}
 		if ((first != "module") && (first != "function"))
@@ -220,14 +231,19 @@ class PassBuilder
 			if ((name == "loop") || (name == "loop-mssa"))
 			{
 				let passes = new LoopPassManager();
-				manager.mPasses.Add(new FunctionToLoopAdaptor(passes));
+				manager.mPasses.Add(new FunctionToLoopAdaptor(passes, name == "loop-mssa"));
 				if (!Eat('(') || !ParseLoopPasses(passes) || !Eat(')'))
 					return false;
+				if ((name == "loop") && passes.NeedsMemorySSA)
+				{
+					mError.Set("LICM requires MemorySSA (loop-mssa)");
+					return false;
+				}
 				continue;
 			}
 			if (let loopPass = CreateLoopPass(name, options))
 			{
-				manager.mPasses.Add(new FunctionToLoopAdaptor(loopPass));
+				manager.mPasses.Add(new FunctionToLoopAdaptor(loopPass, loopPass.NeedsMemorySSA));
 				continue;
 			}
 			let pass = CreateFunctionPass(name, options);

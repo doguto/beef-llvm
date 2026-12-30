@@ -49,6 +49,7 @@ class AssumptionCache : IAnalysis<AssumptionCache>, IValueHandle
 	public static AssumptionCache Run(IRFunction func, AnalysisManager analyses) => new .(func);
 	/// The cache keeps itself current, so no pass invalidates it.
 	public static bool DependsOnlyOnCFG => true;
+	public static bool IsStateless => true;
 
 	/// Forgets everything; the function is scanned again when needed.
 	public void Clear()

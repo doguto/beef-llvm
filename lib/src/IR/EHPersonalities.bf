@@ -1,5 +1,6 @@
 // Port of llvm/lib/IR/EHPersonalities.cpp and llvm/include/llvm/IR/EHPersonalities.h
 using System;
+using System.Collections;
 using BeefLLVM.IR;
 
 namespace BeefLLVM.IR;
@@ -51,4 +52,42 @@ enum EHPersonality
 	/// An invoke of a function that does not throw can become a call.
 	public static bool CanSimplifyInvokeNoUnwind(IRFunction func) =>
 		(func.mModule.GetModuleFlag("eh-asynch") == null) && !Classify(func.Personality).IsAsynchronous;
+
+	/// Finds the funclets that each block belongs to, given by their first blocks. The entry block stands for the function
+	/// itself.
+	public static Dictionary<BasicBlock, List<BasicBlock>> ColorFunclets(IRFunction func)
+	{
+		Value ParentPad(Value pad) => (pad is ConstantTokenNone) ? pad : ((Instruction)pad).GetOperand(0);
+
+		let result = new Dictionary<BasicBlock, List<BasicBlock>>();
+		let entry = func.mFirst;
+		let worklist = scope List<(BasicBlock mBlock, BasicBlock mColor)>()..Add((entry, entry));
+		let successors = scope List<BasicBlock>();
+		while (!worklist.IsEmpty)
+		{
+			var (block, color) = worklist.PopBack();
+			if (block.FirstNonPhi.IsEHPad)
+				color = block;
+			if (!result.TryGetValue(block, var colors))
+			{
+				colors = new .();
+				result[block] = colors;
+			}
+			if (colors.Contains(color))
+				continue;
+			colors.Add(color);
+			let terminator = block.Terminator;
+			if (terminator.mOpcode == .CatchRet)
+			{
+				// The code after a catch belongs to what is around the catchswitch.
+				let parent = ParentPad(ParentPad(terminator.GetOperand(0)));
+				color = (parent is ConstantTokenNone) ? entry : ((Instruction)parent).mParent;
+			}
+			successors.Clear();
+			block.GetSuccessors(successors);
+			for (let successor in successors)
+				worklist.Add((successor, color));
+		}
+		return result;
+	}
 }

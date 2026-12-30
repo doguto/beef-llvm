@@ -181,6 +181,7 @@ class MemoryDependence : IAnalysis<MemoryDependence>
 		analyses.Get<AssumptionCache>(func), analyses.Get<TargetLibraryInfo>(func), analyses.Get<DominatorTree>(func),
 		analyses.GetOption("memdep-block-scan-limit", 100));
 	public static bool DependsOnlyOnCFG => false;
+	public static bool IsStateless => false;
 
 	public this(AAResults aa, AssumptionCache assumptions, TargetLibraryInfo library, DominatorTree tree, int scanLimit = 100)
 	{

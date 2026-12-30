@@ -503,7 +503,7 @@ class MemorySSAUpdater
 
 	/// The edges from some predecessors of a block now go through a new block. With mergedEdges, several edges from one
 	/// block may have become one.
-	public void WireOldPredecessorsToNewBlock(BasicBlock old, BasicBlock newBlock, Span<BasicBlock> preds, bool mergedEdges = false)
+	public void WireOldPredecessorsToNewBlock(BasicBlock old, BasicBlock newBlock, Span<BasicBlock> preds, bool mergedEdges = true)
 	{
 		let phi = mMemory.GetPhi(old);
 		if (phi == null)

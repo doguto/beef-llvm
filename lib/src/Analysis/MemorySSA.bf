@@ -355,6 +355,7 @@ class MemorySSA : IAnalysis<MemorySSA>
 	public static MemorySSA Run(IRFunction func, AnalysisManager analyses) =>
 		new .(func, analyses.Get<AAResults>(func), analyses.Get<DominatorTree>(func), analyses.GetOption("memssa-check-limit", 100));
 	public static bool DependsOnlyOnCFG => false;
+	public static bool IsStateless => false;
 
 	public this(IRFunction func, AAResults aa, DominatorTree tree, int checkLimit = 100)
 	{
@@ -822,7 +823,8 @@ class MemorySSA : IAnalysis<MemorySSA>
 				expected = expected.mNext;
 				if (accesses.mIsNumbered)
 					Check(access.mNumber > number, "numbers do not increase");
-				number = access.mNumber;
+				// The checks below may number the block, which makes earlier numbers meaningless.
+				number = accesses.mIsNumbered ? access.mNumber : 0;
 				if (access is MemoryUse)
 					return;
 				Check(access == expectedDef, "definition list has another order than the instructions");

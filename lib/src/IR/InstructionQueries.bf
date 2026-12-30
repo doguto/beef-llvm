@@ -271,6 +271,26 @@ extension BasicBlock
 
 extension CallBase
 {
+	/// Replaces the bundle that says which funclet the call is in. Null for none.
+	public void SetFunclet(Instruction pad)
+	{
+		for (int i < (mBundles?.Count ?? 0))
+		{
+			let bundle = mBundles[i];
+			if (bundle.mTag != "funclet")
+				continue;
+			for (int j < bundle.mCount)
+				RemoveOperand(bundle.mBegin);
+			delete bundle.mTag;
+			mBundles.RemoveAt(i);
+			for (int j = i; j < mBundles.Count; j++)
+				mBundles[j].mBegin -= bundle.mCount;
+			break;
+		}
+		if (pad != null)
+			AddBundle("funclet", scope Value[](pad));
+	}
+
 	public BasicBlock NormalDest => (BasicBlock)GetOperand(NumOperands - 3);
 	public BasicBlock UnwindDest => (BasicBlock)GetOperand(NumOperands - 2);
 
