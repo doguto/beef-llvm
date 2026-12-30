@@ -46,5 +46,25 @@ struct Triple
 	public bool IsAIX => mOS.StartsWith("aix");
 	public bool IsIAMCU => mOS.StartsWith("elfiamcu");
 	public bool IsWindows => mOS.StartsWith("windows") || mOS.StartsWith("win32");
+	public bool IsDarwin => mOS.StartsWith("darwin") || mOS.StartsWith("macos") || mOS.StartsWith("ios") || mOS.StartsWith("tvos")
+		|| mOS.StartsWith("watchos") || mOS.StartsWith("xros") || mOS.StartsWith("visionos") || mOS.StartsWith("driverkit") || mOS.StartsWith("bridgeos")
+		|| mOS.StartsWith("firmware");
+	public bool IsUEFI => mOS.StartsWith("uefi");
+	/// The object format named at the end of the environment, or else the default one of the system.
+	public bool IsOSBinFormatELF
+	{
+		get
+		{
+			if (mEnvironment.EndsWith("elf"))
+				return true;
+			for (let other in StringView[?]("coff", "goff", "macho", "wasm", "spirv", "dxcontainer"))
+			{
+				if (mEnvironment.EndsWith(other))
+					return false;
+			}
+			return !(IsDarwin || IsWindows || IsUEFI || IsAIX || IsWasm || mArch.StartsWith("spirv") || mArch.StartsWith("dxil")
+				|| (mOS.StartsWith("zos")));
+		}
+	}
 	public bool IsWindowsMSVC => IsWindows && (mEnvironment.IsEmpty || mEnvironment.StartsWith("msvc"));
 }

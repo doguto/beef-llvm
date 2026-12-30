@@ -216,6 +216,15 @@ class DbgRecord
 		Track(inst);
 	}
 
+	/// Links an assign record to other stores.
+	public void SetAssignID(MDNode id)
+	{
+		let inst = mInst;
+		Untrack();
+		mArgs[3] = id;
+		Track(inst);
+	}
+
 	public void KillLocation()
 	{
 		for (let value in GetLocationValues(.. scope .()))

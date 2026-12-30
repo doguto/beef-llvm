@@ -277,8 +277,8 @@ extension Value
 				var index = gep.GetIndex(i);
 				if (i < common)
 				{
-					// The type that the later indices apply to must not change.
-					if (!(index is ConstantInt))
+					// The type that the later indices apply to must not change, which never depends on the first one.
+					if ((i == 0) || !(index is ConstantInt))
 						index = index.Context.GetInt(index.mType, 0);
 				}
 				indices.Add(index);

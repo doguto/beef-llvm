@@ -561,6 +561,38 @@ static class DebugInfo
 		return node;
 	}
 
+	/// Gives inst one id that stands for its own and those of all sources: stores that it replaces.
+	public static void MergeAssignIDs(Instruction inst, params Span<Instruction> sources)
+	{
+		MDNode merged = null;
+		void Add(Instruction source)
+		{
+			let id = source.GetMetadata((.)MDKind.DIAssignID);
+			if ((id == null) || (id == merged))
+				return;
+			if (merged == null)
+			{
+				merged = id;
+				return;
+			}
+			for (let record in GetAssignMarkers(source, .. scope .()))
+				record.SetAssignID(merged);
+			for (let block in inst.mParent.mFunc.Blocks)
+			{
+				for (let linked in block.Instructions)
+				{
+					if (linked.GetMetadata((.)MDKind.DIAssignID) == id)
+						linked.SetMetadata((.)MDKind.DIAssignID, merged);
+				}
+			}
+		}
+		for (let source in sources)
+			Add(source);
+		Add(inst);
+		if (merged != null)
+			inst.SetMetadata((.)MDKind.DIAssignID, merged);
+	}
+
 	/// The assign records linked to a store or alloca.
 	public static void GetAssignMarkers(Instruction inst, List<DbgRecord> records)
 	{

@@ -38,6 +38,23 @@ enum CaptureComponents : uint8
 		}
 		return result;
 	}
+
+	/// Null when everything may be captured.
+	public MDNode ToMetadata(Context context)
+	{
+		if (this == .All)
+			return null;
+		let names = scope List<Metadata>();
+		if ((this & .Address) == .AddressIsNull)
+			names.Add(context.GetMDString("address_is_null"));
+		else if ((this & .Address) != .None)
+			names.Add(context.GetMDString("address"));
+		if ((this & .Provenance) == .ReadProvenance)
+			names.Add(context.GetMDString("read_provenance"));
+		else if (FullProvenance)
+			names.Add(context.GetMDString("provenance"));
+		return context.GetTuple(params names);
+	}
 }
 
 /// What a use does with a pointer: what others get to know, and what the result of the user carries on.

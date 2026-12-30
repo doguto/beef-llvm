@@ -58,6 +58,7 @@ class PassBuilder
 		case "lcssa": return new LCSSAPass();
 		case "loop-simplify": return new LoopSimplifyPass();
 		case "mem2reg": return new PromotePass();
+		case "memcpyopt": return new MemCpyOptPass();
 		case "mergereturn": return new UnifyFunctionExitNodesPass();
 		case "sroa":
 			switch (options)

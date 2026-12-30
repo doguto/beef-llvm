@@ -1,0 +1,11 @@
+glob Transforms/MemCpyOpt/*.ll
+passes memcpyopt
+diff Transforms/MemCpyOpt/memcpy-zero-size.ll
+unsupported Transforms/MemCpyOpt/2008-02-24-MultipleUseofSRet.ll
+unsupported Transforms/MemCpyOpt/capturing-func.ll
+unsupported Transforms/MemCpyOpt/memcpy-tbaa.ll
+unsupported Transforms/MemCpyOpt/memcpy-to-memset-with-lifetimes.ll
+unsupported Transforms/MemCpyOpt/memcpy.ll
+unsupported Transforms/MemCpyOpt/pr29105.ll
+unsupported Transforms/MemCpyOpt/pr37967.ll
+unsupported Transforms/MemCpyOpt/vscale-memset.ll
