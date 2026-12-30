@@ -1,0 +1,10 @@
+glob Transforms/S*/*.ll
+glob Transforms/Loop*/*.ll
+glob Transforms/GVN*/*.ll
+glob Transforms/Util/*.ll
+pipeline require<domtree>,require<loops>,break-crit-edges,mergereturn
+diff Transforms/SROA/dbg-single-piece.ll
+diff Transforms/Util/clone-dicompileunit.ll
+diff Transforms/Util/strip-nonlinetable-debuginfo-cus.ll
+unsupported Transforms/StructurizeCFG/rebuild-ssa-infinite-loop-inseltpoison.ll
+unsupported Transforms/StructurizeCFG/rebuild-ssa-infinite-loop.ll

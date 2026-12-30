@@ -14,6 +14,19 @@ abstract class FunctionPass
 {
 	/// Returns what is still valid; the caller frees it.
 	public abstract PreservedAnalyses Run(IRFunction func, AnalysisManager analyses);
+
+	/// Runs even on functions marked optnone.
+	public virtual bool IsRequired => false;
+
+	/// Runs the pass, unless the function opts out, and drops the analyses it invalidates.
+	public void RunAndInvalidate(IRFunction func, AnalysisManager analyses)
+	{
+		if (!IsRequired && func.mAttributes.HasFn(.OptimizeNone))
+			return;
+		let preserved = Run(func, analyses);
+		analyses.Invalidate(func, preserved);
+		delete preserved;
+	}
 }
 
 abstract class ModulePass
@@ -26,15 +39,12 @@ abstract class ModulePass
 class FunctionPassManager : FunctionPass
 {
 	public List<FunctionPass> mPasses = new .() ~ DeleteContainerAndItems!(_);
+	public override bool IsRequired => true;
 
 	public override PreservedAnalyses Run(IRFunction func, AnalysisManager analyses)
 	{
 		for (let pass in mPasses)
-		{
-			let preserved = pass.Run(func, analyses);
-			analyses.Invalidate(func, preserved);
-			delete preserved;
-		}
+			pass.RunAndInvalidate(func, analyses);
 		// Whatever is still cached is valid.
 		return .All();
 	}
@@ -73,9 +83,7 @@ class FunctionToModuleAdaptor : ModulePass
 		{
 			if (func.IsDeclaration)
 				continue;
-			let preserved = mPass.Run(func, analyses);
-			analyses.Invalidate(func, preserved);
-			delete preserved;
+			mPass.RunAndInvalidate(func, analyses);
 		}
 		return .All();
 	}
@@ -101,6 +109,7 @@ class PrintAnalysisPass<T> : FunctionPass where T : class, IAnalysis<T>
 {
 	String mTitle ~ delete _;
 	String mSuffix ~ delete _;
+	public override bool IsRequired => true;
 
 	public this(StringView title, StringView suffix)
 	{
@@ -114,6 +123,18 @@ class PrintAnalysisPass<T> : FunctionPass where T : class, IAnalysis<T>
 		text.AppendF($"{mTitle}{func.Name}{mSuffix}\n");
 		analyses.Get<T>(func).ToString(text);
 		Console.Error.Write(text);
+		return .All();
+	}
+}
+
+/// require<...>: computes an analysis if it is not cached.
+class RequireAnalysisPass<T> : FunctionPass where T : class, IAnalysis<T>
+{
+	public override bool IsRequired => true;
+
+	public override PreservedAnalyses Run(IRFunction func, AnalysisManager analyses)
+	{
+		analyses.Get<T>(func);
 		return .All();
 	}
 }

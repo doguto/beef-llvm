@@ -20,12 +20,18 @@ fetch_llvm() {
     --override-channels -c conda-forge "llvmdev=$LLVM_VER"
 }
 fetch_ref() {
-  [ -d llvm-project/llvm/test/TableGen ] && return
-  rm -rf llvm-project
-  git clone -q --depth 1 --filter=blob:none --no-checkout -b "llvmorg-$LLVM_VER" \
-    https://github.com/llvm/llvm-project llvm-project
+  [ -d llvm-project/llvm/test/Analysis/MemorySSA ] && [ -d llvm-project/llvm/test/TableGen ] && return
+  if [ ! -d llvm-project/llvm/lib ]; then
+    rm -rf llvm-project
+    git clone -q --depth 1 --filter=blob:none --no-checkout -b "llvmorg-$LLVM_VER" \
+      https://github.com/llvm/llvm-project llvm-project
+  fi
   git -C llvm-project sparse-checkout set --no-cone /llvm/lib /llvm/include /llvm/docs/LangRef.rst \
-    /llvm/test/Assembler /llvm/test/Verifier /llvm/test/CodeGen/X86 /llvm/test/TableGen /llvm/utils/TableGen /llvm/test/Transforms/{Mem2Reg,SROA,InstCombine,SimplifyCFG,GVN,DCE,LICM,SCCP}
+    /llvm/test/Assembler /llvm/test/Verifier /llvm/test/CodeGen/X86 /llvm/test/TableGen /llvm/utils/TableGen /llvm/test/Transforms/{Mem2Reg,SROA,InstCombine,SimplifyCFG,GVN,DCE,LICM,SCCP,InstSimplify,ADCE,BDCE,EarlyCSE,Reassociate} \
+    /llvm/test/Transforms/{LoopSimplify,LCSSA,LoopDeletion,LoopRotate,LoopUnroll,LoopVectorize,IndVarSimplify,JumpThreading,StructurizeCFG} \
+    /llvm/test/Transforms/{DeadStoreElimination,MemCpyOpt,PhaseOrdering,Util,BreakCriticalEdges,UnifyLoopExits} \
+    /llvm/test/Analysis/{BasicAA,TypeBasedAliasAnalysis,ScopedNoAliasAA,MemorySSA,AliasSet,MemoryDependenceAnalysis} \
+    /llvm/test/Analysis/{Dominators,PostDominators,LoopInfo,ValueTracking,GlobalsModRef,Lint}
   git -C llvm-project checkout -q
 }
 fetch_beef() {

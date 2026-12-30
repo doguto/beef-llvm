@@ -27,6 +27,8 @@ read-unsupported Transforms/InstCombine/AArch64/sme-intrinsic-opts-counting-elem
 read-unsupported Transforms/InstCombine/NVPTX/nvvm-intrins.ll
 read-unsupported Transforms/InstCombine/X86/x86-avx2-inseltpoison.ll
 read-unsupported Transforms/InstCombine/X86/x86-avx2.ll
+read-unsupported Transforms/StructurizeCFG/rebuild-ssa-infinite-loop-inseltpoison.ll
+read-unsupported Transforms/StructurizeCFG/rebuild-ssa-infinite-loop.ll
 read-unsupported Verifier/intrinsic-arg-overloading-struct-ret.ll
 write-bytes+write-orders Verifier/dbg-typerefs.ll
 write-orders Assembler/alias-use-list-order.ll
@@ -36,5 +38,13 @@ write-orders Transforms/InstCombine/LandingPadClauses.ll
 write-orders Transforms/InstCombine/load-cmp.ll
 write-orders Transforms/InstCombine/memcmp-7.ll
 write-orders Transforms/InstCombine/pr83947.ll
+write-orders Transforms/InstSimplify/ConstProp/gep-alias-gep-load.ll
+write-orders Transforms/InstSimplify/load-relative.ll
+write-orders Transforms/JumpThreading/crash.ll
+write-orders Transforms/JumpThreading/indirectbr.ll
+write-orders Transforms/LoopUnroll/full-unroll-heuristics-2.ll
+write-orders Transforms/LoopVectorize/ptr_loops.ll
+write-orders Transforms/PhaseOrdering/X86/merge-functions3.ll
 write-orders Transforms/SimplifyCFG/indirectbr.ll
+write-orders Transforms/Util/annotation2metadata.ll
 write-text+write-orders Verifier/alias-scope-metadata.ll

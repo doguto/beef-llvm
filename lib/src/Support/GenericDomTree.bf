@@ -463,6 +463,44 @@ class GenericDomTree<T> where T : class, IHashable, IGraphNode<T>
 		GetNode(block).SetIDom(GetNode(idom));
 	}
 
+	/// Adds a block that some of the edges into its only successor now pass, before other edges change.
+	public void SplitBlock(T newBlock)
+	{
+		let successors = newBlock.GetSuccessors(.. scope .());
+		Debug.Assert(successors.Count == 1);
+		let successor = successors[0];
+		bool dominatesSuccessor = true;
+		for (let pred in successor.GetPredecessors(.. scope .()))
+		{
+			if ((pred != newBlock) && IsReachable(pred) && !Dominates(successor, pred))
+			{
+				dominatesSuccessor = false;
+				break;
+			}
+		}
+		T idom = null;
+		for (let pred in newBlock.GetPredecessors(.. scope .()))
+		{
+			if (IsReachable(pred))
+				idom = (idom != null) ? FindNearestCommonDominator(idom, pred) : pred;
+		}
+		if (idom == null)
+			return;
+		AddNewBlock(newBlock, idom);
+		if (dominatesSuccessor)
+			ChangeImmediateDominator(successor, newBlock);
+	}
+
+	/// Adds a new entry block in front of the old one.
+	public void SetNewRoot(T block)
+	{
+		mDFSValid = false;
+		let old = mRootNode;
+		mRootNode = CreateNode(block, null);
+		mRoots[0] = block;
+		old.SetIDom(mRootNode);
+	}
+
 	/// Removes a block that dominates no other.
 	public void EraseNode(T block)
 	{

@@ -285,7 +285,7 @@ static class ConstantFold
 					return (inserted.mValue.LimitedValue() == lane) ? (Constant)expr.GetOperand(1) : GetExtractElement((Constant)expr.GetOperand(0), index);
 			}
 		}
-		if (let found = (lane < (uint64)int32.MaxValue) ? vector.GetElement((int)lane) : null)
+		if (let found = (lane < vector.mType.NumElements) ? vector.GetElement((int)lane) : null)
 			return found;
 		return (lane < vector.mType.NumElements) ? vector.SplatValue : null;
 	}
@@ -453,7 +453,7 @@ static class ConstantFold
 		return null;
 	}
 
-	static Constant GetScalarOrSplat(IRType type, Constant scalar) => type.IsVector ? type.mContext.GetSplat(type, scalar) : scalar;
+	public static Constant GetScalarOrSplat(IRType type, Constant scalar) => type.IsVector ? type.mContext.GetSplat(type, scalar) : scalar;
 
 	public static Constant GetSplatInt(IRType type, uint64 value) => GetScalarOrSplat(type, type.mContext.GetInt(type.ScalarType, value));
 

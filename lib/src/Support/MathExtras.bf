@@ -18,6 +18,31 @@ static class MathExtras
 		return (value + align - 1) / align * align;
 	}
 
+	/// Floor of the binary logarithm; -1 for zero.
+	public static int Log2(uint64 value) => 63 - LeadingZeros(value);
+	/// The bits needed to represent value.
+	public static int BitWidth(uint64 value) => 64 - LeadingZeros(value);
+	public static int BitWidth(int value) => 64 - LeadingZeros((uint64)value);
+	/// 64 for 0.
+	public static int CountTrailingZeros(uint64 value) => (value == 0) ? 64 : Log2(value & (0 - value));
+	/// The largest power of two that divides both.
+	public static uint64 MinAlign(uint64 a, uint64 b) => (a | b) & (0 - (a | b));
+	public static int Log2Ceil(uint64 value) => 64 - LeadingZeros(value - 1);
+	static int LeadingZeros(uint64 value)
+	{
+		var value;
+		int count = 64;
+		for (int step = 32; step > 0; step /= 2)
+		{
+			if ((value >> step) != 0)
+			{
+				count -= step;
+				value >>= step;
+			}
+		}
+		return count - (int)value;
+	}
+
 	public static bool IsIntN(int bits, int64 value)
 	{
 		if (bits >= 64)
@@ -29,23 +54,6 @@ static class MathExtras
 	}
 
 	public static bool IsUIntN(int bits, uint64 value) => (bits >= 64) || (value < ((uint64)1 << bits));
-
-	/// 64 for 0.
-	public static int CountTrailingZeros(uint64 value)
-	{
-		if (value == 0)
-			return 64;
-		int count = 0;
-		for (int step = 32; step > 0; step /= 2)
-		{
-			if (((value >> count) & (((uint64)1 << step) - 1)) == 0)
-				count += step;
-		}
-		return count;
-	}
-
-	/// The exponent of a power of two.
-	public static int Log2(uint64 value) => CountTrailingZeros(value);
 
 	[Test]
 	static void TestCountTrailingZeros()

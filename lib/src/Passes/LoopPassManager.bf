@@ -1,0 +1,142 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+// Port of llvm/lib/Transforms/Scalar/LoopPassManager.cpp and llvm/include/llvm/Transforms/Scalar/LoopPassManager.h
+using System;
+using System.Collections;
+using BeefLLVM.Analysis;
+using BeefLLVM.IR;
+using BeefLLVM.Transforms.Utils;
+
+namespace BeefLLVM.Passes;
+
+/// What a loop pass works with. It must keep the tree and the loops up to date.
+class LoopPassContext
+{
+	public IRFunction mFunc;
+	public AnalysisManager mAnalyses;
+	public DominatorTree mTree;
+	public LoopInfo mLoops;
+	/// The loops left to visit; the last is next.
+	List<Loop> mWork = new .() ~ delete _;
+	HashSet<Loop> mQueued = new .() ~ delete _;
+	public Loop mCurrent;
+	/// The current loop is gone or will be visited again.
+	public bool mSkipCurrent;
+
+	public bool HasWork => !mWork.IsEmpty;
+
+	void Add(Loop loop)
+	{
+		if (!mQueued.Add(loop))
+			mWork.Remove(loop);
+		mWork.Add(loop);
+	}
+
+	public Loop Next()
+	{
+		mCurrent = mWork.PopBack();
+		mQueued.Remove(mCurrent);
+		mSkipCurrent = false;
+		return mCurrent;
+	}
+
+	/// Queues loops with those inside them, so that inner loops come before outer ones and first loops before later ones.
+	/// The loops must be in reverse program order.
+	public void AddReversed(List<Loop> loops)
+	{
+		let nested = scope List<Loop>();
+		for (let root in loops)
+		{
+			nested.Add(root);
+			while (!nested.IsEmpty)
+			{
+				let loop = nested.PopBack();
+				for (let inner in loop.mSubLoops)
+					nested.Add((Loop)inner);
+				Add(loop);
+			}
+		}
+	}
+
+	public void MarkDeleted(Loop loop)
+	{
+		if (loop == mCurrent)
+			mSkipCurrent = true;
+	}
+
+	/// The current loop is visited again after what is queued later.
+	public void RevisitCurrent()
+	{
+		mSkipCurrent = true;
+		Add(mCurrent);
+	}
+}
+
+abstract class LoopPass
+{
+	/// Returns whether anything changed.
+	public abstract bool Run(Loop loop, LoopPassContext context);
+	public virtual bool IsRequired => false;
+}
+
+/// Runs passes one after another on a loop.
+class LoopPassManager : LoopPass
+{
+	public List<LoopPass> mPasses = new .() ~ DeleteContainerAndItems!(_);
+	public override bool IsRequired => true;
+
+	public override bool Run(Loop loop, LoopPassContext context)
+	{
+		bool changed = false;
+		for (let pass in mPasses)
+		{
+			if (!pass.IsRequired && context.mFunc.mAttributes.HasFn(.OptimizeNone))
+				continue;
+			changed |= pass.Run(loop, context);
+			if (context.mSkipCurrent)
+				break;
+		}
+		return changed;
+	}
+}
+
+/// Brings the loops of a function into canonical form and runs loop passes on them, inner loops first.
+class FunctionToLoopAdaptor : FunctionPass
+{
+	LoopPass mPass ~ delete _;
+	FunctionPassManager mCanonicalize = new .() ~ delete _;
+	public override bool IsRequired => true;
+
+	public this(LoopPass pass)
+	{
+		mPass = pass;
+		mCanonicalize.mPasses.Add(new LoopSimplifyPass());
+		mCanonicalize.mPasses.Add(new LCSSAPass());
+	}
+
+	public override PreservedAnalyses Run(IRFunction func, AnalysisManager analyses)
+	{
+		mCanonicalize.RunAndInvalidate(func, analyses);
+		let loops = analyses.Get<LoopInfo>(func);
+		if (loops.mTopLevel.IsEmpty)
+			return .All();
+		let context = scope LoopPassContext() { mFunc = func, mAnalyses = analyses, mTree = analyses.Get<DominatorTree>(func), mLoops = loops };
+		context.AddReversed(loops.mTopLevel);
+		bool changed = false;
+		while (context.HasWork)
+		{
+			let loop = context.Next();
+			if (mPass.IsRequired || !func.mAttributes.HasFn(.OptimizeNone))
+				changed |= mPass.Run(loop, context);
+		}
+		return changed ? PreservedAnalyses.None().Preserve<DominatorTree>().Preserve<LoopInfo>() : .All();
+	}
+}
+
+/// no-op-loop
+class NoOpLoopPass : LoopPass
+{
+	public override bool Run(Loop loop, LoopPassContext context) => false;
+}

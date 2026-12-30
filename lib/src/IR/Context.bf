@@ -107,6 +107,9 @@ class Context
 	/// Interned text: identifiers inside uniquing keys.
 	Dictionary<String, int> mTexts = new .() ~ DeleteDictionaryAndKeys!(_);
 
+	/// The highest atomGroup of any DILocation.
+	public uint64 mLastAtomGroup;
+
 	List<Module> mModules = new .() ~ DeleteContainerAndItems!(_);
 
 	public this()
@@ -618,19 +621,42 @@ class Context
 	/// Redirects metadata that refers to a value which is being replaced, or erased when replacement is null.
 	public void ReplaceValueMetadata(Value value, Value replacement)
 	{
+		NotifyHandles(value, replacement);
 		if (!mValueMetadata.TryGetValue(value, let metadata))
 			return;
 		mValueMetadata.Remove(value);
-		value.mHasMetadata = false;
+		value.mHasMetadata = HasHandles(value);
 		let target = replacement ?? GetPoison(value.mType);
 		if (mValueMetadata.TryGetValue(target, let existing))
+		{
 			metadata.mForward = existing;
+			if (metadata.mDbgUsers != null)
+			{
+				let users = scope List<DbgRecord>(metadata.mDbgUsers.GetEnumerator());
+				DeleteAndNullify!(metadata.mDbgUsers);
+				for (let record in users)
+				{
+					record.ReplaceValue(metadata, existing);
+					record.Track(record.mInst);
+				}
+			}
+		}
 		else
 		{
 			metadata.mValue = target;
 			mValueMetadata[target] = metadata;
 			target.mHasMetadata = true;
+			if (!metadata.TracksDbgUsers)
+				DeleteAndNullify!(metadata.mDbgUsers);
 		}
+	}
+
+	/// Metadata that already refers to the value, or null.
+	public ValueAsMetadata FindValueMetadata(Value value)
+	{
+		if (value.mHasMetadata && mValueMetadata.TryGetValue(value, let found))
+			return found;
+		return null;
 	}
 
 	public MetadataAsValue GetMetadataValue(Metadata metadata)
@@ -664,7 +690,7 @@ class Context
 	public DIArgList CreateArgList() => AddMetadata(new DIArgList());
 
 	/// A fresh node, distinct from every other. UniqueNode turns it into a uniqued one once it is filled in.
-	public MDNode CreateNode() => AddMetadata(new MDNode());
+	public MDNode CreateNode() => AddMetadata(new MDNode(this));
 
 	/// The uniqued node equal to this one: an earlier one if there is any, otherwise node itself.
 	public MDNode UniqueNode(MDNode node)
@@ -678,6 +704,8 @@ class Context
 			{
 				mKey.Add(InternText(field.mName));
 				mKey.Add((field.mText != null) ? -InternText(field.mText) : (field.mNode != null) ? field.mNode.mId : 0);
+				if ((field.mName == "atomGroup") && (uint64.Parse(field.mText) case .Ok(let group)))
+					mLastAtomGroup = Math.Max(mLastAtomGroup, group);
 			}
 		}
 		if (Find<MDNode>(let found))

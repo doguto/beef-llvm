@@ -49,17 +49,20 @@ enum FloatKind
 			case .Double: return 53;
 			case .X87Extended: return 64;
 			case .Quad: return 113;
-			case .PPCDoubleDouble: Runtime.FatalError("ppc_fp128 arithmetic is not implemented");
+			// Two doubles whose sum is the value. Upstream limits what they hold to twice the precision of double.
+			case .PPCDoubleDouble: return 106;
 			}
 		}
 	}
 
+	public bool IsPair => this == .PPCDoubleDouble;
 	public bool HasExplicitIntegerBit => this == .X87Extended;
-	public int ExponentBits => SizeInBits - Precision - (HasExplicitIntegerBit ? 1 : 0);
+	public int ExponentBits => IsPair ? 11 : SizeInBits - Precision - (HasExplicitIntegerBit ? 1 : 0);
 	/// Stored significand bits.
 	public int MantissaBits => HasExplicitIntegerBit ? Precision : Precision - 1;
 	public int MaxExponent => (1 << (ExponentBits - 1)) - 1;
-	public int MinExponent => 1 - MaxExponent;
+	/// The second double of a pair must not be denormal either.
+	public int MinExponent => IsPair ? -969 : 1 - MaxExponent;
 }
 
 enum RoundingMode
@@ -68,7 +71,9 @@ enum RoundingMode
 	TowardZero,
 	TowardPositive,
 	TowardNegative,
-	NearestTiesToAway
+	NearestTiesToAway,
+	/// Whatever the environment says; not a mode to compute with.
+	Dynamic
 }
 
 enum FloatCompare
@@ -113,39 +118,39 @@ struct APFloat
 		return .(kind, sign ? bits.WithBit(size - 1, true) : bits);
 	}
 
-	public static APFloat Zero(FloatKind kind, bool sign = false) => .(kind, sign ? .SignedMin(kind.SizeInBits) : .Zero(kind.SizeInBits));
+	public static APFloat Zero(FloatKind kind, bool sign = false) => kind.IsPair ? Pair(Zero(.Double, sign)) : .(kind, sign ? .SignedMin(kind.SizeInBits) : .Zero(kind.SizeInBits));
 
 	static APInt IntegerBit(FloatKind kind) => kind.HasExplicitIntegerBit ? .SignedMin(kind.MantissaBits) : .Zero(kind.MantissaBits);
 
-	public static APFloat Infinity(FloatKind kind, bool sign = false) =>
+	public static APFloat Infinity(FloatKind kind, bool sign = false) => kind.IsPair ? Pair(Infinity(.Double, sign)) :
 		Assemble(kind, sign, (1 << kind.ExponentBits) - 1, IntegerBit(kind));
 
-	public static APFloat QuietNaN(FloatKind kind, bool sign = false) =>
+	public static APFloat QuietNaN(FloatKind kind, bool sign = false) => kind.IsPair ? Pair(QuietNaN(.Double, sign)) :
 		Assemble(kind, sign, (1 << kind.ExponentBits) - 1, IntegerBit(kind).WithBit(kind.Precision - 2, true));
 
-	public static APFloat Largest(FloatKind kind, bool sign = false) =>
+	public static APFloat Largest(FloatKind kind, bool sign = false) => kind.IsPair ? LargestPair(sign) :
 		Assemble(kind, sign, (1 << kind.ExponentBits) - 2, .AllOnes(kind.MantissaBits));
 
 	// ---- Inspection ----
 
-	public bool IsNegative => mBits.IsNegative;
-	int BiasedExponent => (int)mBits.Extract(mKind.ExponentBits, mKind.MantissaBits).ZExtValue;
+	public bool IsNegative => mKind.IsPair ? mBits[63] : mBits.IsNegative;
+	int BiasedExponent => mKind.IsPair ? High.BiasedExponent : (int)mBits.Extract(mKind.ExponentBits, mKind.MantissaBits).ZExtValue;
 	APInt Mantissa => mBits.Trunc(mKind.MantissaBits);
 	/// The mantissa without x87's integer bit.
-	APInt Fraction => mBits.Trunc(mKind.Precision - 1);
+	APInt Fraction => mKind.IsPair ? High.Fraction : mBits.Trunc(mKind.Precision - 1);
 	bool HasMaxExponent => BiasedExponent == (1 << mKind.ExponentBits) - 1;
 
 	public bool IsInfinity => HasMaxExponent && Fraction.IsZero;
 	public bool IsNaN => HasMaxExponent && !Fraction.IsZero;
-	public bool IsSignaling => IsNaN && !mBits[mKind.Precision - 2];
+	public bool IsSignaling => mKind.IsPair ? High.IsSignaling : IsNaN && !mBits[mKind.Precision - 2];
 	public bool IsFinite => !HasMaxExponent;
-	public bool IsZero => mBits.Shl(1).IsZero;
-	public bool IsDenormal => (BiasedExponent == 0) && !IsZero;
+	public bool IsZero => mKind.IsPair ? High.IsZero : mBits.Shl(1).IsZero;
+	public bool IsDenormal => mKind.IsPair ? IsDenormalPair : (BiasedExponent == 0) && !IsZero;
 
-	public static APFloat operator-(APFloat a) => .(a.mKind, a.mBits ^ .SignedMin(a.mBits.Width));
+	public static APFloat operator-(APFloat a) => a.mKind.IsPair ? Pair(-a.High, -a.Low) : .(a.mKind, a.mBits ^ .SignedMin(a.mBits.Width));
 	public APFloat Abs() => IsNegative ? -this : this;
 	public APFloat CopySign(APFloat sign) => (IsNegative != sign.IsNegative) ? -this : this;
-	APFloat Quieted() => .(mKind, mBits.WithBit(mKind.Precision - 2, true));
+	APFloat Quieted() => mKind.IsPair ? Pair(High.Quieted(), Low) : .(mKind, mBits.WithBit(mKind.Precision - 2, true));
 
 	/// Bit equality, unlike Compare: tells zeros apart and equates identical NaNs.
 	public static bool operator==(APFloat a, APFloat b) => (a.mKind == b.mKind) && (a.mBits == b.mBits);
@@ -154,6 +159,8 @@ struct APFloat
 	Unpacked Unpack()
 	{
 		Debug.Assert(IsFinite);
+		if (mKind.IsPair)
+			return UnpackPair();
 		int biased = BiasedExponent;
 		APInt sig = Mantissa.ZExt(mKind.Precision);
 		if ((biased != 0) && !mKind.HasExplicitIntegerBit)
@@ -166,13 +173,29 @@ struct APFloat
 	/// Rounds sig * 2^exp, plus a positive amount smaller than one unit of sig when sticky.
 	static APFloat Pack(FloatKind kind, bool sign, APInt sig, int exp, bool sticky = false, RoundingMode mode = .NearestTiesToEven)
 	{
+		if (sig.IsZero && !sticky)
+			return Zero(kind, sign);
+		let rounded = Round(kind, sign, sig, exp, sticky, mode, let unbiased);
+		if (unbiased > kind.MaxExponent)
+		{
+			bool toInfinity = (mode == .NearestTiesToEven) || (mode == .NearestTiesToAway) ||
+				(mode == (sign ? .TowardNegative : .TowardPositive));
+			return toInfinity ? Infinity(kind, sign) : Largest(kind, sign);
+		}
+		if (kind.IsPair)
+			return Split(sign, rounded, unbiased - (kind.Precision - 1));
+		bool normal = rounded[kind.Precision - 1];
+		return Assemble(kind, sign, normal ? unbiased + kind.MaxExponent : 0, rounded.ZExtOrTrunc(kind.MantissaBits));
+	}
+
+	/// The significand for the precision of kind. The weight of its leading bit is 2^unbiased.
+	static APInt Round(FloatKind kind, bool sign, APInt sig, int exp, bool sticky, RoundingMode mode, out int unbiased)
+	{
 		int precision = kind.Precision;
 		APInt value = sig;
 		int lsb = exp;
 		if (value.IsZero)
 		{
-			if (!sticky)
-				return Zero(kind, sign);
 			// Any value below every rounding boundary of the format will do.
 			value = .(precision + 4, 1);
 			lsb = kind.MinExponent - 2 * precision;
@@ -204,6 +227,7 @@ struct APFloat
 			case .TowardZero:
 			case .TowardPositive: up = !sign && (half || below);
 			case .TowardNegative: up = sign && (half || below);
+			case .Dynamic: Runtime.FatalError("APFloat cannot round in an unknown mode");
 			}
 			if (up)
 				rounded = rounded + .One(rounded.Width);
@@ -214,15 +238,8 @@ struct APFloat
 			}
 		}
 		rounded = rounded.Trunc(precision);
-		int unbiased = targetLsb + precision - 1;
-		if (unbiased > kind.MaxExponent)
-		{
-			bool toInfinity = (mode == .NearestTiesToEven) || (mode == .NearestTiesToAway) ||
-				(mode == (sign ? .TowardNegative : .TowardPositive));
-			return toInfinity ? Infinity(kind, sign) : Largest(kind, sign);
-		}
-		bool normal = rounded[precision - 1];
-		return Assemble(kind, sign, normal ? unbiased + kind.MaxExponent : 0, rounded.ZExtOrTrunc(kind.MantissaBits));
+		unbiased = targetLsb + precision - 1;
+		return rounded;
 	}
 
 	/// Exact sum of two unpacked values, rounded.
@@ -275,6 +292,8 @@ struct APFloat
 			return (rhs.IsInfinity && (IsNegative != rhs.IsNegative)) ? QuietNaN(mKind) : this;
 		if (rhs.IsInfinity)
 			return rhs;
+		if (mKind.IsPair)
+			return AddPairs(this, rhs, mode);
 		return AddUnpacked(mKind, Unpack(), rhs.Unpack(), mode);
 	}
 
@@ -293,6 +312,8 @@ struct APFloat
 			return nan;
 		if (IsInfinity || rhs.IsInfinity)
 			return (IsZero || rhs.IsZero) ? QuietNaN(mKind) : Infinity(mKind, IsNegative != rhs.IsNegative);
+		if (mKind.IsPair)
+			return MulPairs(this, rhs, mode);
 		let product = MulExact(Unpack(), rhs.Unpack());
 		return Pack(mKind, product.mSign, product.mSig, product.mExp, false, mode);
 	}
@@ -375,6 +396,11 @@ struct APFloat
 			return .Unordered;
 		if (IsZero && rhs.IsZero)
 			return .Equal;
+		if (mKind.IsPair)
+		{
+			let order = High.Compare(rhs.High);
+			return (order == .Equal) ? Low.Compare(rhs.Low) : order;
+		}
 		if (IsNegative != rhs.IsNegative)
 			return IsNegative ? .Less : .Greater;
 		int order = IsNegative ? rhs.mBits.UCompare(mBits) : mBits.UCompare(rhs.mBits);
@@ -389,6 +415,10 @@ struct APFloat
 			return this;
 		if (IsNaN)
 		{
+			if (mKind.IsPair)
+				return High.Convert(kind);
+			if (kind.IsPair)
+				return Pair(Convert(.Double));
 			// Keep the payload's most significant bits, and quiet the result.
 			let fraction = Fraction;
 			int width = Math.Max(fraction.Width, kind.Precision - 1);
@@ -449,6 +479,7 @@ struct APFloat
 		case .TowardZero:
 		case .TowardPositive: up = !value.mSign && (half || below);
 		case .TowardNegative: up = value.mSign && (half || below);
+		case .Dynamic: Runtime.FatalError("APFloat cannot round in an unknown mode");
 		}
 		if (up)
 			whole = whole + .One(whole.Width);

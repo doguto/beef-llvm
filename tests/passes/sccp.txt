@@ -1,0 +1,2 @@
+glob Transforms/SCCP/**/*.ll
+passes sccp

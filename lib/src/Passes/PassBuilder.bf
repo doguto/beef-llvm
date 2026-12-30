@@ -7,6 +7,8 @@ using System;
 using System.Collections;
 using BeefLLVM.Analysis;
 using BeefLLVM.IR;
+using BeefLLVM.Transforms.Scalar;
+using BeefLLVM.Transforms.Utils;
 
 namespace BeefLLVM.Passes;
 
@@ -15,6 +17,17 @@ class PassBuilder
 {
 	StringView mText;
 	String mError;
+
+	/// A command line option for AnalysisManager.SetFlag.
+	public static bool IsFlag(StringView name)
+	{
+		for (let flag in AAEvaluator.cFlags)
+		{
+			if (flag == name)
+				return true;
+		}
+		return false;
+	}
 
 	/// Function passes by name. The text between angle brackets is passed as options.
 	static FunctionPass CreateFunctionPass(StringView name, StringView options)
@@ -29,6 +42,44 @@ class PassBuilder
 			case "loops": return new PrintAnalysisPass<LoopInfo>("Loop info for function '", "':");
 			default: return null;
 			}
+		case "require":
+			switch (options)
+			{
+			case "aa": return new RequireAnalysisPass<AAResults>();
+			case "domtree": return new RequireAnalysisPass<DominatorTree>();
+			case "postdomtree": return new RequireAnalysisPass<PostDominatorTree>();
+			case "loops": return new RequireAnalysisPass<LoopInfo>();
+			default: return null;
+			}
+		case "aa-eval": return new AAEvaluator();
+		case "break-crit-edges": return new BreakCriticalEdgesPass();
+		case "adce": return new ADCEPass();
+		case "bdce": return new BDCEPass();
+		case "sccp": return new SCCPPass();
+		// The variant with MemorySSA is not there yet.
+		case "early-cse": return options.IsEmpty ? new EarlyCSEPass() : null;
+		case "dce": return new DCEPass();
+		case "instsimplify": return new InstSimplifyPass();
+		case "lcssa": return new LCSSAPass();
+		case "loop-simplify": return new LoopSimplifyPass();
+		case "mem2reg": return new PromotePass();
+		case "mergereturn": return new UnifyFunctionExitNodesPass();
+		case "sroa":
+			switch (options)
+			{
+			case "", "modify-cfg": return new SROAPass(false);
+			case "preserve-cfg": return new SROAPass(true);
+			default: return null;
+			}
+		default: return null;
+		}
+	}
+
+	static LoopPass CreateLoopPass(StringView name, StringView options)
+	{
+		switch (name)
+		{
+		case "no-op-loop": return new NoOpLoopPass();
 		default: return null;
 		}
 	}
@@ -96,6 +147,15 @@ class PassBuilder
 		let start = mText;
 		ParseName(let first, let firstOptions);
 		mText = start;
+		if ((first == "loop") || (first == "loop-mssa"))
+			return ParseNestedFunction(manager);
+		if (let pass = CreateLoopPass(first, firstOptions))
+		{
+			delete pass;
+			let passes = new LoopPassManager();
+			manager.mPasses.Add(new FunctionToModuleAdaptor(new FunctionToLoopAdaptor(passes)));
+			return ParseLoopPasses(passes);
+		}
 		if ((first != "module") && (first != "function"))
 		{
 			let pass = CreateFunctionPass(first, firstOptions);
@@ -151,7 +211,40 @@ class PassBuilder
 					return false;
 				continue;
 			}
+			if ((name == "loop") || (name == "loop-mssa"))
+			{
+				let passes = new LoopPassManager();
+				manager.mPasses.Add(new FunctionToLoopAdaptor(passes));
+				if (!Eat('(') || !ParseLoopPasses(passes) || !Eat(')'))
+					return false;
+				continue;
+			}
+			if (let loopPass = CreateLoopPass(name, options))
+			{
+				manager.mPasses.Add(new FunctionToLoopAdaptor(loopPass));
+				continue;
+			}
 			let pass = CreateFunctionPass(name, options);
+			if (pass == null)
+				return Unknown(name);
+			manager.mPasses.Add(pass);
+		}
+		while (Eat(','));
+		return true;
+	}
+
+	bool ParseLoopPasses(LoopPassManager manager)
+	{
+		repeat
+		{
+			ParseName(let name, let options);
+			if (name == "loop")
+			{
+				if (!Eat('(') || !ParseLoopPasses(manager) || !Eat(')'))
+					return false;
+				continue;
+			}
+			let pass = CreateLoopPass(name, options);
 			if (pass == null)
 				return Unknown(name);
 			manager.mPasses.Add(pass);

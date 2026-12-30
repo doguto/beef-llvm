@@ -483,7 +483,7 @@ class ValueEnumerator
 			return;
 		for (int i < constant.NumOperands)
 		{
-			let operand = constant.GetOperand(i);
+			let operand = constant.mOperands[i].mValue;
 			if (!(operand is BasicBlock))
 				EnumerateOperandType(Lower(operand));
 		}
@@ -570,7 +570,7 @@ class ValueEnumerator
 			// Operands first, so that the reader sees few forward references.
 			for (int i < constant.NumOperands)
 			{
-				let operand = constant.GetOperand(i);
+				let operand = constant.mOperands[i].mValue;
 				if (!(operand is BasicBlock))
 					EnumerateValue(Lower(operand));
 			}

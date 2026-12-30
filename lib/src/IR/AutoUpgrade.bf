@@ -695,7 +695,7 @@ class AutoUpgrade
 						inst.SetMetadata((.)MDKind.DIAssignID, null);
 					}
 					if (inst.mDbgRecords != null)
-						ClearAndDeleteItems!(inst.mDbgRecords);
+						inst.DropDbgRecords();
 				}
 			}
 		}

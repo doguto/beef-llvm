@@ -1,0 +1,4 @@
+glob Transforms/DCE/*.ll
+passes dce
+unsupported Transforms/DCE/basic.ll
+unsupported Transforms/DCE/intrinsics-nvvm.ll

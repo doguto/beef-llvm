@@ -333,6 +333,15 @@ class AsmWriter
 		writer.WriteOperand(value, withType);
 	}
 
+	/// Prints parts of one function with the numbers they have there. Metadata of other functions is not numbered.
+	public static AsmWriter ForFunction(IRFunction func, String strBuffer)
+	{
+		let writer = new AsmWriter(func.mModule, strBuffer);
+		writer.AssignMetadataSlots(func);
+		writer.AssignLocalSlots(func);
+		return writer;
+	}
+
 	/// Appends one instruction the way it appears in its function.
 	public static void PrintInstruction(Instruction inst, String strBuffer)
 	{
@@ -485,7 +494,7 @@ class AsmWriter
 		mOut.Append('"');
 	}
 
-	void WriteOperand(Value value, bool withType)
+	public void WriteOperand(Value value, bool withType)
 	{
 		if (value == null)
 		{
@@ -680,6 +689,14 @@ class AsmWriter
 		}
 		else if (let expr = constant as ConstantExpr)
 		{
+			let splat = (expr.mOpcode == .ShuffleVector) ? expr.SplatValue : null;
+			if ((splat is ConstantInt) || (splat is ConstantFP))
+			{
+				mOut.Append("splat (");
+				WriteOperand(splat, true);
+				mOut.Append(')');
+				return;
+			}
 			mOut.Append(expr.mOpcode.Name);
 			WriteFlags(expr.mOpcode, expr.mFlags, false);
 			if (expr.mHasInRange)
@@ -1420,7 +1437,7 @@ class AsmWriter
 		mOut.Append(')');
 	}
 
-	void WriteInstruction(Instruction inst)
+	public void WriteInstruction(Instruction inst)
 	{
 		mOut.Append("  ");
 		if (inst.HasName || !inst.mType.IsVoid)

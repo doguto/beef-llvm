@@ -95,6 +95,8 @@ abstract class GlobalValue : Constant
 
 	public abstract bool IsDeclaration { get; }
 	/// The linker may pick a different definition with other contents.
+	/// The definition is certain to be the one that is used, with exactly this behavior.
+	public bool HasExactDefinition => !IsDeclaration && !IsInterposable && (mLinkage != .WeakODR) && (mLinkage != .LinkOnceODR) && (mLinkage != .AvailableExternally);
 	public bool IsInterposable => (mLinkage == .WeakAny) || (mLinkage == .LinkOnceAny) || (mLinkage == .Common) || (mLinkage == .ExternalWeak);
 
 	/// dso_local follows from local linkage or a non-default visibility, and is not written then.

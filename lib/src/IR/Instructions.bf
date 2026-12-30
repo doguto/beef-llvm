@@ -49,6 +49,8 @@ class Instruction : User
 		}
 	}
 
+	public bool IsEHPad => (mOpcode == .LandingPad) || (mOpcode == .CatchPad) || (mOpcode == .CleanupPad) || (mOpcode == .CatchSwitch);
+
 	public IRFunction Func => mParent?.mFunc;
 	public Module Module => Func?.mModule;
 
@@ -90,7 +92,72 @@ class Instruction : User
 
 	public void InsertAfter(Instruction prev)
 	{
-		prev.mParent.Insert(this, prev.mNext);
+		prev.mParent.Insert(this, prev.mNext, true);
+	}
+
+	/// Moves the instruction in front of next. Its debug records stay behind unless keepRecords is set. With atHead,
+	/// it also goes in front of the records attached to next.
+	public void MoveBefore(Instruction next, bool keepRecords = false, bool atHead = false)
+	{
+		if ((next == this) || ((next == mNext) && !atHead && (next.mDbgRecords == null) && (mDbgRecords == null)))
+			return;
+		MoveTo(next.mParent, next, keepRecords, atHead);
+	}
+
+	public void MoveAfter(Instruction prev, bool keepRecords = false) => MoveTo(prev.mParent, prev.mNext, keepRecords, true);
+
+	/// Null for next means the end of the block.
+	public void MoveTo(BasicBlock block, Instruction next, bool keepRecords = false, bool atHead = false)
+	{
+		List<DbgRecord> records = null;
+		if (keepRecords)
+			Swap!(records, mDbgRecords);
+		mParent.Unlink(this);
+		block.Insert(this, next, keepRecords || atHead);
+		if (keepRecords)
+			mDbgRecords = records;
+	}
+
+	// Debug records
+
+	public bool HasDbgRecords => (mDbgRecords != null) && !mDbgRecords.IsEmpty;
+
+	/// Takes ownership of a new record. Records later in the list are closer to the instruction.
+	public void AddDbgRecord(DbgRecord record, bool atHead = false)
+	{
+		if (mDbgRecords == null)
+			mDbgRecords = new .();
+		mDbgRecords.Insert(atHead ? 0 : mDbgRecords.Count, record);
+		record.Track(this);
+	}
+
+	/// Takes over all records of a list, which stays empty.
+	public void AbsorbDbgRecords(List<DbgRecord> records, bool atHead)
+	{
+		if ((records == null) || records.IsEmpty)
+			return;
+		if (mDbgRecords == null)
+			mDbgRecords = new .();
+		mDbgRecords.Insert(atHead ? 0 : mDbgRecords.Count, records);
+		for (let record in records)
+			record.mInst = this;
+		records.Clear();
+	}
+
+	public void DropDbgRecords()
+	{
+		if (mDbgRecords == null)
+			return;
+		for (let record in mDbgRecords)
+			record.Untrack();
+		ClearAndDeleteItems!(mDbgRecords);
+	}
+
+	/// The !dbg location, or null.
+	public MDNode DebugLoc
+	{
+		get => GetMetadata((.)MDKind.Dbg);
+		set => SetMetadata((.)MDKind.Dbg, value);
 	}
 
 	/// Position in the block, while the block says that it is valid.
@@ -208,7 +275,7 @@ class Instruction : User
 			switch (mOpcode)
 			{
 			case .Store, .Fence, .AtomicCmpXchg, .AtomicRMW, .VAArg, .CatchPad, .CatchRet: return true;
-			case .Load: return ((MemoryInst)this).mOrdering > .Unordered;
+			case .Load: return IsVolatile || (((MemoryInst)this).mOrdering > .Unordered);
 			case .Call, .Invoke, .CallBr: return (((CallBase)this).MemoryEffects & 0xAAA) != 0;
 			default: return false;
 			}
@@ -264,6 +331,20 @@ class AllocaInst : Instruction
 			return true;
 		}
 	}
+
+	/// Bytes the alloca covers, a multiple of vscale for scalable types. Fails when the count is not constant.
+	public bool GetAllocationSize(DataLayout layout, out uint64 size)
+	{
+		size = layout.AllocSize(mAllocatedType);
+		if (!IsArrayAllocation)
+			return true;
+		let count = GetOperand(0) as ConstantInt;
+		if ((count == null) || (count.mValue.ActiveBits > 64))
+			return false;
+		let total = APInt(64, size).UMulOv(APInt(64, count.ZExtValue), let overflow);
+		size = total.ZExtValue;
+		return !overflow;
+	}
 }
 
 /// load (pointer), store (value, pointer), fence, cmpxchg (pointer, expected, new) and atomicrmw (pointer, value).
@@ -298,11 +379,30 @@ class GetElementPtrInst : Instruction
 		mSourceType = sourceType;
 	}
 
+	public bool HasAllZeroIndices
+	{
+		get
+		{
+			for (int i = 1; i < NumOperands; i++)
+			{
+				let index = GetOperand(i) as Constant;
+				if ((index == null) || !index.IsNullValue)
+					return false;
+			}
+			return true;
+		}
+	}
+
 	/// Type that indexing sourceType reaches, or null when the indices do not fit it.
-	public static IRType GetIndexedType(IRType sourceType, Span<Value> indices)
+	public static IRType GetIndexedType(IRType sourceType, Span<Value> operands) => IndexedType(sourceType, operands, 2);
+
+	/// The same for indices without the pointer.
+	public static IRType GetTypeAtIndices(IRType sourceType, Span<Value> indices) => IndexedType(sourceType, indices, 1);
+
+	static IRType IndexedType(IRType sourceType, Span<Value> indices, int start)
 	{
 		var type = sourceType;
-		for (int i = 2; i < indices.Length; i++)
+		for (int i = start; i < indices.Length; i++)
 		{
 			if (type.IsStruct)
 			{
@@ -373,6 +473,7 @@ class PHINode : Instruction
 	public Value GetIncomingValue(int index) => GetOperand(index * 2);
 	public BasicBlock GetIncomingBlock(int index) => (BasicBlock)GetOperand(index * 2 + 1);
 	public void SetIncomingValue(int index, Value value) => SetOperand(index * 2, value);
+	public void SetIncomingBlock(int index, BasicBlock block) => SetOperand(index * 2 + 1, block);
 
 	public void AddIncoming(Value value, BasicBlock block)
 	{
@@ -380,10 +481,17 @@ class PHINode : Instruction
 		AddOperand(block);
 	}
 
+	/// The last entry takes the place of the removed one.
 	public void RemoveIncoming(int index)
 	{
-		RemoveOperand(index * 2 + 1);
-		RemoveOperand(index * 2);
+		let last = NumIncoming - 1;
+		if (index != last)
+		{
+			SetIncomingValue(index, GetIncomingValue(last));
+			SetIncomingBlock(index, GetIncomingBlock(last));
+		}
+		RemoveOperand(last * 2 + 1);
+		RemoveOperand(last * 2);
 	}
 
 	/// The value arriving from block, or null.
@@ -414,6 +522,24 @@ class PHINode : Instruction
 			}
 			return common;
 		}
+	}
+
+	/// Replaces a node that can only take one value, or none, and erases it.
+	public bool FoldIfConstant()
+	{
+		var value = ConstantValue;
+		if (value == null)
+		{
+			for (int i < NumIncoming)
+			{
+				if (GetIncomingValue(i) != this)
+					return false;
+			}
+			value = Context.GetPoison(mType);
+		}
+		ReplaceAllUsesWith(value);
+		EraseFromParent();
+		return true;
 	}
 }
 
@@ -509,6 +635,50 @@ class CallBase : Instruction
 
 	public StringView IntrinsicName => ((CalledFunction != null) && CalledFunction.IsIntrinsic) ? CalledFunction.Name : "";
 
+	/// The intrinsic's name without the suffix for overloaded types, or an empty string for other calls.
+	public StringView IntrinsicBase
+	{
+		get
+		{
+			let intrinsic = CalledFunction?.mIntrinsic;
+			return (intrinsic != null) ? intrinsic.mName : "";
+		}
+	}
+
+	public bool IsLifetimeMarker => (IntrinsicBase == "llvm.lifetime.start") || (IntrinsicBase == "llvm.lifetime.end");
+
+	/// Only hints at facts about its operands, so uses here do not matter.
+	public bool IsDroppable
+	{
+		get
+		{
+			switch (IntrinsicBase)
+			{
+			case "llvm.assume", "llvm.pseudoprobe", "llvm.experimental.noalias.scope.decl": return true;
+			default: return false;
+			}
+		}
+	}
+
+	/// Makes a droppable call independent of an operand.
+	public void DropUse(Use* use)
+	{
+		if (IntrinsicBase != "llvm.assume")
+			Runtime.FatalError("unknown droppable use");
+		let index = use.OperandIndex;
+		if (index == 0)
+		{
+			use.Set(Context.GetBool(true));
+			return;
+		}
+		use.Set(Context.GetPoison(use.mValue.mType));
+		for (let bundle in mBundles)
+		{
+			if ((index >= bundle.mBegin) && (index < bundle.mBegin + bundle.mCount))
+				bundle.mTag.Set("ignore");
+		}
+	}
+
 	public bool HasFnAttr(AttrKind kind) => mAttributes.HasFn(kind) || ((CalledFunction != null) && CalledFunction.mAttributes.HasFn(kind));
 
 	/// Encoded as described at IRAttribute.cMemoryLocations.
@@ -520,9 +690,19 @@ class CallBase : Instruction
 			let own = mAttributes.mFn?.Get(.Memory);
 			if (own != null)
 				effects &= own.mInt;
-			let callee = CalledFunction?.mAttributes.mFn?.Get(.Memory);
-			if (callee != null)
-				effects &= callee.mInt;
+			if (let callee = Callee as IRFunction)
+			{
+				let attr = callee.mAttributes.mFn?.Get(.Memory);
+				var calleeEffects = (attr != null) ? attr.mInt : IRAttribute.UniformMemory(3);
+				if (HasReadingBundles)
+					calleeEffects |= IRAttribute.UniformMemory(1);
+				if (HasClobberingBundles)
+					calleeEffects |= IRAttribute.UniformMemory(2);
+				// Volatile accesses touch inaccessible memory, too.
+				if (IsVolatileIntrinsic)
+					calleeEffects |= 3 << 2;
+				effects &= calleeEffects;
+			}
 			return effects;
 		}
 	}

@@ -1,0 +1,5 @@
+glob Transforms/SROA/*.ll
+passes sroa
+diff Transforms/SROA/dbg-single-piece.ll
+unsupported Transforms/SROA/alignment.ll
+unsupported Transforms/SROA/vector-promotion.ll

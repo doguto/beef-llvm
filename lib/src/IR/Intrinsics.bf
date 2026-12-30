@@ -86,6 +86,7 @@ class Intrinsic
 		public List<Intrinsic> mIntrinsics = new .() ~ DeleteContainerAndItems!(_);
 		/// By name, without the overload suffix.
 		public Dictionary<StringView, Intrinsic> mByName = new .() ~ delete _;
+		public Dictionary<IntrinsicID, Intrinsic> mByID = new .() ~ delete _;
 		/// Attribute sets as text: the memory effects and kinds of functions, and the kinds of arguments.
 		public List<StringView> mFunctionSets = new .() ~ delete _;
 		public List<StringView> mArgumentSets = new .() ~ delete _;
@@ -115,6 +116,8 @@ class Intrinsic
 					intrinsic.mFunctionSet = (functionSet == "-") ? -1 : int32.Parse(functionSet);
 					intrinsic.mArgumentList = int32.Parse(fields.GetNext());
 					intrinsic.mOverloaded = fields.GetNext().Value == "1";
+					if (fields.GetNext() case .Ok(let number))
+						intrinsic.mID = (.)(int)int32.Parse(number).Value;
 					mIntrinsics.Add(intrinsic);
 					mByName[intrinsic.mName] = intrinsic;
 				}
@@ -139,6 +142,8 @@ class Intrinsic
 
 	/// Without the suffix that names overloaded types.
 	public StringView mName;
+	/// None for intrinsics that code does not refer to.
+	public IntrinsicID mID;
 	public bool mOverloaded;
 	uint8[] mSignature ~ delete _;
 	int32 mFunctionSet;
@@ -146,6 +151,21 @@ class Intrinsic
 
 	/// The intrinsic with this base name, which must exist.
 	public static Intrinsic Get(StringView name) => Tables.mByName[name];
+
+	/// The intrinsic with this number, which must not be None.
+	public static Intrinsic Get(IntrinsicID id)
+	{
+		let tables = Tables;
+		if (tables.mByID.IsEmpty)
+		{
+			for (let intrinsic in tables.mIntrinsics)
+			{
+				if (intrinsic.mID != .None)
+					tables.mByID.TryAdd(intrinsic.mID, intrinsic);
+			}
+		}
+		return tables.mByID[id];
+	}
 
 	/// Finds the intrinsic a function name such as llvm.abs.i32 refers to, or null.
 	public static Intrinsic Lookup(StringView name)

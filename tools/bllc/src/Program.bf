@@ -28,6 +28,7 @@ class Program
 			return Fail("no input; use --help for the options");
 		StringView input = "-", output = "-", passes = default;
 		bool emitIR = false, emitBitcode = false, emitObject = false, keepUseLists = false, verify = true;
+		let analyses = scope AnalysisManager();
 		for (int i < args.Count)
 		{
 			let arg = args[i];
@@ -53,6 +54,28 @@ class Program
 				if (arg.StartsWith("-passes="))
 				{
 					passes = arg.Substring(8);
+					break;
+				}
+				if (arg.StartsWith("-aa-pipeline="))
+				{
+					analyses.mAliasAnalyses = new .();
+					for (let name in arg.Substring(13).Split(','))
+					{
+						if (name == "default")
+						{
+							DeleteContainerAndItems!(analyses.mAliasAnalyses);
+							analyses.mAliasAnalyses = null;
+							break;
+						}
+						if (!AAResults.IsKnownName(name))
+							return Fail(scope $"alias analysis '{name}' is not supported yet");
+						analyses.mAliasAnalyses.Add(new .(name));
+					}
+					break;
+				}
+				if ((arg.Length > 1) && PassBuilder.IsFlag(arg.Substring(1)))
+				{
+					analyses.SetFlag(arg.Substring(1));
 					break;
 				}
 				if (arg.StartsWith('-') && (arg.Length > 1))
@@ -105,9 +128,9 @@ class Program
 		{
 			if (!(PassBuilder.Parse(passes, error) case .Ok(let manager)))
 				return Fail(error);
-			let analyses = scope AnalysisManager();
 			delete manager.Run(module, analyses);
 			delete manager;
+			analyses.Clear();
 			error.Clear();
 			if (verify && !(Verifier.Verify(module, error, let brokenDebugInfo) && !brokenDebugInfo))
 			{

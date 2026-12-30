@@ -63,6 +63,23 @@ abstract class Constant : User
 				return splat.Element;
 			if (mType.IsScalableVector && IsNullValue)
 				return Context.GetNull(mType.ElementType);
+			if (this is PoisonValue)
+				return Context.GetPoison(mType.ElementType);
+			let shuffle = this as ConstantExpr;
+			if ((shuffle != null) && (shuffle.mOpcode == .ShuffleVector) && (shuffle.GetOperand(1) is UndefValue))
+			{
+				// Splats of numbers are written like this too: the first lane inserted into nothing.
+				let insert = shuffle.GetOperand(0) as ConstantExpr;
+				if ((insert != null) && (insert.mOpcode == .InsertElement) && (insert.GetOperand(0) is UndefValue))
+				{
+					let index = insert.GetOperand(2) as ConstantInt;
+					bool isSplat = (index != null) && index.IsNullValue;
+					for (let lane in shuffle.mMask)
+						isSplat &= lane == 0;
+					if (isSplat)
+						return (Constant)insert.GetOperand(1);
+				}
+			}
 			if (mType.mKind != .FixedVector)
 				return null;
 			let first = GetElement(0);
@@ -241,7 +258,7 @@ class BlockAddress : Constant
 	}
 
 	public IRFunction Func => (IRFunction)GetOperand(0);
-	public BasicBlock Block => (BasicBlock)GetOperand(1);
+	public BasicBlock Block => (BasicBlock)mOperands[1].mValue;
 }
 
 enum GlobalWrapperKind

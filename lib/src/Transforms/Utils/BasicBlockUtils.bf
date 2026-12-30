@@ -1,0 +1,565 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+// Port of llvm/lib/Transforms/Utils/BasicBlockUtils.cpp and of splitBasicBlock in llvm/lib/IR/BasicBlock.cpp
+using System;
+using System.Collections;
+using System.Diagnostics;
+using BeefLLVM.Analysis;
+using BeefLLVM.IR;
+using BeefLLVM.Support;
+
+namespace BeefLLVM.Transforms.Utils;
+
+static class BasicBlockUtils
+{
+	/// A location without what ties it to one key instruction.
+	public static MDNode WithoutAtom(MDNode location)
+	{
+		if ((location == null) || (location.GetField("atomGroup") == null))
+			return location;
+		return DebugInfo.GetLocation(location.mContext, DebugInfo.GetNumber(location, "line"), DebugInfo.GetNumber(location, "column"),
+			DebugInfo.GetNode(location, "scope"), DebugInfo.GetNode(location, "inlinedAt"), location.GetField("isImplicitCode") != null);
+	}
+
+	/// Phi nodes in the successors of block name to in place of from.
+	public static void ReplaceSuccessorsPhiUses(BasicBlock block, BasicBlock from, BasicBlock to)
+	{
+		for (let successor in block.GetSuccessors(.. scope .()))
+		{
+			for (var inst = successor.mFirst; (inst != null) && (inst.mOpcode == .PHI); inst = inst.mNext)
+				inst.ReplaceUsesOfWith(from, to);
+		}
+	}
+
+	/// Moves start and everything behind it into a new block, which the old one jumps to.
+	public static BasicBlock SplitBasicBlock(Instruction start, StringView name = "")
+	{
+		let block = start.mParent, func = block.mFunc;
+		let result = new BasicBlock(block.Context);
+		func.Insert(result, block.mNext);
+		func.mSymbols.SetName(result, name);
+		let location = WithoutAtom(start.DebugLoc);
+		block.MoveTail(start, result);
+		let branch = new Instruction(.Br, block.Context.VoidType, result);
+		block.Insert(branch);
+		branch.DebugLoc = location;
+		ReplaceSuccessorsPhiUses(result, block, result);
+		return result;
+	}
+
+	/// Splits block in front of start or, when these come there, behind phi nodes and exception pads. The analyses given
+	/// are updated.
+	public static BasicBlock SplitBlock(BasicBlock block, Instruction start, DominatorTree tree = null, LoopInfo loops = null, StringView name = "")
+	{
+		var point = start;
+		while ((point.mOpcode == .PHI) || point.IsEHPad)
+			point = point.mNext;
+		let result = SplitBasicBlock(point, name.IsEmpty ? scope:: $"{block.Name}.split" : name);
+		let loop = loops?.GetLoop(block);
+		if (loop != null)
+			loops.AddBlock(result, loop);
+		let node = tree?.GetNode(block);
+		if (node != null)
+		{
+			let children = scope List<DomTreeNode<BasicBlock>>(node.mChildren.GetEnumerator());
+			let newNode = tree.AddNewBlock(result, block);
+			for (let child in children)
+				tree.ChangeImmediateDominator(child.mBlock, newNode.mBlock);
+		}
+		return result;
+	}
+
+	static BasicBlock AddBranchBlock(BasicBlock tail, MDNode location)
+	{
+		let block = new BasicBlock(tail.Context);
+		tail.mFunc.Insert(block, tail);
+		let branch = new Instruction(.Br, tail.Context.VoidType, tail);
+		block.Insert(branch);
+		branch.DebugLoc = location;
+		return block;
+	}
+
+	/// Splits the block in front of an instruction. When the condition holds, control passes a new block on the way, or
+	/// another new one otherwise if withElse is set. Dominator trees must be recalculated.
+	public static void SplitBlockAndInsertIfThenElse(Value condition, Instruction before, bool withElse, MDNode weights, out BasicBlock ifTrue,
+		out BasicBlock ifFalse)
+	{
+		let head = before.mParent;
+		let tail = SplitBasicBlock(before);
+		ifTrue = AddBranchBlock(tail, before.DebugLoc);
+		ifFalse = withElse ? AddBranchBlock(tail, before.DebugLoc) : tail;
+		let old = head.mLast;
+		let branch = new Instruction(.Br, head.Context.VoidType, condition, ifTrue, ifFalse);
+		branch.SetMetadata((.)MDKind.Prof, weights);
+		branch.DebugLoc = old.DebugLoc;
+		branch.InsertBefore(old);
+		old.EraseFromParent();
+	}
+
+	static Instruction AddBranch(BasicBlock from, BasicBlock to, MDNode location)
+	{
+		let branch = new Instruction(.Br, to.Context.VoidType, to);
+		from.Insert(branch);
+		branch.DebugLoc = location;
+		return branch;
+	}
+
+	// Redirecting edges
+
+	/// Gives some predecessors of block a new one to branch to, which goes on to block. Returns null for exception pads
+	/// that cannot be split. In front of a landing pad a second new block takes the other predecessors.
+	public static BasicBlock SplitBlockPredecessors(BasicBlock block, Span<BasicBlock> preds, StringView suffix, DominatorTree tree = null,
+		LoopInfo loops = null, bool preserveLCSSA = false)
+	{
+		let first = block.FirstNonPhi;
+		if (first is LandingPadInst)
+			return SplitLandingPadPredecessors(block, preds, suffix, scope $"{suffix}.split-lp", tree, loops, preserveLCSSA);
+		if (first.IsEHPad)
+			return null;
+
+		Loop loop = null;
+		BasicBlock oldLatch = null;
+		var location = first.DebugLoc;
+		if ((loops != null) && loops.IsHeader(block))
+		{
+			loop = loops.GetLoop(block);
+			location = loop.StartLocation;
+			oldLatch = loop.Latch;
+		}
+		let result = MovePredecessors(block, preds, suffix, location, tree, loops, preserveLCSSA);
+		if (oldLatch != null)
+		{
+			// The options of the loop belong on its latch.
+			let kind = block.Context.GetMDKind("llvm.loop");
+			let newLatch = loop.Latch;
+			if (newLatch != oldLatch)
+			{
+				newLatch.Terminator.SetMetadata(kind, oldLatch.Terminator.GetMetadata(kind));
+				let inner = loops.GetLoop(oldLatch);
+				if ((inner != null) && (inner.Latch != oldLatch))
+					oldLatch.Terminator.SetMetadata(kind, null);
+			}
+		}
+		return result;
+	}
+
+	static BasicBlock MovePredecessors(BasicBlock block, Span<BasicBlock> preds, StringView suffix, MDNode location, DominatorTree tree,
+		LoopInfo loops, bool preserveLCSSA)
+	{
+		let result = new BasicBlock(block.Context);
+		block.mFunc.Insert(result, block);
+		block.mFunc.mSymbols.SetName(result, scope $"{block.Name}{suffix}");
+		let branch = AddBranch(result, block, location);
+		for (let pred in preds)
+		{
+			Debug.Assert(pred.Terminator.mOpcode != .IndirectBr);
+			pred.Terminator.ReplaceUsesOfWith(block, result);
+		}
+		let hasLoopExit = UpdateAnalyses(block, result, preds, tree, loops, preserveLCSSA);
+		if (preds.IsEmpty)
+		{
+			for (var inst = block.mFirst; inst.mOpcode == .PHI; inst = inst.mNext)
+				((PHINode)inst).AddIncoming(block.Context.GetPoison(inst.mType), result);
+		}
+		else
+			SplitPhis(block, result, preds, branch, hasLoopExit);
+		return result;
+	}
+
+	/// Returns whether one of the edges leaves a loop and phi nodes must remain for it.
+	static bool UpdateAnalyses(BasicBlock old, BasicBlock newBlock, Span<BasicBlock> preds, DominatorTree tree, LoopInfo loops, bool preserveLCSSA)
+	{
+		if (tree != null)
+		{
+			if (old == tree.mRootNode.mBlock)
+				tree.SetNewRoot(newBlock);
+			else
+				tree.SplitBlock(newBlock);
+		}
+		if (loops == null)
+			return false;
+
+		let loop = loops.GetLoop(old);
+		bool isLoopEntry = loop != null, isNewHeader = false, hasLoopExit = false;
+		for (let pred in preds)
+		{
+			// Unreachable predecessors are in no loop.
+			if (!tree.IsReachable(pred))
+				continue;
+			let predLoop = loops.GetLoop(pred);
+			if (preserveLCSSA && (predLoop != null) && !predLoop.Contains(old))
+				hasLoopExit = true;
+			if (loop == null)
+				continue;
+			if (loop.Contains(pred))
+				isLoopEntry = false;
+			else
+				isNewHeader = true;
+		}
+		if (loop == null)
+			return hasLoopExit;
+		if (!isLoopEntry)
+		{
+			loops.AddBlock(newBlock, loop);
+			if (isNewHeader)
+				loop.MoveToHeader(newBlock);
+			return hasLoopExit;
+		}
+		// The new block belongs to the innermost loop around both a predecessor and the old block.
+		Loop innermost = null;
+		for (let pred in preds)
+		{
+			var predLoop = loops.GetLoop(pred);
+			while ((predLoop != null) && !predLoop.Contains(old))
+				predLoop = predLoop.Parent;
+			if ((predLoop != null) && ((innermost == null) || (innermost.Depth < predLoop.Depth)))
+				innermost = predLoop;
+		}
+		if (innermost != null)
+			loops.AddBlock(newBlock, innermost);
+		return hasLoopExit;
+	}
+
+	/// Moves the phi entries for preds into newBlock, where a phi node merges them if they differ or must have one.
+	static void SplitPhis(BasicBlock old, BasicBlock newBlock, Span<BasicBlock> preds, Instruction branch, bool hasLoopExit)
+	{
+		let moved = scope HashSet<BasicBlock>();
+		for (let pred in preds)
+			moved.Add(pred);
+		for (var inst = old.mFirst; inst.mOpcode == .PHI; inst = inst.mNext)
+		{
+			let phi = (PHINode)inst;
+			Value common = null;
+			if (!hasLoopExit)
+			{
+				common = phi.GetValueFor(preds[0]);
+				for (int i < phi.NumIncoming)
+				{
+					if (moved.Contains(phi.GetIncomingBlock(i)) && (phi.GetIncomingValue(i) != common))
+					{
+						common = null;
+						break;
+					}
+				}
+			}
+			PHINode merged = null;
+			if (common == null)
+			{
+				merged = new PHINode(phi.mType);
+				merged.InsertBefore(branch);
+				old.mFunc.mSymbols.SetName(merged, scope $"{phi.Name}.ph");
+			}
+			for (int i = phi.NumIncoming - 1; i >= 0; i--)
+			{
+				let pred = phi.GetIncomingBlock(i);
+				if (!moved.Contains(pred))
+					continue;
+				let value = phi.GetIncomingValue(i);
+				phi.RemoveIncoming(i);
+				merged?.AddIncoming(value, pred);
+			}
+			phi.AddIncoming(common ?? merged, newBlock);
+		}
+	}
+
+	/// Puts the landing pad into two new blocks, one for preds and one for the others, if there are any.
+	static BasicBlock SplitLandingPadPredecessors(BasicBlock block, Span<BasicBlock> preds, StringView suffix, StringView otherSuffix,
+		DominatorTree tree, LoopInfo loops, bool preserveLCSSA)
+	{
+		let symbols = block.mFunc.mSymbols;
+		let pad = block.LandingPad;
+		let first = MovePredecessors(block, preds, suffix, pad.DebugLoc, tree, loops, preserveLCSSA);
+		let others = block.GetPredecessors(.. scope .());
+		others.Remove(first);
+		BasicBlock second = null;
+		if (!others.IsEmpty)
+			second = MovePredecessors(block, others, otherSuffix, pad.DebugLoc, tree, loops, preserveLCSSA);
+
+		Instruction ClonePad(BasicBlock into, StringView name)
+		{
+			let clone = pad.Clone();
+			into.Insert(clone, into.FirstInsertionPoint, true);
+			symbols.SetName(clone, scope $"lpad{name}");
+			return clone;
+		}
+		let firstPad = ClonePad(first, suffix);
+		if (second == null)
+			pad.ReplaceAllUsesWith(firstPad);
+		else
+		{
+			let secondPad = ClonePad(second, otherSuffix);
+			if (pad.HasUses)
+			{
+				let phi = new PHINode(pad.mType);
+				phi.InsertBefore(pad);
+				symbols.SetName(phi, "lpad.phi");
+				phi.AddIncoming(firstPad, first);
+				phi.AddIncoming(secondPad, second);
+				pad.ReplaceAllUsesWith(phi);
+			}
+		}
+		pad.EraseFromParent();
+		return first;
+	}
+
+	/// Adds phi nodes to a new block on the edges from preds, which leave a loop, to dest.
+	public static void CreatePhisForSplitLoopExit(Span<BasicBlock> preds, BasicBlock split, BasicBlock dest)
+	{
+		for (var inst = dest.mFirst; inst.mOpcode == .PHI; inst = inst.mNext)
+		{
+			let phi = (PHINode)inst;
+			int index = 0;
+			while (phi.GetIncomingBlock(index) != split)
+				index++;
+			let value = phi.GetIncomingValue(index);
+			if ((value is PHINode) && (((PHINode)value).mParent == split))
+				continue;
+			let merged = new PHINode(phi.mType);
+			merged.InsertBefore((split.LandingPad != null) ? split.mFirst : split.Terminator);
+			split.mFunc.mSymbols.SetName(merged, "split");
+			for (let pred in preds)
+				merged.AddIncoming(value, pred);
+			phi.SetIncomingValue(index, merged);
+		}
+	}
+
+	// Merging and deleting blocks
+
+	/// Replaces the phi nodes of a block with one predecessor by what arrives from there.
+	public static void FoldSingleEntryPhis(BasicBlock block)
+	{
+		while (block.mFirst.mOpcode == .PHI)
+		{
+			let phi = (PHINode)block.mFirst;
+			let value = phi.GetIncomingValue(0);
+			phi.ReplaceAllUsesWith((value != phi) ? value : phi.Context.GetPoison(phi.mType));
+			phi.EraseFromParent();
+		}
+	}
+
+	static bool HasLoopOrEntryConvergenceToken(BasicBlock block)
+	{
+		for (let inst in block.Instructions)
+		{
+			if (let call = inst as CallBase)
+			{
+				switch (call.IntrinsicBase)
+				{
+				case "llvm.experimental.convergence.loop", "llvm.experimental.convergence.entry": return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/// Appends block to its only predecessor if that goes nowhere else, and erases it.
+	public static bool MergeBlockIntoPredecessor(BasicBlock block, DominatorTree tree = null, LoopInfo loops = null)
+	{
+		let pred = block.UniquePredecessor;
+		if ((pred == null) || (pred == block) || (pred.UniqueSuccessor != block))
+			return false;
+		// Uses other than edges come from blockaddress.
+		for (let use in block.Uses)
+		{
+			if (use.mUser is Constant)
+				return false;
+		}
+		let jump = pred.Terminator;
+		if (jump.IsSpecialTerminator || jump.MayHaveSideEffects)
+			return false;
+		for (var inst = block.mFirst; inst.mOpcode == .PHI; inst = inst.mNext)
+		{
+			let phi = (PHINode)inst;
+			for (int i < phi.NumIncoming)
+			{
+				if (phi.GetIncomingValue(i) == phi)
+					return false;
+			}
+		}
+		if (HasLoopOrEntryConvergenceToken(block) && HasLoopOrEntryConvergenceToken(pred))
+			return false;
+
+		FoldSingleEntryPhis(block);
+		if (tree?.GetNode(pred) != null)
+		{
+			let children = scope List<DomTreeNode<BasicBlock>>(tree.GetNode(block).mChildren.GetEnumerator());
+			for (let child in children)
+				tree.ChangeImmediateDominator(child.mBlock, pred);
+		}
+		// Records in front of the jump go to the first instruction moved here.
+		jump.EraseFromParent();
+		block.MoveTail(block.mFirst, pred);
+		block.ReplaceAllUsesWith(pred);
+		if (pred.Name.IsEmpty && !block.Name.IsEmpty)
+		{
+			let name = scope String(block.Name);
+			block.mFunc.mSymbols.SetName(block, "");
+			pred.mFunc.mSymbols.SetName(pred, name);
+		}
+		loops?.RemoveBlock(block);
+		if (tree?.GetNode(block) != null)
+			tree.EraseNode(block);
+		block.EraseFromParent();
+		return true;
+	}
+
+	/// Erases blocks that only branch to each other. Phi nodes left with one entry are folded if foldPhis is set.
+	public static void DeleteDeadBlocks(Span<BasicBlock> blocks, bool foldPhis = true)
+	{
+		for (let block in blocks)
+		{
+			for (let successor in block.GetSuccessors(.. scope .()))
+				successor.RemovePredecessor(block, foldPhis);
+			while (block.mLast != null)
+			{
+				let inst = block.mLast;
+				if (inst.HasUses)
+					inst.ReplaceAllUsesWith(block.Context.GetPoison(inst.mType));
+				inst.EraseFromParent();
+			}
+		}
+		for (let block in blocks)
+		{
+			ForgetAddress(block);
+			block.EraseFromParent();
+		}
+	}
+
+	/// Replaces blockaddress constants of a block that is about to go by some value that is not null.
+	public static void ForgetAddress(BasicBlock block)
+	{
+		while (true)
+		{
+			BlockAddress address = null;
+			for (let use in block.Uses)
+			{
+				if (let found = use.mUser as BlockAddress)
+					address = found;
+			}
+			if (address == null)
+				return;
+			let context = block.Context;
+			address.ReplaceAllUsesWith(ConstantFold.GetCast(.IntToPtr, context.GetInt(context.Int32Type, 1), address.mType));
+			address.SetOperand(1, null);
+		}
+	}
+
+	/// Moves a block to the place behind another one.
+	public static void MoveAfter(BasicBlock block, BasicBlock after)
+	{
+		if (after.mNext == block)
+			return;
+		let func = block.mFunc;
+		func.Unlink(block);
+		func.Insert(block, after.mNext);
+	}
+
+	// Debug records
+
+	/// Removes records that a later or an equal earlier one makes pointless. The ids are those of DebugInfo.GetLinkedIDs.
+	public static bool RemoveRedundantDbgRecords(BasicBlock block, HashSet<MDNode> linkedIDs)
+	{
+		bool changed = RemoveShadowedRecords(block, linkedIDs);
+		if (block.IsEntry && DebugInfo.IsAssignmentTrackingEnabled(block.mFunc.mModule))
+			changed |= RemoveUndefAssignsFromEntry(block, linkedIDs);
+		return RemoveRepeatedRecords(block, linkedIDs) || changed;
+	}
+
+	static bool IsLinkedAssign(DbgRecord record, HashSet<MDNode> linkedIDs) => record.IsAssign && linkedIDs.Contains(record.AssignID);
+
+	/// Of records about the same part of a variable in front of one instruction, the last wins.
+	static bool RemoveShadowedRecords(BasicBlock block, HashSet<MDNode> linkedIDs)
+	{
+		let removed = scope List<DbgRecord>();
+		let seen = scope HashSet<DebugVariable>();
+		for (var inst = block.mLast; inst != null; inst = inst.mPrev)
+		{
+			if (!inst.HasDbgRecords)
+				continue;
+			for (int i = inst.mDbgRecords.Count - 1; i >= 0; i--)
+			{
+				let record = inst.mDbgRecords[i];
+				if (record.IsLabel || seen.Add(.(record, true)))
+					continue;
+				if (!IsLinkedAssign(record, linkedIDs))
+					removed.Add(record);
+			}
+			seen.Clear();
+		}
+		for (let record in removed)
+			record.EraseFromParent();
+		return !removed.IsEmpty;
+	}
+
+	/// Removes records that say again what the last one about the variable said.
+	static bool RemoveRepeatedRecords(BasicBlock block, HashSet<MDNode> linkedIDs)
+	{
+		bool changed = false;
+		let last = scope Dictionary<DebugVariable, (List<Value> mValues, MDNode mExpression)>();
+		defer { for (let entry in last.Values) delete entry.mValues; }
+		for (let inst in block.Instructions)
+		{
+			if (!inst.HasDbgRecords)
+				continue;
+			for (int i = 0; i < inst.mDbgRecords.Count; i++)
+			{
+				let record = inst.mDbgRecords[i];
+				if (record.IsLabel || record.IsDeclare)
+					continue;
+				let linked = IsLinkedAssign(record, linkedIDs);
+				let values = record.GetLocationValues(.. scope .());
+				if (last.TryAdd(.(record, false), let _, let entry))
+					entry.mValues = new .();
+				else
+				{
+					bool same = (entry.mValues.Count == values.Count) && (entry.mExpression == record.Expression);
+					for (int j = 0; same && (j < values.Count); j++)
+						same = values[j] == entry.mValues[j];
+					if (same)
+					{
+						if (!linked)
+						{
+							record.EraseFromParent();
+							i--;
+							changed = true;
+						}
+						continue;
+					}
+				}
+				entry.mValues.Clear();
+				entry.mValues.AddRange(values);
+				entry.mExpression = linked ? null : record.Expression;
+			}
+		}
+		return changed;
+	}
+
+	/// A variable has no value where the function starts, so saying so is pointless.
+	static bool RemoveUndefAssignsFromEntry(BasicBlock block, HashSet<MDNode> linkedIDs)
+	{
+		bool changed = false;
+		let defined = scope HashSet<DebugVariable>();
+		for (let inst in block.Instructions)
+		{
+			if (!inst.HasDbgRecords)
+				continue;
+			for (int i = 0; i < inst.mDbgRecords.Count; i++)
+			{
+				let record = inst.mDbgRecords[i];
+				if (record.IsLabel || record.IsDeclare || defined.Contains(.(record, false)))
+					continue;
+				if (!record.IsKillLocation || IsLinkedAssign(record, linkedIDs))
+					defined.Add(.(record, false));
+				else if (record.IsAssign)
+				{
+					record.EraseFromParent();
+					i--;
+					changed = true;
+				}
+			}
+		}
+		return changed;
+	}
+}
