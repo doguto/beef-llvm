@@ -118,4 +118,8 @@ extension X86TargetLowering
 		let condition = dag.GetTargetConstant((uint64)X86.COND_NE, loc, MVT.i8);
 		return dag.GetMemIntrinsicNode(X86ISD.CSTORE, loc, types, SDValue[?](chain, scalar, pointer, condition, flags), type, mmo);
 	}
+
+	/// CoreCLR and the funclets of Windows are not supported.
+	public override Register GetExceptionPointerRegister(Constant personality) => .(mSubtarget.IsTarget64BitLP64 ? X86.RAX : X86.EAX);
+	public override Register GetExceptionSelectorRegister(Constant personality) => .(mSubtarget.IsTarget64BitLP64 ? X86.RDX : X86.EDX);
 }

@@ -16,7 +16,7 @@ namespace bllc;
 
 class Program
 {
-	static int Fail(StringView message)
+	public static int Fail(StringView message)
 	{
 		Console.Error.WriteLine(scope $"bllc: error: {message}");
 		return 1;
@@ -29,6 +29,7 @@ class Program
 		StringView input = "-", output = "-", passes = default;
 		bool emitIR = false, emitBitcode = false, emitObject = false, keepUseLists = false, verify = true;
 		let analyses = scope AnalysisManager();
+		let selection = scope SelectionTool();
 		for (int i < args.Count)
 		{
 			let arg = args[i];
@@ -78,6 +79,8 @@ class Program
 					analyses.SetFlag(arg.Substring(1));
 					break;
 				}
+				if (selection.ParseOption(arg))
+					break;
 				if (arg.StartsWith('-') && (arg.Length > 1))
 					return Fail(scope $"unknown option '{arg}'");
 				input = arg;
@@ -140,6 +143,8 @@ class Program
 				return Fail("the passes broke the module!");
 			}
 		}
+		if (selection.mIsActive)
+			return selection.Run(module, analyses);
 		if (emitBitcode)
 		{
 			let bitcode = scope System.Collections.List<uint8>();

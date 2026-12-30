@@ -1344,7 +1344,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 			Runtime.FatalError("the call of __main on Cygwin and MinGW is not supported yet");
 	}
 
-	protected virtual void EmitFunctionEntryCode()
+	protected override void EmitFunctionEntryCode()
 	{
 		// If this is main, emit special code for main.
 		let f = mMF.mSource;

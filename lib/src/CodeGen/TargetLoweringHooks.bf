@@ -52,6 +52,8 @@ extension TargetLowering
 	public virtual bool SignExtendConstant(ConstantInt value) => false;
 	/// What the entries of jump tables are.
 	public virtual MachineJumpTableInfo.EntryKind GetJumpTableEncoding() => mTM.IsPositionIndependent ? .LabelDifference32 : .BlockAddress;
+	/// What relative entries of a jump table are relative to.
+	public virtual SDValue GetPICJumpTableRelocBase(SDValue table, SelectionDAG dag) => table;
 	public virtual CondMergingParams GetJumpConditionMergingParams(bool isAnd, Value lhs, Value rhs) => .(-1, -1, -1);
 	public virtual MVT GetJumpTableRegTy(DataLayout layout) => GetPointerTy(layout);
 	public virtual bool ShouldExtendGSIndex(EVT type, ref EVT elementType) => false;
