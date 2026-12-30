@@ -1,0 +1,2 @@
+glob test/TableGen/SetTheory.td
+action -print-sets

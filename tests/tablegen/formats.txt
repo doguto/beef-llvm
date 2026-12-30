@@ -1,0 +1,5 @@
+glob test/TableGen/**/*.td
+glob lib/Target/X86/X86.td
+without llvm/Target/Target.td"
+action -dump-json
+action -print-detailed-records

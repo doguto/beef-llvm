@@ -2,7 +2,7 @@
 
 ## 現在地
 
-M7(最適化パス)、E2 の TableGen(着手)。M5 の残りは記録を参照
+M7(最適化パス)、E2(TableGen のバックエンド、SelectionDAG)。M5 の残りは記録を参照
 
 ## 記録
 
@@ -49,3 +49,9 @@ M7(最適化パス)、E2 の TableGen(着手)。M5 の残りは記録を参照
   書いたバイト列を `llvm-as` / `opt` と、読んだ結果の表示を `llvm-dis` と比べる(`tests/bitcode*.sh`、一致しないものは `tests/bitcode/*.txt`)。
   SYMTAB ブロックは出力しない。モジュール要約、複数モジュールのファイル、型付きポインタなど古い形式のレコードはエラーにする。
   壊れた入力は `scripts/fuzz-bc.py` で試す
+- E2: TableGen の言語(`lib/src/TableGen`)と `bltblgen`。`-print-records`、`-dump-json`、`-print-detailed-records`、`-print-sets`、`-print-enums` がある。
+  本家 `test/TableGen` の全ファイルと、全25ターゲットの .td で、標準出力・メッセージ・終了コードが `llvm-tblgen` と一致する(`tests/tablegen*.sh`)。
+  `-print-detailed-records` の末尾にある本家のメモリ使用量は出力しない。`-gen-*`(`llvm/utils/TableGen`)は未移植で、エラーにする
+- M7(途中): 共有の解析(ValueTracking、InstructionSimplify、ConstantFolding、AssumptionCache、TargetLibraryInfo、DemandedBits ほか)と
+  `instsimplify`、`dce`、`adce`、`bdce`、`sccp`、`early-cse`(MemorySSA なし)。`simplifycfg`、`reassociate`、`instcombine` は未移植。
+  結果は `tests/passes/*.txt` に、本家と一致しない入力だけを並べる

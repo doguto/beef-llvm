@@ -1,0 +1,148 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+// Port of llvm/utils/TableGen/Basic/TableGen.cpp and llvm/lib/TableGen/Main.cpp
+using System;
+using System.Collections;
+using System.IO;
+using BeefLLVM.Support;
+using BeefLLVM.TableGen;
+
+namespace bltblgen;
+
+class Program
+{
+	const String cUsage = """
+		usage: bltblgen [action] [-I dir] [-D macro] [-o output] [--no-warn-on-unused-template-args] [-class name] [input.td]
+		actions:
+		  -print-records           print all records (default)
+		  -print-detailed-records  print all records with their locations
+		  -dump-json               print all records as JSON
+		  -print-enums             print the names of the records of a class
+		  -print-sets              print the elements of sets
+		  -null-backend            only parse
+		""";
+
+	static int Fail(StringView message)
+	{
+		Console.Error.Write(scope $"bltblgen: {message}\n");
+		return 1;
+	}
+
+	public static int Main(String[] args)
+	{
+		StringView action = "print-records", input = "-", output = "-", className = "";
+		bool hasAction = false, warnUnusedArgs = true;
+		let macros = scope List<String>();
+		let records = scope RecordKeeper();
+		let sources = records.mDiag.mSourceMgr;
+		for (int i < args.Count)
+		{
+			StringView arg = args[i];
+			if (!arg.StartsWith('-') || (arg.Length == 1))
+			{
+				if (input != "-")
+					return Fail("only one input file is allowed");
+				input = arg;
+				continue;
+			}
+			arg.RemoveFromStart(arg.StartsWith("--") ? 2 : 1);
+
+			/// The value of an option, in the same or the next argument.
+			bool TakeValue(StringView name, bool isPrefix, ref StringView value)
+			{
+				if (!arg.StartsWith(name))
+					return false;
+				let rest = arg.Substring(name.Length);
+				if (rest.IsEmpty)
+				{
+					if (++i == args.Count)
+					{
+						Fail(scope $"-{name} needs a value");
+						Environment.Exit(1);
+					}
+					value = args[i];
+					return true;
+				}
+				if (!isPrefix && !rest.StartsWith('='))
+					return false;
+				value = isPrefix ? rest : rest.Substring(1);
+				return true;
+			}
+			StringView value = "";
+			switch (arg)
+			{
+			case "help", "h":
+				Console.WriteLine(cUsage);
+				return 0;
+			case "no-warn-on-unused-template-args":
+				warnUnusedArgs = false;
+				continue;
+			case "print-records", "print-detailed-records", "dump-json", "print-enums", "print-sets", "null-backend":
+				if (hasAction)
+					return Fail("only one action is allowed");
+				hasAction = true;
+				action = arg;
+				continue;
+			}
+			if (TakeValue("I", true, ref value))
+				sources.AddIncludeDir(value);
+			else if (TakeValue("D", true, ref value))
+				macros.Add(scope:: String(value));
+			else if (TakeValue("o", false, ref value))
+				output = value;
+			else if (TakeValue("class", false, ref value))
+				className = value;
+			else
+				return Fail(scope $"unsupported option '-{arg}'; use --help for the options");
+		}
+
+		let source = scope String();
+		if (input == "-")
+		{
+			let buffer = scope uint8[4096];
+			let stream = scope FileStream();
+			stream.OpenStd(.In);
+			while ((stream.TryRead(buffer) case .Ok(let count)) && (count > 0))
+				source.Append(StringView((char8*)buffer.Ptr, count));
+		}
+		else if (File.ReadAllText(input, source, true) case .Err)
+			return Fail(scope $"Could not open input file '{input}'");
+		records.mInputName.Set(input);
+		sources.AddBuffer((input == "-") ? "<stdin>" : input, source, default);
+		if (scope TGParser(records, macros, warnUnusedArgs).ParseFile())
+			return 1;
+		if (records.mDiag.mErrorCount > 0)
+			return Fail(scope $"{records.mDiag.mErrorCount} errors.");
+
+		let text = scope String();
+		switch (action)
+		{
+		case "print-records": records.ToString(text);
+		case "print-detailed-records": DetailedRecordsBackend.Emit(records, text);
+		case "dump-json": JSONBackend.Emit(records, text);
+		case "print-enums":
+			for (let def in records.GetAllDerivedDefinitions(className))
+				text.AppendF("{}, ", def.Name);
+			text.Append('\n');
+		case "print-sets":
+			let sets = scope SetTheory(records);
+			sets.AddFieldExpander("Set", "Elements");
+			for (let def in records.GetAllDerivedDefinitions("Set"))
+			{
+				text.AppendF("{} = [", def.Name);
+				for (let element in sets.Expand(def))
+					text.AppendF(" {}", element.Name);
+				text.Append(" ]\n");
+			}
+		}
+		if (output == "-")
+			Console.Write(text);
+		else if (File.WriteAllText(output, text) case .Err)
+			return Fail(scope $"error opening {output}");
+		if (records.mDiag.mErrorCount > 0)
+			return Fail(scope $"{records.mDiag.mErrorCount} errors.");
+		return 0;
+	}
+}

@@ -12,7 +12,7 @@ LLVM 22.1.8 の Beef への移植。マイルストーンは `docs/PLAN.md`、�
 ## 構成
 
 - `lib/src/<本家のディレクトリ名>/`: 移植本体。`llvm/lib/IR/Verifier.cpp` は `lib/src/IR/Verifier.bf`
-- `tools/bllc/`: ドライバ
+- `tools/bllc/`: ドライバ。`tools/bltblgen/`: `llvm-tblgen` にあたるもの
 - `tests/`: 1ファイル1テストのシェルスクリプト。`$BLLC` が成果物、`$ORACLE` が本家バイナリの場所
 - `.toolchain/llvm-project/`: 移植元のソースと本家テスト
 

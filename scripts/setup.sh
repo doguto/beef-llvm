@@ -20,12 +20,12 @@ fetch_llvm() {
     --override-channels -c conda-forge "llvmdev=$LLVM_VER"
 }
 fetch_ref() {
-  [ -d llvm-project/llvm/lib ] && return
+  [ -d llvm-project/llvm/test/TableGen ] && return
   rm -rf llvm-project
   git clone -q --depth 1 --filter=blob:none --no-checkout -b "llvmorg-$LLVM_VER" \
     https://github.com/llvm/llvm-project llvm-project
   git -C llvm-project sparse-checkout set --no-cone /llvm/lib /llvm/include /llvm/docs/LangRef.rst \
-    /llvm/test/Assembler /llvm/test/Verifier /llvm/test/CodeGen/X86 /llvm/test/Transforms/{Mem2Reg,SROA,InstCombine,SimplifyCFG,GVN,DCE,LICM,SCCP}
+    /llvm/test/Assembler /llvm/test/Verifier /llvm/test/CodeGen/X86 /llvm/test/TableGen /llvm/utils/TableGen /llvm/test/Transforms/{Mem2Reg,SROA,InstCombine,SimplifyCFG,GVN,DCE,LICM,SCCP}
   git -C llvm-project checkout -q
 }
 fetch_beef() {

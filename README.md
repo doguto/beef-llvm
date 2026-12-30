@@ -17,4 +17,5 @@ LLVM を Beef に書き直した派生物で、LLVM と同じ [Apache-2.0 WITH L
 
 LLVM に含まれる第三者のコードの移植には、元の表示を残している。
 
+- `lib/src/Support/Regex.bf`: Henry Spencer の正規表現ライブラリ([表示](licenses/COPYRIGHT.regex))
 - `lib/src/Support/XXHash.bf`: xxHash (Copyright (C) 2012-2023 Yann Collet, BSD 2-Clause)
