@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/Target/X86/X86ISelDAGToDAG.cpp
 using System;
 using System.Collections;
@@ -36,7 +40,7 @@ struct X86ISelAddressMode
 	/// CP alignment.
 	public uint64 mAlignment = 0;
 	/// X86II::MO_*
-	public uint8 mSymbolFlags = X86II.MO_NO_FLAG;
+	public uint16 mSymbolFlags = X86II.MO_NO_FLAG;
 	public bool mNegateIndex = false;
 
 	public this()
@@ -85,13 +89,32 @@ class X86DAGToDAGISel : SelectionDAGISel
 	X86Subtarget mSubtarget;
 	/// If true, selector should try to optimize for minimum code size.
 	bool mOptForMinSize;
+	bool mOptForSize;
 	/// Disable direct TLS access through segment registers.
 	bool mIndirectTlsSegRefs;
 	bool[cPatternPredicates] mPatternPredicates;
 
-	public this(X86TargetMachine tm, CodeGenOptLevel optLevel) : base(tm, optLevel)
+	public this(TargetMachine tm, CodeGenOptLevel optLevel) : base(tm, optLevel)
 	{
 	}
+
+	/// Sets what depends on the function. The selector works on one function after the other.
+	public override void SetFunction(MachineFunction func, SelectionDAG dag)
+	{
+		base.SetFunction(func, dag);
+		mSubtarget = ((X86CodeGenSubtarget)func.mSubtarget).mFeatures;
+		mIndirectTlsSegRefs = func.mSource.HasFnAttribute("indirect-tls-seg-refs");
+		mOptForMinSize = Source.HasMinSize;
+		mOptForSize = Source.HasOptSize;
+		ComputePatternPredicates();
+		if (sMatcherTable == null)
+			sMatcherTable = LoadMatcherTable();
+	}
+
+	IRFunction Source => mMF.mSource;
+	/// Only for Windows.
+	bool ImportCallOptimization => false;
+	bool HasFramePointer => mMF.mFrameLowering.HasFP(mMF);
 
 	void SelectCode(SDNode n) => SelectCodeCommon(n, sMatcherTable.Ptr, sMatcherTable.Count);
 	protected override bool CheckPatternPredicate(int predNo) => mPatternPredicates[predNo];
@@ -141,7 +164,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 			disp = mDAG.GetTargetGlobalAddress(am.mGV, SDLoc(), MVT.i32, am.mDisp, am.mSymbolFlags);
 		else if (am.mCP != null)
 			disp = mDAG.GetTargetConstantPool(am.mCP, MVT.i32, am.mAlignment, am.mDisp, am.mSymbolFlags);
-		else if (am.mES != null)
+		else if (am.mES.Ptr != null)
 			disp = mDAG.GetTargetExternalSymbol(am.mES, MVT.i32, am.mSymbolFlags);
 		else if (am.mMCSym != null)
 			disp = mDAG.GetMCSymbol(am.mMCSym, MVT.i32);
@@ -309,10 +332,10 @@ class X86DAGToDAGISel : SelectionDAGISel
 	bool IsUnneededShiftMask(SDNode n, int width)
 	{
 		let val = n.GetConstantOperandAPInt(1);
-		if (val.CountTrailingOnes >= width)
+		if (val.CountTrailingOnes() >= width)
 			return true;
 		let mask = val | mDAG.ComputeKnownBits(n[0]).mZero;
-		return mask.CountTrailingOnes >= width;
+		return mask.CountTrailingOnes() >= width;
 	}
 
 	/// Address-mode matching performs shift-of-and to and-of-shift
@@ -424,7 +447,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 					// If this really a zext_inreg that can be represented with a movzx
 					// instruction, prefer that.
 					// TODO: We could shrink the load and fold if it is non-volatile.
-					if ((u.mOpcode == ISD.AND) && ((imm.APIntValue == 255) || (imm.APIntValue == 65535) || (imm.APIntValue == 4294967295)))
+					if ((u.mOpcode == ISD.AND) && ((imm.ZExtValue == 255) || (imm.ZExtValue == 65535) || (imm.ZExtValue == 4294967295)))
 						return false;
 					// ADD/SUB with can negate the immediate and use the opposite operation
 					// to fit 128 into a sign extended 8 bit immediate.
@@ -523,12 +546,14 @@ class X86DAGToDAGISel : SelectionDAGISel
 			ops.Clear();
 			ops.Add(newChain);
 		}
-		ops.AddRange(origChain.mNode.Operands.Skip(1));
+		for (int i = 1; i < origChain.mNode.NumOperands; i++)
+			ops.Add(origChain.mNode[i]);
 		dag.UpdateNodeOperands(origChain.mNode, ops);
 		dag.UpdateNodeOperands(load.mNode, call[0], load[1], load[2]);
 		ops.Clear();
 		ops.Add(SDValue(load.mNode, 1));
-		ops.AddRange(call.mNode.Operands.Skip(1));
+		for (int i = 1; i < call.mNode.NumOperands; i++)
+			ops.Add(call.mNode[i]);
 		dag.UpdateNodeOperands(call.mNode, ops);
 	}
 
@@ -617,7 +642,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 			{
 				let type = n.GetSimpleType(0);
 				let imm = ((ConstantSDNode)n).SExtValue;
-				int32 endbrImm = mSubtarget.Is64Bit ? 0xF30F1EFA : 0xF30F1EFB;
+				int32 endbrImm = (int32)(uint32)(mSubtarget.Is64Bit ? 0xF30F1EFA : 0xF30F1EFB);
 				if ((imm == endbrImm) || IsEndbrImm64((uint64)imm))
 				{
 					// Check that the cf-protection-branch is enabled.
@@ -661,11 +686,11 @@ class X86DAGToDAGISel : SelectionDAGISel
 			//     load fold the other op without killing the constant op).
 			// (4) The constant 1 vector has multiple uses (so it is profitable to load
 			//     into a register anyway).
-			bool MayPreventLoadFold() => MayFoldLoad(n[0], mSubtarget) && (n.mOpcode == ISD.ADD) && mSubtarget.HasAVX && !n[1].HasOneUse;
+			bool MayPreventLoadFold() => X86ISelHelpers.MayFoldLoad(n[0], mSubtarget) && (n.mOpcode == ISD.ADD) && mSubtarget.HasAVX && !n[1].HasOneUse;
 			if (((n.mOpcode == ISD.ADD) || (n.mOpcode == ISD.SUB)) && n.GetSimpleType(0).IsVector && !MayPreventLoadFold())
 			{
 				APInt splatVal = default;
-				if (!IsBuildVectorOfConstantSDNodes(SDPattern.PeekThroughBitcasts(n[0]).mNode) && IsConstantSplat(n[1], ref splatVal) && splatVal.IsOne)
+				if (!SDPattern.IsBuildVectorOfConstants(SDPattern.PeekThroughBitcasts(n[0]).mNode) && X86TargetLowering.IsConstantSplat(n[1], ref splatVal) && splatVal.IsOne)
 				{
 					SDLoc loc = n;
 					let type = n.GetSimpleType(0);
@@ -723,7 +748,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 				// load, then just extract the lower subvector and avoid the second load.
 				let ld = (LoadSDNode)n;
 				let type = n.GetSimpleType(0);
-				if (!IsNormalLoad(ld) || !ld.IsSimple || !(type.Is128BitVector || type.Is256BitVector))
+				if (!X86ISelHelpers.IsNormalLoad(ld) || !ld.IsSimple || !(type.Is128BitVector || type.Is256BitVector))
 					break;
 				var maxVT = type;
 				SDNode maxLd = null;
@@ -733,7 +758,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 				{
 					let userLd = user as LoadSDNode;
 					let userVT = user.GetSimpleType(0);
-					if ((user != n) && (userLd != null) && IsNormalLoad(user) && (userLd.BasePtr == ptr) && (userLd.Chain == chain) && !user.HasAnyUseOfValue(1) &&
+					if ((user != n) && (userLd != null) && X86ISelHelpers.IsNormalLoad(user) && (userLd.BasePtr == ptr) && (userLd.Chain == chain) && !user.HasAnyUseOfValue(1) &&
 						(userVT.Is256BitVector || userVT.Is512BitVector) && (userVT.Bits > type.Bits) && ((maxLd == null) || (userVT.Bits > maxVT.Bits)))
 					{
 						maxLd = user;
@@ -792,7 +817,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 				}
 				SDValue res = default;
 				if (n.IsStrictFPOpcode)
-					res = mDAG.GetNode(newOpc, n, EVT[?](n.GetType(0), MVT.Other), SDValue[?](n[0], n[1]));
+					res = mDAG.GetNode(newOpc, n, mDAG.GetVTList(n.GetType(0), MVT.Other), scope SDValue[] (n[0], n[1]));
 				else
 					res = mDAG.GetNode(newOpc, n, n.GetType(0), n[0]);
 				mDAG.ReplaceAllUsesWith(n, res.mNode);
@@ -863,7 +888,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 				SDValue res = default;
 				if (isStrict)
 				{
-					res = mDAG.GetNode(X86ISD.STRICT_VRNDSCALE, loc, EVT[?](n.GetType(0), MVT.Other), SDValue[?](n[0], n[1], mDAG.GetTargetConstant((uint64)imm, loc,
+					res = mDAG.GetNode(X86ISD.STRICT_VRNDSCALE, loc, mDAG.GetVTList(n.GetType(0), MVT.Other), scope SDValue[] (n[0], n[1], mDAG.GetTargetConstant((uint64)imm, loc,
 						MVT.i32)));
 				}
 				else
@@ -885,7 +910,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 				SDValue res = default;
 				if (mSubtarget.HasSSE2)
 				{
-					let intVT = vecVT.ChangeVectorElementTypeToInteger();
+					let intVT = vecVT.ChangeTypeToInteger();
 					op0 = mDAG.GetNode(ISD.BITCAST, loc, intVT, op0);
 					op1 = mDAG.GetNode(ISD.BITCAST, loc, intVT, op1);
 					int32 opc = 0;
@@ -1031,7 +1056,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 				{
 					let vts = mDAG.GetVTList(MVT.Other);
 					SDValue[?] ops = .(n[0], n[1], memTmp);
-					store = mDAG.GetMemIntrinsicNode(X86ISD.FST, loc, vts, ops, memVT, mpi, sNullopt, MachineMemOperand.MOStore);
+					store = mDAG.GetMemIntrinsicNode(X86ISD.FST, loc, vts, ops, memVT, mpi, 1, .Store);
 					if (n.mFlags.Has(.NoFPExcept))
 					{
 						var flags = store.mNode.mFlags;
@@ -1045,7 +1070,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 				{
 					let vts = mDAG.GetVTList(dstVT, MVT.Other);
 					SDValue[?] ops = .(store, memTmp);
-					result = mDAG.GetMemIntrinsicNode(X86ISD.FLD, loc, vts, ops, memVT, mpi, sNullopt, MachineMemOperand.MOLoad);
+					result = mDAG.GetMemIntrinsicNode(X86ISD.FLD, loc, vts, ops, memVT, mpi, 1, .Load);
 					if (n.mFlags.Has(.NoFPExcept))
 					{
 						var flags = result.mNode.mFlags;
@@ -1076,7 +1101,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 	/// Look for a redundant movzx/movsx that can occur after an 8-bit divrem.
 	bool TryOptimizeRem8Extend(SDNode n)
 	{
-		int32 opc = n.MachineOpcode;
+		int32 opc = (int32)n.MachineOpcode;
 		if ((opc != X86.MOVZX32rr8) && (opc != X86.MOVSX32rr8) && (opc != X86.MOVSX64rr8))
 			return false;
 		let n0 = n[0];
@@ -1122,7 +1147,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 				madeChange = true;
 				continue;
 			}
-			int32 opc = n.MachineOpcode;
+			int32 opc = (int32)n.MachineOpcode;
 			switch (opc)
 			{
 			// ANDrr/rm + TESTrr+ -> TESTrr/TESTmr
@@ -1139,7 +1164,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 					let ops = scope List<SDValue>();
 					ops[0] = and[0];
 					ops[1] = and[1];
-					let test = mDAG.GetMachineNode(opc, n, MVT.i32, ops);
+					let test = mDAG.GetMachineNode(opc, n, mDAG.GetVTList(MVT.i32), ops);
 					ReplaceUses(n, test);
 					madeChange = true;
 					continue;
@@ -1172,7 +1197,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 					// Glue
 					if (isCTESTCC)
 						ops.Add(n[4]);
-					let test = mDAG.GetMachineNode(newOpc, n, MVT.i32, MVT.Other, ops);
+					let test = mDAG.GetMachineNode(newOpc, n, mDAG.GetVTList(MVT.i32, MVT.Other), ops);
 					mDAG.SetNodeMemRefs(test, ((MachineSDNode)and.mNode).mMemOperands);
 					ReplaceUses(and.GetValue(2), SDValue(test, 1));
 					ReplaceUses(SDValue(n, 0), SDValue(test, 0));
@@ -1316,22 +1341,14 @@ class X86DAGToDAGISel : SelectionDAGISel
 	void EmitSpecialCodeForMain()
 	{
 		if (mSubtarget.IsTargetCygMing)
-		{
-			let args = scope List<ArgListEntry>();
-			let loc = mDAG.mDataLayout;
-			let cli = scope CallLoweringInfo(mDAG);
-			cli.SetChain(mDAG.Root).SetCallee(CallingConv.C, IRType.GetVoidTy(mDAG.mContext), mDAG.GetExternalSymbol("__main", mTLI.GetPointerTy(loc)), args);
-			let tli = mDAG.mTLI;
-			let result = tli.LowerCallTo(cli);
-			mDAG.SetRoot(result.1);
-		}
+			Runtime.FatalError("the call of __main on Cygwin and MinGW is not supported yet");
 	}
 
-	protected override void EmitFunctionEntryCode()
+	protected virtual void EmitFunctionEntryCode()
 	{
 		// If this is main, emit special code for main.
 		let f = mMF.mSource;
-		if (f.HasExternalLinkage() && (f.Name == "main"))
+		if ((f.mLinkage == .External) && (f.Name == "main"))
 			EmitSpecialCodeForMain();
 	}
 
@@ -1344,12 +1361,12 @@ class X86DAGToDAGISel : SelectionDAGISel
 		// is zero.
 		int64 val = (int64)((uint64)am.mDisp + offset);
 		// Cannot combine ExternalSymbol displacements with integer offsets.
-		if ((val != 0) && ((am.mES != null) || (am.mMCSym != null)))
+		if ((val != 0) && ((am.mES.Ptr != null) || (am.mMCSym != null)))
 			return true;
 		let m = mTM.mCodeModel;
 		if (mSubtarget.Is64Bit)
 		{
-			if ((val != 0) && !IsOffsetSuitableForCodeModel(val, m, am.HasSymbolicDisplacement))
+			if ((val != 0) && !X86ISelHelpers.IsOffsetSuitableForCodeModel(val, m, am.HasSymbolicDisplacement))
 				return true;
 			// In addition to the checks required for a register base, check that
 			// we do not try to use an unsafe Disp with a frame index.
@@ -1392,7 +1409,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 		// unwanted results when the register holds a negative value.
 		// For more information see http://people.redhat.com/drepper/tls.pdf
 		if (SDPattern.IsNullConstant(address) && (am.mSegment.mNode == null) && !mIndirectTlsSegRefs &&
-			(mSubtarget.IsTargetGlibc() || mSubtarget.IsTargetMusl() || mSubtarget.IsTargetAndroid || mSubtarget.IsTargetFuchsia))
+			(mSubtarget.IsTargetGlibc || mSubtarget.IsTargetMusl || mSubtarget.IsTargetAndroid || mSubtarget.IsTargetFuchsia))
 		{
 			if (mSubtarget.IsTarget64BitILP32 && !allowSegmentRegForX32)
 				return true;
@@ -1446,32 +1463,32 @@ class X86DAGToDAGISel : SelectionDAGISel
 		if (let g = n0.mNode as GlobalAddressSDNode)
 		{
 			am.mGV = g.mGlobal;
-			am.mSymbolFlags = (uint8)g.mTargetFlags;
+			am.mSymbolFlags = (uint16)g.mTargetFlags;
 			offset = g.mOffset;
 		}
 		else if (let cp = n0.mNode as ConstantPoolSDNode)
 		{
 			am.mCP = cp.mValue;
 			am.mAlignment = cp.mAlign;
-			am.mSymbolFlags = (uint8)cp.mTargetFlags;
+			am.mSymbolFlags = (uint16)cp.mTargetFlags;
 			offset = cp.mOffset;
 		}
 		else if (let s = n0.mNode as ExternalSymbolSDNode)
 		{
 			am.mES = s.mSymbol;
-			am.mSymbolFlags = (uint8)s.mTargetFlags;
+			am.mSymbolFlags = (uint16)s.mTargetFlags;
 		}
 		else if (let s = n0.mNode as MCSymbolSDNode)
 			am.mMCSym = s.mSymbol;
 		else if (let j = n0.mNode as JumpTableSDNode)
 		{
 			am.mJT = j.mIndex;
-			am.mSymbolFlags = (uint8)j.mTargetFlags;
+			am.mSymbolFlags = (uint16)j.mTargetFlags;
 		}
 		else if (let ba = n0.mNode as BlockAddressSDNode)
 		{
 			am.mBlockAddr = ba.mAddress;
-			am.mSymbolFlags = (uint8)ba.mTargetFlags;
+			am.mSymbolFlags = (uint16)ba.mTargetFlags;
 			offset = ba.mOffset;
 		}
 		else
@@ -1577,7 +1594,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 	{
 		if ((n.mNode.mNodeID == -1) || (GetUninvalidatedNodeId(n.mNode) > GetUninvalidatedNodeId(pos.mNode)))
 		{
-			dag.RepositionNode(pos.mNode.GetIterator(), n.mNode);
+			dag.RepositionNode(pos.mNode, n.mNode);
 			// Mark Node as invalid for pruning as after this it may be a successor to a
 			// selected node but otherwise be in the same position of Pos.
 			// Conservatively mark it with the same -abs(Id) to assure node id
@@ -1842,7 +1859,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 	SDValue MatchIndexRecursively(SDValue n, ref X86ISelAddressMode am, int depth)
 	{
 		// Limit recursion.
-		if (depth >= maxRecursionDepth)
+		if (depth >= SelectionDAG.cMaxRecursionDepth)
 			return n;
 		let type = n.Type;
 		int32 opc = n.Opcode;
@@ -1958,7 +1975,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 	{
 		var n;
 		// Limit recursion.
-		if (depth >= maxRecursionDepth)
+		if (depth >= SelectionDAG.cMaxRecursionDepth)
 			return MatchAddressBase(n, ref am);
 		// If this is already a %rip relative address, we can only merge immediates
 		// into it.  Instead of handling this in every case, we handle it here.
@@ -1968,7 +1985,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 			// FIXME: JumpTable and ExternalSymbol address currently don't like
 			// displacements.  It isn't very important, but this should be fixed for
 			// consistency.
-			if (!((am.mES != null) || (am.mMCSym != null)) && (am.mJT != -1))
+			if (!((am.mES.Ptr != null) || (am.mMCSym != null)) && (am.mJT != -1))
 				return true;
 			if (let cst = n.mNode as ConstantSDNode)
 			{
@@ -2116,8 +2133,14 @@ class X86DAGToDAGISel : SelectionDAGISel
 				cost--;
 			// If the folded LHS was interesting, this transformation saves
 			// address arithmetic.
-			if ((((am.HasSymbolicDisplacement && !backup.HasSymbolicDisplacement) + ((am.mDisp != 0) && (backup.mDisp == 0))) + ((am.mSegment.mNode != null) &&
-				(backup.mSegment.mNode == null))) >= 2)
+			int folded = 0;
+			if (am.HasSymbolicDisplacement && !backup.HasSymbolicDisplacement)
+				folded++;
+			if ((am.mDisp != 0) && (backup.mDisp == 0))
+				folded++;
+			if ((am.mSegment.mNode != null) && (backup.mSegment.mNode == null))
+				folded++;
+			if (folded >= 2)
 				cost--;
 			// If it doesn't look like it may be an overall win, don't do it.
 			if (cost >= 0)
@@ -2288,7 +2311,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 	{
 		var n;
 		// Limit recursion.
-		if (depth >= maxRecursionDepth)
+		if (depth >= SelectionDAG.cMaxRecursionDepth)
 			return MatchAddressBase(n, ref am);
 		// TODO: Support other operations.
 		switch (n.Opcode)
@@ -2325,7 +2348,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 	bool SelectVectorAddr(MemSDNode parent, SDValue basePtr, SDValue indexOp, SDValue scaleOp, ref SDValue baseValue, ref SDValue scale, ref SDValue index,
 		ref SDValue disp, ref SDValue segment)
 	{
-		X86ISelAddressMode am = default;
+		X86ISelAddressMode am = .();
 		am.mScale = (int)scaleOp.mNode.AsZExtValue;
 		// Attempt to match index patterns, as long as we're not relying on implicit
 		// sign-extension, which is performed BEFORE scale.
@@ -2357,7 +2380,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 	/// checking memory operands for inline asm nodes.
 	bool SelectAddr(SDNode parent, SDValue n, ref SDValue baseValue, ref SDValue scale, ref SDValue index, ref SDValue disp, ref SDValue segment)
 	{
-		X86ISelAddressMode am = default;
+		X86ISelAddressMode am = .();
 		if ((parent != null) && (parent.mOpcode != ISD.INTRINSIC_W_CHAIN) && (parent.mOpcode != ISD.INTRINSIC_VOID) && (parent.mOpcode != X86ISD.TLSCALL) &&
 			(parent.mOpcode != X86ISD.ENQCMD) && (parent.mOpcode != X86ISD.ENQCMDS) && (parent.mOpcode != X86ISD.EH_SJLJ_SETJMP) &&
 			(parent.mOpcode != X86ISD.EH_SJLJ_LONGJMP))
@@ -2447,7 +2470,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 	/// mode it matches can be cost effectively emitted as an LEA instruction.
 	bool SelectLEAAddr(SDValue n, ref SDValue baseValue, ref SDValue scale, ref SDValue index, ref SDValue disp, ref SDValue segment)
 	{
-		X86ISelAddressMode am = default;
+		X86ISelAddressMode am = .();
 		// Save the DL and VT before calling matchAddress, it can invalidate N.
 		SDLoc loc = n;
 		let type = n.SimpleType;
@@ -2516,18 +2539,18 @@ class X86DAGToDAGISel : SelectionDAGISel
 	bool SelectTLSADDRAddr(SDValue n, ref SDValue baseValue, ref SDValue scale, ref SDValue index, ref SDValue disp, ref SDValue segment)
 	{
 		var n;
-		X86ISelAddressMode am = default;
+		X86ISelAddressMode am = .();
 		if (let ga = n.mNode as GlobalAddressSDNode)
 		{
 			am.mGV = ga.mGlobal;
 			am.mDisp += (int32)ga.mOffset;
-			am.mSymbolFlags = (uint8)ga.mTargetFlags;
+			am.mSymbolFlags = (uint16)ga.mTargetFlags;
 		}
 		else
 		{
 			let sa = (ExternalSymbolSDNode)n.mNode;
 			am.mES = sa.mSymbol;
-			am.mSymbolFlags = (uint8)sa.mTargetFlags;
+			am.mSymbolFlags = (uint16)sa.mTargetFlags;
 		}
 		if (mSubtarget.Is32Bit)
 		{
@@ -2577,7 +2600,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 
 	bool TryFoldLoad(SDNode root, SDNode p, SDValue n, ref SDValue baseValue, ref SDValue scale, ref SDValue index, ref SDValue disp, ref SDValue segment)
 	{
-		if (!IsNONEXTLoad(n.mNode) || !IsProfitableToFold(n, p, root) || !IsLegalToFold(n, p, root, mOptLevel))
+		if (!X86ISelHelpers.IsNonExtLoad(n.mNode) || !IsProfitableToFold(n, p, root) || !IsLegalToFold(n, p, root, mOptLevel))
 			return false;
 		return SelectAddr(n.mNode, n[1], ref baseValue, ref scale, ref index, ref disp, ref segment);
 	}
@@ -2594,8 +2617,8 @@ class X86DAGToDAGISel : SelectionDAGISel
 	/// if necessary.
 	SDNode GetGlobalBaseReg()
 	{
-		let globalBaseReg = mTII.GetGlobalBaseReg(mMF);
-		let loc = mMF.GetDataLayout();
+		let globalBaseReg = ((X86InstrInfo)mTII).GetGlobalBaseReg(mMF);
+		let loc = mMF.DataLayout;
 		return mDAG.GetRegister(globalBaseReg, mTLI.GetPointerTy(loc)).mNode;
 	}
 
@@ -2620,14 +2643,14 @@ class X86DAGToDAGISel : SelectionDAGISel
 		return (mTM.mCodeModel != CodeModel.Large) && (width == 32) && !mTM.IsLargeGlobalValue(gv);
 	}
 
-	CondCode GetCondFromNode(SDNode n)
+	int GetCondFromNode(SDNode n)
 	{
-		int32 opc = n.MachineOpcode;
+		int32 opc = (int32)n.MachineOpcode;
 		let mcid = mTII.Get(opc);
-		let condNo = GetCondSrcNoFromDesc(mcid);
+		let condNo = X86ISelHelpers.GetCondSrcNoFromDesc(mcid);
 		if (condNo < 0)
 			return X86.COND_INVALID;
-		return (CondCode)n.GetConstantOperand(condNo);
+		return (int)n.GetConstantOperand(condNo);
 	}
 
 	/// Test whether the given X86ISD::CMP node has any users that use a flag
@@ -2708,7 +2731,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 		return true;
 	}
 
-	static bool MayUseCarryFlag(CondCode cc)
+	static bool MayUseCarryFlag(int cc)
 	{
 		switch (cc)
 		{
@@ -2772,7 +2795,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 			default:
 				return false;
 			}
-			let cc = (CondCode)user.GetConstantOperand(ccOpNo);
+			let cc = (int)user.GetConstantOperand(ccOpNo);
 			if (MayUseCarryFlag(cc))
 				return false;
 		}
@@ -2792,11 +2815,11 @@ class X86DAGToDAGISel : SelectionDAGISel
 		if (!storedVal.mNode.HasNUsesOfValue(1, 0))
 			return false;
 		// Is the store non-extending and non-indexed?
-		if (!IsNormalStore(storeNode) || storeNode.IsNonTemporal)
+		if (!X86ISelHelpers.IsNormalStore(storeNode) || storeNode.IsNonTemporal)
 			return false;
 		var load = storedVal.mNode[loadOpNo];
 		// Is the stored value a non-extending and non-indexed load?
-		if (!IsNormalLoad(load.mNode))
+		if (!X86ISelHelpers.IsNormalLoad(load.mNode))
 			return false;
 		// Return LoadNode by reference.
 		loadNode = (LoadSDNode)load.mNode;
@@ -2935,7 +2958,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 		SDValue segment = default;
 		if (!SelectAddr(loadNode, loadNode.BasePtr, ref baseValue, ref scale, ref index, ref disp, ref segment))
 			return false;
-		int SelectOpcode(int32 opc64, int32 opc32, int32 opc16, int32 opc8)
+		int32 SelectOpcode(int32 opc64, int32 opc32, int32 opc16, int32 opc8)
 		{
 			switch (memVT.Simple)
 			{
@@ -2980,7 +3003,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 			}
 			fallthrough;
 		case X86ISD.ADC, X86ISD.SBB, X86ISD.AND, X86ISD.OR, X86ISD.XOR:
-			int SelectRegOpcode(int32 opc)
+			int32 SelectRegOpcode(int32 opc)
 			{
 				switch (opc)
 				{
@@ -3002,7 +3025,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 					Runtime.FatalError("Invalid opcode!");
 				}
 			}
-			int SelectImmOpcode(int32 opc)
+			int32 SelectImmOpcode(int32 opc)
 			{
 				switch (opc)
 				{
@@ -3094,10 +3117,11 @@ class X86DAGToDAGISel : SelectionDAGISel
 		let allowExtraUsesByDefault = mSubtarget.HasBMI2;
 		bool CheckUses(SDValue op, int nUses, bool? allowExtraUses) => (allowExtraUses ?? allowExtraUsesByDefault) ||
 			op.mNode.HasNUsesOfValue(nUses, op.mResNo);
-		bool CheckOneUse(SDValue op, bool? allowExtraUses = sNullopt) => CheckUses(op, 1, allowExtraUses);
-		bool CheckTwoUse(SDValue op, bool? allowExtraUses = sNullopt) => CheckUses(op, 2, allowExtraUses);
+		bool CheckOneUse(SDValue op, bool? allowExtraUses = null) => CheckUses(op, 1, allowExtraUses);
+		bool CheckTwoUse(SDValue op, bool? allowExtraUses = null) => CheckUses(op, 2, allowExtraUses);
 		SDValue PeekThroughOneUseTruncation(SDValue v)
 		{
+			var v;
 			if ((v.mNode.mOpcode == ISD.TRUNCATE) && CheckOneUse(v))
 				v = v[0];
 			return v;
@@ -3123,6 +3147,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 		}
 		bool IsAllOnes(SDValue v)
 		{
+			var v;
 			v = PeekThroughOneUseTruncation(v);
 			return mDAG.MaskedValueIsAllOnes(v, APInt.LowBitsSet(v.SimpleType.Bits, nvt.Bits));
 		}
@@ -3170,6 +3195,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 		// c) x &  (-1 >> (32 - y))
 		bool MatchPatternC(SDValue mask)
 		{
+			var mask;
 			// The mask itself may be truncated.
 			mask = PeekThroughOneUseTruncation(mask);
 			int bitwidth = mask.SimpleType.Bits;
@@ -3452,7 +3478,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 		var n1 = node[1];
 		var imm = node[2];
 		let val = ((ConstantSDNode)imm.mNode).mValue;
-		imm = mDAG.GetTargetConstant(val, node, imm.Type);
+		imm = mDAG.GetTargetConstant(val.mValue, node, imm.Type);
 		// Try to fold a load. No need to check alignment.
 		SDValue tmp0 = default;
 		SDValue tmp1 = default;
@@ -3485,7 +3511,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 		var n2 = node[2];
 		var imm = node[4];
 		let val = ((ConstantSDNode)imm.mNode).mValue;
-		imm = mDAG.GetTargetConstant(val, node, imm.Type);
+		imm = mDAG.GetTargetConstant(val.mValue, node, imm.Type);
 		// Try to fold a load. No need to check alignment.
 		SDValue tmp0 = default;
 		SDValue tmp1 = default;
@@ -3690,7 +3716,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 			return false;
 		}
 		int64 shiftedVal = 0;
-		if (!CanShrinkImmediate(shiftedVal))
+		if (!CanShrinkImmediate(ref shiftedVal))
 			return false;
 		// Ok, we can reorder to get a smaller immediate.
 		// But, its possible the original immediate allowed an AND to become MOVZX.
@@ -3732,6 +3758,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 		var imm;
 		bool TryFoldLoadOrBCast(SDNode root, SDNode p, ref SDValue l, ref SDValue baseValue, ref SDValue scale, ref SDValue index, ref SDValue disp, ref SDValue segment)
 		{
+			var p;
 			if (TryFoldLoad(root, p, l, ref baseValue, ref scale, ref index, ref disp, ref segment))
 				return true;
 			// Not a load, check for broadcast which may be behind a bitcast.
@@ -3755,9 +3782,9 @@ class X86DAGToDAGISel : SelectionDAGISel
 		SDValue tmp2 = default;
 		SDValue tmp3 = default;
 		SDValue tmp4 = default;
-		if (TryFoldLoadOrBCast(root, parentC, c, tmp0, tmp1, tmp2, tmp3, tmp4))
+		if (TryFoldLoadOrBCast(root, parentC, ref c, ref tmp0, ref tmp1, ref tmp2, ref tmp3, ref tmp4))
 			foldedLoad = true;
-		else if (TryFoldLoadOrBCast(root, parentA, a, tmp0, tmp1, tmp2, tmp3, tmp4))
+		else if (TryFoldLoadOrBCast(root, parentA, ref a, ref tmp0, ref tmp1, ref tmp2, ref tmp3, ref tmp4))
 		{
 			foldedLoad = true;
 			Swap!(ref a, ref c);
@@ -3773,7 +3800,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 			if ((oldImm & 0x40) != 0)
 				imm |= 0x08;
 		}
-		else if (TryFoldLoadOrBCast(root, parentB, b, tmp0, tmp1, tmp2, tmp3, tmp4))
+		else if (TryFoldLoadOrBCast(root, parentB, ref b, ref tmp0, ref tmp1, ref tmp2, ref tmp3, ref tmp4))
 		{
 			foldedLoad = true;
 			Swap!(ref b, ref c);
@@ -3863,6 +3890,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 			return false;
 		SDValue GetFoldableLogicOp(SDValue op)
 		{
+			var op;
 			// Peek through single use bitcast.
 			if ((op.Opcode == ISD.BITCAST) && op.HasOneUse)
 				op = op[0];
@@ -3934,6 +3962,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 		// TODO: There may be a bitcast before the xor that we should peek through.
 		void PeekThroughNot(ref SDValue op, SDNode parent, ref uint8 magic)
 		{
+			var parent;
 			if ((op.Opcode == ISD.XOR) && op.HasOneUse && SDPattern.IsBuildVectorAllOnes(op[1].mNode))
 			{
 				magic = ~magic;
@@ -3941,9 +3970,9 @@ class X86DAGToDAGISel : SelectionDAGISel
 				op = op[0];
 			}
 		}
-		PeekThroughNot(a, parentA, ternlogMagicA);
-		PeekThroughNot(b, parentB, ternlogMagicB);
-		PeekThroughNot(c, parentC, ternlogMagicC);
+		PeekThroughNot(ref a, parentA, ref ternlogMagicA);
+		PeekThroughNot(ref b, parentB, ref ternlogMagicB);
+		PeekThroughNot(ref c, parentC, ref ternlogMagicC);
 		uint8 imm = 0;
 		switch (foldableOp.Opcode)
 		{
@@ -4002,7 +4031,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 		// implicit zeroing of 32 bit ops. So we should check if the lower 32 bits
 		// are negative too.
 		var maskVal = and1C.APIntValue;
-		var maskLZ = maskVal.Clz;
+		var maskLZ = maskVal.CountLeadingZeros();
 		if ((maskLZ == 0) || ((type == MVT.i64) && (maskLZ == 32)))
 			return false;
 		// Don't extend into the upper 32 bits of a 64 bit mask.
@@ -4231,6 +4260,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 		let widen = !mSubtarget.HasVLX && !cmpVT.Is512BitVector;
 		bool TryFoldLoadOrBCast(SDNode root, SDNode p, ref SDValue l, ref SDValue baseValue, ref SDValue scale, ref SDValue index, ref SDValue disp, ref SDValue segment)
 		{
+			var p;
 			// If we need to widen, we can't fold the load.
 			if (!widen)
 			{
@@ -4264,11 +4294,11 @@ class X86DAGToDAGISel : SelectionDAGISel
 		SDValue tmp4 = default;
 		if (canFoldLoads)
 		{
-			foldedLoad = TryFoldLoadOrBCast(root, n0.mNode, src1, tmp0, tmp1, tmp2, tmp3, tmp4);
+			foldedLoad = TryFoldLoadOrBCast(root, n0.mNode, ref src1, ref tmp0, ref tmp1, ref tmp2, ref tmp3, ref tmp4);
 			if (!foldedLoad)
 			{
 				// And is commutative.
-				foldedLoad = TryFoldLoadOrBCast(root, n0.mNode, src0, tmp0, tmp1, tmp2, tmp3, tmp4);
+				foldedLoad = TryFoldLoadOrBCast(root, n0.mNode, ref src0, ref tmp0, ref tmp1, ref tmp2, ref tmp3, ref tmp4);
 				if (foldedLoad)
 					Swap!(ref src0, ref src1);
 			}
@@ -4293,7 +4323,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 			if (isMasked)
 			{
 				// Widen the mask.
-				let regClass = mTLI.GetRegClassFor(maskVT).GetID();
+				let regClass = mTLI.GetRegClassFor(maskVT).mID;
 				let rc = mDAG.GetTargetConstant((uint64)regClass, loc, MVT.i32);
 				inMask = SDValue(mDAG.GetMachineNode(TargetOpcode.COPY_TO_REGCLASS, loc, maskVT, inMask, rc), 0);
 			}
@@ -4329,7 +4359,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 		// If we widened, we need to shrink the mask VT.
 		if (widen)
 		{
-			let regClass = mTLI.GetRegClassFor(resVT).GetID();
+			let regClass = mTLI.GetRegClassFor(resVT).mID;
 			let rc = mDAG.GetTargetConstant((uint64)regClass, loc, MVT.i32);
 			cNode = mDAG.GetMachineNode(TargetOpcode.COPY_TO_REGCLASS, loc, resVT, SDValue(cNode, 0), rc);
 		}
@@ -4389,18 +4419,18 @@ class X86DAGToDAGISel : SelectionDAGISel
 		switch (opcode)
 		{
 		case ISD.INTRINSIC_W_CHAIN:
-			int intNo = (int)node.GetConstantOperand(1);
+			let intNo = (IntrinsicID)node.GetConstantOperand(1);
 			switch (intNo)
 			{
-			case Intrinsic.x86_encodekey128, Intrinsic.x86_encodekey256:
+			case IntrinsicID.X86Encodekey128, IntrinsicID.X86Encodekey256:
 				if (!mSubtarget.HasKL)
 					break;
 				int32 opcode = 0;
 				switch (intNo)
 				{
-				case Intrinsic.x86_encodekey128:
+				case IntrinsicID.X86Encodekey128:
 					opcode = X86.ENCODEKEY128;
-				case Intrinsic.x86_encodekey256:
+				case IntrinsicID.X86Encodekey256:
 					opcode = X86.ENCODEKEY256;
 				default:
 					Runtime.FatalError("Impossible intrinsic");
@@ -4412,25 +4442,25 @@ class X86DAGToDAGISel : SelectionDAGISel
 				let res = mDAG.GetMachineNode(opcode, loc, node.mTypes, SDValue[?](node[2], chain, chain.GetValue(1)));
 				ReplaceNode(node, res);
 				return;
-			case Intrinsic.x86_tileloaddrs64_internal, Intrinsic.x86_tileloaddrst164_internal:
+			case IntrinsicID.X86Tileloaddrs64Internal, IntrinsicID.X86Tileloaddrst164Internal:
 				if (!mSubtarget.HasAMXMOVRS)
 					break;
 				fallthrough;
-			case Intrinsic.x86_tileloadd64_internal, Intrinsic.x86_tileloaddt164_internal:
+			case IntrinsicID.X86Tileloadd64Internal, IntrinsicID.X86Tileloaddt164Internal:
 				if (!mSubtarget.HasAMXTILE)
 					break;
-				let mfi = mDAG.mMF.GetInfo();
-				mfi.SetAMXProgModel(AMXProgModelEnum.ManagedRA);
+				let mfi = (X86MachineFunctionInfo)mDAG.mMF.mInfo;
+				mfi.mAMXProgModel = .ManagedRA;
 				int32 opc = 0;
 				switch (intNo)
 				{
-				case Intrinsic.x86_tileloaddrs64_internal:
+				case IntrinsicID.X86Tileloaddrs64Internal:
 					opc = X86.PTILELOADDRSV;
-				case Intrinsic.x86_tileloaddrst164_internal:
+				case IntrinsicID.X86Tileloaddrst164Internal:
 					opc = X86.PTILELOADDRST1V;
-				case Intrinsic.x86_tileloadd64_internal:
+				case IntrinsicID.X86Tileloadd64Internal:
 					opc = X86.PTILELOADDV;
-				case Intrinsic.x86_tileloaddt164_internal:
+				case IntrinsicID.X86Tileloaddt164Internal:
 					opc = X86.PTILELOADDT1V;
 				default:
 					Runtime.FatalError("Unexpected intrinsic!");
@@ -4444,30 +4474,30 @@ class X86DAGToDAGISel : SelectionDAGISel
 				let chain = node[0];
 				MachineSDNode cNode = null;
 				SDValue[?] ops = .(node[2], node[3], baseValue, scale, index, disp, segment, chain);
-				cNode = mDAG.GetMachineNode(opc, loc, EVT[?](MVT.x86amx, MVT.Other), ops);
+				cNode = mDAG.GetMachineNode(opc, loc, mDAG.GetVTList(MVT.x86amx, MVT.Other), ops);
 				ReplaceNode(node, cNode);
 				return;
 			default:
 				break;
 			}
 		case ISD.INTRINSIC_VOID:
-			int intNo = (int)node.GetConstantOperand(1);
+			let intNo = (IntrinsicID)node.GetConstantOperand(1);
 			switch (intNo)
 			{
-			case Intrinsic.x86_sse3_monitor, Intrinsic.x86_monitorx, Intrinsic.x86_clzero:
+			case IntrinsicID.X86Sse3Monitor, IntrinsicID.X86Monitorx, IntrinsicID.X86Clzero:
 				let use64BitPtr = node[2].Type == MVT.i64;
 				int32 opc = 0;
 				switch (intNo)
 				{
-				case Intrinsic.x86_sse3_monitor:
+				case IntrinsicID.X86Sse3Monitor:
 					if (!mSubtarget.HasSSE3)
 						break;
 					opc = use64BitPtr ? X86.MONITOR64rrr : X86.MONITOR32rrr;
-				case Intrinsic.x86_monitorx:
+				case IntrinsicID.X86Monitorx:
 					if (!mSubtarget.HasMWAITX)
 						break;
 					opc = use64BitPtr ? X86.MONITORX64rrr : X86.MONITORX32rrr;
-				case Intrinsic.x86_clzero:
+				case IntrinsicID.X86Clzero:
 					if (!mSubtarget.HasCLZERO)
 						break;
 					opc = use64BitPtr ? X86.CLZERO64r : X86.CLZERO32r;
@@ -4477,9 +4507,9 @@ class X86DAGToDAGISel : SelectionDAGISel
 				if (opc != 0)
 				{
 					int ptrReg = use64BitPtr ? X86.RAX : X86.EAX;
-					var chain = mDAG.GetCopyToReg(node[0], loc, Register(ptrReg), node[2], SDValue());
+					var chain = mDAG.GetCopyToReg(node[0], loc, Register((uint32)ptrReg), node[2], SDValue());
 					var inGlue = chain.GetValue(1);
-					if ((intNo == Intrinsic.x86_sse3_monitor) || (intNo == Intrinsic.x86_monitorx))
+					if ((intNo == IntrinsicID.X86Sse3Monitor) || (intNo == IntrinsicID.X86Monitorx))
 					{
 						// Copy the other two operands to ECX and EDX.
 						chain = mDAG.GetCopyToReg(chain, loc, Register(X86.ECX), node[3], inGlue);
@@ -4491,9 +4521,9 @@ class X86DAGToDAGISel : SelectionDAGISel
 					ReplaceNode(node, cNode);
 					return;
 				}
-			case Intrinsic.x86_tilestored64_internal:
-				let mfi = mDAG.mMF.GetInfo();
-				mfi.SetAMXProgModel(AMXProgModelEnum.ManagedRA);
+			case IntrinsicID.X86Tilestored64Internal:
+				let mfi = (X86MachineFunctionInfo)mDAG.mMF.mInfo;
+				mfi.mAMXProgModel = .ManagedRA;
 				int32 opc = X86.PTILESTOREDV;
 				// _tile_stored_internal(row, col, buf, STRIDE, c)
 				let baseValue = node[4];
@@ -4507,27 +4537,27 @@ class X86DAGToDAGISel : SelectionDAGISel
 				cNode = mDAG.GetMachineNode(opc, loc, MVT.Other, ops);
 				ReplaceNode(node, cNode);
 				return;
-			case Intrinsic.x86_tileloaddrs64, Intrinsic.x86_tileloaddrst164:
+			case IntrinsicID.X86Tileloaddrs64, IntrinsicID.X86Tileloaddrst164:
 				if (!mSubtarget.HasAMXMOVRS)
 					break;
 				fallthrough;
-			case Intrinsic.x86_tileloadd64, Intrinsic.x86_tileloaddt164, Intrinsic.x86_tilestored64:
+			case IntrinsicID.X86Tileloadd64, IntrinsicID.X86Tileloaddt164, IntrinsicID.X86Tilestored64:
 				if (!mSubtarget.HasAMXTILE)
 					break;
-				let mfi = mDAG.mMF.GetInfo();
-				mfi.SetAMXProgModel(AMXProgModelEnum.DirectReg);
+				let mfi = (X86MachineFunctionInfo)mDAG.mMF.mInfo;
+				mfi.mAMXProgModel = .DirectReg;
 				int32 opc = 0;
 				switch (intNo)
 				{
-				case Intrinsic.x86_tileloadd64:
+				case IntrinsicID.X86Tileloadd64:
 					opc = X86.PTILELOADD;
-				case Intrinsic.x86_tileloaddrs64:
+				case IntrinsicID.X86Tileloaddrs64:
 					opc = X86.PTILELOADDRS;
-				case Intrinsic.x86_tileloaddt164:
+				case IntrinsicID.X86Tileloaddt164:
 					opc = X86.PTILELOADDT1;
-				case Intrinsic.x86_tileloaddrst164:
+				case IntrinsicID.X86Tileloaddrst164:
 					opc = X86.PTILELOADDRST1;
-				case Intrinsic.x86_tilestored64:
+				case IntrinsicID.X86Tilestored64:
 					opc = X86.PTILESTORED;
 				default:
 					Runtime.FatalError("Unexpected intrinsic!");
@@ -4773,7 +4803,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 					return;
 				}
 			}
-			mDAG.SelectNodeTo(node, rOpc, nvt, MVT.i32, n0, n1);
+			mDAG.SelectNodeTo(node, rOpc, nvt, MVT.i32, scope SDValue[] (n0, n1));
 			return;
 		case X86ISD.SMUL:
 			if (nvt != MVT.i8)
@@ -4819,7 +4849,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 				if (foldedLoad)
 					Swap!(ref n0, ref n1);
 			}
-			let inGlue = mDAG.GetCopyToReg(mDAG.EntryNode, loc, Register(loReg), n0, SDValue()).GetValue(1);
+			let inGlue = mDAG.GetCopyToReg(mDAG.EntryNode, loc, Register((uint32)loReg), n0, SDValue()).GetValue(1);
 			MachineSDNode cNode = null;
 			if (foldedLoad)
 			{
@@ -4890,7 +4920,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 				if (foldedLoad)
 					Swap!(ref n0, ref n1);
 			}
-			var inGlue = mDAG.GetCopyToReg(mDAG.EntryNode, loc, Register(loReg), n0, SDValue()).GetValue(1);
+			var inGlue = mDAG.GetCopyToReg(mDAG.EntryNode, loc, Register((uint32)loReg), n0, SDValue()).GetValue(1);
 			SDValue resHi = default;
 			SDValue resLo = default;
 			if (foldedLoad)
@@ -4953,7 +4983,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 			{
 				if (!resLo.IsValid)
 				{
-					resLo = mDAG.GetCopyFromReg(mDAG.EntryNode, loc, Register(loReg), nvt, inGlue);
+					resLo = mDAG.GetCopyFromReg(mDAG.EntryNode, loc, Register((uint32)loReg), nvt, inGlue);
 					inGlue = resLo.GetValue(2);
 				}
 				ReplaceUses(SDValue(node, 0), resLo);
@@ -4963,7 +4993,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 			{
 				if (!resHi.IsValid)
 				{
-					resHi = mDAG.GetCopyFromReg(mDAG.EntryNode, loc, Register(hiReg), nvt, inGlue);
+					resHi = mDAG.GetCopyFromReg(mDAG.EntryNode, loc, Register((uint32)hiReg), nvt, inGlue);
 					inGlue = resHi.GetValue(2);
 				}
 				ReplaceUses(SDValue(node, 1), resHi);
@@ -5083,7 +5113,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 			}
 			else
 			{
-				inGlue = mDAG.GetCopyToReg(mDAG.EntryNode, loc, Register(loReg), n0, SDValue()).GetValue(1);
+				inGlue = mDAG.GetCopyToReg(mDAG.EntryNode, loc, Register((uint32)loReg), n0, SDValue()).GetValue(1);
 				if (isSigned && !signBitIsZero)
 				{
 					// Sign extend the low part into the high part.
@@ -5106,7 +5136,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 					default:
 						Runtime.FatalError("Unexpected division source");
 					}
-					inGlue = mDAG.GetCopyToReg(mDAG.EntryNode, loc, Register(clrReg), clrNode, inGlue).GetValue(1);
+					inGlue = mDAG.GetCopyToReg(mDAG.EntryNode, loc, Register((uint32)clrReg), clrNode, inGlue).GetValue(1);
 				}
 			}
 			if (foldedLoad)
@@ -5140,14 +5170,14 @@ class X86DAGToDAGISel : SelectionDAGISel
 			// Copy the division (low) result, if it is needed.
 			if (!(SDValue(node, 0).UseEmpty))
 			{
-				let result = mDAG.GetCopyFromReg(mDAG.EntryNode, loc, Register(loReg), nvt, inGlue);
+				let result = mDAG.GetCopyFromReg(mDAG.EntryNode, loc, Register((uint32)loReg), nvt, inGlue);
 				inGlue = result.GetValue(2);
 				ReplaceUses(SDValue(node, 0), result);
 			}
 			// Copy the remainder (high) result, if it is needed.
 			if (!(SDValue(node, 1).UseEmpty))
 			{
-				let result = mDAG.GetCopyFromReg(mDAG.EntryNode, loc, Register(hiReg), nvt, inGlue);
+				let result = mDAG.GetCopyFromReg(mDAG.EntryNode, loc, Register((uint32)hiReg), nvt, inGlue);
 				inGlue = result.GetValue(2);
 				ReplaceUses(SDValue(node, 1), result);
 			}
@@ -5239,10 +5269,12 @@ class X86DAGToDAGISel : SelectionDAGISel
 				// shouldn't be part of the compare.
 				var mask = maskC.ZExtValue;
 				mask &= MathExtras.MaskTrailingOnes(cmpVT.ScalarBits);
+				int maskStart = 0;
+				int maskLength = 0;
 				// Check if we can replace AND+IMM{32,64} with a shift. This is possible
 				// for masks like 0xFF000000 or 0x00FFFFFF and if we care only about the
 				// zero flag.
-				if ((cmpVT == MVT.i64) && !MathExtras.IsIntN(8, ((int64)mask)) && MathExtras.IsShiftedMask(mask) && OnlyUsesZeroFlag(SDValue(node, 0)))
+				if ((cmpVT == MVT.i64) && !MathExtras.IsIntN(8, ((int64)mask)) && MathExtras.IsShiftedMask(mask, ref maskStart, ref maskLength) && OnlyUsesZeroFlag(SDValue(node, 0)))
 				{
 					int32 shiftOpcode = ISD.DELETED_NODE;
 					int shiftAmt = 0;
@@ -5512,9 +5544,9 @@ class X86DAGToDAGISel : SelectionDAGISel
 				return;
 			}
 		case X86ISD.MGATHER:
-			let mgt = (X86MaskedGatherSDNode)node;
-			let indexOp = mgt.GetIndex();
-			let mask = mgt.GetMask();
+			let mgt = (MemIntrinsicSDNode)node;
+			let indexOp = mgt[4];
+			let mask = mgt[2];
 			let indexVT = indexOp.SimpleType;
 			let valueVT = node.GetSimpleType(0);
 			let maskVT = mask.SimpleType;
@@ -5582,9 +5614,9 @@ class X86DAGToDAGISel : SelectionDAGISel
 			SDValue index = default;
 			SDValue disp = default;
 			SDValue segment = default;
-			if (!SelectVectorAddr(mgt, mgt.BasePtr, indexOp, mgt.GetScale(), ref baseValue, ref scale, ref index, ref disp, ref segment))
+			if (!SelectVectorAddr(mgt, mgt[3], indexOp, mgt[5], ref baseValue, ref scale, ref index, ref disp, ref segment))
 				break;
-			let passThru = mgt.GetPassThru();
+			let passThru = mgt[1];
 			let chain = mgt.Chain;
 			// Gather instructions have a mask output not in the ISD node.
 			let vts = mDAG.GetVTList(valueVT, maskVT, MVT.Other);
@@ -5605,9 +5637,9 @@ class X86DAGToDAGISel : SelectionDAGISel
 			mDAG.RemoveDeadNode(node);
 			return;
 		case X86ISD.MSCATTER:
-			let sc = (X86MaskedScatterSDNode)node;
-			let value = sc.Value();
-			let indexOp = sc.GetIndex();
+			let sc = (MemIntrinsicSDNode)node;
+			let value = sc[1];
+			let indexOp = sc[4];
 			let indexVT = indexOp.SimpleType;
 			let valueVT = value.SimpleType;
 			// This is just to prevent crashes if the nodes are malformed somehow. We're
@@ -5651,9 +5683,9 @@ class X86DAGToDAGISel : SelectionDAGISel
 			SDValue index = default;
 			SDValue disp = default;
 			SDValue segment = default;
-			if (!SelectVectorAddr(sc, sc.BasePtr, indexOp, sc.GetScale(), ref baseValue, ref scale, ref index, ref disp, ref segment))
+			if (!SelectVectorAddr(sc, sc[3], indexOp, sc[5], ref baseValue, ref scale, ref index, ref disp, ref segment))
 				break;
-			let mask = sc.GetMask();
+			let mask = sc[2];
 			let chain = sc.Chain;
 			// Scatter instructions have a mask output not in the ISD node.
 			let vts = mDAG.GetVTList(mask.Type, MVT.Other);
@@ -5664,8 +5696,8 @@ class X86DAGToDAGISel : SelectionDAGISel
 			mDAG.RemoveDeadNode(node);
 			return;
 		case ISD.PREALLOCATED_SETUP:
-			let mfi = mDAG.mMF.GetInfo();
-			let callId = mfi.GetPreallocatedIdForCallSite(((SrcValueSDNode)node[1].mNode).mValue);
+			let mfi = (X86MachineFunctionInfo)mDAG.mMF.mInfo;
+			let callId = mfi.GetPreallocatedID(((SrcValueSDNode)node[1].mNode).mValue);
 			let chain = node[0];
 			let callIdValue = mDAG.GetTargetConstant((uint64)callId, loc, MVT.i32);
 			let newValue = mDAG.GetMachineNode(TargetOpcode.PREALLOCATED_SETUP, loc, MVT.Other, callIdValue, chain);
@@ -5674,8 +5706,8 @@ class X86DAGToDAGISel : SelectionDAGISel
 			mDAG.RemoveDeadNode(node);
 			return;
 		case ISD.PREALLOCATED_ARG:
-			let mfi = mDAG.mMF.GetInfo();
-			let callId = mfi.GetPreallocatedIdForCallSite(((SrcValueSDNode)node[1].mNode).mValue);
+			let mfi = (X86MachineFunctionInfo)mDAG.mMF.mInfo;
+			let callId = mfi.GetPreallocatedID(((SrcValueSDNode)node[1].mNode).mValue);
 			let chain = node[0];
 			let callIdValue = mDAG.GetTargetConstant((uint64)callId, loc, MVT.i32);
 			let argIndex = node[2];
@@ -5725,7 +5757,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 			chain = mDAG.GetCopyToReg(chain, loc, Register(X86.XMM6), node[8], chain.GetValue(1));
 			chain = mDAG.GetCopyToReg(chain, loc, Register(X86.XMM7), node[9], chain.GetValue(1));
 			let res = mDAG.GetMachineNode(opcode, loc, node.mTypes, SDValue[?](baseValue, scale, index, disp, segment, chain, chain.GetValue(1)));
-			mDAG.SetNodeMemRefs(res, ((MemSDNode)node).mMMO);
+			mDAG.SetNodeMemRefs(res, MachineMemOperand[?](((MemSDNode)node).mMMO));
 			ReplaceNode(node, res);
 			return;
 		case X86ISD.POP_FROM_X87_REG:
@@ -5743,16 +5775,18 @@ class X86DAGToDAGISel : SelectionDAGISel
 		SelectCode(node);
 	}
 
-	protected override bool SelectInlineAsmMemoryOperand(SDValue op, ConstraintCode constraintID, List<SDValue> outOps)
+	protected override bool SelectInlineAsmMemoryOperand(SDValue op, int constraintID, List<SDValue> outOps)
 	{
 		SDValue op0 = default;
 		SDValue op1 = default;
 		SDValue op2 = default;
 		SDValue op3 = default;
 		SDValue op4 = default;
-		switch (constraintID)
+		var flags = InlineAsmFlag(.Mem, 1);
+		flags.MemConstraint = constraintID;
+		switch (flags.MemConstraintName)
 		{
-		case InlineAsm.ConstraintCode.o, InlineAsm.ConstraintCode.v, InlineAsm.ConstraintCode.m, InlineAsm.ConstraintCode.X, InlineAsm.ConstraintCode.p:
+		case "o", "v", "m", "X", "p":
 			if (!SelectAddr(null, op, ref op0, ref op1, ref op2, ref op3, ref op4))
 				return true;
 		default:
@@ -5766,11 +5800,4 @@ class X86DAGToDAGISel : SelectionDAGISel
 		return false;
 	}
 
-	this(X86TargetMachine tm)
-	{
-	}
-
-	/// This pass converts a legalized DAG into a X86-specific DAG,
-	/// ready for instruction scheduling.
-	static FunctionPass CreateX86ISelDag(X86TargetMachine tm, CodeGenOptLevel optLevel) => new scope X86DAGToDAGISelLegacy(tm, optLevel);
 }

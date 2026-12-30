@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of the C++ code of the patterns in llvm/lib/Target/X86/*.td, by scripts/port/cpp2beef.py
 using System;
 using System.Collections;
@@ -9,6 +13,35 @@ namespace BeefLLVM.Target;
 
 extension X86DAGToDAGISel
 {
+	/// The table of the patterns in base64, see scripts/gen/x86_dag.py.
+	const String cMatcherTable = Compiler.ReadText("data/x86-dag-isel.txt");
+
+	static uint8[] LoadMatcherTable()
+	{
+		static int Digit(char8 c)
+		{
+			if (c.IsUpper)
+				return c - 'A';
+			if (c.IsLower)
+				return c - 'a' + 26;
+			return c.IsDigit ? c - '0' + 52 : (c == '+') ? 62 : 63;
+		}
+
+		let text = StringView(cMatcherTable)..TrimEnd();
+		let padding = text.EndsWith("==") ? 2 : text.EndsWith('=') ? 1 : 0;
+		let table = new uint8[text.Length / 4 * 3 - padding];
+		uint32 bits = 0;
+		int position = 0;
+		for (int i < text.Length - padding)
+		{
+			bits = (bits << 6) | (uint32)Digit(text[i]);
+			// Four digits are three bytes.
+			if (i % 4 != 0)
+				table[position++] = (uint8)(bits >> (6 - 2 * (i % 4)));
+		}
+		return table;
+	}
+
 	protected override bool CheckNodePredicate(SDValue op, int predNo)
 	{
 		switch (predNo)
@@ -501,7 +534,7 @@ extension X86DAGToDAGISel
 				return mDAG.MaskedValueIsZero(n[0], cn.APIntValue);
 			let known0 = mDAG.ComputeKnownBits(n[0], 0);
 			let known1 = mDAG.ComputeKnownBits(n[1], 0);
-			return (~known0.mZero & ~known1.mZero) == 0;
+			return (~known0.mZero & ~known1.mZero).IsZero;
 		case 80:
 			// Predicate_AndMask64
 			let imm = ((ConstantSDNode)op.mNode).SExtValue;
@@ -638,43 +671,35 @@ extension X86DAGToDAGISel
 		switch (patternNo)
 		{
 		case 0:
-			result.Resize((uint64)(nextRes + 5));
-			return SelectAddr(parent, n, result[(uint64)(nextRes + 0)].0, result[(uint64)(nextRes + 1)].0, result[(uint64)(nextRes + 2)].0,
-				result[(uint64)(nextRes + 3)].0, result[(uint64)(nextRes + 4)].0);
+			result.Resize(nextRes + 5);
+			return SelectAddr(parent, n, ref result[nextRes + 0].0, ref result[nextRes + 1].0, ref result[nextRes + 2].0, ref result[nextRes + 3].0, ref result[nextRes + 4].0);
 		case 1:
-			result.Resize((uint64)(nextRes + 1));
-			return SelectRelocImm(n, result[(uint64)(nextRes + 0)].0);
+			result.Resize(nextRes + 1);
+			return SelectRelocImm(n, ref result[nextRes + 0].0);
 		case 2:
-			result.Resize((uint64)(nextRes + 5));
-			return SelectLEA64Addr(n, result[(uint64)(nextRes + 0)].0, result[(uint64)(nextRes + 1)].0, result[(uint64)(nextRes + 2)].0, result[(uint64)(nextRes +
-				3)].0, result[(uint64)(nextRes + 4)].0);
+			result.Resize(nextRes + 5);
+			return SelectLEA64Addr(n, ref result[nextRes + 0].0, ref result[nextRes + 1].0, ref result[nextRes + 2].0, ref result[nextRes + 3].0, ref result[nextRes + 4].0);
 		case 3:
-			result.Resize((uint64)(nextRes + 5));
-			return SelectLEAAddr(n, result[(uint64)(nextRes + 0)].0, result[(uint64)(nextRes + 1)].0, result[(uint64)(nextRes + 2)].0, result[(uint64)(nextRes +
-				3)].0, result[(uint64)(nextRes + 4)].0);
+			result.Resize(nextRes + 5);
+			return SelectLEAAddr(n, ref result[nextRes + 0].0, ref result[nextRes + 1].0, ref result[nextRes + 2].0, ref result[nextRes + 3].0, ref result[nextRes + 4].0);
 		case 4:
-			result.Resize((uint64)(nextRes + 5));
-			return SelectLEAAddr(n, result[(uint64)(nextRes + 0)].0, result[(uint64)(nextRes + 1)].0, result[(uint64)(nextRes + 2)].0, result[(uint64)(nextRes +
-				3)].0, result[(uint64)(nextRes + 4)].0);
+			result.Resize(nextRes + 5);
+			return SelectLEAAddr(n, ref result[nextRes + 0].0, ref result[nextRes + 1].0, ref result[nextRes + 2].0, ref result[nextRes + 3].0, ref result[nextRes + 4].0);
 		case 5:
-			result.Resize((uint64)(nextRes + 5));
-			return SelectTLSADDRAddr(n, result[(uint64)(nextRes + 0)].0, result[(uint64)(nextRes + 1)].0, result[(uint64)(nextRes + 2)].0,
-				result[(uint64)(nextRes + 3)].0, result[(uint64)(nextRes + 4)].0);
+			result.Resize(nextRes + 5);
+			return SelectTLSADDRAddr(n, ref result[nextRes + 0].0, ref result[nextRes + 1].0, ref result[nextRes + 2].0, ref result[nextRes + 3].0, ref result[nextRes + 4].0);
 		case 6:
-			result.Resize((uint64)(nextRes + 5));
-			return SelectTLSADDRAddr(n, result[(uint64)(nextRes + 0)].0, result[(uint64)(nextRes + 1)].0, result[(uint64)(nextRes + 2)].0,
-				result[(uint64)(nextRes + 3)].0, result[(uint64)(nextRes + 4)].0);
+			result.Resize(nextRes + 5);
+			return SelectTLSADDRAddr(n, ref result[nextRes + 0].0, ref result[nextRes + 1].0, ref result[nextRes + 2].0, ref result[nextRes + 3].0, ref result[nextRes + 4].0);
 		case 7:
-			result.Resize((uint64)(nextRes + 5));
-			return SelectTLSADDRAddr(n, result[(uint64)(nextRes + 0)].0, result[(uint64)(nextRes + 1)].0, result[(uint64)(nextRes + 2)].0,
-				result[(uint64)(nextRes + 3)].0, result[(uint64)(nextRes + 4)].0);
+			result.Resize(nextRes + 5);
+			return SelectTLSADDRAddr(n, ref result[nextRes + 0].0, ref result[nextRes + 1].0, ref result[nextRes + 2].0, ref result[nextRes + 3].0, ref result[nextRes + 4].0);
 		case 8:
-			result.Resize((uint64)(nextRes + 5));
-			return SelectTLSADDRAddr(n, result[(uint64)(nextRes + 0)].0, result[(uint64)(nextRes + 1)].0, result[(uint64)(nextRes + 2)].0,
-				result[(uint64)(nextRes + 3)].0, result[(uint64)(nextRes + 4)].0);
+			result.Resize(nextRes + 5);
+			return SelectTLSADDRAddr(n, ref result[nextRes + 0].0, ref result[nextRes + 1].0, ref result[nextRes + 2].0, ref result[nextRes + 3].0, ref result[nextRes + 4].0);
 		case 9:
-			result.Resize((uint64)(nextRes + 1));
-			return SelectMOV64Imm32(n, result[(uint64)(nextRes + 0)].0);
+			result.Resize(nextRes + 1);
+			return SelectMOV64Imm32(n, ref result[nextRes + 0].0);
 		default:
 			Runtime.FatalError("Invalid pattern # in table?");
 		}
@@ -701,7 +726,7 @@ extension X86DAGToDAGISel
 			// BTCBTSXForm
 			let n = (ConstantSDNode)v.mNode;
 			// Transformation function: Find the lowest 1.
-			return GetI64Imm((uint8)n.APIntValue.Ctz, n);
+			return GetI64Imm((uint8)n.APIntValue.CountTrailingZeros(), n);
 		case 4:
 			// ROT32L2R_imm8
 			let n = (ConstantSDNode)v.mNode;
@@ -726,7 +751,7 @@ extension X86DAGToDAGISel
 			// BTRXForm
 			let n = (ConstantSDNode)v.mNode;
 			// Transformation function: Find the lowest 0.
-			return GetI64Imm((uint8)n.APIntValue.CountTrailingOnes, n);
+			return GetI64Imm((uint8)n.APIntValue.CountTrailingOnes(), n);
 		case 9:
 			// GetLo32XForm
 			let n = (ConstantSDNode)v.mNode;
@@ -735,26 +760,26 @@ extension X86DAGToDAGISel
 		case 10:
 			// X86cmpm_imm_commute
 			let n = (ConstantSDNode)v.mNode;
-			uint8 imm = (uint8)GetSwappedVCMPImm((int)(n.ZExtValue & 0x1f));
+			uint8 imm = (uint8)X86ISelHelpers.GetSwappedVCMPImm((uint8)(n.ZExtValue & 0x1f));
 			return GetI8Imm(imm, n);
 		case 11:
 			// X86pcmpm_imm
 			let n = v.mNode;
 			let cc = ((CondCodeSDNode)n[2].mNode).mCondition;
-			uint8 ssecc = (uint8)GetVPCMPImmForCond(cc);
+			uint8 ssecc = (uint8)X86ISelHelpers.GetVPCMPImmForCond(cc);
 			return GetI8Imm(ssecc, n);
 		case 12:
 			// X86pcmpm_imm_commute
 			let n = v.mNode;
 			let cc = ((CondCodeSDNode)n[2].mNode).mCondition;
-			uint8 ssecc = (uint8)GetVPCMPImmForCond(cc);
-			ssecc = (uint8)GetSwappedVPCMPImm(ssecc);
+			uint8 ssecc = (uint8)X86ISelHelpers.GetVPCMPImmForCond(cc);
+			ssecc = (uint8)X86ISelHelpers.GetSwappedVPCMPImm(ssecc);
 			return GetI8Imm(ssecc, n);
 		case 13:
 			// inv_cond_XFORM
 			let n = (ConstantSDNode)v.mNode;
-			let cc = (CondCode)n.ZExtValue;
-			return mDAG.GetTargetConstant((uint64)GetOppositeBranchCondition(cc), n, MVT.i8);
+			let cc = (int)n.ZExtValue;
+			return mDAG.GetTargetConstant((uint64)(uint64)X86InstrInfo.GetOppositeCondition(cc), n, MVT.i8);
 		case 14:
 			// ValignqImm32XForm
 			let n = (ConstantSDNode)v.mNode;
@@ -871,7 +896,7 @@ extension X86DAGToDAGISel
 			// CommuteVPCOMCC
 			let n = (ConstantSDNode)v.mNode;
 			uint8 imm = (uint8)(n.ZExtValue & 0x7);
-			imm = (uint8)GetSwappedVPCOMImm(imm);
+			imm = (uint8)X86ISelHelpers.GetSwappedVPCOMImm(imm);
 			return GetI8Imm(imm, n);
 		case 26:
 			// BlendCommuteImm8

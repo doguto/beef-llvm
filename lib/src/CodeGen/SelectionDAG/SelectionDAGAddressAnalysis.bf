@@ -68,7 +68,7 @@ struct BaseIndexOffset
 				// The places of these are already known.
 				if (dag.mMF.IsFixedObject(a.mIndex) && dag.mMF.IsFixedObject(b.mIndex))
 				{
-					difference += dag.mMF.mFrameObjects[b.mIndex].mOffset - dag.mMF.mFrameObjects[a.mIndex].mOffset;
+					difference += dag.mMF.mFrame[b.mIndex].mOffset - dag.mMF.mFrame[a.mIndex].mOffset;
 					return true;
 				}
 			}

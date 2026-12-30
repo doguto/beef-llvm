@@ -25,6 +25,8 @@ abstract class TargetLowering : TargetLoweringBase
 	/// Whether zeros extend a value for free.
 	public virtual bool IsZExtFree(EVT from, EVT to) => false;
 	/// Whether an offset can be part of the address of a symbol.
+	/// The register for llvm.read_register and llvm.write_register, or none.
+	public virtual Register GetRegisterByName(StringView name, EVT type, MachineFunction func) => Runtime.FatalError("Named registers not implemented for this target");
 	public virtual bool IsOffsetFoldingLegal(GlobalAddressSDNode address) => mTM.ShouldAssumeDSOLocal(address.mGlobal) && !mTM.IsPositionIndependent;
 	public virtual bool IsVScaleKnownToBeAPowerOfTwo => false;
 	/// How atomic operations extend results that are narrower than the register.

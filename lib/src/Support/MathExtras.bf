@@ -30,6 +30,30 @@ static class MathExtras
 	/// The bits needed to represent value.
 	public static int BitWidth(uint64 value) => 64 - LeadingZeros(value);
 	public static int BitWidth(int value) => 64 - LeadingZeros((uint64)value);
+	/// Whether the set bits are next to each other, where they start, and how many they are.
+	public static bool IsShiftedMask(uint64 value, ref int index, ref int length)
+	{
+		if (value == 0)
+			return false;
+		let start = CountTrailingZeros(value);
+		let count = CountTrailingZeros(~(value >> start));
+		if ((start + count < 64) && ((value >> (start + count)) != 0))
+			return false;
+		index = start;
+		length = count;
+		return true;
+	}
+
+	/// Whether the set bits are the lowest ones and there is at least one.
+	public static bool IsMask(uint64 value) => (value != 0) && ((value & (value + 1)) == 0);
+	/// The smallest power of two that is not smaller. 0 for 0.
+	public static int PowerOf2Ceil(int value) => (value <= 1) ? value : (1 << BitWidth((uint64)(value - 1)));
+	/// 64 for 0.
+	public static int CountLeadingZeros(uint64 value) => LeadingZeros(value);
+	public static int CountTrailingOnes(uint64 value) => CountTrailingZeros(~value);
+	public static int CountLeadingOnes(uint64 value) => LeadingZeros(~value);
+	public static uint64 MaskTrailingOnes(int count) => (count == 0) ? 0 : (uint64.MaxValue >> (64 - count));
+	public static uint64 MaskLeadingOnes(int count) => ~MaskTrailingOnes(64 - count);
 	/// 64 for 0.
 	public static int CountTrailingZeros(uint64 value) => (value == 0) ? 64 : Log2(value & (0 - value));
 	/// The number of bits that are set.

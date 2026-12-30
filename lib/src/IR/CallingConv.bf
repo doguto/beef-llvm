@@ -12,6 +12,7 @@ static class CallingConv
 	public const uint32 cC = 0;
 	public const uint32 cFast = 8;
 	public const uint32 cCold = 9;
+	public const uint32 cHiPE = 11;
 	public const uint32 cSwift = 16;
 	public const uint32 cTail = 18;
 	public const uint32 cSwiftTail = 20;

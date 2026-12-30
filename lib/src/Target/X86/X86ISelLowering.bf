@@ -16,6 +16,22 @@ class X86TargetLowering : TargetLowering
 {
 	public readonly X86Subtarget mSubtarget;
 
+	public override Register GetRegisterByName(StringView name, EVT type, MachineFunction func)
+	{
+		if (((name == "ebp") || (name == "rbp")) && !func.mFrameLowering.HasFP(func))
+			CodeGenError.Fatal(scope $"register {name} is allocatable: function has no frame pointer");
+		switch (name)
+		{
+		case "esp": return X86.ESP;
+		case "rsp": return X86.RSP;
+		case "ebp": return X86.EBP;
+		case "rbp": return X86.RBP;
+		case "r14": return X86.R14;
+		case "r15": return X86.R15;
+		default: return .None;
+		}
+	}
+
 	public this(X86Subtarget subtarget) : base(subtarget.mTM, X86MCTargetDesc.RegisterInfo)
 	{
 		mSubtarget = subtarget;

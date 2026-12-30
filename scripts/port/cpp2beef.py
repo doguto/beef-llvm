@@ -565,7 +565,7 @@ class Converter:
         if operator == "[]":
             return f"{self.operand(arguments[0])}[{self.expression(arguments[1])}]"
         if operator == "()":
-            return f"{self.expression(arguments[0])}({', '.join(self.expression(argument) for argument in arguments[1:])})"
+            return f"{self.expression(arguments[0])}({', '.join(self.argument_list(cursor, arguments[1:]))})"
         if len(arguments) == 1:
             text = self.operand(arguments[0])
             if operator == "*":
@@ -600,6 +600,8 @@ class Converter:
                 ours = path[0]
             if ours == "TargetOpcode":
                 ours = "TargetOpcode"
+        if path and path[0] == "Intrinsic":
+            return "IntrinsicID." + "".join(part[:1].upper() + part[1:] for part in name.split("_"))
         name = names.ENUMERATORS.get(f"{ours}.{name}", name)
         return f"{ours}.{name}" if ours else name
 
@@ -1162,6 +1164,9 @@ class Converter:
             lines = self.wrap(f"{head} => {text};", 2)
         else:
             lines = [head] + self.block(body)
+            for parameter in parameters:
+                if self.modified_cache.get(parameter.hash) and not self.wants_ref(parameter.type):
+                    lines.insert(2, f"\tvar {camel(parameter.spelling)};")
         self.returns_bool = outer
         return lines
 
@@ -1469,7 +1474,11 @@ def main():
     options = parser.parse_args()
     path = options.file if options.file.is_absolute() else LLVM / "lib" / options.file
     converter = Converter(path, Index([ROOT / "lib/src"]), options.into, options.included)
-    print("\n".join(converter.convert(options.first, options.last)))
+    text = "\n".join(converter.convert(options.first, options.last))
+    # Sizes and indices of lists are int here.
+    text = re.sub(r"\[\(uint64\)(\w+|\([^\[\]]*\))\]", lambda match: f"[{match[1].removeprefix('(').removesuffix(')') if match[1].startswith('(') else match[1]}]", text)
+    text = re.sub(r"(\.(?:Resize|Reserve|AddRange)\()\(uint64\)", r"\1", text)
+    print(text)
     print("Not found here:", ", ".join(f"{name} ×{count}" for name, count in converter.missing.most_common()), file=sys.stderr)
 
 

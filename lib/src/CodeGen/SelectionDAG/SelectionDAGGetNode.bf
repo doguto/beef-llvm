@@ -697,6 +697,8 @@ extension SelectionDAG
 		return MakeNode(opcode, loc, GetVTList(type), operands, flags);
 	}
 
+	public SDValue GetNode(int32 opcode, SDLoc loc, Span<EVT> types, Span<SDValue> operands, SDNodeFlags? nodeFlags = null) =>
+		GetNode(opcode, loc, GetVTList(types), operands, nodeFlags);
 	public SDValue GetNode(int32 opcode, SDLoc loc, SDVTList types, Span<SDValue> operands, SDNodeFlags? nodeFlags = null)
 	{
 		let flags = nodeFlags ?? DefaultFlags;

@@ -30,17 +30,11 @@ extension MachineFunction
 	{
 		get
 		{
-			if (!mIsStackRealignable)
+			if (!mFrame.mIsStackRealignable)
 				return false;
 			if (mSource.HasFnAttribute(.StackAlignment) || mSource.HasFnAttribute("stackrealign"))
 				return true;
-			let stackAlign = mSource.mModule.mDataLayout.mStackAlign;
-			for (let object in mFrameObjects)
-			{
-				if (object.mAlign > stackAlign)
-					return true;
-			}
-			return false;
+			return mFrame.mMaxAlign > mFrame.mStackAlign;
 		}
 	}
 }

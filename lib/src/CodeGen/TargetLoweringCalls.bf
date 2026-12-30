@@ -509,7 +509,7 @@ extension TargetLowering
 		{
 			// Pass the address of a place in the frame.
 			let alignment = layout.PreferredAlign(info.mRetType);
-			demoteIndex = dag.mMF.CreateFrameObject((.)layout.AllocSize(info.mRetType), alignment);
+			demoteIndex = dag.mMF.mFrame.CreateObject((.)layout.AllocSize(info.mRetType), alignment);
 			demoteSlot = dag.GetFrameIndex(demoteIndex, GetFrameIndexTy(layout));
 			var entry = ArgListEntry(demoteSlot, dag.mContext.GetPointer(layout.mAllocaAddressSpace));
 			entry.mIsSRet = true;

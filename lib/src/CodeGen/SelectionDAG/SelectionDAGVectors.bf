@@ -15,9 +15,9 @@ namespace BeefLLVM.CodeGen;
 extension MachineFunction
 {
 	/// Whether the place of an object in the frame is given by the calling convention.
-	public bool IsFixedObject(int frameIndex) => mFrameObjects[frameIndex].mIsFixed;
-	public uint64 GetObjectAlign(int frameIndex) => mFrameObjects[frameIndex].mAlign;
-	public void SetObjectAlign(int frameIndex, uint64 alignment) => mFrameObjects[frameIndex].mAlign = alignment;
+	public bool IsFixedObject(int frameIndex) => MachineFrameInfo.IsFixedIndex(frameIndex);
+	public uint64 GetObjectAlign(int frameIndex) => mFrame[frameIndex].mAlign;
+	public void SetObjectAlign(int frameIndex, uint64 alignment) => mFrame[frameIndex].mAlign = alignment;
 }
 
 extension SelectionDAG

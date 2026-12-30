@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/CodeGen/SelectionDAG/SelectionDAGISel.cpp, llvm/include/llvm/CodeGen/SelectionDAGISel.h
 using System;
 using System.Collections;
@@ -304,6 +308,15 @@ abstract class SelectionDAGISel
 		}
 	}
 
+	/// Has to be called before a function is selected.
+	public virtual void SetFunction(MachineFunction func, SelectionDAG dag)
+	{
+		mMF = func;
+		mDAG = dag;
+		mTLI = dag.mTLI;
+		mTII = func.mInstrInfo;
+	}
+
 	public this(TargetMachine tm, CodeGenOptLevel optLevel)
 	{
 		mTM = tm;
@@ -427,7 +440,7 @@ abstract class SelectionDAGISel
 		return id;
 	}
 
-	void DoInstructionSelection()
+	public void DoInstructionSelection()
 	{
 		PreprocessISelDAG();
 		// Select target instructions for the DAG.
@@ -1595,13 +1608,15 @@ abstract class SelectionDAGISel
 				// If target can modify DAG during matching, keep the matching state
 				// consistent.
 				bool matches;
+				// The list may move while the pattern adds to it.
+				let recorded = recordedNodes[recNo];
 				if (ComplexPatternFuncMutatesDAG())
 				{
 					let updater = scope MatchStateUpdater(mDAG, &nodeToMatch, recordedNodes, scopeNodes);
-					matches = CheckComplexPattern(nodeToMatch, recordedNodes[recNo].1, recordedNodes[recNo].0, cpNum, recordedNodes);
+					matches = CheckComplexPattern(nodeToMatch, recorded.1, recorded.0, cpNum, recordedNodes);
 				}
 				else
-					matches = CheckComplexPattern(nodeToMatch, recordedNodes[recNo].1, recordedNodes[recNo].0, cpNum, recordedNodes);
+					matches = CheckComplexPattern(nodeToMatch, recorded.1, recorded.0, cpNum, recordedNodes);
 				if (!matches)
 					break;
 				continue;
@@ -2182,7 +2197,7 @@ abstract class SelectionDAGISel
 		if (n.IsMachineOpcode)
 		{
 			let mcid = mTII.Get(n.MachineOpcode);
-			return mcid.MayRaiseFPException();
+			return mcid.Has(.MayRaiseFPException);
 		}
 		// For ISD opcodes, only StrictFP opcodes may raise an FP
 		// exception.
@@ -2202,8 +2217,8 @@ abstract class SelectionDAGISel
 		// Detect when "or" is used to add an offset to a stack object.
 		if (let fn = n[0].mNode as FrameIndexSDNode)
 		{
-			let mfi = mMF.mFrameInfo;
-			let a = mfi.GetObjectAlign(fn.mIndex);
+			let mfi = mMF.mFrame;
+			let a = mfi[fn.mIndex].mAlign;
 			let off = c.SExtValue;
 			// If the alleged offset fits in the zero bits guaranteed by
 			// the alignment, then this or is really an add.
@@ -2220,9 +2235,9 @@ abstract class SelectionDAGISel
 		else
 		{
 			let id = n.GetConstantOperand((n[0].Type == MVT.Other) ? 1 : 0);
-			message.AppendF("intrinsic %{}", ((IntrinsicID)id));
+			message.AppendF("intrinsic %{}", (IntrinsicID)id);
 		}
-		message.AppendF("\nIn function: {}", mMF.mSource.mName);
+		message.AppendF("\nIn function: {}", mMF.mSource.Name);
 		CodeGenError.Fatal(message);
 	}
 }
