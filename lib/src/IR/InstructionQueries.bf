@@ -174,8 +174,9 @@ extension Instruction
 		return true;
 	}
 
-	/// Whether the parts besides opcode, type and operands are equal.
-	public bool HasSameState(Instruction other, bool ignoreAlignment = false)
+	/// Whether the parts besides opcode, type and operands are equal. With intersectAttributes, it is enough if there are
+	/// attributes that hold for both calls.
+	public bool HasSameState(Instruction other, bool ignoreAlignment = false, bool intersectAttributes = false)
 	{
 		switch (mOpcode)
 		{
@@ -188,7 +189,7 @@ extension Instruction
 				&& (a.mFailureOrdering == b.mFailureOrdering) && (a.mWeak == b.mWeak) && (a.mOperation == b.mOperation)
 				&& ((a.mSyncScope == b.mSyncScope) || ((a.mSyncScope != null) && (b.mSyncScope != null) && a.mSyncScope.Equals(b.mSyncScope)));
 		case .ICmp, .FCmp: return ((CmpInst)this).mPredicate == ((CmpInst)other).mPredicate;
-		case .Call, .Invoke, .CallBr: return ((CallBase)this).HasSameCallState((CallBase)other);
+		case .Call, .Invoke, .CallBr: return ((CallBase)this).HasSameCallState((CallBase)other, intersectAttributes);
 		case .ExtractValue, .InsertValue: return AreEqual(((ValueIndexInst)this).mIndices, ((ValueIndexInst)other).mIndices);
 		case .ShuffleVector: return AreEqual(((ShuffleVectorInst)this).mMask, ((ShuffleVectorInst)other).mMask);
 		case .GetElementPtr: return ((GetElementPtrInst)this).mSourceType == ((GetElementPtrInst)other).mSourceType;
@@ -197,7 +198,7 @@ extension Instruction
 	}
 
 	/// Computes the same value as other, apart from flags that make it poison.
-	public bool IsIdenticalWhenDefined(Instruction other)
+	public bool IsIdenticalWhenDefined(Instruction other, bool intersectAttributes = false)
 	{
 		if ((mOpcode != other.mOpcode) || (NumOperands != other.NumOperands) || (mType != other.mType))
 			return false;
@@ -206,14 +207,73 @@ extension Instruction
 			if (GetOperand(i) != other.GetOperand(i))
 				return false;
 		}
-		return HasSameState(other);
+		return HasSameState(other, false, intersectAttributes);
 	}
 
 	public bool IsIdenticalTo(Instruction other) => IsIdenticalWhenDefined(other) && (mFlags == other.mFlags);
 }
 
+extension Value
+{
+	/// Whether the memory that the pointer refers to may be freed while the function runs.
+	public bool CanBeFreed
+	{
+		get
+		{
+			if (this is Constant)
+				return false;
+			IRFunction func = null;
+			if (let argument = this as Argument)
+			{
+				func = argument.mFunc;
+				let index = func.mArgs.IndexOf(argument);
+				for (let kind in AttrKind[?](.ByVal, .ByRef, .StructRet, .InAlloca, .Preallocated))
+				{
+					if (func.mAttributes.HasParam(index, kind))
+						return false;
+				}
+				// Memory that existed before the call can neither be freed here nor by another thread that is told to.
+				let effects = func.mAttributes.mFn?.Get(.Memory);
+				let onlyReads = (effects != null) && ((effects.mInt & 0xAAA) == 0);
+				if (func.HasFnAttribute(.NoSync) && (func.HasFnAttribute(.NoFree) || onlyReads))
+					return false;
+			}
+			if (let inst = this as Instruction)
+			{
+				func = inst.Func;
+				if ((inst.mOpcode == .IntToPtr) && (inst.GetMetadata(Context.GetMDKind("nofree")) != null))
+					return false;
+			}
+			// A collector only frees at safepoints, which statepoints make explicit.
+			if ((func?.mGC == null) || (func.mGC != "statepoint-example") || (mType.AddressSpace != 1))
+				return true;
+			for (let other in func.mModule.mFunctions)
+			{
+				if (other.Name.StartsWith("llvm.experimental.gc.statepoint"))
+					return true;
+			}
+			return false;
+		}
+	}
+}
+
+extension BasicBlock
+{
+	/// Moves all instructions and debug records in front of before and its records.
+	public void SpliceBefore(Instruction before)
+	{
+		if (mTrailingRecords != null)
+			before.AbsorbDbgRecords(mTrailingRecords, true);
+		while (mFirst != null)
+			mFirst.MoveTo(before.mParent, before, true, true);
+	}
+}
+
 extension CallBase
 {
+	public BasicBlock NormalDest => (BasicBlock)GetOperand(NumOperands - 3);
+	public BasicBlock UnwindDest => (BasicBlock)GetOperand(NumOperands - 2);
+
 	/// An intrinsic with its volatile flag set.
 	public bool IsVolatileIntrinsic
 	{
@@ -241,9 +301,9 @@ extension AllocaInst
 
 extension CallBase
 {
-	public Instruction CloneCall(List<Value> operands)
+	public CallBase CloneCall(List<Value> operands, Opcode? opcode = null)
 	{
-		let copy = new CallBase(mOpcode, mFunctionType, operands.Back, operands.GetRange(0, mNumArgs));
+		let copy = new CallBase(opcode ?? mOpcode, mFunctionType, operands.Back, operands.GetRange(0, mNumArgs));
 		copy.InsertOperands(mNumArgs, operands.GetRange(mNumArgs, operands.Count - 1 - mNumArgs));
 		copy.mCallingConv = mCallingConv;
 		copy.mTailKind = mTailKind;
@@ -257,15 +317,19 @@ extension CallBase
 		return copy;
 	}
 
-	public bool HasSameCallState(CallBase other)
+	public bool HasSameCallState(CallBase other, bool intersectAttributes = false)
 	{
 		if ((mCallingConv != other.mCallingConv) || ((mTailKind == .Tail) || (mTailKind == .MustTail)) != ((other.mTailKind == .Tail) || (other.mTailKind == .MustTail)))
 			return false;
-		if ((mAttributes.mFn != other.mAttributes.mFn) || (mAttributes.mRet != other.mAttributes.mRet) || (mNumArgs != other.mNumArgs))
+		if (mNumArgs != other.mNumArgs)
+			return false;
+		bool Matches(AttributeSet a, AttributeSet b) =>
+			(a == b) || (intersectAttributes && AttributeSet.Intersect(Context, a, b, ?));
+		if (!Matches(mAttributes.mFn, other.mAttributes.mFn) || !Matches(mAttributes.mRet, other.mAttributes.mRet))
 			return false;
 		for (int i < mNumArgs)
 		{
-			if (mAttributes.GetParam(i) != other.mAttributes.GetParam(i))
+			if (!Matches(mAttributes.GetParam(i), other.mAttributes.GetParam(i)))
 				return false;
 		}
 		let count = mBundles?.Count ?? 0;

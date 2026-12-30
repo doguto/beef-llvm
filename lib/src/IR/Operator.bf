@@ -71,6 +71,55 @@ struct GEPOperator
 		return AccumulateConstantOffset(mSourceType, indices, layout, ref offset);
 	}
 
+	/// Splits the distance from the base pointer into products of an index and a scale, and a constant. Fails for scalable
+	/// types and vectors of structs. The offset has the width of indices.
+	public bool CollectOffset(DataLayout layout, List<(Value index, APInt scale)> variable, ref APInt offset)
+	{
+		let width = offset.Width;
+		var type = mSourceType;
+		for (int i < NumIndices)
+		{
+			let container = type;
+			let isStruct = (i > 0) && container.IsStruct;
+			let index = GetIndex(i);
+			var constant = index as ConstantInt;
+			if ((constant != null) && !constant.mType.IsInteger)
+				constant = null;
+			if (i > 0)
+			{
+				if (isStruct && (constant == null))
+					return false;
+				type = container.GetTypeAtIndex(isStruct ? constant.ZExtValue : 0);
+			}
+			if ((constant != null) && constant.IsNullValue)
+				continue;
+			if (type.IsScalable)
+				return false;
+			if (isStruct)
+			{
+				offset += APInt(width, layout.GetStructLayout(container).mOffsets[(int)constant.ZExtValue]);
+				continue;
+			}
+			// Elements of a vector lie as close as their size allows.
+			let stride = APInt(width, container.IsVector && (i > 0) ? layout.StoreSize(type) : layout.AllocSize(type));
+			if (constant != null)
+			{
+				offset += constant.mValue.SExtOrTrunc(width) * stride;
+				continue;
+			}
+			if (stride.IsZero)
+				continue;
+			int known = 0;
+			while ((known < variable.Count) && (variable[known].index != index))
+				known++;
+			if (known == variable.Count)
+				variable.Add((index, stride));
+			else
+				variable[known].scale += stride;
+		}
+		return true;
+	}
+
 	public static bool AccumulateConstantOffset(IRType sourceType, Span<Value> indices, DataLayout layout, ref APInt offset)
 	{
 		let width = offset.Width;

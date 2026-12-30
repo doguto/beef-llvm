@@ -107,11 +107,11 @@ static class BasicBlockUtils
 	/// Gives some predecessors of block a new one to branch to, which goes on to block. Returns null for exception pads
 	/// that cannot be split. In front of a landing pad a second new block takes the other predecessors.
 	public static BasicBlock SplitBlockPredecessors(BasicBlock block, Span<BasicBlock> preds, StringView suffix, DominatorTree tree = null,
-		LoopInfo loops = null, bool preserveLCSSA = false)
+		LoopInfo loops = null, bool preserveLCSSA = false, MemorySSAUpdater memory = null)
 	{
 		let first = block.FirstNonPhi;
 		if (first is LandingPadInst)
-			return SplitLandingPadPredecessors(block, preds, suffix, scope $"{suffix}.split-lp", tree, loops, preserveLCSSA);
+			return SplitLandingPadPredecessors(block, preds, suffix, scope $"{suffix}.split-lp", tree, loops, preserveLCSSA, memory);
 		if (first.IsEHPad)
 			return null;
 
@@ -124,7 +124,7 @@ static class BasicBlockUtils
 			location = loop.StartLocation;
 			oldLatch = loop.Latch;
 		}
-		let result = MovePredecessors(block, preds, suffix, location, tree, loops, preserveLCSSA);
+		let result = MovePredecessors(block, preds, suffix, location, tree, loops, preserveLCSSA, memory);
 		if (oldLatch != null)
 		{
 			// The options of the loop belong on its latch.
@@ -142,7 +142,7 @@ static class BasicBlockUtils
 	}
 
 	static BasicBlock MovePredecessors(BasicBlock block, Span<BasicBlock> preds, StringView suffix, MDNode location, DominatorTree tree,
-		LoopInfo loops, bool preserveLCSSA)
+		LoopInfo loops, bool preserveLCSSA, MemorySSAUpdater memory)
 	{
 		let result = new BasicBlock(block.Context);
 		block.mFunc.Insert(result, block);
@@ -153,7 +153,7 @@ static class BasicBlockUtils
 			Debug.Assert(pred.Terminator.mOpcode != .IndirectBr);
 			pred.Terminator.ReplaceUsesOfWith(block, result);
 		}
-		let hasLoopExit = UpdateAnalyses(block, result, preds, tree, loops, preserveLCSSA);
+		let hasLoopExit = UpdateAnalyses(block, result, preds, tree, loops, preserveLCSSA, memory);
 		if (preds.IsEmpty)
 		{
 			for (var inst = block.mFirst; inst.mOpcode == .PHI; inst = inst.mNext)
@@ -165,7 +165,8 @@ static class BasicBlockUtils
 	}
 
 	/// Returns whether one of the edges leaves a loop and phi nodes must remain for it.
-	static bool UpdateAnalyses(BasicBlock old, BasicBlock newBlock, Span<BasicBlock> preds, DominatorTree tree, LoopInfo loops, bool preserveLCSSA)
+	static bool UpdateAnalyses(BasicBlock old, BasicBlock newBlock, Span<BasicBlock> preds, DominatorTree tree, LoopInfo loops, bool preserveLCSSA,
+		MemorySSAUpdater memory)
 	{
 		if (tree != null)
 		{
@@ -174,6 +175,7 @@ static class BasicBlockUtils
 			else
 				tree.SplitBlock(newBlock);
 		}
+		memory?.WireOldPredecessorsToNewBlock(old, newBlock, preds);
 		if (loops == null)
 			return false;
 
@@ -262,16 +264,16 @@ static class BasicBlockUtils
 
 	/// Puts the landing pad into two new blocks, one for preds and one for the others, if there are any.
 	static BasicBlock SplitLandingPadPredecessors(BasicBlock block, Span<BasicBlock> preds, StringView suffix, StringView otherSuffix,
-		DominatorTree tree, LoopInfo loops, bool preserveLCSSA)
+		DominatorTree tree, LoopInfo loops, bool preserveLCSSA, MemorySSAUpdater memory)
 	{
 		let symbols = block.mFunc.mSymbols;
 		let pad = block.LandingPad;
-		let first = MovePredecessors(block, preds, suffix, pad.DebugLoc, tree, loops, preserveLCSSA);
+		let first = MovePredecessors(block, preds, suffix, pad.DebugLoc, tree, loops, preserveLCSSA, memory);
 		let others = block.GetPredecessors(.. scope .());
 		others.Remove(first);
 		BasicBlock second = null;
 		if (!others.IsEmpty)
-			second = MovePredecessors(block, others, otherSuffix, pad.DebugLoc, tree, loops, preserveLCSSA);
+			second = MovePredecessors(block, others, otherSuffix, pad.DebugLoc, tree, loops, preserveLCSSA, memory);
 
 		Instruction ClonePad(BasicBlock into, StringView name)
 		{
@@ -351,7 +353,7 @@ static class BasicBlockUtils
 	}
 
 	/// Appends block to its only predecessor if that goes nowhere else, and erases it.
-	public static bool MergeBlockIntoPredecessor(BasicBlock block, DominatorTree tree = null, LoopInfo loops = null)
+	public static bool MergeBlockIntoPredecessor(BasicBlock block, DominatorTree tree = null, LoopInfo loops = null, MemorySSAUpdater memory = null)
 	{
 		let pred = block.UniquePredecessor;
 		if ((pred == null) || (pred == block) || (pred.UniqueSuccessor != block))
@@ -386,7 +388,9 @@ static class BasicBlockUtils
 		}
 		// Records in front of the jump go to the first instruction moved here.
 		jump.EraseFromParent();
-		block.MoveTail(block.mFirst, pred);
+		let first = block.mFirst;
+		block.MoveTail(first, pred);
+		memory?.MoveAllAfterMerge(block, pred, first);
 		block.ReplaceAllUsesWith(pred);
 		if (pred.Name.IsEmpty && !block.Name.IsEmpty)
 		{
@@ -418,15 +422,27 @@ static class BasicBlockUtils
 		}
 		for (let block in blocks)
 		{
-			// The address of a block that is gone is any value but null.
-			while ((block.mUseList != null) && (block.mUseList.mUser is BlockAddress))
-			{
-				let address = (BlockAddress)block.mUseList.mUser;
-				let context = block.Context;
-				address.ReplaceAllUsesWith(ConstantFold.GetCast(.IntToPtr, context.GetInt(context.Int32Type, 1), address.mType));
-				address.SetOperand(1, null);
-			}
+			ForgetAddress(block);
 			block.EraseFromParent();
+		}
+	}
+
+	/// Replaces blockaddress constants of a block that is about to go by some value that is not null.
+	public static void ForgetAddress(BasicBlock block)
+	{
+		while (true)
+		{
+			BlockAddress address = null;
+			for (let use in block.Uses)
+			{
+				if (let found = use.mUser as BlockAddress)
+					address = found;
+			}
+			if (address == null)
+				return;
+			let context = block.Context;
+			address.ReplaceAllUsesWith(ConstantFold.GetCast(.IntToPtr, context.GetInt(context.Int32Type, 1), address.mType));
+			address.SetOperand(1, null);
 		}
 	}
 

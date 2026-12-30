@@ -1,229 +1,274 @@
-// Port of further parts of llvm/lib/IR/{Metadata,MemoryModelRelaxationAnnotations}.cpp, llvm/lib/Analysis/VectorUtils.cpp
-// (intersectAccessGroups) and llvm/lib/Analysis/MemoryProfileInfo.cpp: metadata that holds for two instructions at once
+// Port of the functions of llvm/lib/IR/Metadata.cpp that combine two nodes, MMRAMetadata::combine in
+// llvm/lib/IR/MemoryModelRelaxationAnnotations.cpp and intersectAccessGroups in llvm/lib/Analysis/VectorUtils.cpp
 using System;
 using System.Collections;
 using BeefLLVM.ADT;
 
 namespace BeefLLVM.IR;
 
-extension MDNode
+/// Attachments for an instruction that takes the place of two. Null stands for no attachment.
+static class MetadataMerge
 {
-	public ConstantInt GetIntOperand(int index) => (ConstantInt)((ValueAsMetadata)mOperands[index]).Value;
-
-	/// A tuple, or its first operand if that is a node with the same operands that refers to itself.
-	static MDNode GetTupleOrSelf(Context context, List<Metadata> operands)
+	/// Nodes that list themselves first are distinct from tuples with the same operands.
+	static MDNode GetOrSelfReference(Context context, List<Metadata> operands)
 	{
 		if (!operands.IsEmpty)
 		{
-			let first = operands[0] as MDNode;
-			if ((first != null) && (first.mOperands.Count == operands.Count) && (first.mOperands[0] == first))
+			if (let node = operands[0] as MDNode)
 			{
-				bool same = true;
-				for (int i = 1; i < operands.Count; i++)
-					same &= operands[i] == first.mOperands[i];
+				bool same = (node.mOperands.Count == operands.Count) && (node.mOperands[0] == node);
+				for (int i = 1; same && (i < operands.Count); i++)
+					same = operands[i] == node.mOperands[i];
 				if (same)
-					return first;
+					return node;
 			}
 		}
 		return context.GetTuple(params operands);
 	}
 
-	static void AddUnique(List<Metadata> list, Metadata item)
+	public static MDNode Concatenate(MDNode a, MDNode b)
 	{
-		if (!list.Contains(item))
-			list.Add(item);
+		if ((a == null) || (b == null))
+			return a ?? b;
+		let nodes = scope SetVector<Metadata>();
+		for (let node in a.mOperands)
+			nodes.Add(node);
+		for (let node in b.mOperands)
+			nodes.Add(node);
+		return GetOrSelfReference(a.mContext, nodes.mItems);
 	}
 
 	public static MDNode Intersect(MDNode a, MDNode b)
 	{
 		if ((a == null) || (b == null))
 			return null;
-		let common = scope List<Metadata>();
-		for (let operand in a.mOperands)
+		let inB = scope HashSet<Metadata>();
+		for (let node in b.mOperands)
+			inB.Add(node);
+		let nodes = scope SetVector<Metadata>();
+		for (let node in a.mOperands)
 		{
-			if (b.mOperands.Contains(operand))
-				AddUnique(common, operand);
+			if (inB.Contains(node))
+				nodes.Add(node);
 		}
-		return GetTupleOrSelf(a.mContext, common);
+		return GetOrSelfReference(a.mContext, nodes.mItems);
 	}
 
-	/// The union of the scopes in the domains that both lists have.
-	public static MDNode GetMostGenericAliasScope(MDNode a, MDNode b)
+	/// The union of the scopes in the domains that both know.
+	public static MDNode AliasScope(MDNode a, MDNode b)
 	{
 		if ((a == null) || (b == null))
 			return null;
 		MDNode Domain(Metadata node)
 		{
 			let aliasScope = node as MDNode;
-			return ((aliasScope == null) || (aliasScope.mOperands.Count < 2)) ? null : aliasScope.mOperands[1] as MDNode;
+			return ((aliasScope != null) && (aliasScope.mOperands.Count >= 2)) ? aliasScope.mOperands[1] as MDNode : null;
 		}
-		bool HasDomain(MDNode list, MDNode domain)
+		let domains = scope HashSet<MDNode>(), shared = scope HashSet<MDNode>();
+		for (let node in a.mOperands)
 		{
-			for (let operand in list.mOperands)
+			if (let domain = Domain(node))
+				domains.Add(domain);
+		}
+		let nodes = scope SetVector<Metadata>();
+		for (let node in b.mOperands)
+		{
+			let domain = Domain(node);
+			if ((domain != null) && domains.Contains(domain))
 			{
-				if (Domain(operand) == domain)
-					return true;
+				shared.Add(domain);
+				nodes.Add(node);
 			}
-			return false;
 		}
-		let scopes = scope List<Metadata>();
-		for (let operand in b.mOperands)
+		for (let node in a.mOperands)
 		{
-			let domain = Domain(operand);
-			if ((domain != null) && HasDomain(a, domain))
-				AddUnique(scopes, operand);
+			let domain = Domain(node);
+			if ((domain != null) && shared.Contains(domain))
+				nodes.Add(node);
 		}
-		for (let operand in a.mOperands)
-		{
-			let domain = Domain(operand);
-			if ((domain != null) && HasDomain(b, domain))
-				AddUnique(scopes, operand);
-		}
-		return scopes.IsEmpty ? null : GetTupleOrSelf(a.mContext, scopes);
+		return nodes.IsEmpty ? null : GetOrSelfReference(a.mContext, nodes.mItems);
 	}
 
-	public static MDNode GetMostGenericFPMath(MDNode a, MDNode b)
+	/// The smaller error bound.
+	public static MDNode FPMath(MDNode a, MDNode b)
 	{
 		if ((a == null) || (b == null))
 			return null;
-		let valueA = ((ConstantFP)((ValueAsMetadata)a.mOperands[0]).Value).mValue;
-		let valueB = ((ConstantFP)((ValueAsMetadata)b.mOperands[0]).Value).mValue;
-		return (valueA.Compare(valueB) == .Less) ? a : b;
+		APFloat Bound(MDNode node) => ((ConstantFP)((ValueAsMetadata)node.mOperands[0]).Value).mValue;
+		return (Bound(a) < Bound(b)) ? a : b;
 	}
 
-	public static MDNode GetMostGenericAlignmentOrDereferenceable(MDNode a, MDNode b)
+	/// The smaller number, for align, dereferenceable and dereferenceable_or_null.
+	public static MDNode Smaller(MDNode a, MDNode b)
 	{
 		if ((a == null) || (b == null))
 			return null;
-		return (a.GetIntOperand(0).ZExtValue < b.GetIntOperand(0).ZExtValue) ? a : b;
+		return (MDConst.Extract(a.mOperands[0]).ZExtValue < MDConst.Extract(b.mOperands[0]).ZExtValue) ? a : b;
 	}
 
-	/// Extends the last range in the list by another one if they overlap or touch.
+	// Ranges
+
 	static bool TryMergeRange(List<ConstantInt> ends, ConstantInt low, ConstantInt high)
 	{
 		let added = ConstantRange(low.mValue, high.mValue);
 		let last = ConstantRange(ends[ends.Count - 2].mValue, ends.Back.mValue);
-		let isContiguous = (added.Upper == last.Lower) || (added.Lower == last.Upper);
-		if (!isContiguous && added.IntersectWith(last).IsEmptySet)
+		if (added.IntersectWith(last).IsEmptySet && (added.Upper != last.Lower) && (added.Lower != last.Upper))
 			return false;
 		let both = last.UnionWith(added);
-		let context = low.Context;
-		ends[ends.Count - 2] = (.)context.GetInt(low.mType, both.Lower);
-		ends[ends.Count - 1] = (.)context.GetInt(low.mType, both.Upper);
+		ends[ends.Count - 2] = (.)low.Context.GetInt(low.mType, both.Lower);
+		ends[ends.Count - 1] = (.)low.Context.GetInt(low.mType, both.Upper);
 		return true;
 	}
 
-	public static MDNode GetMostGenericRange(MDNode a, MDNode b)
+	/// The union of two lists of ranges, each in signed order of the lower bounds.
+	public static MDNode Range(MDNode a, MDNode b)
 	{
 		if ((a == null) || (b == null))
 			return null;
 		if (a == b)
 			return a;
-		// Go over both lists in the order of the lower ends, and merge each range with the one in front.
 		let ends = scope List<ConstantInt>();
-		int indexA = 0, indexB = 0;
-		while ((indexA < a.mOperands.Count) || (indexB < b.mOperands.Count))
+		int atA = 0, atB = 0;
+		while ((atA < a.mOperands.Count) || (atB < b.mOperands.Count))
 		{
-			bool takeA = indexB >= b.mOperands.Count;
-			if (!takeA && (indexA < a.mOperands.Count))
-				takeA = a.GetIntOperand(indexA).mValue.SLt(b.GetIntOperand(indexB).mValue);
+			bool takeA = atB >= b.mOperands.Count;
+			if (!takeA && (atA < a.mOperands.Count))
+				takeA = MDConst.Extract(a.mOperands[atA]).mValue.SLt(MDConst.Extract(b.mOperands[atB]).mValue);
 			let node = takeA ? a : b;
-			let index = takeA ? indexA : indexB;
-			let low = node.GetIntOperand(index), high = node.GetIntOperand(index + 1);
+			let index = takeA ? atA : atB;
 			if (takeA)
-				indexA += 2;
+				atA += 2;
 			else
-				indexB += 2;
-			if (!ends.IsEmpty && TryMergeRange(ends, low, high))
-				continue;
-			ends.Add(low);
-			ends.Add(high);
+				atB += 2;
+			let low = MDConst.Extract(node.mOperands[index]), high = MDConst.Extract(node.mOperands[index + 1]);
+			if (ends.IsEmpty || !TryMergeRange(ends, low, high))
+			{
+				ends.Add(low);
+				ends.Add(high);
+			}
 		}
-		// The last range may wrap around into the first one.
+		// The last range may wrap into the first.
 		if ((ends.Count > 2) && TryMergeRange(ends, ends[0], ends[1]))
 			ends.RemoveRange(0, 2);
 		if ((ends.Count == 2) && ConstantRange(ends[0].mValue, ends[1].mValue).IsFullSet)
 			return null;
-		let operands = scope List<Metadata>();
+		let nodes = scope List<Metadata>();
 		for (let end in ends)
-			operands.Add(a.mContext.GetValueMetadata(end));
-		return a.mContext.GetTuple(params operands);
+			nodes.Add(a.mContext.GetValueMetadata(end));
+		return a.mContext.GetTuple(params nodes);
 	}
 
-	/// The address spaces that both lists exclude. The ranges are sorted and do not wrap.
-	public static MDNode GetMostGenericNoAliasAddrSpace(MDNode a, MDNode b)
+	/// The address spaces that neither pointer is in.
+	public static MDNode NoAliasAddrSpace(MDNode a, MDNode b)
 	{
 		if ((a == null) || (b == null))
 			return null;
 		if (a == b)
 			return a;
-		let context = a.mContext;
-		let type = a.GetIntOperand(0).mType;
-		let operands = scope List<Metadata>();
-		int indexA = 0, indexB = 0;
-		while ((indexA < a.mOperands.Count) && (indexB < b.mOperands.Count))
+		let nodes = scope List<Metadata>();
+		int atA = 0, atB = 0;
+		while ((atA < a.mOperands.Count) && (atB < b.mOperands.Count))
 		{
-			let endA = a.GetIntOperand(indexA + 1).mValue, endB = b.GetIntOperand(indexB + 1).mValue;
-			let start = APInt.SMax(a.GetIntOperand(indexA).mValue, b.GetIntOperand(indexB).mValue);
-			let end = APInt.SMin(endA, endB);
-			if (start.SLt(end))
+			let lowA = MDConst.Extract(a.mOperands[atA]), highA = MDConst.Extract(a.mOperands[atA + 1]);
+			let lowB = MDConst.Extract(b.mOperands[atB]), highB = MDConst.Extract(b.mOperands[atB + 1]);
+			let low = lowA.mValue.SLt(lowB.mValue) ? lowB : lowA;
+			let high = highA.mValue.SLt(highB.mValue) ? highA : highB;
+			if (low.mValue.SLt(high.mValue))
 			{
-				operands.Add(context.GetValueMetadata(context.GetInt(type, start)));
-				operands.Add(context.GetValueMetadata(context.GetInt(type, end)));
+				nodes.Add(a.mContext.GetValueMetadata(low));
+				nodes.Add(a.mContext.GetValueMetadata(high));
 			}
-			if (endA.SLt(endB))
-				indexA += 2;
+			if (highA.mValue.SLt(highB.mValue))
+				atA += 2;
 			else
-				indexB += 2;
+				atB += 2;
 		}
-		return operands.IsEmpty ? null : context.GetTuple(params operands);
+		return nodes.IsEmpty ? null : a.mContext.GetTuple(params nodes);
 	}
 
-	public static MDNode GetMergedCalleeType(MDNode a, MDNode b)
+	// Calls
+
+	public static MDNode CalleeType(MDNode a, MDNode b)
 	{
 		if ((a == null) || (b == null))
 			return null;
-		let operands = scope List<Metadata>();
-		for (let operand in a.mOperands)
-			AddUnique(operands, operand);
-		for (let operand in b.mOperands)
-			AddUnique(operands, operand);
-		return a.mContext.GetTuple(params operands);
+		let nodes = scope SetVector<Metadata>();
+		for (let node in a.mOperands)
+			nodes.Add(node);
+		for (let node in b.mOperands)
+			nodes.Add(node);
+		return a.mContext.GetTuple(params nodes.mItems);
 	}
 
-	static bool MayHaveProfile(Instruction inst)
+	/// Adds the counts of two direct calls. Other profiles only survive when just one instruction has one.
+	public static MDNode Prof(MDNode a, MDNode b, Instruction instA, Instruction instB)
 	{
-		switch (inst.mOpcode)
+		bool IsLegal(Instruction inst)
 		{
-		case .Invoke, .Br, .Switch, .Call, .IndirectBr, .Select, .CallBr: return true;
-		default: return false;
+			switch (inst.mOpcode)
+			{
+			case .Invoke, .Br, .Switch, .Call, .IndirectBr, .Select, .CallBr: return true;
+			default: return false;
+			}
 		}
-	}
-
-	/// The !prof of an instruction that replaces both.
-	public static MDNode GetMergedProfile(Instruction instA, Instruction instB)
-	{
-		let a = instA.GetMetadata((.)MDKind.Prof), b = instB.GetMetadata((.)MDKind.Prof);
-		if (!MayHaveProfile(instA) || !MayHaveProfile(instB))
+		if (!IsLegal(instA) || !IsLegal(instB))
 			return null;
 		if ((a == null) || (b == null))
 			return a ?? b;
 		if ((instA.mOpcode != .Call) || (instB.mOpcode != .Call) || (((CallBase)instA).CalledFunction == null) || (((CallBase)instB).CalledFunction == null))
 			return null;
-		// Direct calls count how often they ran.
-		if ((((MDString)a.mOperands[0]).mString != "branch_weights") || (((MDString)b.mOperands[0]).mString != "branch_weights"))
+		if (((a.mOperands[0] as MDString)?.mString != "branch_weights") || ((b.mOperands[0] as MDString)?.mString != "branch_weights"))
 			return null;
-		uint64 Weight(MDNode node) => node.GetIntOperand((node.mOperands[1] is MDString) ? 2 : 1).ZExtValue;
 		let context = a.mContext;
-		let weightA = Weight(a), weightB = Weight(b);
-		let sum = (weightA > uint64.MaxValue - weightB) ? uint64.MaxValue : weightA + weightB;
+		let first = MDConst.Extract(a.mOperands[ProfData.HasOrigin(a) ? 2 : 1]).ZExtValue;
+		let second = MDConst.Extract(b.mOperands[ProfData.HasOrigin(b) ? 2 : 1]).ZExtValue;
+		let sum = (first > uint64.MaxValue - second) ? uint64.MaxValue : first + second;
 		return context.GetTuple(context.GetMDString("branch_weights"), context.GetValueMetadata(context.GetInt(context.Int64Type, sum)));
 	}
 
-	/// Tags are pairs of a prefix and a suffix. Those whose prefix occurs on both sides stay.
-	public static MDNode CombineMMRA(Context context, MDNode a, MDNode b)
+	// Captures
+
+	static uint64 GetCaptures(MDNode node)
 	{
-		void GetTags(MDNode node, List<Metadata> tags)
+		if (node == null)
+			return IRAttribute.cCaptureAddress | IRAttribute.cCaptureProvenance;
+		uint64 result = 0;
+		for (let operand in node.mOperands)
+		{
+			switch (((MDString)operand).mString)
+			{
+			case "address": result |= IRAttribute.cCaptureAddress;
+			case "address_is_null": result |= IRAttribute.cCaptureAddressIsNull;
+			case "provenance": result |= IRAttribute.cCaptureProvenance;
+			case "read_provenance": result |= IRAttribute.cCaptureReadProvenance;
+			}
+		}
+		return result;
+	}
+
+	public static MDNode Captures(Context context, MDNode a, MDNode b)
+	{
+		let captures = GetCaptures(a) | GetCaptures(b);
+		if (captures == GetCaptures(null))
+			return null;
+		let nodes = scope List<Metadata>();
+		if ((captures & IRAttribute.cCaptureAddress) == IRAttribute.cCaptureAddressIsNull)
+			nodes.Add(context.GetMDString("address_is_null"));
+		else if ((captures & IRAttribute.cCaptureAddress) != 0)
+			nodes.Add(context.GetMDString("address"));
+		if ((captures & IRAttribute.cCaptureProvenance) == IRAttribute.cCaptureReadProvenance)
+			nodes.Add(context.GetMDString("read_provenance"));
+		else if ((captures & IRAttribute.cCaptureProvenance) != 0)
+			nodes.Add(context.GetMDString("provenance"));
+		return context.GetTuple(params nodes);
+	}
+
+	// Memory model relaxation
+
+	/// The tags of all prefixes that both have a tag with.
+	public static MDNode MMRA(Context context, MDNode a, MDNode b)
+	{
+		void CollectTags(MDNode node, List<MDNode> tags)
 		{
 			if (node == null)
 				return;
@@ -233,17 +278,29 @@ extension MDNode
 				return;
 			}
 			for (let operand in node.mOperands)
-				AddUnique(tags, operand);
+				tags.Add((MDNode)operand);
 		}
-		let tagsA = GetTags(a, .. scope .()), tagsB = GetTags(b, .. scope .());
+		StringView Part(MDNode tag, int index) => ((MDString)tag.mOperands[index]).mString;
+		let tagsA = scope List<MDNode>(), tagsB = scope List<MDNode>();
+		CollectTags(a, tagsA);
+		CollectTags(b, tagsB);
+		// Upstream keeps them in a sorted set.
+		for (let tags in List<MDNode>[?](tagsA, tagsB))
+		{
+			tags.Sort(scope (x, y) =>
+				{
+					let order = StringView.Compare(Part(x, 0), Part(y, 0), false);
+					return (order != 0) ? order : StringView.Compare(Part(x, 1), Part(y, 1), false);
+				});
+		}
 		let result = scope List<Metadata>();
-		void AddShared(List<Metadata> from, List<Metadata> other)
+		void AddShared(List<MDNode> from, List<MDNode> other)
 		{
 			for (let tag in from)
 			{
 				for (let candidate in other)
 				{
-					if (((MDNode)candidate).mOperands[0] == ((MDNode)tag).mOperands[0])
+					if (Part(tag, 0) == Part(candidate, 0))
 					{
 						result.Add(tag);
 						break;
@@ -256,33 +313,39 @@ extension MDNode
 		return context.GetTuple(params result);
 	}
 
-	/// The access groups that hold for an instruction in place of both.
-	public static MDNode IntersectAccessGroups(Instruction instA, Instruction instB)
+	// Access groups
+
+	/// The groups that both belong to. Instructions without memory accesses do not count.
+	public static MDNode AccessGroups(Instruction a, Instruction b)
 	{
-		let mayAccessA = instA.MayReadOrWriteMemory, mayAccessB = instB.MayReadOrWriteMemory;
-		if (!mayAccessA && !mayAccessB)
+		let inA = a.MayReadOrWriteMemory, inB = b.MayReadOrWriteMemory;
+		if (!inA && !inB)
 			return null;
-		let a = instA.GetMetadata((.)MDKind.AccessGroup), b = instB.GetMetadata((.)MDKind.AccessGroup);
-		if (!mayAccessA)
-			return b;
-		if (!mayAccessB)
-			return a;
-		if ((a == null) || (b == null))
+		let groupsA = a.GetMetadata((.)MDKind.AccessGroup), groupsB = b.GetMetadata((.)MDKind.AccessGroup);
+		if (!inA)
+			return groupsB;
+		if (!inB)
+			return groupsA;
+		if ((groupsA == null) || (groupsB == null))
 			return null;
-		if (a == b)
-			return a;
-		// A group is a node without operands; everything else is a list of groups.
-		bool IsInB(Metadata group) => b.mOperands.IsEmpty ? (b == group) : b.mOperands.Contains(group);
-		if (a.mOperands.IsEmpty)
-			return IsInB(a) ? a : null;
-		let common = scope List<Metadata>();
-		for (let group in a.mOperands)
+		if (groupsA == groupsB)
+			return groupsA;
+		// A node without operands is a group, others are lists.
+		let set = scope HashSet<Metadata>();
+		if (groupsB.mOperands.IsEmpty)
+			set.Add(groupsB);
+		for (let group in groupsB.mOperands)
+			set.Add(group);
+		let shared = scope List<Metadata>();
+		if (groupsA.mOperands.IsEmpty && set.Contains(groupsA))
+			shared.Add(groupsA);
+		for (let group in groupsA.mOperands)
 		{
-			if (IsInB(group))
-				common.Add(group);
+			if (set.Contains(group))
+				shared.Add(group);
 		}
-		if (common.IsEmpty)
+		if (shared.IsEmpty)
 			return null;
-		return (common.Count == 1) ? (MDNode)common[0] : a.mContext.GetTuple(params common);
+		return (shared.Count == 1) ? (MDNode)shared[0] : a.Context.GetTuple(params shared);
 	}
 }

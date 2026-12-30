@@ -147,7 +147,11 @@ static class Loads
 	public static bool CanReplacePointersInUseIfEqual(Use* use, Value to, DataLayout layout)
 	{
 		let type = to.mType;
-		if (!type.IsPointer || CanReplacePointersIfEqual(use.mValue, to, layout))
+		if (!type.IsPtrOrPtrVector)
+			return true;
+		if ((use.mUser as CallBase)?.IsLifetimeMarker == true)
+			return false;
+		if (CanReplacePointersIfEqual(use.mValue, to, layout))
 			return true;
 		let hasNonAddressBits = layout.IndexBits(type.AddressSpace) != layout.PointerBits(type.AddressSpace);
 		int limit = 40;

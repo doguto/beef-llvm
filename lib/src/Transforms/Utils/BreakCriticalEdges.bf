@@ -11,16 +11,21 @@ struct CriticalEdgeOptions
 {
 	public DominatorTree mTree;
 	public LoopInfo mLoops;
+	public MemorySSAUpdater mMemory;
 	/// Edges from the same terminator to the same block share the new one.
 	public bool mMergeIdenticalEdges;
 	public bool mPreserveLCSSA;
+	/// Do not split if that means that a loop exit has predecessors outside of the loop.
+	public bool mPreserveLoopSimplify;
 
-	public this(DominatorTree tree, LoopInfo loops)
+	public this(DominatorTree tree, LoopInfo loops, MemorySSAUpdater memory = null)
 	{
 		mTree = tree;
 		mLoops = loops;
+		mMemory = memory;
 		mMergeIdenticalEdges = false;
 		mPreserveLCSSA = false;
+		mPreserveLoopSimplify = true;
 	}
 }
 
@@ -70,8 +75,12 @@ static class CriticalEdges
 			}
 			for (let pred in loopPreds)
 			{
-				if (pred.Terminator.mOpcode == .IndirectBr)
+				if (pred.Terminator.mOpcode != .IndirectBr)
+					continue;
+				if (options.mPreserveLoopSimplify)
 					return null;
+				loopPreds.Clear();
+				break;
 			}
 		}
 
@@ -114,6 +123,7 @@ static class CriticalEdges
 		}
 
 		options.mTree?.SplitBlock(block);
+		options.mMemory?.WireOldPredecessorsToNewBlock(dest, block, scope BasicBlock[](source), options.mMergeIdenticalEdges);
 		if (sourceLoop == null)
 			return block;
 		if (let destLoop = loops.GetLoop(dest))
@@ -134,12 +144,22 @@ static class CriticalEdges
 				BasicBlockUtils.CreatePhisForSplitLoopExit(sources, block, dest);
 			if (!loopPreds.IsEmpty)
 			{
-				let exit = BasicBlockUtils.SplitBlockPredecessors(dest, loopPreds, "split", options.mTree, loops, options.mPreserveLCSSA);
+				let exit = BasicBlockUtils.SplitBlockPredecessors(dest, loopPreds, "split", options.mTree, loops, options.mPreserveLCSSA, options.mMemory);
 				if (options.mPreserveLCSSA)
 					BasicBlockUtils.CreatePhisForSplitLoopExit(loopPreds, exit, dest);
 			}
 		}
 		return block;
+	}
+
+	/// Puts a block on the edge from source to dest if it is critical.
+	public static BasicBlock Split(BasicBlock source, BasicBlock dest, CriticalEdgeOptions options)
+	{
+		let terminator = source.Terminator;
+		int index = 0;
+		while (terminator.GetSuccessor(index) != dest)
+			index++;
+		return Split(terminator, index, options);
 	}
 
 	public static bool SplitAll(IRFunction func, CriticalEdgeOptions options)

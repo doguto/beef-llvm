@@ -494,11 +494,11 @@ class MemorySSAUpdater
 		ReplaceIncomingBlock(to, from, to);
 	}
 
-	/// The instructions of a block, start being the first, were moved to its only predecessor. Its terminator still exists.
+	/// The instructions of a block, start being the first, were moved to its only predecessor, including the terminator.
 	public void MoveAllAfterMerge(BasicBlock from, BasicBlock to, Instruction start)
 	{
 		MoveAllAccesses(from, to, start);
-		ReplaceIncomingBlock(from, from, to);
+		ReplaceIncomingBlock(to, from, to);
 	}
 
 	/// The edges from some predecessors of a block now go through a new block. With mergedEdges, several edges from one

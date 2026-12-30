@@ -2763,7 +2763,7 @@ static class InstructionSimplify
 				uint64 rhsSize = 0;
 				let f = (lhs as Instruction)?.Func ?? (lhs as Argument)?.mFunc;
 				let nullIsUnknown = (f != null) ? IRFunction.IsNullPointerDefined(f) : true;
-				if (MemoryBuiltins.GetObjectSize(lhs, dl, tli, nullIsUnknown, false, out lhsSize) && (lhsSize != 0) && MemoryBuiltins.GetObjectSize(rhs, dl, tli, nullIsUnknown, false, out rhsSize) &&
+				if (MemoryBuiltins.GetObjectSize(lhs, dl, tli, nullIsUnknown, false, out lhsSize, true) && (lhsSize != 0) && MemoryBuiltins.GetObjectSize(rhs, dl, tli, nullIsUnknown, false, out rhsSize, true) &&
 					(rhsSize != 0))
 				{
 					let dist = lhsOffset - rhsOffset;
@@ -5162,10 +5162,7 @@ static class InstructionSimplify
 			return ptr;
 
 		// Compute the (pointer) type returned by the GEP instruction.
-		let operands = scope List<Value>();
-		operands.Add(ptr);
-		operands.AddRange(indices);
-		let lastType = GetElementPtrInst.GetIndexedType(srcTy, operands);
+		let lastType = GetElementPtrInst.GetTypeAtIndices(srcTy, indices);
 		var gepTy = ptr.mType;
 		if (!gepTy.IsVector)
 		{
@@ -6432,7 +6429,7 @@ static class InstructionSimplify
 		// ldexp(-0.0, x) -> -0.0
 		// ldexp(inf, x) -> inf
 		// ldexp(-inf, x) -> -inf
-		if ((c != null) && (c.IsZero || c.IsInfinity))
+		if ((c.mBits.Width != 0) && (c.IsZero || c.IsInfinity))
 			return op0;
 
 		// These are canonicalization dropping, could do it if we knew how we could
@@ -6441,7 +6438,7 @@ static class InstructionSimplify
 			return null;
 
 		// TODO: Could quiet this with strictfp if the exception mode isn't strict.
-		if ((c != null) && c.IsNaN)
+		if ((c.mBits.Width != 0) && c.IsNaN)
 			return ConstantFP.Get(op0.mType, c.MakeQuiet());
 
 		// ldexp(x, 0) -> x

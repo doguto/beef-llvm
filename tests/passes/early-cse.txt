@@ -1,0 +1,2 @@
+glob Transforms/EarlyCSE/**/*.ll
+passes early-cse

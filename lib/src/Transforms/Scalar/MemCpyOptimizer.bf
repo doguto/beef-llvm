@@ -675,9 +675,9 @@ class MemCpyOptPass : FunctionPass
 			skippedStart.MoveBefore(call);
 			mUpdater.MoveBefore(mMemory.GetAccess(skippedStart), mMemory.GetAccess(call));
 		}
-		CombineMetadata.ForAliasAnalysis(call, load);
+		Local.CombineAAMetadata(call, load);
 		if (load != store)
-			CombineMetadata.ForAliasAnalysis(call, store);
+			Local.CombineAAMetadata(call, store);
 		return true;
 	}
 
@@ -1135,12 +1135,12 @@ class MemCpyOptPass : FunctionPass
 		let align = Align(call, index);
 		if (align == 0)
 			return false;
-		if ((Align(copy, 1) < align) && (KnownAlignment.GetOrEnforce(Source(copy), align, mLayout, call, mAssumptions, mTree) < align))
+		if ((Align(copy, 1) < align) && (Local.GetOrEnforceKnownAlignment(Source(copy), align, mLayout, call, mAssumptions, mTree) < align))
 			return false;
 		if ((Source(copy).mType != argument.mType)
 			|| IsWrittenBetween(query, MemoryLocation.GetForSource(copy), mMemory.GetAccess(copy), access))
 			return false;
-		CombineMetadata.ForAliasAnalysis(call, copy);
+		Local.CombineAAMetadata(call, copy);
 		call.SetOperand(index, Source(copy));
 		return true;
 	}
@@ -1170,13 +1170,13 @@ class MemCpyOptPass : FunctionPass
 		if ((length == null) || (length.ZExtValue != size))
 			return false;
 		let align = alloca.mAlign;
-		if ((Math.Max(Align(copy, 1), 1) < align) && (KnownAlignment.GetOrEnforce(Source(copy), align, mLayout, call, mAssumptions, mTree) < align))
+		if ((Math.Max(Align(copy, 1), 1) < align) && (Local.GetOrEnforceKnownAlignment(Source(copy), align, mLayout, call, mAssumptions, mTree) < align))
 			return false;
 		if (IsWrittenBetween(query, MemoryLocation.GetForSource(copy), mMemory.GetAccess(copy), access))
 			return false;
 		if (query.GetModRefInfo(call, MemoryLocation.GetForSource(copy)).IsMod)
 			return false;
-		CombineMetadata.ForAliasAnalysis(call, copy);
+		Local.CombineAAMetadata(call, copy);
 		call.SetOperand(index, Source(copy));
 		return true;
 	}

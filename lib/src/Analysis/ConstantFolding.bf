@@ -24,8 +24,7 @@ static class ConstantFolding
 {
 	typealias ConstantPair = (Constant, Constant);
 
-	/// The operands start with the pointer.
-	static IRType IndexedType(IRType source, Span<Constant> operands) => GetElementPtrInst.GetIndexedType(source, ToValues(operands, .. scope .()));
+	static IRType IndexedType(IRType source, Span<Constant> indices) => GetElementPtrInst.GetTypeAtIndices(source, ToValues(indices, .. scope .()));
 
 	static void ToValues(Span<Constant> constants, List<Value> values)
 	{
@@ -841,7 +840,7 @@ static class ConstantFolding
 		for (int i = 1, int e = ops.Length; i != e; i++)
 		{
 			// The type that the index selects from; structs keep their constant field numbers.
-			if (((i == 1) || (!IndexedType(srcElemTy, ops.Slice(0, i)).IsStruct)) &&
+			if (((i == 1) || (!IndexedType(srcElemTy, ops.Slice(1, i - 1)).IsStruct)) &&
 				(ops[i].mType.ScalarType != intIdxScalarTy))
 			{
 				any = true;

@@ -55,6 +55,16 @@ class PassBuilder
 			}
 		case "aa-eval": return new AAEvaluator();
 		case "break-crit-edges": return new BreakCriticalEdgesPass();
+		case "early-cse":
+			switch (options)
+			{
+			case "": return new EarlyCSEPass(false);
+			case "memssa": return new EarlyCSEPass(true);
+			default: return null;
+			}
+		case "gvn": return GVNOptions.Parse(options, let gvnOptions) ? new GVNPass(gvnOptions) : null;
+		case "dce": return new DCEPass();
+		case "instsimplify": return new InstSimplifyPass();
 		case "lcssa": return new LCSSAPass();
 		case "loop-simplify": return new LoopSimplifyPass();
 		case "mem2reg": return new PromotePass();

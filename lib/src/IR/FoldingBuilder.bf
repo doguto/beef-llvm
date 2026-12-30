@@ -16,6 +16,12 @@ class FoldingBuilder
 	/// Insert in front of the debug records of mBefore as well.
 	public bool mAtHead;
 	public MDNode mLocation;
+	/// Fast-math flags of floating-point instructions for which no others are given.
+	public InstFlags mFastMath;
+	/// Never fold: the caller needs instructions.
+	public bool mNoFolding;
+	/// Told about each new instruction.
+	public delegate void(Instruction inst) mOnInsert ~ delete _;
 	/// Put in front of every name.
 	public String mPrefix = new .() ~ delete _;
 
@@ -57,8 +63,32 @@ class FoldingBuilder
 			mBlock.mFunc.mSymbols.SetName(inst, scope $"{mPrefix}{name}");
 		if (mLocation != null)
 			inst.DebugLoc = mLocation;
+		mOnInsert?.Invoke(inst);
 		return inst;
 	}
+
+	// Folding. Null when there is no constant for the result.
+
+	protected virtual Constant FoldBinary(Opcode opcode, Constant a, Constant b, InstFlags flags) =>
+		((opcode == .Add) || (opcode == .Sub) || (opcode == .Xor)) ? ConstantFold.GetBinary(opcode, a, b, flags) : ConstantFold.FoldBinary(opcode, a, b);
+
+	protected virtual Constant FoldCompare(CmpPredicate predicate, Constant a, Constant b) => ConstantFold.FoldCompare(predicate, a, b);
+
+	protected virtual Constant FoldCast(Opcode opcode, Constant value, IRType type)
+	{
+		switch (opcode)
+		{
+		case .Trunc, .PtrToInt, .PtrToAddr, .IntToPtr, .BitCast, .AddrSpaceCast: return ConstantFold.GetCast(opcode, value, type);
+		default: return ConstantFold.FoldCast(opcode, value, type);
+		}
+	}
+
+	protected virtual Constant FoldIntrinsic(IntrinsicID id, Constant a, Constant b, IRType type) => null;
+
+	/// A constant expression made from the operands of an instruction, possibly simpler.
+	protected virtual Constant FoldExpression(Constant constant) => constant;
+
+	bool CanFold(Value value) => !mNoFolding && (value is Constant);
 
 	// Constants
 
@@ -70,10 +100,9 @@ class FoldingBuilder
 
 	public Value Binary(Opcode opcode, Value a, Value b, StringView name = default, InstFlags flags = .None)
 	{
-		if ((a is Constant) && (b is Constant))
+		if (CanFold(a) && (b is Constant))
 		{
-			let folded = ((opcode == .Add) || (opcode == .Sub) || (opcode == .Xor)) ? ConstantFold.GetBinary(opcode, (.)a, (.)b, flags) :
-				ConstantFold.FoldBinary(opcode, (.)a, (.)b);
+			let folded = FoldBinary(opcode, (.)a, (.)b, flags);
 			if (folded != null)
 				return folded;
 		}
@@ -86,9 +115,9 @@ class FoldingBuilder
 
 	public Value Compare(CmpPredicate predicate, Value a, Value b, StringView name = default)
 	{
-		if ((a is Constant) && (b is Constant))
+		if (CanFold(a) && (b is Constant))
 		{
-			let folded = ConstantFold.FoldCompare(predicate, (.)a, (.)b);
+			let folded = FoldCompare(predicate, (.)a, (.)b);
 			if (folded != null)
 				return folded;
 		}
@@ -99,14 +128,9 @@ class FoldingBuilder
 	{
 		if (value.mType == type)
 			return value;
-		if (let constant = value as Constant)
+		if (CanFold(value))
 		{
-			Constant folded;
-			switch (opcode)
-			{
-			case .Trunc, .PtrToInt, .PtrToAddr, .IntToPtr, .BitCast, .AddrSpaceCast: folded = ConstantFold.GetCast(opcode, constant, type);
-			default: folded = ConstantFold.FoldCast(opcode, constant, type);
-			}
+			let folded = FoldCast(opcode, (.)value, type);
 			if (folded != null)
 				return folded;
 		}
@@ -119,7 +143,7 @@ class FoldingBuilder
 	/// Branch weights and !unpredictable are taken from metadataFrom.
 	public Value Select(Value condition, Value ifTrue, Value ifFalse, StringView name = default, Instruction metadataFrom = null)
 	{
-		if ((condition is Constant) && (ifTrue is Constant) && (ifFalse is Constant))
+		if (CanFold(condition) && (ifTrue is Constant) && (ifFalse is Constant))
 		{
 			let folded = ConstantFold.FoldSelect((.)condition, (.)ifTrue, (.)ifFalse);
 			if (folded != null)
@@ -165,8 +189,8 @@ class FoldingBuilder
 			if (let constant = operand as Constant)
 				constants.Add(constant);
 		}
-		if ((constants.Count == operands.Count) && !sourceType.IsScalable)
-			return ConstantFold.GetGEP(sourceType, constants, flags);
+		if ((constants.Count == operands.Count) && !sourceType.IsScalable && !mNoFolding)
+			return FoldExpression(ConstantFold.GetGEP(sourceType, constants, flags));
 		let inst = new GetElementPtrInst(mContext.GetGEPType(pointer, operands), sourceType, params operands);
 		inst.mFlags = flags;
 		return Insert(inst, name);
@@ -179,15 +203,15 @@ class FoldingBuilder
 
 	public Value ExtractElement(Value vector, Value index, StringView name = default)
 	{
-		if ((vector is Constant) && (index is Constant))
-			return ConstantFold.GetExtractElement((.)vector, (.)index);
+		if (CanFold(vector) && (index is Constant))
+			return FoldExpression(ConstantFold.GetExtractElement((.)vector, (.)index));
 		return Insert(new Instruction(.ExtractElement, vector.mType.ElementType, vector, index), name);
 	}
 
 	public Value InsertElement(Value vector, Value element, Value index, StringView name = default)
 	{
-		if ((vector is Constant) && (element is Constant) && (index is Constant))
-			return ConstantFold.GetInsertElement((.)vector, (.)element, (.)index);
+		if (CanFold(vector) && (element is Constant) && (index is Constant))
+			return FoldExpression(ConstantFold.GetInsertElement((.)vector, (.)element, (.)index));
 		return Insert(new Instruction(.InsertElement, vector.mType, vector, element, index), name);
 	}
 
@@ -195,8 +219,8 @@ class FoldingBuilder
 	public Value Shuffle(Value a, Value b, Span<int32> mask, StringView name = default)
 	{
 		let second = b ?? mContext.GetPoison(a.mType);
-		if ((a is Constant) && (second is Constant))
-			return ConstantFold.GetShuffleVector((.)a, (.)second, mask);
+		if (CanFold(a) && (second is Constant))
+			return FoldExpression(ConstantFold.GetShuffleVector((.)a, (.)second, mask));
 		let type = mContext.GetVector(a.mType.ElementType, (uint64)mask.Length, a.mType.IsScalableVector);
 		return Insert(new ShuffleVectorInst(type, a, second, mask), name);
 	}
@@ -211,9 +235,9 @@ class FoldingBuilder
 
 	public Value ExtractValue(Value aggregate, Span<uint32> indices, StringView name = default)
 	{
-		if (let constant = aggregate as Constant)
+		if (CanFold(aggregate))
 		{
-			let folded = ConstantFold.FoldExtractValue(constant, indices);
+			let folded = ConstantFold.FoldExtractValue((.)aggregate, indices);
 			if (folded != null)
 				return folded;
 		}
@@ -222,7 +246,7 @@ class FoldingBuilder
 
 	public Value InsertValue(Value aggregate, Value element, Span<uint32> indices, StringView name = default)
 	{
-		if ((aggregate is Constant) && (element is Constant))
+		if (CanFold(aggregate) && (element is Constant))
 		{
 			let folded = ConstantFold.FoldInsertValue((.)aggregate, (.)element, indices);
 			if (folded != null)

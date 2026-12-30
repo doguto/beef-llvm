@@ -25,6 +25,8 @@ extension APFloat
 	/// its integer bit adjusted.
 	APFloat Step(bool away)
 	{
+		if (mKind.IsPair)
+			Runtime.FatalError("neighbours of ppc_fp128 numbers are not supported yet");
 		let one = APInt.One(mBits.Width);
 		if (!mKind.HasExplicitIntegerBit)
 			return .(mKind, away ? mBits + one : mBits - one);
@@ -42,7 +44,7 @@ extension APFloat
 	public bool IsSmallestNormalized => Abs() == SmallestNormalized(mKind);
 
 	/// Turns a signaling NaN into a quiet one with the same payload.
-	public APFloat MakeQuiet() => IsNaN ? APFloat(mKind, mBits.WithBit(mKind.Precision - 2, true)) : this;
+	public APFloat MakeQuiet() => IsNaN ? Quieted() : this;
 
 	public static APFloat FromValue(FloatKind kind, double value) => FromDouble(value).Convert(kind);
 	public static APFloat One(FloatKind kind) => FromInt(kind, APInt.One(2), false);
