@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/include/llvm/CodeGen/ValueTypes.h, llvm/include/llvm/CodeGenTypes/MachineValueType.h and llvm/lib/CodeGen/ValueTypes.cpp
 using System;
+using System.Collections;
 using BeefLLVM.ADT;
 using BeefLLVM.IR;
 
@@ -382,5 +383,30 @@ struct EVT : IHashable, IEquatable<EVT>
 		case .Glue: strBuffer.Append("glue");
 		default: Simple.ToString(strBuffer);
 		}
+	}
+}
+
+/// All types from one to another, for loops.
+struct MVTRange : IEnumerator<MVT>
+{
+	int mNext;
+	readonly int mLast;
+
+	public static Self Integers => .(.cFirstInteger, .cLastInteger);
+	public static Self FixedLengthVectors => .(.cFirstFixedlenVector, .cLastFixedlenVector);
+
+	public this(MVT first, MVT last)
+	{
+		mNext = (int)first;
+		mLast = (int)last;
+	}
+
+	public Self GetEnumerator() => this;
+
+	public Result<MVT> GetNext() mut
+	{
+		if (mNext > mLast)
+			return .Err;
+		return .Ok((MVT)mNext++);
 	}
 }

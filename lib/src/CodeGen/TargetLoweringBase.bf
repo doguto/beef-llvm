@@ -212,6 +212,20 @@ abstract class TargetLoweringBase
 	// Filling the tables
 
 	/// The registers for a type, which makes it legal.
+	/// Floating point constants that an instruction can make.
+	protected List<APFloat> mLegalFPImmediates = new .() ~ delete _;
+
+	protected void AddLegalFPImmediate(APFloat value) => mLegalFPImmediates.Add(value);
+	public bool IsFPImmLegal(APFloat value)
+	{
+		for (let legal in mLegalFPImmediates)
+		{
+			if (legal == value)
+				return true;
+		}
+		return false;
+	}
+
 	protected void AddRegisterClass(MVT type, MCRegisterClass regClass) => mRegClassForVT[(int)type] = regClass;
 	protected void ClearRegisterClasses()
 	{

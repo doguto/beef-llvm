@@ -66,7 +66,7 @@ extension X86TTIImpl
 			if (element.IsInteger && !isInsertion)
 				return 1 + moves;
 		}
-		if (Has(.SLMArithCosts) && !isInsertion)
+		if (Has(.UseSLMArithCosts) && !isInsertion)
 		{
 			switch (scalar)
 			{
