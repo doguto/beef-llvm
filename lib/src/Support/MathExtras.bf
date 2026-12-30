@@ -128,4 +128,13 @@ static class MathExtras
 		Test.Assert(IsUIntN(8, 255) && !IsUIntN(8, 256));
 		Test.Assert(IsUIntN(64, uint64.MaxValue));
 	}
+
+	public static uint64 GreatestCommonDivisor(uint64 a, uint64 b)
+	{
+		var a;
+		var b;
+		while (b != 0)
+			(a, b) = (b, a % b);
+		return a;
+	}
 }

@@ -263,7 +263,7 @@ abstract class SelectionDAGISel
 	public const int32 OPFL_Variadic7 = 128;
 	public const int32 OPFL_VariadicInfo = 240;
 
-	const int cStackMapConstantOp = 2;
+	public const int cStackMapConstantOp = 2;
 	/// Chain, text, !srcloc and flags come before the groups of operands of INLINEASM.
 	const int cInlineAsmFirstOperand = 4;
 

@@ -592,4 +592,123 @@ static class VectorUtils
 		}
 		return demandedElts;
 	}
+
+	/// Splits a mask over registers into shuffles of one or two registers, in the order in which they are to be made. The mask may name elements of two values.
+	/// The actions get the mask, the number of the input registers and that of the output; that for two registers also whether this is the first one for the
+	/// output. Its first input takes the result, for the next shuffles.
+	public static void ProcessShuffleMasks(Span<int32> mask, int numSourceRegs, int numDestRegs, int numUsedRegs, delegate void() noInputAction,
+		delegate void(Span<int32> mask, int source, int dest) singleInputAction,
+		delegate void(Span<int32> mask, int first, int second, bool isNewReg) manyInputsAction)
+	{
+		// Try to perform better estimation of the permutation.
+		// 1. Split the source/destination vectors into real registers.
+		// 2. Do the mask analysis to identify which real registers are permuted.
+		let size = mask.Length;
+		let destSize = size / numDestRegs;
+		let sourceSize = size / numSourceRegs;
+		for (int dest < numUsedRegs)
+		{
+			// By source register; empty if it is not used.
+			let regMasks = scope List<int32>[2 * numSourceRegs];
+			for (int i < regMasks.Count)
+				regMasks[i] = new .();
+			defer
+			{
+				for (let regMask in regMasks)
+					delete regMask;
+			}
+			int numSources = 0;
+			// Check that the values in dest registers are in the one src register.
+			for (int k < destSize)
+			{
+				int index = dest * destSize + k;
+				if (index == size)
+					break;
+				if ((mask[index] >= 2 * size) || (mask[index] == -1))
+					continue;
+				int maskIndex = mask[index] % size;
+				int sourceReg = maskIndex / sourceSize + ((mask[index] >= size) ? numSourceRegs : 0);
+				// Add a cost of PermuteTwoSrc for each new source register permute, if we have more than one source registers.
+				let regMask = regMasks[sourceReg];
+				if (regMask.IsEmpty)
+				{
+					for (int i < destSize)
+						regMask.Add(-1);
+					numSources++;
+				}
+				regMask[k] = (int32)(maskIndex % sourceSize);
+			}
+
+			if (numSources == 0)
+			{
+				// No input vectors were used!
+				noInputAction();
+				continue;
+			}
+			if (numSources == 1)
+			{
+				for (int i < regMasks.Count)
+				{
+					if (!regMasks[i].IsEmpty)
+						singleInputAction(regMasks[i], i, dest);
+				}
+				continue;
+			}
+			// The first mask is a permutation of a single register. Since we have >2 input registers to shuffle, we merge the masks for 2 first registers and
+			// generate a shuffle of 2 registers rather than the reordering of the first register and then shuffle with the second register. Next, generate the
+			// shuffles of the resulting register + the remaining registers from the list.
+			void CombineMasks(List<int32> first, List<int32> second)
+			{
+				for (int i < first.Count)
+				{
+					if (second[i] != -1)
+						first[i] = second[i] + (int32)first.Count;
+				}
+			}
+			void NormalizeMask(List<int32> list)
+			{
+				for (int i < list.Count)
+				{
+					if (list[i] != -1)
+						list[i] = (int32)i;
+				}
+			}
+			int secondIndex;
+			bool isNewReg = true;
+			repeat
+			{
+				int firstIndex = -1;
+				secondIndex = -1;
+				List<int32> firstMask = null, secondMask = null;
+				for (int i < regMasks.Count)
+				{
+					let regMask = regMasks[i];
+					if (regMask.IsEmpty)
+						continue;
+					if (firstIndex == secondIndex)
+					{
+						firstIndex = i;
+						firstMask = regMask;
+						continue;
+					}
+					CombineMasks(firstMask, regMask);
+					manyInputsAction(firstMask, firstIndex, i, isNewReg);
+					isNewReg = false;
+					NormalizeMask(firstMask);
+					regMask.Clear();
+					secondMask = firstMask;
+					secondIndex = firstIndex;
+				}
+				if ((firstIndex != secondIndex) && (secondIndex >= 0))
+				{
+					CombineMasks(secondMask, firstMask);
+					manyInputsAction(secondMask, secondIndex, firstIndex, isNewReg);
+					isNewReg = false;
+					regMasks[firstIndex].Clear();
+					NormalizeMask(secondMask);
+				}
+			}
+			while (secondIndex >= 0);
+		}
+	}
 }

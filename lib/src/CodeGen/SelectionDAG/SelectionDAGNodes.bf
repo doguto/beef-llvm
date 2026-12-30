@@ -298,6 +298,13 @@ struct SDOperandEnumerator : IEnumerator<SDValue>, IEnumerable<SDValue>
 
 	public int Index => mIndex;
 	public Self GetEnumerator() => this;
+	/// Without the first operands.
+	public Self Skip(int count)
+	{
+		var result = this;
+		result.mIndex += count;
+		return result;
+	}
 
 	public Result<SDValue> GetNext() mut
 	{

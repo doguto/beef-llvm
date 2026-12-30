@@ -298,6 +298,10 @@ struct EVT : IHashable, IEquatable<EVT>
 	public bool Is1024BitVector => IsFixedLengthVector && (Bits == 1024);
 
 	public bool BitsEQ(Self other) => (IsScalableVector == other.IsScalableVector) && (Bits == other.Bits);
+	/// Whether this is at least as large as the other for any vscale.
+	public bool KnownBitsGE(Self other) => (Bits >= other.Bits) && (IsScalableVector || !other.IsScalableVector);
+	/// How many times the size of the other fits into that of this without a rest; 0 if it does not, or if that depends on vscale.
+	public int SizeFactor(Self other) => ((IsScalableVector == other.IsScalableVector) && (Bits % other.Bits == 0)) ? (Bits / other.Bits) : 0;
 	public bool BitsGT(Self other) => Bits > other.Bits;
 	public bool BitsGE(Self other) => Bits >= other.Bits;
 	public bool BitsLT(Self other) => Bits < other.Bits;
@@ -393,6 +397,7 @@ struct MVTRange : IEnumerator<MVT>
 	readonly int mLast;
 
 	public static Self Integers => .(.cFirstInteger, .cLastInteger);
+	public static Self Vectors => .(.cFirstVector, .cLastVector);
 	public static Self FixedLengthVectors => .(.cFirstFixedlenVector, .cLastFixedlenVector);
 
 	public this(MVT first, MVT last)
@@ -402,11 +407,34 @@ struct MVTRange : IEnumerator<MVT>
 	}
 
 	public Self GetEnumerator() => this;
+	/// From the last type to the first.
+	public MVTReverseRange Reversed => .((MVT)mLast, (MVT)mNext);
 
 	public Result<MVT> GetNext() mut
 	{
 		if (mNext > mLast)
 			return .Err;
 		return .Ok((MVT)mNext++);
+	}
+}
+
+struct MVTReverseRange : IEnumerator<MVT>
+{
+	int mNext;
+	readonly int mFirst;
+
+	public this(MVT last, MVT first)
+	{
+		mNext = (int)last;
+		mFirst = (int)first;
+	}
+
+	public Self GetEnumerator() => this;
+
+	public Result<MVT> GetNext() mut
+	{
+		if (mNext < mFirst)
+			return .Err;
+		return .Ok((MVT)mNext--);
 	}
 }

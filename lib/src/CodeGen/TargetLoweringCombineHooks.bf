@@ -294,6 +294,27 @@ extension TargetLowering
 	public Register GetStackPointerRegisterToSaveRestore() => mStackPointerRegister;
 	/// Returns how the platform's atomic operations are extended (ZERO_EXTEND,
 	/// SIGN_EXTEND, or ANY_EXTEND).
+	/// Has the target lower a node with custom lowering. No value means that it leaves the node as it is, or has the default expansion done.
+	public virtual SDValue LowerOperation(SDValue op, SelectionDAG dag) => CodeGenError.Fatal("the target has no custom lowering of this operation");
+
+	/// Has the target lower a node with a type that is not legal. No results mean that it does not do so.
+	public virtual void LowerOperationWrapper(SDNode node, List<SDValue> results, SelectionDAG dag)
+	{
+		let result = LowerOperation(SDValue(node, 0), dag);
+		if (!result.IsValid)
+			return;
+		// If the original node has one result, take the return value from LowerOperation as is. It might not be result number 0.
+		if (node.NumValues == 1)
+		{
+			results.Add(result);
+			return;
+		}
+		// If the original node has multiple results, then the return node should have the same number of results.
+		Runtime.Assert(node.NumValues == result.mNode.NumValues, "lowering returned the wrong number of results");
+		for (int i < node.NumValues)
+			results.Add(result.GetValue(i));
+	}
+
 	public virtual int32 GetExtendForAtomicOps() => ISD.ZERO_EXTEND;
 	/// Returns how the platform's atomic compare and swap expects its comparison
 	/// value to be extended (ZERO_EXTEND, SIGN_EXTEND, or ANY_EXTEND). This is

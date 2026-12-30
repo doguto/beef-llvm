@@ -57,6 +57,34 @@ extension RTLIB
 	public static RTLIB GetMemmoveElementUnorderedAtomic(uint64 elementSize) => Sized("MEMMOVE_ELEMENT_UNORDERED_ATOMIC", elementSize);
 	public static RTLIB GetMemsetElementUnorderedAtomic(uint64 elementSize) => Sized("MEMSET_ELEMENT_UNORDERED_ATOMIC", elementSize);
 
+	/// The functions of compiler-rt for atomic operations that choose the instructions at run time.
+	public static RTLIB GetOutlineAtomic(int32 opcode, AtomicOrdering ordering, MVT type)
+	{
+		if (!type.IsScalarInteger)
+			return UNKNOWN_LIBCALL;
+		StringView operation;
+		switch (opcode)
+		{
+		case ISD.ATOMIC_CMP_SWAP: operation = "CAS";
+		case ISD.ATOMIC_SWAP: operation = "SWP";
+		case ISD.ATOMIC_LOAD_ADD: operation = "LDADD";
+		case ISD.ATOMIC_LOAD_OR: operation = "LDSET";
+		case ISD.ATOMIC_LOAD_CLR: operation = "LDCLR";
+		case ISD.ATOMIC_LOAD_XOR: operation = "LDEOR";
+		default: return UNKNOWN_LIBCALL;
+		}
+		StringView order;
+		switch (ordering)
+		{
+		case .Monotonic: order = "RELAX";
+		case .Acquire: order = "ACQ";
+		case .Release: order = "REL";
+		case .AcquireRelease, .SequentiallyConsistent: order = "ACQ_REL";
+		default: return UNKNOWN_LIBCALL;
+		}
+		return Find(scope String()..AppendF($"OUTLINE_ATOMIC_{operation}{type.Bits / 8}_{order}"));
+	}
+
 	public static RTLIB GetSync(int32 opcode, MVT type)
 	{
 		if (!type.IsScalarInteger)

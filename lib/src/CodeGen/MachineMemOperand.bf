@@ -116,6 +116,24 @@ class MachineMemOperand
 	}
 
 	/// The type of accesses of so many bytes.
+	/// The stronger one of the orderings for success and failure.
+	public AtomicOrdering MergedOrdering
+	{
+		get
+		{
+			if (mFailureOrdering == .SequentiallyConsistent)
+				return .SequentiallyConsistent;
+			if (mFailureOrdering == .Acquire)
+			{
+				if (mOrdering == .Monotonic)
+					return .Acquire;
+				if (mOrdering == .Release)
+					return .AcquireRelease;
+			}
+			return mOrdering;
+		}
+	}
+
 	public static LLT TypeOf(LocationSize size)
 	{
 		if (!size.HasValue)

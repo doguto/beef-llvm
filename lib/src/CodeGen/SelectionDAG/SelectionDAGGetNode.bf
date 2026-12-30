@@ -697,6 +697,9 @@ extension SelectionDAG
 		return MakeNode(opcode, loc, GetVTList(type), operands, flags);
 	}
 
+	/// With the operands of another node.
+	public SDValue GetNode(int32 opcode, SDLoc loc, EVT type, SDOperandEnumerator operands, SDNodeFlags? flags = null) =>
+		GetNode(opcode, loc, type, scope List<SDValue>(operands), flags);
 	public SDValue GetNode(int32 opcode, SDLoc loc, Span<EVT> types, Span<SDValue> operands, SDNodeFlags? nodeFlags = null) =>
 		GetNode(opcode, loc, GetVTList(types), operands, nodeFlags);
 	public SDValue GetNode(int32 opcode, SDLoc loc, SDVTList types, SDValue a, SDNodeFlags? flags = null)
