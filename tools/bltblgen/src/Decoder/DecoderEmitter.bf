@@ -38,8 +38,16 @@ class DecoderEmitter
 		let target = scope CodeGenTarget(records);
 		TableGenBackend.AppendSourceFileHeader(os, scope $" * {target.Name} Disassembler");
 		if (target.Name == "X86")
-			records.mDiag.Fatal("-gen-disassembler is not supported for X86");
-		if (target.Name == "WebAssembly")
+		{
+			let tables = scope X86DisassemblerTables();
+			for (let instruction in target.Instructions)
+				X86RecognizableInstr.AddTo(tables, instruction, @instruction.Index);
+			if (tables.mHasConflicts)
+				records.mDiag.Error(target.mDef.mLocs, "Primary decode conflict");
+			else
+				tables.AppendTo(os);
+		}
+		else if (target.Name == "WebAssembly")
 			WebAssemblyDisassemblerEmitter.Run(target, os);
 		else
 			scope DecoderEmitter(target).Run(os);

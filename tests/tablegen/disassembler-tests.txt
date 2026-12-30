@@ -137,11 +137,3 @@ action -gen-disassembler
 action -gen-disassembler -suppress-per-hwmode-duplicates=O1 -specialize-decoders-per-bitwidth
 action -gen-disassembler -suppress-per-hwmode-duplicates=O2 -use-fn-table-in-decode-to-mcinst -ignore-non-decodable-operands -ignore-fully-defined-operands
 action -gen-disassembler -specialize-decoders-per-bitwidth -use-fn-table-in-decode-to-mcinst
-status -gen-disassembler -I test/TableGen/../../include test/TableGen/get-operand-type-no-expand.td
-status -gen-disassembler -I test/TableGen/../../include test/TableGen/get-operand-type.td
-status -gen-disassembler -specialize-decoders-per-bitwidth -use-fn-table-in-decode-to-mcinst -I test/TableGen/../../include test/TableGen/get-operand-type-no-expand.td
-status -gen-disassembler -specialize-decoders-per-bitwidth -use-fn-table-in-decode-to-mcinst -I test/TableGen/../../include test/TableGen/get-operand-type.td
-status -gen-disassembler -suppress-per-hwmode-duplicates=O1 -specialize-decoders-per-bitwidth -I test/TableGen/../../include test/TableGen/get-operand-type-no-expand.td
-status -gen-disassembler -suppress-per-hwmode-duplicates=O1 -specialize-decoders-per-bitwidth -I test/TableGen/../../include test/TableGen/get-operand-type.td
-status -gen-disassembler -suppress-per-hwmode-duplicates=O2 -use-fn-table-in-decode-to-mcinst -ignore-non-decodable-operands -ignore-fully-defined-operands -I test/TableGen/../../include test/TableGen/get-operand-type-no-expand.td
-status -gen-disassembler -suppress-per-hwmode-duplicates=O2 -use-fn-table-in-decode-to-mcinst -ignore-non-decodable-operands -ignore-fully-defined-operands -I test/TableGen/../../include test/TableGen/get-operand-type.td

@@ -19,6 +19,7 @@ glob lib/Target/Sparc/Sparc.td
 glob lib/Target/SystemZ/SystemZ.td
 glob lib/Target/VE/VE.td
 glob lib/Target/WebAssembly/WebAssembly.td
+glob lib/Target/X86/X86.td
 glob lib/Target/XCore/XCore.td
 glob lib/Target/Xtensa/Xtensa.td
 glob lib/Target/PowerPC/PPC.td
