@@ -22,3 +22,8 @@ M5(x86-64 アセンブリ出力、素朴な命令選択、線形走査レジス�
   (`tests/verifier.sh`)。残り2件は旧 intrinsic の更新が未対応。`bllc` は読み込み後とパス実行後に検証し、`-disable-verify` で省ける。
   - メッセージに続く値の表示は本家より簡素。メタデータのノードは表示しない。
   - 本家の verifyCompileUnits(`llvm.dbg.cu` への登録漏れ)は、`opt` と同じく行わない。
+- M6: MC 層(`lib/src/MC`、`lib/src/Target/X86/MCTargetDesc`)。命令・レジスタの表は `scripts/gen/x86.py` が本家の .td から生成する。
+  21,390命令について乱数で作った約128万件を、本家 `llvm-mc` の逆アセンブルとアセンブルの両方向で照合(`tests/x86-encode.sh`)。
+  本家の逆アセンブラ側の制限などで照合できないものは、理由つきで `tests/x86-encode.exceptions` に載せてある。
+  オブジェクト出力は402本が `llvm-mc -filetype=obj` とバイト単位で一致(`tests/elf-object.sh`)。
+  - 未対応: 16/32ビットモード、Intel 構文、DWARF の行番号表、Mach-O / COFF、`.reloc`、`.symver`、サブセクション。
