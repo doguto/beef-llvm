@@ -74,6 +74,15 @@ class X86MachineFunctionInfo : MachineFunctionInfo
 	public bool mIsBPClobberedByInvoke;
 	public List<ForwardedRegister> mForwardedMustTailRegs = new .() ~ delete _;
 
+	static StringView[3] sAMXProgModels = .("None", "DirectReg", "ManagedRA");
+
+	public override void MapYaml(BeefLLVM.Support.YamlIO io)
+	{
+		var model = (uint8)mAMXProgModel;
+		io.Enum("amxProgModel", ref model, sAMXProgModels, false, true);
+		mAMXProgModel = (.)model;
+	}
+
 	/// With the padding that push2 needs.
 	public int32 CalleeSavedFrameSize
 	{

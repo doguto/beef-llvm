@@ -24,6 +24,11 @@ class LLParser
 	LLLexer mLex ~ delete _;
 	bool mFailed;
 	String mError;
+	/// The first error without its position, and where it is.
+	String mMessage = new .() ~ delete _;
+	int mErrorPos;
+	/// Where to remember the numbers of the text, or null.
+	IRSlots mSlots;
 
 	struct TypeEntry
 	{
@@ -62,11 +67,13 @@ class LLParser
 
 	/// Parses text into a new module of context. On failure the error reads "name:line:column: message".
 	/// On success it holds warnings, if any. A data layout takes the place of the one in the text.
-	public static Result<Module> Parse(Context context, StringView source, StringView name, String error, StringView dataLayout = "")
+	/// The numbers in the text are remembered in slots.
+	public static Result<Module> Parse(Context context, StringView source, StringView name, String error, StringView dataLayout = "", IRSlots slots = null)
 	{
 		let module = new Module(context, name);
 		let parser = scope LLParser(source, module, error);
 		parser.mDataLayout = dataLayout;
+		parser.mSlots = slots;
 		parser.Run();
 		if (!parser.mFailed)
 			return module;
@@ -123,6 +130,8 @@ class LLParser
 		if (mFailed)
 			return;
 		mFailed = true;
+		mMessage.Set(message);
+		mErrorPos = pos;
 		int line = 1, column = 1;
 		for (int i < pos)
 		{

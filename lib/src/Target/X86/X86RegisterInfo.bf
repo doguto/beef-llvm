@@ -154,7 +154,7 @@ class X86RegisterInfo : TargetRegisterInfo
 			name.Append((!ofCall && func.mCallsEHReturn) ? "64EHRet" : "64");
 	}
 
-	static bool HasSwiftErrorArgument(IRFunction func)
+	static bool HasSwiftErrorArgument(BeefLLVM.IR.IRFunction func)
 	{
 		for (let argument in func.mArgs)
 		{
@@ -179,6 +179,10 @@ class X86RegisterInfo : TargetRegisterInfo
 		GetPreservedName(func, callingConv, true, name);
 		return FindMask(name);
 	}
+
+	/// The Itanium unwinder passes both in the first two return registers.
+	public override MCRegister GetExceptionPointer(BeefLLVM.IR.IRFunction func) => (.)X86.RAX;
+	public override MCRegister GetExceptionSelector(BeefLLVM.IR.IRFunction func) => (.)X86.RDX;
 
 	public override uint8* NoPreservedMask => FindMask("CSR_NoRegs");
 

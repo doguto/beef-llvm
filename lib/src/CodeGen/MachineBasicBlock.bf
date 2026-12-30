@@ -102,6 +102,7 @@ class MachineBasicBlock : IHashable, IGraphNode<MachineBasicBlock>
 	public void GetSuccessors(List<MachineBasicBlock> successors) => successors.AddRange(mSuccessors);
 	public void GetPredecessors(List<MachineBasicBlock> predecessors) => predecessors.AddRange(mPredecessors);
 	public void PrintName(String strBuffer) => strBuffer.AppendF($"%bb.{mNumber}");
+	public override void ToString(String strBuffer) => PrintName(strBuffer);
 
 	public bool IsEmpty => mFirst == null;
 	public bool IsEntry => mFunc.FirstBlock == this;
@@ -505,7 +506,7 @@ class MachineBasicBlock : IHashable, IGraphNode<MachineBasicBlock>
 			BranchProbability.Normalize(normalized);
 			let equal = scope List<BranchProbability>();
 			for (int i < normalized.Count)
-				equal.Add(.Zero);
+				equal.Add(.Unknown);
 			BranchProbability.Normalize(equal);
 			for (int i < normalized.Count)
 			{
@@ -580,6 +581,23 @@ class MachineBasicBlock : IHashable, IGraphNode<MachineBasicBlock>
 	public void AddLiveIn(MCRegister register, LaneBitmask lanes = LaneBitmask.MaxValue) => mLiveIns.Add(.() { mRegister = register, mLanes = lanes });
 
 	/// Whether any of the lanes is live.
+	/// Calls func for each live-in register of the successors. Those that the unwinder sets for a landing pad are not live here.
+	public void ForEachLiveOut(delegate void(RegisterMaskPair liveOut) func)
+	{
+		let source = mFunc.mSource;
+		let registerInfo = mFunc.mRegisterInfo;
+		for (let successor in mSuccessors)
+		{
+			for (let liveIn in successor.mLiveIns)
+			{
+				if (successor.mIsEHPad && (source.Personality != null) &&
+					((liveIn.mRegister == registerInfo.GetExceptionPointer(source)) || (liveIn.mRegister == registerInfo.GetExceptionSelector(source))))
+					continue;
+				func(liveIn);
+			}
+		}
+	}
+
 	public bool IsLiveIn(MCRegister register, LaneBitmask lanes = LaneBitmask.MaxValue)
 	{
 		for (let liveIn in mLiveIns)

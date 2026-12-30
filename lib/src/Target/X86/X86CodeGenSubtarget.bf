@@ -5,6 +5,7 @@
 // Port of the parts of llvm/lib/Target/X86/X86Subtarget.h that own the other parts of the target
 using System;
 using BeefLLVM.CodeGen;
+using BeefLLVM.IR;
 
 namespace BeefLLVM.Target;
 
@@ -14,6 +15,8 @@ class X86CodeGenSubtarget : TargetSubtargetInfo
 	public readonly X86Subtarget mFeatures;
 	readonly X86InstrInfo mInstrInfo ~ delete _;
 	readonly X86FrameLowering mFrameLowering ~ delete _;
+	X86Subtarget mOwnedFeatures ~ delete _;
+	static RegisterBank[3] sRegBanks = .(new .("GPR"), new .("PSR"), new .("VECR")) ~ { for (let bank in _) delete bank; };
 
 	/// The features belong to the caller.
 	public this(X86Subtarget features)
@@ -23,6 +26,13 @@ class X86CodeGenSubtarget : TargetSubtargetInfo
 		mFrameLowering = new .(features);
 	}
 
+	/// With the features that the attributes of the function ask for.
+	public this(IRFunction func) : this(new X86Subtarget(func, null, null, "x86_64-unknown-linux-gnu"))
+	{
+		mOwnedFeatures = mFeatures;
+	}
+
+	public override Span<RegisterBank> RegBanks => sRegBanks;
 	public override TargetMachine TargetMachine => mFeatures.mTM;
 	public override TargetInstrInfo InstrInfo => mInstrInfo;
 	public override TargetRegisterInfo RegisterInfo => X86MCTargetDesc.RegisterInfo;

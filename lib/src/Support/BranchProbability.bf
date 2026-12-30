@@ -71,7 +71,7 @@ struct BranchProbability
 			return;
 		}
 		for (var probability in ref probabilities)
-			probability = .((uint32)((probability.mNumerator * (uint64)cDenominator + sum / 2) / sum));
+			probability = .((uint32)(((uint64)probability.mNumerator * cDenominator + sum / 2) / sum));
 	}
 
 	/// From a number between 0 and 1.

@@ -373,6 +373,44 @@ class MachineInstr
 		mOperandArray[index].TiedTo = 0;
 	}
 
+	/// The operand behind a value that a stack map records.
+	int NextMetaArg(int index)
+	{
+		if (!mOperandArray[index].IsImm)
+			return index + 1;
+		// The markers of StackMaps: a constant, or memory whose address or address of the address follows.
+		switch (mOperandArray[index].Imm)
+		{
+		case 0: return index + 3;
+		case 1: return index + 4;
+		case 2: return index + 2;
+		default: Runtime.FatalError("unknown marker in a STATEPOINT");
+		}
+	}
+
+	/// The definitions of a STATEPOINT belong to its pointers for the garbage collector that are in registers, in this order.
+	int FindTiedStatepointOperand(int index)
+	{
+		let defCount = NumExplicitDefs;
+		// Arguments of the call, the calling convention, flags and values for deoptimization come first.
+		var use = defCount + 4 + (int)mOperandArray[defCount + 2].Imm + 5;
+		var count = mOperandArray[use++].Imm;
+		while (count-- > 0)
+			use = NextMetaArg(use);
+		use += 2;
+		for (int def < defCount)
+		{
+			while (!mOperandArray[use].IsReg)
+				use = NextMetaArg(use);
+			if (index == def)
+				return use;
+			if (index == use)
+				return def;
+			use++;
+		}
+		Runtime.FatalError("the tied use is missing");
+	}
+
 	/// The operand that must be the same register.
 	public int FindTiedOperand(int index)
 	{
@@ -383,7 +421,7 @@ class MachineInstr
 		if (!IsInlineAsm)
 		{
 			if (Opcode == TargetOpcode.STATEPOINT)
-				Runtime.FatalError("STATEPOINT is not supported");
+				return FindTiedStatepointOperand(index);
 			if (operand.IsUse)
 				return cTiedMax - 1;
 			for (int i = cTiedMax - 1; i < mCount; i++)

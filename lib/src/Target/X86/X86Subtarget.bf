@@ -156,10 +156,13 @@ class X86Subtarget
 		return IsArch64(arch) || (arch == "x86") || ((arch.Length == 4) && arch.StartsWith('i') && arch.EndsWith("86"));
 	}
 
-	public this(IRFunction func, AnalysisManager analyses, TargetMachine machine = null)
+	/// defaultTriple is for modules without one.
+	public this(IRFunction func, AnalysisManager analyses, TargetMachine machine = null, StringView defaultTriple = "")
 	{
 		mTM = machine;
 		mTriple = func.mModule.mTargetTriple;
+		if (mTriple.IsEmpty)
+			mTriple = defaultTriple;
 		mIs64Bit = IsArch64(Arch(mTriple));
 		StringView Attribute(StringView name) => func.GetFnAttribute(name)?.mString ?? default(StringView);
 

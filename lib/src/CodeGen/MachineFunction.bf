@@ -104,6 +104,9 @@ class MachineFunction
 	public int32 mDebugInstrCount;
 	public bool mUseDebugInstrRef;
 	public bool mHasInlineAsm;
+	public bool mHasFakeUses;
+	/// Calls whose target the linker needs to know, with its target flags.
+	public List<(MachineInstr mCall, GlobalValue mCallee, uint32 mFlags)> mCalledGlobals = new .() ~ delete _;
 	public bool mExposesReturnsTwice;
 	public bool mHasWinCFI;
 	public bool mHasEHContTarget;
@@ -398,6 +401,17 @@ class MachineFunction
 		let copy = new String(name);
 		mStrings.Add(copy);
 		return copy;
+	}
+
+	/// Marks the first and last blocks of each run in the same section.
+	public void AssignSectionEnds()
+	{
+		if (mFirst == null)
+			return;
+		mFirst.mIsBeginSection = true;
+		mLast.mIsEndSection = true;
+		for (var block = mFirst.mNext; block != null; block = block.mNext)
+			block.mIsBeginSection = block.mPrev.mIsEndSection = block.mSection != block.mPrev.mSection;
 	}
 
 	/// Mask without any preserved register.

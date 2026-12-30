@@ -83,6 +83,9 @@ class Context
 		Node
 	}
 
+	/// Types with the same identifier are one, as in opt. llc keeps them apart.
+	public bool mMergesDebugTypes = true;
+
 	BumpAllocator mKeys = new .() ~ delete _;
 	Dictionary<String, InlineAsm> mInlineAsm = new .() ~ DeleteDictionaryAndKeys!(_);
 	Dictionary<UniqueKey, Object> mUnique = new .() ~ delete _;

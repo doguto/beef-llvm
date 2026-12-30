@@ -47,8 +47,8 @@ static class NodeUniquer
 		}
 	}
 
-	/// Replaces nodes by their uniqued equals everywhere. All nodes are defined by now.
-	public static void Run(Module module, List<MDNode> nodes)
+	/// Replaces nodes by their uniqued equals everywhere. All nodes are defined by now. The replacements are added to replaced.
+	public static void Run(Module module, List<MDNode> nodes, Dictionary<MDNode, MDNode> replaced = null)
 	{
 		let order = scope List<MDNode>();
 		let state = scope Dictionary<MDNode, bool>();
@@ -152,6 +152,12 @@ static class NodeUniquer
 			let unique = module.mContext.UniqueNode(node);
 			if (unique != node)
 				merged[node] = unique;
+		}
+
+		if (replaced != null)
+		{
+			for (let entry in merged)
+				replaced[entry.key] = entry.value;
 		}
 
 		// Patch everything that refers to nodes.

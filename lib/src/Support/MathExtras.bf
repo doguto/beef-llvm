@@ -43,6 +43,8 @@ static class MathExtras
 
 	/// The largest power of two that divides both.
 	public static uint64 MinAlign(uint64 a, uint64 b) => (a | b) & (0 - (a | b));
+	/// The smallest power of two that is not less, 0 for 0.
+	public static uint64 PowerOf2Ceil(uint64 value) => (value == 0) ? 0 : 1uL << Log2Ceil(value);
 	public static int Log2Ceil(uint64 value) => 64 - LeadingZeros(value - 1);
 	static int LeadingZeros(uint64 value)
 	{

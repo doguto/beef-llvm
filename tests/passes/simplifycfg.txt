@@ -27,7 +27,5 @@ unsupported Transforms/SimplifyCFG/X86/merge-compatible-invokes-of-landingpad-de
 unsupported Transforms/SimplifyCFG/cleanup-phis.ll
 unsupported Transforms/SimplifyCFG/debug-info-thread-phi.ll
 unsupported Transforms/SimplifyCFG/gepcost.ll
-unsupported Transforms/SimplifyCFG/hoist-sink-swifterror-store.ll
 unsupported Transforms/SimplifyCFG/merge-cond-stores-2.ll
-unsupported Transforms/SimplifyCFG/mmra.ll
 unsupported Transforms/SimplifyCFG/return-merge.ll
