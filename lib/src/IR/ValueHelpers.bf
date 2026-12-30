@@ -30,7 +30,8 @@ struct ElementCount : IHashable
 	public int GetHashCode() => (int)mCount * 2 + (mScalable ? 1 : 0);
 	/// Known minimum.
 	public static operator uint64(Self self) => self.mCount;
-	public static explicit operator int(Self self) => (int)self.mCount;
+	public static operator int(Self self) => (int)self.mCount;
+	public bool IsFixed => !mScalable;
 	public static bool operator==(Self a, Self b) => (a.mCount == b.mCount) && (a.mScalable == b.mScalable);
 	public static bool operator!=(Self a, Self b) => !(a == b);
 }
@@ -88,6 +89,7 @@ extension DataLayout
 extension IRType
 {
 	public bool IsFixedVector => mKind == .FixedVector;
+	public int MinNumElements => (int)NumElements;
 	// Null when the type is of another kind.
 	public IRType AsVector => IsVector ? this : null;
 	public IRType AsFixedVector => IsFixedVector ? this : null;
@@ -1606,6 +1608,19 @@ namespace System
 		public int Count => Length;
 		public T Front => this[0];
 		public T Back => this[Length - 1];
+		public Self DropFront(int count = 1) => .(mPtr + count, mLength - count);
+		public Self DropBack(int count = 1) => .(mPtr, mLength - count);
+		public bool SequenceEqual(Self other)
+		{
+			if (mLength != other.mLength)
+				return false;
+			for (int i < mLength)
+			{
+				if (this[i] != other[i])
+					return false;
+			}
+			return true;
+		}
 	}
 }
 

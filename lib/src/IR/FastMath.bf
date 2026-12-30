@@ -227,3 +227,12 @@ enum ExceptionBehavior
 	MayTrap,
 	Strict
 }
+
+/// Port of llvm/include/llvm/IR/FPEnv.h
+static class FPEnv
+{
+	public static bool IsDefaultFPEnvironment(ExceptionBehavior exceptions, RoundingMode rounding) => (exceptions == .Ignore) && (rounding == .NearestTiesToEven);
+	/// Whether the rounding mode may be the given one when the program runs.
+	public static bool CanRoundingModeBe(RoundingMode rounding, RoundingMode asked) => (rounding == asked) || (rounding == .Dynamic);
+	public static bool CanIgnoreSNaN(ExceptionBehavior exceptions, FastMathFlags flags) => (exceptions == .Ignore) || flags.NoNaNs;
+}

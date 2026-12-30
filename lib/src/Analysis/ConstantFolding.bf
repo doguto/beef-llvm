@@ -2862,7 +2862,7 @@ static class ConstantFolding
 		CallBase call)
 	{
 		var operands;
-		if ((intrinsicID != .None) && AnyOf(operands, scope (operand) => operand is PoisonValue) && ValueTracking.IntrinsicPropagatesPoison(intrinsicID))
+		if ((intrinsicID != .None) && AnyOf(operands, scope (value) => value is PoisonValue) && ValueTracking.IntrinsicPropagatesPoison(intrinsicID))
 			return PoisonValue.Get(ty);
 
 		if (operands.Length == 1)

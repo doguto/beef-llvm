@@ -210,4 +210,100 @@ extension Opcode
 extension GlobalValue
 {
 	public DataLayout DataLayout => mModule.mDataLayout;
+	public bool HasHiddenVisibility => mVisibility == .Hidden;
+	public bool HasProtectedVisibility => mVisibility == .Protected;
+}
+
+extension ConstantFP
+{
+	public static Constant NegativeZero(IRType type) => Zero(type, true);
+}
+
+extension ConstantInt
+{
+	public bool Uge(uint64 value) => mValue.UGe(value);
+}
+
+extension ConstantPointerNull
+{
+	public static Constant Get(IRType type) => type.mContext.GetNull(type);
+}
+
+extension CmpInst
+{
+	/// Equal operands can replace each other when this is true, or false with invert.
+	public bool IsEquivalence(bool invert = false)
+	{
+		switch (invert ? mPredicate.Inverse : mPredicate)
+		{
+		case .IEQ:
+			return true;
+		case .UEQ:
+			if (!HasNoNaNs)
+				return false;
+			fallthrough;
+		case .OEQ:
+			// Zeros of different signs are equal, and so are flushed denormals.
+			let constant = (GetOperand(0) as Constant) ?? (GetOperand(1) as Constant);
+			return (constant != null) && PatternMatch.Match(constant, PatternMatch.m_NonZeroNotDenormalFP());
+		default:
+			return false;
+		}
+	}
+}
+
+/// Of llvm.experimental.gc.relocate.
+extension CallBase
+{
+	/// The statepoint, or undef.
+	public Value Statepoint
+	{
+		get
+		{
+			let token = GetOperand(0);
+			if (token is UndefValue)
+				return token;
+			if (token is Constant)
+				return Context.GetUndef(token.mType);
+			if (!(token is LandingPadInst))
+				return token;
+			// The relocation is on the exceptional path of an invoked statepoint.
+			return ((Instruction)token).mParent.UniquePredecessor.Terminator;
+		}
+	}
+
+	Value GCPointer(int operand)
+	{
+		let statepoint = Statepoint;
+		if (statepoint is UndefValue)
+			return Context.GetUndef(statepoint.mType);
+		let call = (CallBase)statepoint;
+		let index = (int)((ConstantInt)GetOperand(operand)).ZExtValue;
+		if (call.mBundles != null)
+		{
+			for (let bundle in call.mBundles)
+			{
+				if (bundle.mTag == "gc-live")
+					return call.GetOperand(bundle.mBegin + index);
+			}
+		}
+		return call.GetOperand(index);
+	}
+
+	public Value BasePtr => GCPointer(1);
+	public Value DerivedPtr => GCPointer(2);
+
+	public int NumTotalBundleOperands
+	{
+		get
+		{
+			int count = 0;
+			if (mBundles != null)
+			{
+				for (let bundle in mBundles)
+					count += bundle.mCount;
+			}
+			return count;
+		}
+	}
 }
