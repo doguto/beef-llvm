@@ -20,10 +20,3 @@ diff Transforms/InstSimplify/ConstProp/WebAssembly/trunc.ll
 unsupported Analysis/ValueTracking/aarch64.irg.ll
 unsupported Analysis/ValueTracking/invariant.group.ll
 unsupported Analysis/ValueTracking/known-bits-from-range-md.ll
-unsupported Transforms/InstSimplify/ConstProp/icmp-global.ll
-unsupported Transforms/InstSimplify/ConstProp/vector-calls.ll
-unsupported Transforms/InstSimplify/ConstProp/vscale-inseltpoison.ll
-unsupported Transforms/InstSimplify/ConstProp/vscale.ll
-unsupported Transforms/InstSimplify/get_active_lane_mask.ll
-unsupported Transforms/InstSimplify/vscale-inseltpoison.ll
-unsupported Transforms/InstSimplify/vscale.ll

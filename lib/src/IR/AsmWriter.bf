@@ -326,6 +326,12 @@ class AsmWriter
 	/// Appends a value as it appears in an operand list. Unnamed locals are numbered as in their function.
 	public static void PrintOperand(Value value, String strBuffer, bool withType)
 	{
+		if (!withType && value.HasName && !(value is Constant))
+		{
+			strBuffer.Append('%');
+			AppendName(value.Name, strBuffer);
+			return;
+		}
 		IRFunction func = null;
 		if (let inst = value as Instruction)
 			func = inst.Func;

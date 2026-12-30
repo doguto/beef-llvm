@@ -32,11 +32,13 @@ glob Transforms/LoopFlatten/**/*.ll
 glob Transforms/LoopPredication/**/*.ll
 glob Transforms/LCSSA/**/*.ll
 pipeline loop-mssa(licm),verify<memoryssa>
+diff Analysis/ScalarEvolution/lt-overflow.ll
+diff Analysis/ScalarEvolution/ne-overflow.ll
+diff Analysis/ScalarEvolution/overflow-intrinsics-trip-count.ll
+diff Analysis/ScalarEvolution/tripmultiple_calculation.ll
 diff Transforms/IndVarSimplify/eliminate-backedge.ll
-diff Transforms/IndVarSimplify/eliminate-exit.ll
 diff Transforms/JumpThreading/thread-two-bbs-cuda.ll
 diff Transforms/LICM/AArch64/speculative-intrinsic-hoisting.ll
-diff Transforms/LICM/hoist-phi.ll
 diff Transforms/LICM/sink-foldable.ll
 diff Transforms/LICM/vector-intrinsics.ll
 diff Transforms/LoopSimplify/2004-04-01-IncorrectDomUpdate.ll

@@ -19,11 +19,23 @@ class PassBuilder
 	String mError;
 
 	/// A command line option for AnalysisManager.SetFlag.
+	static readonly String[?] cOptions = .("loop-deletion-enable-symbolic-execution", "rotation-max-header-size", "rotation-prepare-for-lto");
+
 	public static bool IsFlag(StringView name)
 	{
 		for (let flag in AAEvaluator.cFlags)
 		{
 			if (flag == name)
+				return true;
+		}
+		for (let option in cOptions)
+		{
+			if ((name == option) || (name.StartsWith(option) && (name[option.Length] == '=')))
+				return true;
+		}
+		for (let option in ScalarEvolution.cOptions)
+		{
+			if (name.StartsWith(option) && (name.Length > option.Length) && (name[option.Length] == '='))
 				return true;
 		}
 		return name.StartsWith("memssa-check-limit=");
@@ -40,23 +52,32 @@ class PassBuilder
 			case "domtree": return new PrintAnalysisPass<DominatorTree>("DominatorTree for function: ", "");
 			case "postdomtree": return new PrintAnalysisPass<PostDominatorTree>("PostDominatorTree for function: ", "");
 			case "loops": return new PrintAnalysisPass<LoopInfo>("Loop info for function '", "':");
+			case "scalar-evolution": return new PrintAnalysisPass<ScalarEvolution>("Printing analysis 'Scalar Evolution Analysis' for function '", "':");
 			case "memoryssa": return new MemorySSAPrinterPass(false, true);
 			case "memoryssa><no-ensure-optimized-uses": return new MemorySSAPrinterPass(false, false);
 			case "memoryssa-walker": return new MemorySSAPrinterPass(true, false);
 			default: return null;
 			}
 		case "verify":
-			return (options == "memoryssa") ? new MemorySSAVerifierPass() : null;
+			switch (options)
+			{
+			case "": return new FunctionVerifierPass();
+			case "memoryssa": return new MemorySSAVerifierPass();
+			case "scalar-evolution": return new ScalarEvolutionVerifierPass();
+			default: return null;
+			}
 		case "require":
 			switch (options)
 			{
 			case "aa": return new RequireAnalysisPass<AAResults>();
+			case "assumptions": return new RequireAnalysisPass<AssumptionCache>();
 			case "domtree": return new RequireAnalysisPass<DominatorTree>();
 			case "postdomtree": return new RequireAnalysisPass<PostDominatorTree>();
 			case "loops": return new RequireAnalysisPass<LoopInfo>();
 			case "memoryssa": return new RequireAnalysisPass<MemorySSA>();
+			case "scalar-evolution": return new RequireAnalysisPass<ScalarEvolution>();
 			// Not ported, but having them computed changes no output.
-			case "target-ir", "opt-remark-emit", "scalar-evolution": return new NoOpFunctionPass();
+			case "target-ir", "opt-remark-emit", "iv-users": return new NoOpFunctionPass();
 			default: return null;
 			}
 		case "no-op-function": return new NoOpFunctionPass();
@@ -103,6 +124,21 @@ class PassBuilder
 			case "no-allowspeculation": return new LICMPass(false);
 			default: return null;
 			}
+		case "loop-deletion": return options.IsEmpty ? new LoopDeletionPass() : null;
+		case "loop-rotate":
+			bool duplicateHeader = true, prepareForLTO = false;
+			for (let option in options.Split(';', .RemoveEmptyEntries))
+			{
+				switch (option)
+				{
+				case "header-duplication": duplicateHeader = true;
+				case "no-header-duplication": duplicateHeader = false;
+				case "prepare-for-lto": prepareForLTO = true;
+				case "no-prepare-for-lto": prepareForLTO = false;
+				default: return null;
+				}
+			}
+			return new LoopRotatePass(duplicateHeader, prepareForLTO);
 		case "no-op-loop": return new NoOpLoopPass();
 		default: return null;
 		}

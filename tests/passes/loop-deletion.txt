@@ -1,0 +1,5 @@
+glob Transforms/LoopDeletion/**/*.ll
+passes loop-deletion
+unsupported Transforms/LoopDeletion/bbi-59728.ll
+unsupported Transforms/LoopDeletion/invalidate-scev-after-hoisting.ll
+unsupported Transforms/LoopDeletion/pr53969.ll

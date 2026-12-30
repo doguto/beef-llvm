@@ -1,0 +1,4 @@
+glob Transforms/LoopVectorize/**/*.ll
+pipeline print<scalar-evolution>
+output stderr
+diff Transforms/LoopVectorize/X86/int128_no_gather.ll

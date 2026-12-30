@@ -11,13 +11,14 @@ using BeefLLVM.Transforms.Utils;
 
 namespace BeefLLVM.Passes;
 
-/// What a loop pass works with. It must keep the tree and the loops up to date.
+/// What a loop pass works with. It must keep the tree and the loops up to date and tell mEvolution what to forget.
 class LoopPassContext
 {
 	public IRFunction mFunc;
 	public AnalysisManager mAnalyses;
 	public DominatorTree mTree;
 	public LoopInfo mLoops;
+	public ScalarEvolution mEvolution;
 	/// Null in a pipeline without loop-mssa. Passes must keep it up to date otherwise.
 	public MemorySSA mMemory;
 	/// The loops left to visit; the last is next.
@@ -66,6 +67,8 @@ class LoopPassContext
 	{
 		if (loop == mCurrent)
 			mSkipCurrent = true;
+		if (mQueued.Remove(loop))
+			mWork.Remove(loop);
 	}
 
 	/// The current loop is visited again after what is queued later.
@@ -140,7 +143,7 @@ class FunctionToLoopAdaptor : FunctionPass
 		if (loops.mTopLevel.IsEmpty)
 			return .All();
 		let context = scope LoopPassContext() { mFunc = func, mAnalyses = analyses, mTree = analyses.Get<DominatorTree>(func), mLoops = loops,
-			mMemory = mUseMemorySSA ? analyses.Get<MemorySSA>(func) : null };
+			mEvolution = analyses.Get<ScalarEvolution>(func), mMemory = mUseMemorySSA ? analyses.Get<MemorySSA>(func) : null };
 		context.AddReversed(loops.mTopLevel);
 		bool changed = false;
 		while (context.HasWork)
@@ -151,7 +154,7 @@ class FunctionToLoopAdaptor : FunctionPass
 		}
 		if (!changed)
 			return .All();
-		let preserved = PreservedAnalyses.None().Preserve<DominatorTree>().Preserve<LoopInfo>();
+		let preserved = PreservedAnalyses.None().Preserve<DominatorTree>().Preserve<LoopInfo>().Preserve<ScalarEvolution>();
 		return mUseMemorySSA ? preserved.Preserve<MemorySSA>() : preserved;
 	}
 }

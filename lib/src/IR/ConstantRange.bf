@@ -2665,5 +2665,14 @@ struct ConstantRange
 
 		return cr;
 	}
-}
 
+	public override void ToString(String strBuffer)
+	{
+		if (IsFullSet)
+			strBuffer.Append("full-set");
+		else if (IsEmptySet)
+			strBuffer.Append("empty-set");
+		else
+			strBuffer.AppendF($"[{Lower},{Upper})");
+	}
+}

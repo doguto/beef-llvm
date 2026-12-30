@@ -104,6 +104,33 @@ class Loop : GenericLoop<BasicBlock>
 		return null;
 	}
 
+	/// The loop is marked as finite unless it interacts with its environment.
+	public bool HasMustProgress => FindOption("llvm.loop.mustprogress") != null;
+
+	/// The value of a switch such as llvm.loop.vectorize.enable. A name without a value counts as true.
+	public bool? GetBoolOption(StringView name)
+	{
+		let node = FindOption(name);
+		if (node == null)
+			return null;
+		let value = (node.mOperands.Count == 2) ? (node.mOperands[1] as ValueAsMetadata)?.Value as ConstantInt : null;
+		return (value == null) || !value.IsNullValue;
+	}
+
+	public bool HasTrueOption(StringView name) => GetBoolOption(name) == true;
+
+	public int? GetIntOption(StringView name)
+	{
+		let node = FindOption(name);
+		let value = ((node != null) && (node.mOperands.Count == 2)) ? (node.mOperands[1] as ValueAsMetadata)?.Value as ConstantInt : null;
+		return (value != null) ? (int?)(int)value.mValue.SExtValue : null;
+	}
+
+	/// The source asks for vectorization. (hasVectorizeTransformation in LoopUtils.cpp)
+	public bool IsVectorizeForced => HasTrueOption("llvm.loop.vectorize.enable") && !HasTrueOption("llvm.loop.isvectorized")
+		&& !((GetIntOption("llvm.loop.vectorize.width") == 1) && (GetIntOption("llvm.loop.vectorize.scalable.enable").GetValueOrDefault() == 0)
+		&& (GetIntOption("llvm.loop.interleave.count") == 1));
+
 	/// All memory accesses are marked as free of dependences between iterations.
 	public bool IsAnnotatedParallel
 	{

@@ -4,12 +4,7 @@ glob Transforms/LCSSA/**/*.ll
 glob Transforms/IndVarSimplify/**/*.ll
 pipeline loop-simplify,lcssa
 diff Transforms/IndVarSimplify/eliminate-backedge.ll
-diff Transforms/IndVarSimplify/eliminate-exit.ll
-diff Transforms/IndVarSimplify/loop_evaluate11.ll
-diff Transforms/IndVarSimplify/zext-nuw.ll
 diff Transforms/LICM/AArch64/speculative-intrinsic-hoisting.ll
-diff Transforms/LICM/hoist-metadata.ll
-diff Transforms/LICM/hoist-phi.ll
 diff Transforms/LICM/vector-intrinsics.ll
 diff Transforms/LoopSimplify/2004-04-01-IncorrectDomUpdate.ll
 diff Transforms/LoopSimplify/merge-exits.ll

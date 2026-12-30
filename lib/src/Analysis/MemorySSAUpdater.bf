@@ -41,6 +41,9 @@ class MemorySSAUpdater
 		return GetPreviousDefRecursive(access.mBlock, scope .());
 	}
 
+	/// The definition that reaches the end of a block. May add phi nodes.
+	public MemoryAccess GetDefAtEnd(BasicBlock block) => GetPreviousDefFromEnd(block, scope .());
+
 	static MemoryAccess GetPreviousDefInBlock(MemoryAccess access)
 	{
 		if (!(access is MemoryUse))
@@ -503,6 +506,15 @@ class MemorySSAUpdater
 	{
 		MoveAllAccesses(from, to, start);
 		ReplaceIncomingBlock(to, from, to);
+	}
+
+	/// The instructions of a block, start being the first, if there are any, were moved to its only predecessor, except for
+	/// the jump to successor. The branch of the predecessor will lead there.
+	public void MoveAllAfterHoist(BasicBlock from, BasicBlock to, Instruction start, BasicBlock successor)
+	{
+		MoveAllAccesses(from, to, start);
+		if (let phi = mMemory.GetPhi(successor))
+			phi.mBlocks[phi.mBlocks.IndexOf(from)] = to;
 	}
 
 	/// The edges from some predecessors of a block now go through a new block. With mergedEdges, several edges from one

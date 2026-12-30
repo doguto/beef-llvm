@@ -18,6 +18,8 @@ class LoopSimplify
 	LoopInfo mLoops;
 	AssumptionCache mAssumptions;
 	bool mPreserveLCSSA;
+	/// Told what to forget, if there is one.
+	public ScalarEvolution mEvolution;
 
 	public this(DominatorTree tree, LoopInfo loops, AssumptionCache assumptions, bool preserveLCSSA)
 	{
@@ -40,6 +42,8 @@ class LoopSimplify
 		bool changed = false;
 		while (!work.IsEmpty)
 			changed |= RunOnLoop(work.PopBack(), work);
+		if (changed)
+			mEvolution?.ForgetTopmostLoop(loop);
 		return changed;
 	}
 
@@ -82,11 +86,37 @@ class LoopSimplify
 			let value = SimplifyPhi(inst);
 			if ((value == null) || (mPreserveLCSSA && !mLoops.ReplacementPreservesLCSSA(inst, value)))
 				continue;
+			mEvolution?.ForgetValue(inst);
 			inst.ReplaceAllUsesWith(value);
 			inst.EraseFromParent();
 			changed = true;
 		}
+		HoistFromExitingBlocks(loop, preheader, ref changed);
 		return changed;
+	}
+
+	/// If all exits lead to the same block, moves invariant code out of exiting blocks that end in a comparison.
+	/// Upstream then merges the exits with foldBranchToCommonDest, which is not done here.
+	void HoistFromExitingBlocks(Loop loop, BasicBlock preheader, ref bool changed)
+	{
+		if ((preheader == null) || (loop.UniqueExitBlock == null))
+			return;
+		for (let block in loop.GetExitingBlocks(.. scope .()))
+		{
+			let branch = block.Terminator;
+			if ((block.GetPredecessors(.. scope .()).Count != 1) || (branch.mOpcode != .Br) || (branch.NumSuccessors != 2))
+				continue;
+			let compare = branch.GetOperand(0) as CmpInst;
+			if ((compare == null) || (compare.mParent != block))
+				continue;
+			Instruction next;
+			for (var inst = block.mFirst; inst != branch; inst = next)
+			{
+				next = inst.mNext;
+				if ((inst != compare) && !loop.MakeInvariant(inst, ref changed, preheader.Terminator, null, mEvolution))
+					break;
+			}
+		}
 	}
 
 	Value SimplifyPhi(Instruction phi) => InstructionSimplify.Simplify(phi, .(phi.Module.mDataLayout, mTree, mAssumptions));
@@ -213,6 +243,7 @@ class LoopSimplify
 			outerPreds.Add(pred);
 		}
 
+		mEvolution?.ForgetLoop(loop);
 		let outerHeader = BasicBlockUtils.SplitBlockPredecessors(header, outerPreds, ".outer", mTree, mLoops, mPreserveLCSSA);
 		PlaceSplitBlock(outerHeader, outerPreds, loop);
 		let outer = new Loop(loop.Header);
@@ -257,7 +288,7 @@ class LoopSimplify
 
 		LoopUtils.FormDedicatedExitBlocks(loop, mTree, mLoops, mPreserveLCSSA);
 		if (mPreserveLCSSA)
-			scope LCSSA(mTree, mLoops).Form(loop);
+			scope LCSSA(mTree, mLoops) { mEvolution = mEvolution }.Form(loop);
 		return outer;
 	}
 
@@ -342,9 +373,10 @@ class LoopSimplifyPass : FunctionPass
 	{
 		let loops = analyses.Get<LoopInfo>(func);
 		let simplify = scope LoopSimplify(analyses.Get<DominatorTree>(func), loops, analyses.Get<AssumptionCache>(func), false);
+		simplify.mEvolution = analyses.GetCached<ScalarEvolution>(func);
 		bool changed = false;
 		for (let loop in scope List<Loop>(loops.mTopLevel.GetEnumerator()))
 			changed |= simplify.Run(loop);
-		return changed ? PreservedAnalyses.None().Preserve<DominatorTree>().Preserve<LoopInfo>() : .All();
+		return changed ? PreservedAnalyses.None().Preserve<DominatorTree>().Preserve<LoopInfo>().Preserve<ScalarEvolution>() : .All();
 	}
 }

@@ -18,6 +18,8 @@ class LCSSA
 {
 	DominatorTree mTree;
 	LoopInfo mLoops;
+	/// Learns about new phi nodes, if there is one.
+	public ScalarEvolution mEvolution;
 	Dictionary<Loop, List<BasicBlock>> mExitBlocks = new .() ~ DeleteDictionaryAndValues!(_);
 
 	public this(DominatorTree tree, LoopInfo loops)
@@ -141,6 +143,8 @@ class LCSSA
 		let inserted = scope List<PHINode>();
 		let updater = scope SSAUpdater(inserted);
 		updater.Initialize(inst.mType, inst.Name);
+		// Counts based on the phi nodes have to be invalidated with them, so these need to be known as well.
+		let hasExpression = (mEvolution != null) && mEvolution.IsSCEVable(inst.mType) && (mEvolution.GetExistingSCEV(inst) != null);
 		for (let exit in exits)
 		{
 			if (!mTree.Dominates(defNode, mTree.GetNode(exit)) || (updater.FindValue(exit) != null))
@@ -163,6 +167,8 @@ class LCSSA
 			let other = mLoops.GetLoop(exit);
 			if ((other != null) && !loop.Contains(other))
 				followUp.Add(phi);
+			if (hasExpression)
+				mEvolution.GetSCEV(phi);
 		}
 
 		for (let use in uses)
@@ -211,9 +217,10 @@ class LCSSAPass : FunctionPass
 	{
 		let loops = analyses.Get<LoopInfo>(func);
 		let lcssa = scope LCSSA(analyses.Get<DominatorTree>(func), loops);
+		lcssa.mEvolution = analyses.GetCached<ScalarEvolution>(func);
 		bool changed = false;
 		for (let loop in loops.mTopLevel)
 			changed |= lcssa.FormRecursively(loop);
-		return changed ? .CFG() : .All();
+		return changed ? PreservedAnalyses.CFG().Preserve<ScalarEvolution>() : .All();
 	}
 }

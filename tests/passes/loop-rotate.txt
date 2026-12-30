@@ -1,0 +1,7 @@
+glob Transforms/LoopRotate/**/*.ll
+passes loop-rotate
+diff Transforms/LoopRotate/RISCV/invalid-cost.ll
+unsupported Transforms/LoopRotate/pr37205.ll
+unsupported Transforms/LoopRotate/pr51981-scev-problem.ll
+unsupported Transforms/LoopRotate/preserve-scev.ll
+unsupported Transforms/LoopRotate/update-branch-weights.ll

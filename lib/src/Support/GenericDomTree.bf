@@ -59,8 +59,7 @@ class DomTreeNode<T> where T : class, IHashable, IGraphNode<T>
 }
 
 /// Dominators, or post-dominators below a virtual exit block, built with the Semi-NCA algorithm.
-/// Changes to the graph need another Calculate, or the direct edits below; upstream's incremental edge updates are
-/// not ported.
+/// Changes to the graph need another Calculate, the direct edits below, or for dominators InsertEdge and DeleteEdge.
 class GenericDomTree<T> where T : class, IHashable, IGraphNode<T>
 {
 	class Info
@@ -111,7 +110,8 @@ class GenericDomTree<T> where T : class, IHashable, IGraphNode<T>
 
 		/// Numbers what start reaches: along the edges for dominators, against them for post-dominators, and the other
 		/// way round when reverse is set.
-		public int RunDFS(T start, int lastNumber, bool reverse, int attachTo, Dictionary<T, int> order = null)
+		/// Edges for which descend is false are not followed.
+		public int RunDFS(T start, int lastNumber, bool reverse, int attachTo, Dictionary<T, int> order = null, delegate bool(T from, T to) descend = null)
 		{
 			var lastNumber;
 			let work = scope List<(T node, int parent)>();
@@ -150,7 +150,10 @@ class GenericDomTree<T> where T : class, IHashable, IGraphNode<T>
 					}
 				}
 				for (let successor in next)
-					work.Add((successor, lastNumber));
+				{
+					if ((descend == null) || descend(node, successor))
+						work.Add((successor, lastNumber));
+				}
 			}
 			return lastNumber;
 		}
@@ -513,6 +516,172 @@ class GenericDomTree<T> where T : class, IHashable, IGraphNode<T>
 		delete node;
 		if (mIsPostDom && mRoots.Contains(block))
 			RemoveUnordered(mRoots, block);
+	}
+
+	// Incremental updates, for dominators only. The graph must already have the change.
+
+	public void InsertEdge(T from, T to)
+	{
+		Debug.Assert(!mIsPostDom);
+		let fromNode = GetNode(from);
+		if (fromNode == null)
+			return;
+		mDFSValid = false;
+		if (let toNode = GetNode(to))
+			InsertReachable(fromNode, toNode);
+		else
+			InsertUnreachable(fromNode, to);
+	}
+
+	void InsertReachable(DomTreeNode<T> from, DomTreeNode<T> to)
+	{
+		let common = GetNode(FindNearestCommonDominator(from.mBlock, to.mBlock));
+		int commonLevel = common.mLevel;
+		if (commonLevel + 1 >= to.mLevel)
+			return;
+
+		// A node is affected if a path leads to it from the new edge on which no node is above it in the tree. Visit
+		// the deepest nodes first.
+		let bucket = scope List<DomTreeNode<T>>();
+		let visited = scope HashSet<DomTreeNode<T>>();
+		let affected = scope List<DomTreeNode<T>>();
+		let unaffected = scope List<DomTreeNode<T>>();
+		let successors = scope List<T>();
+		bucket.Add(to);
+		visited.Add(to);
+		while (!bucket.IsEmpty)
+		{
+			int deepest = 0;
+			for (int i = 1; i < bucket.Count; i++)
+			{
+				if (bucket[i].mLevel > bucket[deepest].mLevel)
+					deepest = i;
+			}
+			var node = bucket[deepest];
+			bucket.RemoveAt(deepest);
+			affected.Add(node);
+			let level = node.mLevel;
+			while (true)
+			{
+				successors.Clear();
+				node.mBlock.GetSuccessors(successors);
+				for (let successor in successors)
+				{
+					let next = GetNode(successor);
+					if ((next.mLevel <= commonLevel + 1) || !visited.Add(next))
+						continue;
+					((next.mLevel > level) ? unaffected : bucket).Add(next);
+				}
+				if (unaffected.IsEmpty)
+					break;
+				node = unaffected.PopBack();
+			}
+		}
+		for (let node in affected)
+			node.SetIDom(common);
+	}
+
+	void InsertUnreachable(DomTreeNode<T> from, T to)
+	{
+		let connecting = scope List<(T from, DomTreeNode<T> to)>();
+		let builder = scope Builder(false);
+		builder.RunDFS(to, 0, false, 0, null, scope [&](start, end) =>
+			{
+				let node = GetNode(end);
+				if (node != null)
+					connecting.Add((start, node));
+				return node == null;
+			});
+		builder.RunSemiNCA();
+		builder.GetInfo(to).mIDom = from.mBlock;
+		for (int i = 1; i < builder.mNodes.Count; i++)
+			GetOrCreate(builder.mNodes[i], builder);
+		for (let (start, end) in connecting)
+			InsertReachable(GetNode(start), end);
+	}
+
+	public void DeleteEdge(T from, T to)
+	{
+		Debug.Assert(!mIsPostDom);
+		let fromNode = GetNode(from);
+		let toNode = GetNode(to);
+		if ((fromNode == null) || (toNode == null))
+			return;
+		let common = GetNode(FindNearestCommonDominator(from, to));
+		if (toNode == common)
+			return;
+		mDFSValid = false;
+		if ((fromNode != toNode.mIDom) || HasProperSupport(toNode))
+			RebuildBelow(common);
+		else
+			DeleteUnreachable(toNode);
+	}
+
+	/// Whether the node can be reached without passing through itself.
+	bool HasProperSupport(DomTreeNode<T> node)
+	{
+		for (let pred in node.mBlock.GetPredecessors(.. scope .()))
+		{
+			if (IsReachable(pred) && (FindNearestCommonDominator(node.mBlock, pred) != node.mBlock))
+				return true;
+		}
+		return false;
+	}
+
+	/// Computes the subtree of top again. All its nodes must still be reachable.
+	void RebuildBelow(DomTreeNode<T> top)
+	{
+		let above = top.mIDom;
+		if (above == null)
+		{
+			var root = mRoots[0];
+			Calculate(.(&root, 1));
+			return;
+		}
+		let level = top.mLevel;
+		let builder = scope Builder(false);
+		builder.RunDFS(top.mBlock, 0, false, 0, null, scope [&](start, end) =>
+			{
+				let node = GetNode(end);
+				return (node != null) && (node.mLevel > level);
+			});
+		builder.RunSemiNCA();
+		builder.GetInfo(top.mBlock).mIDom = above.mBlock;
+		for (int i = 1; i < builder.mNodes.Count; i++)
+			GetNode(builder.mNodes[i]).SetIDom(GetNode(builder.GetInfo(builder.mNodes[i]).mIDom));
+	}
+
+	void DeleteUnreachable(DomTreeNode<T> to)
+	{
+		// What the lost region leads to may get a dominator further down.
+		let affected = scope List<T>();
+		let level = to.mLevel;
+		let builder = scope Builder(false);
+		let last = builder.RunDFS(to.mBlock, 0, false, 0, null, scope [&](start, end) =>
+			{
+				if (GetNode(end).mLevel > level)
+					return true;
+				if (!affected.Contains(end))
+					affected.Add(end);
+				return false;
+			});
+		var top = to;
+		for (let block in affected)
+		{
+			let node = GetNode(block);
+			let common = GetNode(FindNearestCommonDominator(block, to.mBlock));
+			if ((common != node) && (common.mLevel < top.mLevel))
+				top = common;
+		}
+		if (top.mIDom == null)
+		{
+			RebuildBelow(top);
+			return;
+		}
+		for (int i = last; i > 0; i--)
+			EraseNode(builder.mNodes[i]);
+		if (top != to)
+			RebuildBelow(top);
 	}
 
 	static void RemoveUnordered<E>(List<E> list, E item) where E : class
