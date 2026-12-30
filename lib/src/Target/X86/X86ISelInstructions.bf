@@ -354,7 +354,7 @@ extension X86ISel
 		int maxWords = 1;
 		while (maxWords < words)
 			maxWords *= 2;
-		let slot = mFunc.CreateFrameObject((words + maxWords) * 8, 8);
+		let slot = mFunc.mFrame.CreateObject((words + maxWords) * 8, 8);
 		for (int i < words)
 			StorePart(value[i], .FromFrame(slot, (isRight ? i : maxWords + i) * 8));
 		for (int i < maxWords)
@@ -519,7 +519,7 @@ extension X86ISel
 		int capacity = 1;
 		while (capacity < count)
 			capacity *= 2;
-		let slot = mFunc.CreateFrameObject(stride * capacity, 16);
+		let slot = mFunc.mFrame.CreateObject(stride * capacity, 16);
 		for (int i < count)
 		{
 			for (int j < kinds.Count)
@@ -595,7 +595,7 @@ extension X86ISel
 				return parts;
 			return Single(FromInt(ToInt(parts[0]), toKinds[0]));
 		}
-		let slot = mFunc.CreateFrameObject((.)mLayout.AllocSize(from), 16);
+		let slot = mFunc.mFrame.CreateObject((.)mLayout.AllocSize(from), 16);
 		StoreValue(parts, from, .FromFrame(slot));
 		return LoadValue(to, .FromFrame(slot));
 	}

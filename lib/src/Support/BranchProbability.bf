@@ -20,6 +20,7 @@ struct BranchProbability
 		mNumerator = numerator;
 	}
 
+	public static Self Zero => .(0);
 	public static Self One => .(cDenominator);
 	public static Self Unknown => .(cUnknown);
 
@@ -30,6 +31,47 @@ struct BranchProbability
 			shift++;
 		let scaled = denominator >> shift;
 		return .((uint32)(((numerator >> shift) * cDenominator + scaled / 2) / scaled));
+	}
+
+	/// The fraction of 2^31 itself.
+	public static Self Raw(uint32 numerator) => .(numerator);
+
+	/// Scales the probabilities so that their sum is 1. Unknown ones share what is left.
+	public static void Normalize(System.Collections.List<Self> probabilities)
+	{
+		if (probabilities.IsEmpty)
+			return;
+		int unknownCount = 0;
+		uint64 sum = 0;
+		for (let probability in probabilities)
+		{
+			if (probability.IsUnknown)
+				unknownCount++;
+			else
+				sum += probability.mNumerator;
+		}
+		if (unknownCount > 0)
+		{
+			Self share = Zero;
+			if (sum < cDenominator)
+				share = .((uint32)((cDenominator - sum) / (uint64)unknownCount));
+			for (var probability in ref probabilities)
+			{
+				if (probability.IsUnknown)
+					probability = share;
+			}
+			if (sum <= cDenominator)
+				return;
+		}
+		if (sum == 0)
+		{
+			let share = Get(1, (.)probabilities.Count);
+			for (var probability in ref probabilities)
+				probability = share;
+			return;
+		}
+		for (var probability in ref probabilities)
+			probability = .((uint32)((probability.mNumerator * (uint64)cDenominator + sum / 2) / sum));
 	}
 
 	/// From a number between 0 and 1.
@@ -51,7 +93,12 @@ struct BranchProbability
 		return result;
 	}
 
+	/// At most 1.
+	public static Self operator +(Self a, Self b) => .((uint32)Math.Min((uint64)a.mNumerator + b.mNumerator, cDenominator));
 	public static Self operator -(Self a, Self b) => .((a.mNumerator < b.mNumerator) ? 0 : (a.mNumerator - b.mNumerator));
 	public static Self operator *(Self a, Self b) => .((uint32)(((uint64)a.mNumerator * b.mNumerator + cDenominator / 2) / cDenominator));
+	public static Self operator /(Self a, int b) => .(a.mNumerator / (uint32)b);
+	public static bool operator==(Self a, Self b) => a.mNumerator == b.mNumerator;
+	public static int operator<=>(Self a, Self b) => a.mNumerator <=> b.mNumerator;
 	public static Self operator /(Self a, Self b) => .((uint32)(((uint64)a.mNumerator * cDenominator + b.mNumerator / 2) / b.mNumerator));
 }

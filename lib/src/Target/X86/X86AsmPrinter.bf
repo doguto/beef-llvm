@@ -27,9 +27,9 @@ class X86AsmPrinter : AsmPrinter
 
 	MCExpr LowerSymbol(MCSymbol symbol, in MachineOperand operand)
 	{
-		MCExpr expr = MCSymbolRefExpr.Create(symbol, mContext, operand.mTargetFlags);
-		if ((operand.mImm != 0) && (operand.mKind != .JumpTable))
-			expr = MCBinaryExpr.CreateAdd(expr, MCConstantExpr.Create(operand.mImm, mContext), mContext);
+		MCExpr expr = MCSymbolRefExpr.Create(symbol, mContext, operand.TargetFlags);
+		if ((operand.Offset != 0) && (operand.mKind != .JumpTable))
+			expr = MCBinaryExpr.CreateAdd(expr, MCConstantExpr.Create(operand.Offset, mContext), mContext);
 		return expr;
 	}
 
@@ -42,12 +42,12 @@ class X86AsmPrinter : AsmPrinter
 			EmitInlineAsm(inst);
 			return;
 		case X86.EH_LABEL:
-			mStreamer.EmitLabel((MCSymbol)inst[0].mObject);
+			mStreamer.EmitLabel((MCSymbol)inst[0].Object);
 			return;
 		case X86.CFI_INSTRUCTION:
-			let register = (int)inst[1].mImm;
-			let offset = inst[2].mImm;
-			switch ((X86InstrInfo.CFIKind)inst[0].mImm)
+			let register = (int)inst[1].Imm;
+			let offset = inst[2].Imm;
+			switch ((X86SimpleTarget.CFIKind)inst[0].Imm)
 			{
 			case .DefCfaOffset: mStreamer.EmitCFIDefCfaOffset(offset);
 			case .DefCfaRegister: mStreamer.EmitCFIDefCfaRegister(register);
@@ -56,22 +56,22 @@ class X86AsmPrinter : AsmPrinter
 			}
 			return;
 		}
-		let lowered = scope MCInst(inst.Opcode, inst.mFlags);
+		let lowered = scope MCInst(inst.Opcode, inst.mAsmFlags);
 		for (let operand in ref inst.mOperands)
 		{
-			if (operand.mIsImplicit)
+			if (operand.IsImplicit)
 				continue;
 			switch (operand.mKind)
 			{
-			case .Register: lowered.AddReg(operand.mReg.IsValid ? operand.mReg.Physical : 0);
-			case .Immediate: lowered.AddImm(operand.mImm);
+			case .Register: lowered.AddReg(operand.Reg.IsValid ? operand.Reg.Physical : 0);
+			case .Immediate: lowered.AddImm(operand.Imm);
 			case .Block: lowered.AddExpr(LowerSymbol(GetBlockLabel(operand.Block), operand));
-			case .Global: lowered.AddExpr(LowerSymbol(GetSymbol((GlobalValue)operand.mObject), operand));
-			case .ExternalSymbol: lowered.AddExpr(LowerSymbol(mContext.GetOrCreateSymbol((String)operand.mObject), operand));
-			case .Symbol: lowered.AddExpr(LowerSymbol((MCSymbol)operand.mObject, operand));
-			case .JumpTable: lowered.AddExpr(LowerSymbol(GetJumpTableSymbol((.)operand.mImm), operand));
+			case .Global: lowered.AddExpr(LowerSymbol(GetSymbol((GlobalValue)operand.Object), operand));
+			case .ExternalSymbol: lowered.AddExpr(LowerSymbol(mContext.GetOrCreateSymbol((String)operand.Object), operand));
+			case .Symbol: lowered.AddExpr(LowerSymbol((MCSymbol)operand.Object, operand));
+			case .JumpTable: lowered.AddExpr(LowerSymbol(GetJumpTableSymbol((.)operand.Imm), operand));
 			case .RegisterMask:
-			case .FrameIndex, .Asm: Runtime.FatalError(scope $"unexpected operand of {X86MCTargetDesc.InstrInfo.GetName(inst.Opcode)}");
+			default: Runtime.FatalError(scope $"unexpected operand of {X86MCTargetDesc.InstrInfo.GetName(inst.Opcode)}");
 			}
 		}
 		mStreamer.EmitInstruction(lowered);

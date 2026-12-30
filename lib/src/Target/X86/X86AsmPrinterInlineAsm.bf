@@ -18,11 +18,11 @@ extension X86AsmPrinter
 	/// A symbol with an offset, or an address in the global offset table.
 	void PrintSymbolOperand(in MachineOperand operand, String text)
 	{
-		MCSymbol symbol = operand.mObject as MCSymbol;
+		MCSymbol symbol = operand.Object as MCSymbol;
 		if (operand.mKind == .Global)
-			symbol = GetSymbol((BeefLLVM.IR.GlobalValue)operand.mObject);
+			symbol = GetSymbol((BeefLLVM.IR.GlobalValue)operand.Object);
 		else if (operand.mKind == .ExternalSymbol)
-			symbol = mContext.GetOrCreateSymbol((String)operand.mObject);
+			symbol = mContext.GetOrCreateSymbol((String)operand.Object);
 		LowerSymbol(symbol, operand).Print(text, mContext.mAsmInfo);
 	}
 
@@ -32,8 +32,8 @@ extension X86AsmPrinter
 	{
 		switch (operand.mKind)
 		{
-		case .Register: PrintRegister(operand.mReg.Physical, text);
-		case .Immediate: text.AppendF($"${operand.mImm}");
+		case .Register: PrintRegister(operand.Reg.Physical, text);
+		case .Immediate: text.AppendF($"${operand.Imm}");
 		default:
 			text.Append('$');
 			PrintSymbolOperand(operand, text);
@@ -49,13 +49,13 @@ extension X86AsmPrinter
 			PrintSymbolOperand(operand, text);
 			return .Ok;
 		}
-		let register = operand.IsReg ? operand.mReg.Physical : 0;
+		let register = operand.IsReg ? operand.Reg.Physical : 0;
 		switch (modifier)
 		{
 		case 0:
 		case 'a':
 			if (operand.IsImm)
-				operand.mImm.ToString(text);
+				operand.Imm.ToString(text);
 			else if (operand.IsReg)
 			{
 				text.Append('(');
@@ -70,7 +70,7 @@ extension X86AsmPrinter
 			return .Ok;
 		case 'c', 'P':
 			if (operand.IsImm)
-				operand.mImm.ToString(text);
+				operand.Imm.ToString(text);
 			else if (operand.IsReg)
 				PrintRegister(register, text);
 			else
@@ -93,10 +93,10 @@ extension X86AsmPrinter
 		case 'x', 't', 'g':
 			if (!operand.IsReg)
 				break;
-			let number = X86InstrInfo.GetVectorIndex(register);
+			let number = X86SimpleTarget.GetVectorIndex(register);
 			if (number < 0)
 				return .Err;
-			PrintRegister(X86InstrInfo.GetVectorRegister(number, (modifier == 'x') ? 128 : ((modifier == 't') ? 256 : 512)), text);
+			PrintRegister(X86SimpleTarget.GetVectorRegister(number, (modifier == 'x') ? 128 : ((modifier == 't') ? 256 : 512)), text);
 			return .Ok;
 		case 'p':
 			if (!IsSymbol(operand))
@@ -106,14 +106,14 @@ extension X86AsmPrinter
 		case 'n':
 			if (operand.IsImm)
 			{
-				(-operand.mImm).ToString(text);
+				(-operand.Imm).ToString(text);
 				return .Ok;
 			}
 			text.Append('-');
 		case 's':
 			if (!operand.IsImm)
 				return .Err;
-			((32 - operand.mImm) & 31).ToString(text);
+			((32 - operand.Imm) & 31).ToString(text);
 			return .Ok;
 		default: return .Err;
 		}
@@ -124,7 +124,7 @@ extension X86AsmPrinter
 	/// The part of a general purpose register that a modifier stands for, or 0.
 	MCRegister GetPart(MCRegister register, char8 modifier)
 	{
-		let whole = X86InstrInfo.GetGR64(register);
+		let whole = X86SimpleTarget.GetGR64(register);
 		if (whole == 0)
 			return 0;
 		switch (modifier)
@@ -144,8 +144,8 @@ extension X86AsmPrinter
 		case 0, 'b', 'h', 'w', 'k', 'q', 'H', 'P':
 		default: return .Err;
 		}
-		let baseReg = inst[index + X86.AddrBaseReg].mReg, indexReg = inst[index + X86.AddrIndexReg].mReg;
-		let segment = inst[index + X86.AddrSegmentReg].mReg;
+		let baseReg = inst[index + X86.AddrBaseReg].Reg, indexReg = inst[index + X86.AddrIndexReg].Reg;
+		let segment = inst[index + X86.AddrSegmentReg].Reg;
 		let displacement = ref inst[index + X86.AddrDisp];
 		if (segment.IsValid)
 		{
@@ -155,8 +155,8 @@ extension X86AsmPrinter
 		let hasRegisters = baseReg.IsValid || indexReg.IsValid;
 		if (!displacement.IsImm)
 			PrintSymbolOperand(displacement, text);
-		else if ((displacement.mImm != 0) || !hasRegisters)
-			displacement.mImm.ToString(text);
+		else if ((displacement.Imm != 0) || !hasRegisters)
+			displacement.Imm.ToString(text);
 		if (modifier == 'H')
 			text.Append("+8");
 		if (!hasRegisters)
@@ -168,7 +168,7 @@ extension X86AsmPrinter
 		{
 			text.Append(',');
 			PrintRegister(indexReg.Physical, text);
-			text.AppendF($",{inst[index + X86.AddrScaleAmt].mImm}");
+			text.AppendF($",{inst[index + X86.AddrScaleAmt].Imm}");
 		}
 		text.Append(')');
 		return .Ok;

@@ -2,7 +2,7 @@
 // under the Apache License v2.0 with LLVM Exceptions.
 // See LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-// Port of llvm/lib/Target/X86/{X86InstrInfo,X86RegisterInfo,X86FrameLowering,X86ExpandPseudo}.cpp, for System V x86-64
+// Port of llvm/lib/Target/X86/X86InstrInfo.cpp
 using System;
 using System.Collections;
 using BeefLLVM.CodeGen;
@@ -12,444 +12,859 @@ using BeefLLVM.Support;
 
 namespace BeefLLVM.Target;
 
-/// The stack frame, from high to low addresses: arguments of the caller, return address, saved rbp if there is a frame
-/// pointer, other saved registers, frame objects, arguments of the largest call. The stack pointer only moves in the
-/// prologue, the epilogues and for allocas of variable size.
+/// Target flags of operands: how the assembler gets the address of a symbol.
+extension X86II
+{
+	public const uint16 MO_NO_FLAG = 0;
+	public const uint16 MO_GOT_ABSOLUTE_ADDRESS = 1;
+	public const uint16 MO_PIC_BASE_OFFSET = 2;
+	public const uint16 MO_GOT = 3;
+	public const uint16 MO_GOTOFF = 4;
+	public const uint16 MO_GOTPCREL = 5;
+	public const uint16 MO_GOTPCREL_NORELAX = 6;
+	public const uint16 MO_PLT = 7;
+	public const uint16 MO_TLSGD = 8;
+	public const uint16 MO_TLSLD = 9;
+	public const uint16 MO_TLSLDM = 10;
+	public const uint16 MO_GOTTPOFF = 11;
+	public const uint16 MO_INDNTPOFF = 12;
+	public const uint16 MO_TPOFF = 13;
+	public const uint16 MO_DTPOFF = 14;
+	public const uint16 MO_NTPOFF = 15;
+	public const uint16 MO_GOTNTPOFF = 16;
+	public const uint16 MO_DLLIMPORT = 17;
+	public const uint16 MO_DARWIN_NONLAZY = 18;
+	public const uint16 MO_DARWIN_NONLAZY_PIC_BASE = 19;
+	public const uint16 MO_TLVP = 20;
+	public const uint16 MO_TLVP_PIC_BASE = 21;
+	public const uint16 MO_SECREL = 22;
+	public const uint16 MO_ABS8 = 23;
+	public const uint16 MO_COFFSTUB = 24;
+}
+
+/// The instructions of x86-64.
 class X86InstrInfo : TargetInstrInfo
 {
-	/// As a frame index: the lowest address behind the arguments of calls.
-	public const int cOutgoingAreaEnd = int32.MaxValue;
-	/// As a frame index: the caller's stack pointer before it pushed the return address.
-	public const int cIncomingArea = int32.MaxValue - 1;
+	public readonly X86Subtarget mSubtarget;
+	public X86RegisterInfo Registers => (X86RegisterInfo)mRegisterInfo;
 
-	static MCRegister[6] sCalleeSaved = .(X86.RBX, X86.R12, X86.R13, X86.R14, X86.R15, X86.RBP);
-
-	static uint8[] sCSR64Mask ~ delete _;
-
-	public override int CopyOpcode => X86.COPY;
-	public override int ImplicitDefOpcode => X86.IMPLICIT_DEF;
-	public override MCRegister StatusRegister => X86.EFLAGS;
-
-	/// The registers a function with the C calling convention preserves.
-	public static uint8* CalleeSavedMask
+	public this(X86Subtarget subtarget) : base(X86MCTargetDesc.InstrInfo, X86MCTargetDesc.RegisterInfo, X86.ADJCALLSTACKDOWN64, X86.ADJCALLSTACKUP64,
+		X86.CATCHRET, X86.RET64)
 	{
-		get
-		{
-			if (sCSR64Mask == null)
-			{
-				let registerInfo = X86MCTargetDesc.RegisterInfo;
-				sCSR64Mask = new uint8[registerInfo.NumRegisters / 8 + 1];
-				void Preserve(MCRegister register)
-				{
-					sCSR64Mask[register >> 3] |= (uint8)(1 << (register & 7));
-				}
-				MCRegister[7] preserved = .(X86.RBX, X86.R12, X86.R13, X86.R14, X86.R15, X86.RBP, X86.RSP);
-				for (let register in preserved)
-				{
-					Preserve(register);
-					for (let part in registerInfo.GetSubRegs(register))
-						Preserve(part.mRegister);
-				}
-			}
-			return sCSR64Mask.Ptr;
-		}
+		mSubtarget = subtarget;
 	}
 
-	public override Span<MCRegister> GetCalleeSavedRegisters(MachineFunction func)
+	public override MCRegister StackPointer => X86.RSP;
+
+	TargetRegisterClass Class(int id) => mRegisterInfo.GetRegClass(id);
+	bool IsIn(int id, MCRegister register) => Class(id).Contains(register);
+	bool AreIn(int id, MCRegister a, MCRegister b) => Class(id).Contains(a) && Class(id).Contains(b);
+
+	public override TargetRegisterClass GetRegClass(MCInstrDesc desc, int operand)
 	{
-		if (func.mSource.mAttributes.HasFn(.Naked))
-			return .();
-		return Span<MCRegister>(&sCalleeSaved, 6);
+		let regClass = base.GetRegClass(desc, operand);
+		// Not every instruction can have the registers from r16 on as operands.
+		if ((regClass == null) || !mSubtarget.HasEGPR || X86II.CanUseApxExtendedReg(desc))
+			return regClass;
+		return Registers.ConstrainRegClassToNonRex2(regClass);
 	}
 
-	public override void GetReservedRegisters(MachineFunction func, bool[] reserved)
+	public override bool IsCoalescableExtInstr(MachineInstr inst, out Register source, out Register dest, out int subIndex)
 	{
-		let registerInfo = func.mRegisterInfo;
-		void Reserve(MCRegister register)
-		{
-			reserved[register] = true;
-			for (let part in registerInfo.GetSubRegs(register))
-				reserved[part.mRegister] = true;
-		}
-		Reserve(X86.RSP);
-		Reserve(X86.RIP);
-		if (HasFramePointer(func))
-			Reserve(X86.RBP);
-		for (int register = X86.R16; register <= X86.R31; register++)
-			Reserve((.)register);
-		for (int register < reserved.Count)
-		{
-			// The second byte of a register cannot be used together with most other registers.
-			if (X86.IsHighByteReg((.)register) || X86.IsApxExtendedReg((.)register) || X86.Is32ExtendedReg((.)register))
-				reserved[register] = true;
-		}
-	}
-
-	public static bool HasFramePointer(MachineFunction func)
-	{
-		if (func.mHasVariableSizedObjects || func.mHasFramePointer)
-			return true;
-		let attribute = (func.mSource.mAttributes.mFn != null) ? func.mSource.mAttributes.mFn.Get("frame-pointer") : null;
-		if (attribute == null)
-			return false;
-		return (attribute.mString == "all") || ((attribute.mString == "non-leaf") && func.mHasCalls);
-	}
-
-	static bool IsInClass(MCRegister register, uint16 regClass) => X86MCTargetDesc.RegisterInfo.GetRegClass(regClass).Contains(register);
-
-	public override void CopyPhysReg(MachineFunction func, MachineInstr before, MCRegister dest, MCRegister source)
-	{
-		int opcode;
-		if (IsInClass(dest, X86RegClass.GR64) && IsInClass(source, X86RegClass.GR64))
-			opcode = X86.MOV64rr;
-		else if (IsInClass(dest, X86RegClass.GR32) && IsInClass(source, X86RegClass.GR32))
-			opcode = X86.MOV32rr;
-		else if (IsInClass(dest, X86RegClass.GR16) && IsInClass(source, X86RegClass.GR16))
-			opcode = X86.MOV16rr;
-		else if (IsInClass(dest, X86RegClass.GR8) && IsInClass(source, X86RegClass.GR8))
-			opcode = X86.MOV8rr;
-		else if (X86.IsXMMReg(dest) && X86.IsXMMReg(source))
-			opcode = X86.MOVAPSrr;
-		else if (X86.IsYMMReg(dest) && X86.IsYMMReg(source))
-			opcode = X86.VMOVAPSYrr;
-		else if (X86.IsZMMReg(dest) && X86.IsZMMReg(source))
-			opcode = X86.VMOVAPSZrr;
-		else if (IsMaskReg(dest) && IsMaskReg(source))
-			opcode = X86.KMOVWkk;
-		else
-			Runtime.FatalError(scope $"cannot copy {func.mRegisterInfo.GetName(source)} to {func.mRegisterInfo.GetName(dest)}");
-		func.Build(before.mParent, before, opcode).Def(dest).Use(source);
-	}
-
-	public static bool IsMaskReg(MCRegister register) => (register >= X86.K0) && (register <= X86.K7);
-
-	/// The number of a vector register, or -1.
-	public static int GetVectorIndex(MCRegister register)
-	{
-		if (!X86.IsXMMReg(register) && !X86.IsYMMReg(register) && !X86.IsZMMReg(register))
-			return -1;
-		return X86MCTargetDesc.RegisterInfo.GetEncodingValue(register);
-	}
-
-	/// The vector register with a number and a size in bits.
-	public static MCRegister GetVectorRegister(int index, int bits)
-	{
-		let first = (bits == 512) ? X86.ZMM0 : ((bits == 256) ? X86.YMM0 : X86.XMM0);
-		let extended = (bits == 512) ? X86.ZMM16 : ((bits == 256) ? X86.YMM16 : X86.XMM16);
-		return (.)((index < 16) ? first + index : extended + index - 16);
-	}
-
-	/// The 64-bit register around a general purpose register, or 0 if it is another one.
-	public static MCRegister GetGR64(MCRegister register)
-	{
-		if (IsInClass(register, X86RegClass.GR64))
-			return register;
-		for (let outer in X86MCTargetDesc.RegisterInfo.GetSuperRegs(register))
-		{
-			if (IsInClass(outer, X86RegClass.GR64))
-				return outer;
-		}
-		return 0;
-	}
-
-	/// The instructions that move a register of a class from and to memory.
-	public static void GetMemoryOpcodes(MCRegisterClass regClass, out int load, out int store)
-	{
-		let sample = regClass.mRegisters[0];
-		let size = regClass.mSpillSize;
-		load = store = 0;
-		if (IsMaskReg(sample))
-		{
-			switch (size)
-			{
-			case 32: load = X86.KMOVDkm; store = X86.KMOVDmk;
-			case 64: load = X86.KMOVQkm; store = X86.KMOVQmk;
-			default: load = X86.KMOVWkm; store = X86.KMOVWmk;
-			}
-		}
-		else if (GetVectorIndex(sample) >= 0)
-		{
-			switch (size)
-			{
-			case 32: load = X86.MOVSSrm_alt; store = X86.MOVSSmr;
-			case 64: load = X86.MOVSDrm_alt; store = X86.MOVSDmr;
-			case 128: load = X86.MOVUPSrm; store = X86.MOVUPSmr;
-			case 256: load = X86.VMOVUPSYrm; store = X86.VMOVUPSYmr;
-			case 512: load = X86.VMOVUPSZrm; store = X86.VMOVUPSZmr;
-			}
-		}
-		else if (GetGR64(sample) != 0)
-		{
-			switch (size)
-			{
-			case 8: load = X86.MOV8rm; store = X86.MOV8mr;
-			case 16: load = X86.MOV16rm; store = X86.MOV16mr;
-			case 32: load = X86.MOV32rm; store = X86.MOV32mr;
-			case 64: load = X86.MOV64rm; store = X86.MOV64mr;
-			}
-		}
-		if (load == 0)
-			Runtime.FatalError(scope $"cannot spill registers of class {regClass.mName}");
-	}
-
-	static void GetSpillOpcodes(MachineFunction func, Register register, out int load, out int store) =>
-		GetMemoryOpcodes(func.GetClass(register), out load, out store);
-
-	/// Adds the operands of an address in the frame.
-	public static MachineInstr AddFrameAddress(MachineInstr inst, int frameIndex, int64 offset = 0) =>
-		inst.Add(.Frame(frameIndex)).Imm(1).Use(.(0)).Imm(offset).Use(.(0));
-
-	public override void StoreToStackSlot(MachineFunction func, MachineBasicBlock block, MachineInstr before, Register source, int frameIndex)
-	{
-		GetSpillOpcodes(func, source, ?, let store);
-		AddFrameAddress(func.Build(block, before, store), frameIndex).Use(source);
-	}
-
-	public override void LoadFromStackSlot(MachineFunction func, MachineBasicBlock block, MachineInstr before, Register dest, int frameIndex)
-	{
-		GetSpillOpcodes(func, dest, let load, ?);
-		AddFrameAddress(func.Build(block, before, load).Def(dest), frameIndex);
-	}
-
-	public override bool ExpandPostRAPseudo(MachineFunction func, MachineInstr inst)
-	{
+		source = dest = .None;
 		switch (inst.Opcode)
 		{
-		case X86.MOV32r0:
-			let register = inst[0].mReg;
-			let zero = func.CreateInstr(X86.XOR32rr);
-			zero.Def(register).Add(.() { mReg = register, mIsUndef = true }).Add(.() { mReg = register, mIsUndef = true });
-			inst.mParent.Insert(zero, inst);
-		default: return false;
+		case X86.MOVSX16rr8, X86.MOVZX16rr8, X86.MOVSX32rr8, X86.MOVZX32rr8, X86.MOVSX64rr8: subIndex = X86.sub_8bit;
+		case X86.MOVSX32rr16, X86.MOVZX32rr16, X86.MOVSX64rr16: subIndex = X86.sub_16bit;
+		case X86.MOVSX64rr32: subIndex = X86.sub_32bit;
+		default:
+			subIndex = 0;
+			return false;
 		}
-		inst.Erase();
+		if ((inst[0].SubReg != 0) || (inst[1].SubReg != 0))
+			return false;
+		source = inst[1].Reg;
+		dest = inst[0].Reg;
 		return true;
 	}
 
-	// Frame
-
-	static MachineInstr AddCFI(MachineFunction func, MachineBasicBlock block, MachineInstr before, CFIKind kind, int register, int64 offset) =>
-		func.Build(block, before, X86.CFI_INSTRUCTION).Imm((.)kind).Imm(register).Imm(offset);
-
-	public enum CFIKind
+	public override int64 GetSPAdjust(MachineInstr inst)
 	{
-		DefCfaOffset,
-		DefCfaRegister,
-		Offset,
-		DefCfa
+		if (IsFrameInstr(inst))
+		{
+			// The second operand of a setup counts bytes that pushes store, that of a destroy those that the callee gives back.
+			let size = (int64)MathExtras.AlignTo((.)GetFrameSize(inst), inst.Func.mFrameLowering.mStackAlign) - inst[1].Imm;
+			return IsFrameSetup(inst) ? size : -size;
+		}
+		if (inst.IsCall)
+		{
+			// What the callee pops is in the frame destroy behind the call.
+			var next = inst.NextBundle;
+			while ((next != null) && (next.Opcode != mCallFrameDestroyOpcode) && !next.IsCall)
+				next = next.NextBundle;
+			if ((next == null) || (next.Opcode != mCallFrameDestroyOpcode))
+				return 0;
+			return -next[1].Imm;
+		}
+		switch (inst.Opcode)
+		{
+		case X86.PUSH64r, X86.PUSH64rmm, X86.PUSH64rmr, X86.PUSH64i32: return 8;
+		default: return 0;
+		}
 	}
 
-	static void AdjustStackPointer(MachineFunction func, MachineBasicBlock block, MachineInstr before, int64 amount)
+	// Stack slots
+
+	/// Whether the five operands from op on are just the address of a stack slot.
+	static bool IsFrameOperand(MachineInstr inst, int op, out int slot)
 	{
-		if (amount == 0)
-			return;
-		let opcode = (amount < 0) ? X86.SUB64ri32 : X86.ADD64ri32;
-		func.Build(block, before, opcode).Def((MCRegister)X86.RSP).Use((MCRegister)X86.RSP).Imm(Math.Abs(amount));
+		slot = 0;
+		if (!inst[op + X86.AddrBaseReg].IsFrameIndex || !inst[op + X86.AddrScaleAmt].IsImm || !inst[op + X86.AddrIndexReg].IsReg ||
+			!inst[op + X86.AddrDisp].IsImm || (inst[op + X86.AddrScaleAmt].Imm != 1) || inst[op + X86.AddrIndexReg].Reg.IsValid ||
+			(inst[op + X86.AddrDisp].Imm != 0))
+			return false;
+		slot = inst[op + X86.AddrBaseReg].Index;
+		return true;
 	}
 
-	/// Allocates large frames page by page, so that the guard page is not skipped.
-	static bool NeedsProbes(MachineFunction func, int64 size, out StringView symbol)
+	/// How many bytes a load without any other effect reads, or 0 for other instructions.
+	static int GetFrameLoadBytes(int opcode)
 	{
-		symbol = default;
-		let attribute = (func.mSource.mAttributes.mFn != null) ? func.mSource.mAttributes.mFn.Get("probe-stack") : null;
-		if (attribute != null)
-			symbol = attribute.mString;
-		return (attribute != null) && (size >= 4096);
+		switch (opcode)
+		{
+		case X86.MOV8rm, X86.KMOVBkm, X86.KMOVBkm_EVEX: return 1;
+		case X86.MOV16rm, X86.KMOVWkm, X86.KMOVWkm_EVEX, X86.VMOVSHZrm, X86.VMOVSHZrm_alt: return 2;
+		case X86.MOV32rm, X86.MOVSSrm, X86.MOVSSrm_alt, X86.VMOVSSrm, X86.VMOVSSrm_alt, X86.VMOVSSZrm, X86.VMOVSSZrm_alt, X86.KMOVDkm, X86.KMOVDkm_EVEX: return 4;
+		case X86.MOV64rm, X86.LD_Fp64m, X86.MOVSDrm, X86.MOVSDrm_alt, X86.VMOVSDrm, X86.VMOVSDrm_alt, X86.VMOVSDZrm, X86.VMOVSDZrm_alt, X86.MMX_MOVD64rm,
+			X86.MMX_MOVQ64rm, X86.KMOVQkm, X86.KMOVQkm_EVEX: return 8;
+		case X86.MOVAPSrm, X86.MOVUPSrm, X86.MOVAPDrm, X86.MOVUPDrm, X86.MOVDQArm, X86.MOVDQUrm, X86.VMOVAPSrm, X86.VMOVUPSrm, X86.VMOVAPDrm, X86.VMOVUPDrm,
+			X86.VMOVDQArm, X86.VMOVDQUrm, X86.VMOVAPSZ128rm, X86.VMOVUPSZ128rm, X86.VMOVAPSZ128rm_NOVLX, X86.VMOVUPSZ128rm_NOVLX, X86.VMOVAPDZ128rm,
+			X86.VMOVUPDZ128rm, X86.VMOVDQU8Z128rm, X86.VMOVDQU16Z128rm, X86.VMOVDQA32Z128rm, X86.VMOVDQU32Z128rm, X86.VMOVDQA64Z128rm, X86.VMOVDQU64Z128rm: return 16;
+		case X86.VMOVAPSYrm, X86.VMOVUPSYrm, X86.VMOVAPDYrm, X86.VMOVUPDYrm, X86.VMOVDQAYrm, X86.VMOVDQUYrm, X86.VMOVAPSZ256rm, X86.VMOVUPSZ256rm,
+			X86.VMOVAPSZ256rm_NOVLX, X86.VMOVUPSZ256rm_NOVLX, X86.VMOVAPDZ256rm, X86.VMOVUPDZ256rm, X86.VMOVDQU8Z256rm, X86.VMOVDQU16Z256rm, X86.VMOVDQA32Z256rm,
+			X86.VMOVDQU32Z256rm, X86.VMOVDQA64Z256rm, X86.VMOVDQU64Z256rm: return 32;
+		case X86.VMOVAPSZrm, X86.VMOVUPSZrm, X86.VMOVAPDZrm, X86.VMOVUPDZrm, X86.VMOVDQU8Zrm, X86.VMOVDQU16Zrm, X86.VMOVDQA32Zrm, X86.VMOVDQU32Zrm,
+			X86.VMOVDQA64Zrm, X86.VMOVDQU64Zrm: return 64;
+		default: return 0;
+		}
+	}
+	static int GetFrameStoreBytes(int opcode)
+	{
+		switch (opcode)
+		{
+		case X86.MOV8mr, X86.KMOVBmk, X86.KMOVBmk_EVEX: return 1;
+		case X86.MOV16mr, X86.KMOVWmk, X86.KMOVWmk_EVEX, X86.VMOVSHZmr: return 2;
+		case X86.MOV32mr, X86.MOVSSmr, X86.VMOVSSmr, X86.VMOVSSZmr, X86.KMOVDmk, X86.KMOVDmk_EVEX: return 4;
+		case X86.MOV64mr, X86.ST_FpP64m, X86.MOVSDmr, X86.VMOVSDmr, X86.VMOVSDZmr, X86.MMX_MOVD64mr, X86.MMX_MOVQ64mr, X86.MMX_MOVNTQmr, X86.KMOVQmk,
+			X86.KMOVQmk_EVEX: return 8;
+		case X86.MOVAPSmr, X86.MOVUPSmr, X86.MOVAPDmr, X86.MOVUPDmr, X86.MOVDQAmr, X86.MOVDQUmr, X86.VMOVAPSmr, X86.VMOVUPSmr, X86.VMOVAPDmr, X86.VMOVUPDmr,
+			X86.VMOVDQAmr, X86.VMOVDQUmr, X86.VMOVUPSZ128mr, X86.VMOVAPSZ128mr, X86.VMOVUPSZ128mr_NOVLX, X86.VMOVAPSZ128mr_NOVLX, X86.VMOVUPDZ128mr,
+			X86.VMOVAPDZ128mr, X86.VMOVDQA32Z128mr, X86.VMOVDQU32Z128mr, X86.VMOVDQA64Z128mr, X86.VMOVDQU64Z128mr, X86.VMOVDQU8Z128mr, X86.VMOVDQU16Z128mr: return 16;
+		case X86.VMOVUPSYmr, X86.VMOVAPSYmr, X86.VMOVUPDYmr, X86.VMOVAPDYmr, X86.VMOVDQUYmr, X86.VMOVDQAYmr, X86.VMOVUPSZ256mr, X86.VMOVAPSZ256mr,
+			X86.VMOVUPSZ256mr_NOVLX, X86.VMOVAPSZ256mr_NOVLX, X86.VMOVUPDZ256mr, X86.VMOVAPDZ256mr, X86.VMOVDQU8Z256mr, X86.VMOVDQU16Z256mr, X86.VMOVDQA32Z256mr,
+			X86.VMOVDQU32Z256mr, X86.VMOVDQA64Z256mr, X86.VMOVDQU64Z256mr: return 32;
+		case X86.VMOVUPSZmr, X86.VMOVAPSZmr, X86.VMOVUPDZmr, X86.VMOVAPDZmr, X86.VMOVDQU8Zmr, X86.VMOVDQU16Zmr, X86.VMOVDQA32Zmr, X86.VMOVDQU32Zmr,
+			X86.VMOVDQA64Zmr, X86.VMOVDQU64Zmr: return 64;
+		default: return 0;
+		}
 	}
 
-	public override void LowerFrame(MachineFunction func)
+	public override Register IsLoadFromStackSlot(MachineInstr inst, out int slot, out int bytes)
 	{
-		if (func.mSource.mAttributes.HasFn(.Naked))
-			return;
-		let hasFramePointer = HasFramePointer(func);
-		func.mSavedRegisters.Remove(X86.RBP);
-		let isRBPUsed = !hasFramePointer && UsesRegister(func, X86.RBP);
-		if (isRBPUsed)
-			func.mSavedRegisters.Add(X86.RBP);
+		slot = 0;
+		bytes = GetFrameLoadBytes(inst.Opcode);
+		return ((bytes != 0) && (inst[0].SubReg == 0) && IsFrameOperand(inst, 1, out slot)) ? inst[0].Reg : .None;
+	}
+	public override Register IsStoreToStackSlot(MachineInstr inst, out int slot, out int bytes)
+	{
+		slot = 0;
+		bytes = GetFrameStoreBytes(inst.Opcode);
+		return ((bytes != 0) && (inst[X86.AddrNumOperands].SubReg == 0) && IsFrameOperand(inst, 0, out slot)) ? inst[X86.AddrNumOperands].Reg : .None;
+	}
+	public override Register IsLoadFromStackSlotPostFE(MachineInstr inst, out int slot)
+	{
+		let register = IsLoadFromStackSlot(inst, out slot);
+		if (register.IsValid || (GetFrameLoadBytes(inst.Opcode) == 0))
+			return register;
+		let memory = FindLoadFromStackSlot(inst);
+		if (memory == null)
+			return .None;
+		slot = memory.mPointer.mPseudo.mFrameIndex;
+		return inst[0].Reg;
+	}
+	public override Register IsStoreToStackSlotPostFE(MachineInstr inst, out int slot)
+	{
+		let register = IsStoreToStackSlot(inst, out slot);
+		if (register.IsValid || (GetFrameStoreBytes(inst.Opcode) == 0))
+			return register;
+		let memory = FindStoreToStackSlot(inst);
+		if (memory == null)
+			return .None;
+		slot = memory.mPointer.mPseudo.mFrameIndex;
+		return inst[X86.AddrNumOperands].Reg;
+	}
 
-		if (hasFramePointer && UsesRegister(func, X86.RBP))
+	/// Whether the opcode moves a register of a class to or from memory. isAligned is about the address.
+	int GetLoadStoreOpcode(Register register, TargetRegisterClass regClass, bool isAligned, bool isLoad)
+	{
+		let hasAVX = mSubtarget.HasAVX;
+		let hasAVX512 = mSubtarget.HasAVX512;
+		let hasVLX = mSubtarget.HasVLX;
+		let hasEGPR = mSubtarget.HasEGPR;
+		bool Is(int id) => Class(id).HasSubClassEq(regClass);
+		int Pick(int load, int store) => isLoad ? load : store;
+		switch (regClass.mSpillSize)
 		{
-			func.mContext.ReportError(scope $"inline assembly that changes the frame pointer is not supported yet in function '{func.mSource.Name}'");
-			return;
-		}
-
-		// Offsets are relative to the caller's stack pointer, that is, the address behind the return address.
-		int64 offset = -8;
-		if (hasFramePointer)
-			offset -= 8;
-		offset -= 8 * func.mSavedRegisters.Count;
-		let pushed = -offset;
-		for (var object in ref func.mFrameObjects)
-		{
-			if (object.mIsFixed)
-				continue;
-			offset -= object.mSize;
-			let alignment = (int64)Math.Max(object.mAlign, 1);
-			offset = -(int64)MathExtras.AlignTo((.)-offset, (.)alignment);
-			object.mOffset = offset;
-		}
-		let outgoing = (int64)MathExtras.AlignTo((.)func.mMaxCallFrameSize, 16);
-		func.mMaxCallFrameSize = outgoing;
-		var total = -offset + outgoing;
-		if (func.mHasCalls || func.mHasVariableSizedObjects || (total != pushed))
-			total = (.)MathExtras.AlignTo((.)total, 16);
-		let allocated = total - pushed;
-		if (total > int32.MaxValue)
-		{
-			func.mContext.ReportError(scope $"stack frame size ({total}) exceeds limit ({int32.MaxValue}) in function '{func.mSource.Name}'");
-			return;
-		}
-
-		let entry = func.mBlocks[0];
-		let start = entry.mFirst;
-		let registerInfo = func.mRegisterInfo;
-		let needsUnwindInfo = !func.mSource.mAttributes.HasFn(.NoUnwind) || func.mSource.mAttributes.HasFn(.UWTable) || !func.mLandingPads.IsEmpty;
-		int64 cfa = 8;
-		void CFI(CFIKind kind, MCRegister register, int64 cfiOffset)
-		{
-			if (needsUnwindInfo)
-				AddCFI(func, entry, start, kind, (register != 0) ? registerInfo.GetDwarfRegNum(register) : 0, cfiOffset);
-		}
-		if (hasFramePointer)
-		{
-			func.Build(entry, start, X86.PUSH64r).Use((MCRegister)X86.RBP);
-			cfa += 8;
-			CFI(.DefCfaOffset, 0, cfa);
-			CFI(.Offset, X86.RBP, -16);
-			func.Build(entry, start, X86.MOV64rr).Def((MCRegister)X86.RBP).Use((MCRegister)X86.RSP);
-			CFI(.DefCfaRegister, X86.RBP, 0);
-		}
-		for (let register in func.mSavedRegisters)
-		{
-			func.Build(entry, start, X86.PUSH64r).Use(register);
-			cfa += 8;
-			if (!hasFramePointer)
-				CFI(.DefCfaOffset, 0, cfa);
-		}
-		if (NeedsProbes(func, allocated, let probe))
-		{
-			if (probe != "inline-asm")
+		case 8:
+			if ((register.IsPhysical && IsHReg(register.Physical)) || Is(X86RegClass.GR8_ABCD_H))
+				return Pick(X86.MOV8rm_NOREX, X86.MOV8mr_NOREX);
+			return Pick(X86.MOV8rm, X86.MOV8mr);
+		case 16:
+			if (Is(X86RegClass.VK16))
+				return hasEGPR ? Pick(X86.KMOVWkm_EVEX, X86.KMOVWmk_EVEX) : Pick(X86.KMOVWkm, X86.KMOVWmk);
+			return Pick(X86.MOV16rm, X86.MOV16mr);
+		case 32:
+			if (Is(X86RegClass.GR32))
+				return Pick(X86.MOV32rm, X86.MOV32mr);
+			if (Is(X86RegClass.FR32X))
+				return hasAVX512 ? Pick(X86.VMOVSSZrm_alt, X86.VMOVSSZmr) : hasAVX ? Pick(X86.VMOVSSrm_alt, X86.VMOVSSmr) : Pick(X86.MOVSSrm_alt, X86.MOVSSmr);
+			if (Is(X86RegClass.RFP32))
+				return Pick(X86.LD_Fp32m, X86.ST_Fp32m);
+			if (Is(X86RegClass.VK32))
+				return hasEGPR ? Pick(X86.KMOVDkm_EVEX, X86.KMOVDmk_EVEX) : Pick(X86.KMOVDkm, X86.KMOVDmk);
+			// All pairs of mask registers share the instructions for the widest one.
+			if (Is(X86RegClass.VK1PAIR) || Is(X86RegClass.VK2PAIR) || Is(X86RegClass.VK4PAIR) || Is(X86RegClass.VK8PAIR) || Is(X86RegClass.VK16PAIR))
+				return Pick(X86.MASKPAIR16LOAD, X86.MASKPAIR16STORE);
+			if (Is(X86RegClass.FR16) || Is(X86RegClass.FR16X))
+				return mSubtarget.HasFP16 ? Pick(X86.VMOVSHZrm_alt, X86.VMOVSHZmr) : Pick(X86.MOVSHPrm, X86.MOVSHPmr);
+		case 64:
+			if (Is(X86RegClass.GR64))
+				return Pick(X86.MOV64rm, X86.MOV64mr);
+			if (Is(X86RegClass.FR64X))
+				return hasAVX512 ? Pick(X86.VMOVSDZrm_alt, X86.VMOVSDZmr) : hasAVX ? Pick(X86.VMOVSDrm_alt, X86.VMOVSDmr) : Pick(X86.MOVSDrm_alt, X86.MOVSDmr);
+			if (Is(X86RegClass.VR64))
+				return Pick(X86.MMX_MOVQ64rm, X86.MMX_MOVQ64mr);
+			if (Is(X86RegClass.RFP64))
+				return Pick(X86.LD_Fp64m, X86.ST_Fp64m);
+			if (Is(X86RegClass.VK64))
+				return hasEGPR ? Pick(X86.KMOVQkm_EVEX, X86.KMOVQmk_EVEX) : Pick(X86.KMOVQkm, X86.KMOVQmk);
+		case 80: return Pick(X86.LD_Fp80m, X86.ST_FpP80m);
+		case 128:
+			if (Is(X86RegClass.VR128X))
 			{
-				func.mContext.ReportError(scope $"stack probes with '{probe}' are not supported yet");
-				return;
+				if (isAligned)
+					return hasVLX ? Pick(X86.VMOVAPSZ128rm, X86.VMOVAPSZ128mr) : hasAVX512 ? Pick(X86.VMOVAPSZ128rm_NOVLX, X86.VMOVAPSZ128mr_NOVLX) :
+						hasAVX ? Pick(X86.VMOVAPSrm, X86.VMOVAPSmr) : Pick(X86.MOVAPSrm, X86.MOVAPSmr);
+				return hasVLX ? Pick(X86.VMOVUPSZ128rm, X86.VMOVUPSZ128mr) : hasAVX512 ? Pick(X86.VMOVUPSZ128rm_NOVLX, X86.VMOVUPSZ128mr_NOVLX) :
+					hasAVX ? Pick(X86.VMOVUPSrm, X86.VMOVUPSmr) : Pick(X86.MOVUPSrm, X86.MOVUPSmr);
 			}
-			var left = allocated;
-			while (left >= 4096)
-			{
-				AdjustStackPointer(func, entry, start, -4096);
-				func.Build(entry, start, X86.MOV64mi32).Use((MCRegister)X86.RSP).Imm(1).Use(.(0)).Imm(0).Use(.(0)).Imm(0);
-				left -= 4096;
-				if ((allocated - left) / 4096 > 512)
-				{
-					func.mContext.ReportError("stack probes for very large frames are not supported yet");
-					return;
-				}
-			}
-			AdjustStackPointer(func, entry, start, -left);
+		case 256:
+			if (isAligned)
+				return hasVLX ? Pick(X86.VMOVAPSZ256rm, X86.VMOVAPSZ256mr) : hasAVX512 ? Pick(X86.VMOVAPSZ256rm_NOVLX, X86.VMOVAPSZ256mr_NOVLX) :
+					Pick(X86.VMOVAPSYrm, X86.VMOVAPSYmr);
+			return hasVLX ? Pick(X86.VMOVUPSZ256rm, X86.VMOVUPSZ256mr) : hasAVX512 ? Pick(X86.VMOVUPSZ256rm_NOVLX, X86.VMOVUPSZ256mr_NOVLX) :
+				Pick(X86.VMOVUPSYrm, X86.VMOVUPSYmr);
+		case 512: return isAligned ? Pick(X86.VMOVAPSZrm, X86.VMOVAPSZmr) : Pick(X86.VMOVUPSZrm, X86.VMOVUPSZmr);
+		case 8192: return hasEGPR ? Pick(X86.TILELOADD_EVEX, X86.TILESTORED_EVEX) : Pick(X86.TILELOADD, X86.TILESTORED);
 		}
+		Runtime.FatalError(scope $"cannot spill registers of class {regClass.mName}");
+	}
+
+	/// Whether the address of a slot is aligned well enough for a class.
+	bool IsSlotAligned(MachineFunction func, int slot, TargetRegisterClass regClass) =>
+		(func.mFrameLowering.mStackAlign >= (uint64)Math.Max(regClass.mSpillSize / 8, 16)) ||
+			(mRegisterInfo.CanRealignStack(func) && !MachineFrameInfo.IsFixedIndex(slot));
+
+	/// Adds the operands of the address of a stack slot, and the memory operand for it.
+	public static MachineInstr AddFrameReference(MachineInstr inst, MachineFunction func, int slot, int64 offset = 0)
+	{
+		inst.Frame(slot).Imm(1).Use(.None).Imm(offset).Use(.None);
+		let object = ref func.mFrame[slot];
+		MachineMemOperand.Flags flags = .None;
+		if (inst.mDesc.Has(.MayLoad))
+			flags |= .Load;
+		if (inst.mDesc.Has(.MayStore))
+			flags |= .Store;
+		let pointer = MachinePointerInfo(func.mPseudoSourceValues.GetFixedStack(slot), offset);
+		inst.AddMemOperand(func.CreateMemOperand(pointer, flags, .Scalar(object.mSize * 8), object.mAlign), func);
+		return inst;
+	}
+
+	/// The stride of a tile, which is the index register of the address.
+	void SetTileStride(MachineBasicBlock block, MachineInstr inst, int index)
+	{
+		let stride = block.mFunc.mRegInfo.CreateVirtual(Class(X86RegClass.GR64_NOSP));
+		block.mFunc.Build(block, inst, X86.MOV64ri).Def(stride).Imm(64);
+		inst[index].Reg = stride;
+		inst[index].IsKill = true;
+	}
+
+	public override void StoreRegToStackSlot(MachineBasicBlock block, MachineInstr before, Register source, bool isKill, int slot, TargetRegisterClass regClass,
+		Register original, MachineInstr.Flags flags)
+	{
+		let func = block.mFunc;
+		let opcode = GetLoadStoreOpcode(source, regClass, IsSlotAligned(func, slot, regClass), false);
+		let inst = AddFrameReference(func.Build(block, before, opcode), func, slot).Use(source, isKill ? RegState.Kill : .None);
+		if ((opcode == X86.TILESTORED) || (opcode == X86.TILESTORED_EVEX))
+			SetTileStride(block, inst, X86.AddrIndexReg);
 		else
-			AdjustStackPointer(func, entry, start, -allocated);
-		if (!hasFramePointer && (allocated != 0))
-			CFI(.DefCfaOffset, 0, total);
-		for (let register in func.mSavedRegisters)
-			CFI(.Offset, register, -(hasFramePointer ? 24 : 16) - 8 * @register.Index);
+			inst.With(flags);
+	}
 
-		for (let block in func.mBlocks)
+	public override void LoadRegFromStackSlot(MachineBasicBlock block, MachineInstr before, Register dest, int slot, TargetRegisterClass regClass,
+		Register original, int subReg, MachineInstr.Flags flags)
+	{
+		Runtime.Assert(subReg == 0, "x86 cannot load parts of registers from stack slots");
+		let func = block.mFunc;
+		let opcode = GetLoadStoreOpcode(dest, regClass, IsSlotAligned(func, slot, regClass), true);
+		let inst = AddFrameReference(func.Build(block, before, opcode).Def(dest), func, slot);
+		if ((opcode == X86.TILELOADD) || (opcode == X86.TILELOADD_EVEX))
+			SetTileStride(block, inst, 1 + X86.AddrIndexReg);
+		else
+			inst.With(flags);
+	}
+
+	// Rematerialization
+
+	/// Whether the register holds the address of the code itself, as 32-bit code uses it.
+	static bool IsPICBase(Register register, MachineRegisterInfo regInfo)
+	{
+		if (!register.IsVirtual)
+			return false;
+		bool found = false;
+		for (let inst in regInfo.DefInstructions(register))
 		{
-			for (let inst in block.Instructions)
+			if (inst.Opcode != X86.MOVPC32r)
+				return false;
+			found = true;
+		}
+		return found;
+	}
+
+	protected override bool IsReMaterializableImpl(MachineInstr inst)
+	{
+		bool HasNoIndex() => inst[1 + X86.AddrScaleAmt].IsImm && inst[1 + X86.AddrIndexReg].IsReg && !inst[1 + X86.AddrIndexReg].Reg.IsValid;
+		switch (inst.Opcode)
+		{
+		case X86.LOAD_STACK_GUARD, X86.LD_Fp032, X86.LD_Fp064, X86.LD_Fp080, X86.LD_Fp132, X86.LD_Fp164, X86.LD_Fp180, X86.AVX1_SETALLONES, X86.AVX2_SETALLONES,
+			X86.AVX512_128_SET0, X86.AVX512_256_SET0, X86.AVX512_512_SET0, X86.AVX512_128_SETALLONES, X86.AVX512_256_SETALLONES, X86.AVX512_512_SETALLONES,
+			X86.AVX512_FsFLD0SD, X86.AVX512_FsFLD0SH, X86.AVX512_FsFLD0SS, X86.AVX512_FsFLD0F128, X86.AVX_SET0, X86.FsFLD0SD, X86.FsFLD0SS, X86.FsFLD0SH,
+			X86.FsFLD0F128, X86.KSET0B, X86.KSET0D, X86.KSET0Q, X86.KSET0W, X86.KSET1B, X86.KSET1D, X86.KSET1Q, X86.KSET1W, X86.MMX_SET0, X86.MOV32ImmSExti8,
+			X86.MOV32r0, X86.MOV32r1, X86.MOV32r_1, X86.MOV32ri64, X86.MOV64ImmSExti8, X86.V_SET0, X86.V_SETALLONES, X86.MOV16ri, X86.MOV32ri, X86.MOV64ri,
+			X86.MOV64ri32, X86.MOV8ri, X86.PTILEZEROV:
+			return true;
+		case X86.MOV8rm, X86.MOV8rm_NOREX, X86.MOV16rm, X86.MOV32rm, X86.MOV64rm, X86.MOVSSrm, X86.MOVSSrm_alt, X86.MOVSDrm, X86.MOVSDrm_alt, X86.MOVAPSrm,
+			X86.MOVUPSrm, X86.MOVAPDrm, X86.MOVUPDrm, X86.MOVDQArm, X86.MOVDQUrm, X86.VMOVSSrm, X86.VMOVSSrm_alt, X86.VMOVSDrm, X86.VMOVSDrm_alt, X86.VMOVAPSrm,
+			X86.VMOVUPSrm, X86.VMOVAPDrm, X86.VMOVUPDrm, X86.VMOVDQArm, X86.VMOVDQUrm, X86.VMOVAPSYrm, X86.VMOVUPSYrm, X86.VMOVAPDYrm, X86.VMOVUPDYrm,
+			X86.VMOVDQAYrm, X86.VMOVDQUYrm, X86.MMX_MOVD64rm, X86.MMX_MOVQ64rm, X86.VBROADCASTSSrm, X86.VBROADCASTSSYrm, X86.VBROADCASTSDYrm,
+			X86.VPBROADCASTBZ128rm, X86.VPBROADCASTBZ256rm, X86.VPBROADCASTBZrm, X86.VBROADCASTF32X2Z256rm, X86.VBROADCASTF32X2Zrm, X86.VBROADCASTI32X2Z128rm,
+			X86.VBROADCASTI32X2Z256rm, X86.VBROADCASTI32X2Zrm, X86.VPBROADCASTWZ128rm, X86.VPBROADCASTWZ256rm, X86.VPBROADCASTWZrm, X86.VPBROADCASTDZ128rm,
+			X86.VPBROADCASTDZ256rm, X86.VPBROADCASTDZrm, X86.VBROADCASTSSZ128rm, X86.VBROADCASTSSZ256rm, X86.VBROADCASTSSZrm, X86.VPBROADCASTQZ128rm,
+			X86.VPBROADCASTQZ256rm, X86.VPBROADCASTQZrm, X86.VBROADCASTSDZ256rm, X86.VBROADCASTSDZrm, X86.VMOVSSZrm, X86.VMOVSSZrm_alt, X86.VMOVSDZrm,
+			X86.VMOVSDZrm_alt, X86.VMOVSHZrm, X86.VMOVSHZrm_alt, X86.VMOVAPDZ128rm, X86.VMOVAPDZ256rm, X86.VMOVAPDZrm, X86.VMOVAPSZ128rm, X86.VMOVAPSZ256rm,
+			X86.VMOVAPSZ128rm_NOVLX, X86.VMOVAPSZ256rm_NOVLX, X86.VMOVAPSZrm, X86.VMOVDQA32Z128rm, X86.VMOVDQA32Z256rm, X86.VMOVDQA32Zrm, X86.VMOVDQA64Z128rm,
+			X86.VMOVDQA64Z256rm, X86.VMOVDQA64Zrm, X86.VMOVDQU16Z128rm, X86.VMOVDQU16Z256rm, X86.VMOVDQU16Zrm, X86.VMOVDQU32Z128rm, X86.VMOVDQU32Z256rm,
+			X86.VMOVDQU32Zrm, X86.VMOVDQU64Z128rm, X86.VMOVDQU64Z256rm, X86.VMOVDQU64Zrm, X86.VMOVDQU8Z128rm, X86.VMOVDQU8Z256rm, X86.VMOVDQU8Zrm,
+			X86.VMOVUPDZ128rm, X86.VMOVUPDZ256rm, X86.VMOVUPDZrm, X86.VMOVUPSZ128rm, X86.VMOVUPSZ256rm, X86.VMOVUPSZ128rm_NOVLX, X86.VMOVUPSZ256rm_NOVLX,
+			X86.VMOVUPSZrm:
+			// Loads from a constant pool or the global offset table.
+			if (!inst[1 + X86.AddrBaseReg].IsReg || !HasNoIndex() || !inst.IsDereferenceableInvariantLoad)
+				break;
+			let register = inst[1 + X86.AddrBaseReg].Reg;
+			if (!register.IsValid || (register == X86.RIP))
+				return true;
+			// A load through the base for position independent code would make that live longer.
+			if (!inst[1 + X86.AddrDisp].IsGlobal && IsPICBase(register, inst.Func.mRegInfo))
+				return true;
+		case X86.LEA32r, X86.LEA64r:
+			if (!HasNoIndex() || inst[1 + X86.AddrDisp].IsReg)
+				break;
+			// lea of a frame index, or of something without a register
+			if (!inst[1 + X86.AddrBaseReg].IsReg || !inst[1 + X86.AddrBaseReg].Reg.IsValid || IsPICBase(inst[1 + X86.AddrBaseReg].Reg, inst.Func.mRegInfo))
+				return true;
+		}
+		return base.IsReMaterializableImpl(inst);
+	}
+
+	public override void ReMaterialize(MachineBasicBlock block, MachineInstr before, Register dest, int subIndex, MachineInstr original)
+	{
+		// MOV32r0 and the like change the flags.
+		if (!original.ModifiesRegister((MCRegister)X86.EFLAGS, mRegisterInfo) ||
+			(block.ComputeRegisterLiveness(mRegisterInfo, X86.EFLAGS, before) == .Dead))
+		{
+			base.ReMaterialize(block, before, dest, subIndex, original);
+			return;
+		}
+		int64 value;
+		switch (original.Opcode)
+		{
+		case X86.MOV32r0: value = 0;
+		case X86.MOV32r1: value = 1;
+		case X86.MOV32r_1: value = -1;
+		default: Runtime.FatalError("cannot rematerialize an instruction that changes the flags");
+		}
+		let inst = block.mFunc.Build(block, before, X86.MOV32ri, original.mDebugLoc).Add(original[0]).Imm(value);
+		inst.SubstituteRegister(original[0].Reg, dest, subIndex, mRegisterInfo);
+	}
+
+	// Conditions
+
+	/// Index of the operand with the condition, or -1.
+	public static int GetConditionOperand(MCInstrDesc desc)
+	{
+		switch (desc.mOpcode)
+		{
+		case X86.JCC_1, X86.JCC_2, X86.JCC_4, X86.SETCCm, X86.SETCCm_EVEX, X86.SETCCr, X86.SETCCr_EVEX, X86.SETZUCCm, X86.SETZUCCr:
+		case X86.CMOV16rm, X86.CMOV16rm_ND, X86.CMOV16rr, X86.CMOV16rr_ND, X86.CMOV32rm, X86.CMOV32rm_ND, X86.CMOV32rr, X86.CMOV32rr_ND, X86.CMOV64rm,
+			X86.CMOV64rm_ND, X86.CMOV64rr, X86.CMOV64rr_ND:
+		default:
+			if (((desc.mOpcode < X86.CFCMOV16mr) || (desc.mOpcode > X86.CFCMOV64rr_REV)) && ((desc.mOpcode < X86.CCMP16mi) || (desc.mOpcode > X86.CCMP8rr_REV)) &&
+				((desc.mOpcode < X86.CTEST16mi) || (desc.mOpcode > X86.CTEST8rr)))
+				return -1;
+		}
+		return desc.mOperands.Length - 1;
+	}
+	public static int GetCondition(MachineInstr inst)
+	{
+		let operand = GetConditionOperand(inst.mDesc);
+		return (operand < 0) ? X86.COND_INVALID : (int)inst[operand].Imm;
+	}
+	public static bool IsJCC(int opcode) => (opcode == X86.JCC_1) || (opcode == X86.JCC_2) || (opcode == X86.JCC_4);
+	public static int GetBranchCondition(MachineInstr inst) => IsJCC(inst.Opcode) ? GetCondition(inst) : X86.COND_INVALID;
+
+	public static int GetOppositeCondition(int condition)
+	{
+		if (condition < 16)
+			return condition ^ 1;
+		return (condition == X86.COND_NE_OR_P) ? X86.COND_E_AND_NP : X86.COND_NE_OR_P;
+	}
+
+	/// The condition after the operands of the comparison changed places.
+	public static int GetSwappedCondition(int condition)
+	{
+		switch (condition)
+		{
+		case X86.COND_E, X86.COND_NE: return condition;
+		case X86.COND_L: return X86.COND_G;
+		case X86.COND_LE: return X86.COND_GE;
+		case X86.COND_G: return X86.COND_L;
+		case X86.COND_GE: return X86.COND_LE;
+		case X86.COND_B: return X86.COND_A;
+		case X86.COND_BE: return X86.COND_AE;
+		case X86.COND_A: return X86.COND_B;
+		case X86.COND_AE: return X86.COND_BE;
+		default: return X86.COND_INVALID;
+		}
+	}
+
+	// Branches
+
+	/// Where a block goes if it does not take the branch to target. Null if that is not clear.
+	static MachineBasicBlock GetFallThroughBlock(MachineBasicBlock block, MachineBasicBlock target)
+	{
+		MachineBasicBlock result = null;
+		for (let successor in block.mSuccessors)
+		{
+			if (successor.mIsEHPad || ((successor == target) && (result != null)))
+				continue;
+			// Two others are too many.
+			if ((result != null) && (result != target))
+				return null;
+			result = successor;
+		}
+		return result;
+	}
+
+	public override bool AnalyzeBranch(MachineBasicBlock block, out MachineBasicBlock target, out MachineBasicBlock otherwise, List<MachineOperand> condition,
+		bool allowModify)
+	{
+		target = otherwise = null;
+		var inst = block.LastBundle;
+		while (inst != null)
+		{
+			let previous = inst.PrevBundle;
+			defer { inst = previous; }
+			if (inst.IsDebugInstr)
+				continue;
+			// Behind the last instruction that is no terminator, all is known.
+			if (!IsUnpredicatedTerminator(inst))
+				break;
+			if (!inst.IsBranch)
+				return true;
+			if (inst.Opcode == X86.JMP_1)
 			{
-				ReplaceFrameIndices(func, inst, total, hasFramePointer);
-				if (!inst.mDesc.IsReturn)
-					continue;
-				// Tail calls are returns too.
-				var position = inst;
-				let hasCode = func.mBlocks.Back != block;
-				if (func.mHasVariableSizedObjects)
+				if (!allowModify)
 				{
-					let saved = -(int64)(8 * func.mSavedRegisters.Count);
-					AddRegisterAddress(func.Build(block, position, X86.LEA64r).Def((MCRegister)X86.RSP), X86.RBP, saved);
+					target = inst[0].Block;
+					continue;
+				}
+				// Nothing behind an unconditional branch is executed.
+				block.Erase(inst.NextBundle, null);
+				condition.Clear();
+				otherwise = null;
+				if (block.IsLayoutSuccessor(inst[0].Block))
+				{
+					target = null;
+					inst.Erase();
 				}
 				else
-					AdjustStackPointer(func, block, position, allocated);
-				var depth = pushed;
-				void EpilogueCFI(CFIKind kind, MCRegister register, int64 cfiOffset)
-				{
-					if (needsUnwindInfo && hasCode)
-						AddCFI(func, block, position, kind, (register != 0) ? registerInfo.GetDwarfRegNum(register) : 0, cfiOffset);
-				}
-				if (!hasFramePointer && (allocated != 0))
-					EpilogueCFI(.DefCfaOffset, 0, depth);
-				for (int i = func.mSavedRegisters.Count - 1; i >= 0; i--)
-				{
-					func.Build(block, position, X86.POP64r).Def(func.mSavedRegisters[i]);
-					depth -= 8;
-					if (!hasFramePointer)
-						EpilogueCFI(.DefCfaOffset, 0, depth);
-				}
-				if (hasFramePointer)
-				{
-					func.Build(block, position, X86.POP64r).Def((MCRegister)X86.RBP);
-					EpilogueCFI(.DefCfa, X86.RSP, 8);
-				}
-				// The next block starts with the state behind the prologue again.
-				if (needsUnwindInfo && hasCode)
-				{
-					let next = func.mBlocks[func.mBlocks.IndexOf(block) + 1];
-					let first = next.mFirst;
-					AddCFI(func, next, first, .DefCfa, registerInfo.GetDwarfRegNum(hasFramePointer ? (MCRegister)X86.RBP : (MCRegister)X86.RSP),
-						hasFramePointer ? 16 : total);
-				}
+					target = inst[0].Block;
+				continue;
 			}
-		}
-	}
-
-	public static MachineInstr AddRegisterAddress(MachineInstr inst, MCRegister register, int64 offset) =>
-		inst.Use(register).Imm(1).Use(.(0)).Imm(offset).Use(.(0));
-
-	static bool UsesRegister(MachineFunction func, MCRegister register)
-	{
-		for (let block in func.mBlocks)
-		{
-			for (let inst in block.Instructions)
+			var code = GetBranchCondition(inst);
+			if (code == X86.COND_INVALID)
+				return true;
+			// A branch on undefined flags may go anywhere.
+			let flags = inst.FindUse((MCRegister)X86.EFLAGS, null);
+			if (inst[flags].IsUndef)
+				return true;
+			let dest = inst[0].Block;
+			if (condition.IsEmpty)
 			{
-				for (let operand in ref inst.mOperands)
-				{
-					if (operand.IsReg && operand.mReg.IsPhysical && operand.mIsDef && func.mRegisterInfo.RegsOverlap(operand.mReg.Physical, register))
-						return true;
-				}
+				otherwise = target;
+				target = dest;
+				condition.Add(.Imm(code));
+				continue;
 			}
+			// Two branches to the same block, or one of the pairs that compare floating point numbers for equality.
+			let old = (int)condition[0].Imm;
+			if ((old == code) && (target == dest))
+				continue;
+			if ((target == dest) && (((old == X86.COND_P) && (code == X86.COND_NE)) || ((old == X86.COND_NE) && (code == X86.COND_P))))
+				code = X86.COND_NE_OR_P;
+			else if (((old == X86.COND_NP) && (code == X86.COND_NE)) || ((old == X86.COND_E) && (code == X86.COND_P)))
+			{
+				if (dest != (otherwise ?? GetFallThroughBlock(block, target)))
+					return true;
+				code = X86.COND_E_AND_NP;
+			}
+			else
+				return true;
+			condition[0].Imm = code;
 		}
 		return false;
 	}
 
-	static void ReplaceFrameIndices(MachineFunction func, MachineInstr inst, int64 total, bool hasFramePointer)
+	public override bool AnalyzeBranchPredicate(MachineBasicBlock block, out MachineBranchPredicate predicate, bool allowModify)
 	{
-		for (var operand in ref inst.mOperands)
+		predicate = .();
+		let condition = scope List<MachineOperand>();
+		if (AnalyzeBranch(block, out predicate.mTrue, out predicate.mFalse, condition, allowModify) || (condition.Count != 1))
+			return true;
+		if (predicate.mFalse == null)
+			predicate.mFalse = block.mNext;
+		// The instruction that sets the flags.
+		MachineInstr definition = null;
+		bool isSingleUse = true;
+		for (var inst = block.LastBundle?.PrevBundle; inst != null; inst = inst.PrevBundle)
 		{
-			if (operand.mKind != .FrameIndex)
-				continue;
-			let index = operand.FrameIndex;
-			MCRegister register = X86.RSP;
-			int64 offset;
-			if (index == cOutgoingAreaEnd)
-				offset = func.mMaxCallFrameSize;
-			else
+			if (inst.ModifiesRegister((MCRegister)X86.EFLAGS, mRegisterInfo))
 			{
-				let position = (index == cIncomingArea) ? 0 : func.mFrameObjects[index].mOffset;
-				if (func.mHasVariableSizedObjects)
-				{
-					register = X86.RBP;
-					offset = position + 16;
-				}
-				else
-					offset = position + total;
+				definition = inst;
+				break;
 			}
-			operand = .Use(register);
-			var displacement = ref inst.mOperands[@operand.Index + X86.AddrDisp];
-			Runtime.Assert(displacement.IsImm);
-			displacement.mImm += offset;
-			if (!MathExtras.IsIntN(32, displacement.mImm))
-				Runtime.FatalError("a stack frame offset does not fit into 32 bits");
+			if (inst.ReadsRegister((MCRegister)X86.EFLAGS, mRegisterInfo))
+				isSingleUse = false;
+		}
+		if (definition == null)
+			return true;
+		for (let successor in block.mSuccessors)
+			isSingleUse &= !successor.IsLiveIn(X86.EFLAGS);
+		predicate.mConditionDef = definition;
+		predicate.mIsSingleUse = isSingleUse;
+		let code = condition[0].Imm;
+		// The only comparison that is understood is that with zero.
+		if ((definition.Opcode != X86.TEST64rr) || (definition.NumOperands != 3) || !definition[0].IsIdenticalTo(definition[1]) ||
+			((code != X86.COND_NE) && (code != X86.COND_E)))
+			return true;
+		predicate.mLeft = definition[0];
+		predicate.mRight = .Imm(0);
+		predicate.mPredicate = (code == X86.COND_NE) ? .NotEqual : .Equal;
+		return false;
+	}
+
+	public override int RemoveBranch(MachineBasicBlock block)
+	{
+		int count = 0;
+		var inst = block.LastBundle;
+		while (inst != null)
+		{
+			let previous = inst.PrevBundle;
+			if (!inst.IsDebugInstr)
+			{
+				if ((inst.Opcode != X86.JMP_1) && (GetBranchCondition(inst) == X86.COND_INVALID))
+					break;
+				inst.Erase();
+				count++;
+			}
+			inst = previous;
+		}
+		return count;
+	}
+
+	public override int InsertBranch(MachineBasicBlock block, MachineBasicBlock target, MachineBasicBlock otherwise, Span<MachineOperand> condition, MDNode debugLoc)
+	{
+		int count = 0;
+		void Jump(MachineBasicBlock dest)
+		{
+			block.mFunc.Build(block, null, X86.JMP_1, debugLoc).Block(dest);
+			count++;
+		}
+		void JumpIf(MachineBasicBlock dest, int code)
+		{
+			block.mFunc.Build(block, null, X86.JCC_1, debugLoc).Block(dest).Imm(code);
+			count++;
+		}
+		if (condition.IsEmpty)
+		{
+			Jump(target);
+			return count;
+		}
+		let code = (int)condition[0].Imm;
+		switch (code)
+		{
+		case X86.COND_NE_OR_P:
+			JumpIf(target, X86.COND_NE);
+			JumpIf(target, X86.COND_P);
+		case X86.COND_E_AND_NP:
+			JumpIf(otherwise ?? GetFallThroughBlock(block, target), X86.COND_NE);
+			JumpIf(target, X86.COND_NP);
+		default: JumpIf(target, code);
+		}
+		if (otherwise != null)
+			Jump(otherwise);
+		return count;
+	}
+
+	public override bool ReverseBranchCondition(List<MachineOperand> condition)
+	{
+		condition[0].Imm = GetOppositeCondition((int)condition[0].Imm);
+		return false;
+	}
+
+	public override bool IsUnconditionalTailCall(MachineInstr inst)
+	{
+		switch (inst.Opcode)
+		{
+		case X86.TCRETURNdi, X86.TCRETURNri, X86.TCRETURNmi, X86.TCRETURNdi64, X86.TCRETURNri64, X86.TCRETURNri64_ImpCall, X86.TCRETURNmi64: return true;
+		default: return false;
 		}
 	}
+
+	static int GetJumpTable(MachineInstr inst)
+	{
+		let operand = ref inst[X86II.GetMemoryOperandNo(inst.mDesc.mTSFlags) + X86II.GetOperandBias(inst.mDesc) + X86.AddrDisp];
+		return operand.IsJumpTable ? operand.Index : -1;
+	}
+
+	public override int GetJumpTableIndex(MachineInstr inst)
+	{
+		if (inst.Opcode == X86.JMP64m)
+			return GetJumpTable(inst);
+		if ((inst.Opcode != X86.JMP64r) || !inst[0].Reg.IsVirtual)
+			return -1;
+		// In position independent code the entry is added to the address of the table.
+		let regInfo = inst.Func.mRegInfo;
+		let add = regInfo.GetUniqueDef(inst[0].Reg);
+		if ((add == null) || (add.Opcode != X86.ADD64rr))
+			return -1;
+		for (int i = 1; i <= 2; i++)
+		{
+			let address = add[i].Reg.IsVirtual ? regInfo.GetUniqueDef(add[i].Reg) : null;
+			if ((address == null) || (address.Opcode != X86.LEA64r))
+				continue;
+			let table = GetJumpTable(address);
+			if (table >= 0)
+				return table;
+		}
+		return -1;
+	}
+
+	// Copies
+
+	bool IsHReg(MCRegister register) => IsIn(X86RegClass.GR8_ABCD_H, register);
+
+	protected override bool IsCopyInstrImpl(MachineInstr inst) =>
+		// A definition of a part of a register that is not live is no copy.
+		inst.IsMoveReg && !(inst[0].IsUndef && (inst[0].SubReg != 0));
+
+	/// Moves between registers of different kinds, or 0.
+	int GetAsymmetricCopyOpcode(MCRegister dest, MCRegister source)
+	{
+		let hasAVX = mSubtarget.HasAVX;
+		let hasAVX512 = mSubtarget.HasAVX512;
+		let hasEGPR = mSubtarget.HasEGPR;
+		if (IsIn(X86RegClass.VK16, source))
+		{
+			if (IsIn(X86RegClass.GR64, dest))
+				return hasEGPR ? X86.KMOVQrk_EVEX : X86.KMOVQrk;
+			if (IsIn(X86RegClass.GR32, dest))
+				return mSubtarget.HasBWI ? (hasEGPR ? X86.KMOVDrk_EVEX : X86.KMOVDrk) : (hasEGPR ? X86.KMOVWrk_EVEX : X86.KMOVWrk);
+		}
+		if (IsIn(X86RegClass.VK16, dest))
+		{
+			if (IsIn(X86RegClass.GR64, source))
+				return hasEGPR ? X86.KMOVQkr_EVEX : X86.KMOVQkr;
+			if (IsIn(X86RegClass.GR32, source))
+				return mSubtarget.HasBWI ? (hasEGPR ? X86.KMOVDkr_EVEX : X86.KMOVDkr) : (hasEGPR ? X86.KMOVWkr_EVEX : X86.KMOVWkr);
+		}
+		if (IsIn(X86RegClass.GR64, dest))
+		{
+			if (IsIn(X86RegClass.VR128X, source))
+				return hasAVX512 ? X86.VMOVPQIto64Zrr : hasAVX ? X86.VMOVPQIto64rr : X86.MOVPQIto64rr;
+			if (IsIn(X86RegClass.VR64, source))
+				return X86.MMX_MOVD64from64rr;
+		}
+		else if (IsIn(X86RegClass.GR64, source))
+		{
+			if (IsIn(X86RegClass.VR128X, dest))
+				return hasAVX512 ? X86.VMOV64toPQIZrr : hasAVX ? X86.VMOV64toPQIrr : X86.MOV64toPQIrr;
+			if (IsIn(X86RegClass.VR64, dest))
+				return X86.MMX_MOVD64to64rr;
+		}
+		if (IsIn(X86RegClass.GR32, dest) && IsIn(X86RegClass.VR128X, source))
+			return hasAVX512 ? X86.VMOVPDI2DIZrr : hasAVX ? X86.VMOVPDI2DIrr : X86.MOVPDI2DIrr;
+		if (IsIn(X86RegClass.VR128X, dest) && IsIn(X86RegClass.GR32, source))
+			return hasAVX512 ? X86.VMOVDI2PDIZrr : hasAVX ? X86.VMOVDI2PDIrr : X86.MOVDI2PDIrr;
+		return 0;
+	}
+
+	public override void CopyPhysReg(MachineBasicBlock block, MachineInstr before, MDNode debugLoc, MCRegister dest, MCRegister source, bool isKill,
+		bool isDestRenamable, bool isSourceRenamable)
+	{
+		var dest, source;
+		let hasAVX = mSubtarget.HasAVX;
+		let hasVLX = mSubtarget.HasVLX;
+		int opcode = 0;
+		// Without VLX, xmm16 and the like can only be copied as a part of the whole register.
+		void CopyWide(int subIndex)
+		{
+			opcode = X86.VMOVAPSZrr;
+			dest = mRegisterInfo.GetMatchingSuperReg(dest, subIndex, Class(X86RegClass.VR512));
+			source = mRegisterInfo.GetMatchingSuperReg(source, subIndex, Class(X86RegClass.VR512));
+		}
+		if (AreIn(X86RegClass.GR64, dest, source))
+			opcode = X86.MOV64rr;
+		else if (AreIn(X86RegClass.GR32, dest, source))
+			opcode = X86.MOV32rr;
+		else if (AreIn(X86RegClass.GR16, dest, source))
+			opcode = X86.MOV16rr;
+		else if (AreIn(X86RegClass.GR8, dest, source))
+			// ah cannot be in an instruction with a REX prefix.
+			opcode = (IsHReg(dest) || IsHReg(source)) ? X86.MOV8rr_NOREX : X86.MOV8rr;
+		else if (AreIn(X86RegClass.VR64, dest, source))
+			opcode = X86.MMX_MOVQ64rr;
+		else if (AreIn(X86RegClass.VR128X, dest, source))
+		{
+			if (hasVLX)
+				opcode = X86.VMOVAPSZ128rr;
+			else if (AreIn(X86RegClass.VR128, dest, source))
+				opcode = hasAVX ? X86.VMOVAPSrr : X86.MOVAPSrr;
+			else
+				CopyWide(X86.sub_xmm);
+		}
+		else if (AreIn(X86RegClass.VR256X, dest, source))
+		{
+			if (hasVLX)
+				opcode = X86.VMOVAPSZ256rr;
+			else if (AreIn(X86RegClass.VR256, dest, source))
+				opcode = X86.VMOVAPSYrr;
+			else
+				CopyWide(X86.sub_ymm);
+		}
+		else if (AreIn(X86RegClass.VR512, dest, source))
+			opcode = X86.VMOVAPSZrr;
+		else if (AreIn(X86RegClass.VK16, dest, source))
+			opcode = mSubtarget.HasEGPR ? X86.KMOVQkk_EVEX : mSubtarget.HasBWI ? X86.KMOVQkk : X86.KMOVWkk;
+		if (opcode == 0)
+			opcode = GetAsymmetricCopyOpcode(dest, source);
+		if (opcode == 0)
+			Runtime.FatalError(scope $"cannot copy {mRegisterInfo.GetName(source)} to {mRegisterInfo.GetName(dest)}");
+		block.mFunc.Build(block, before, opcode, debugLoc).Def(dest).Use(source, isKill ? RegState.Kill : .None);
+	}
+
+	// Properties
+
+	public override bool IsSafeToMoveRegClassDefs(TargetRegisterClass regClass)
+	{
+		switch (regClass.mID)
+		{
+		case X86RegClass.CCR, X86RegClass.DFCCR, X86RegClass.RFP32, X86RegClass.RFP64, X86RegClass.RFP80: return false;
+		default: return true;
+		}
+	}
+
+	public override bool IsSchedulingBoundary(MachineInstr inst, MachineBasicBlock block)
+	{
+		switch (inst.Opcode)
+		{
+		case X86.ENDBR64, X86.ENDBR32, X86.PLDTILECFGV: return true;
+		}
+		// Unwind information depends on the order of the prologue.
+		return inst.HasFlag(.FrameSetup | .FrameDestroy) || base.IsSchedulingBoundary(inst, block);
+	}
+
+	/// The address that an instruction accesses, unless it has a symbol or a frame index.
+	public bool GetAddrMode(MachineInstr inst, out ExtAddrMode mode)
+	{
+		mode = .();
+		var start = X86II.GetMemoryOperandNo(inst.mDesc.mTSFlags);
+		if (start < 0)
+			return false;
+		start += X86II.GetOperandBias(inst.mDesc);
+		if (!inst[start + X86.AddrBaseReg].IsReg || !inst[start + X86.AddrDisp].IsImm)
+			return false;
+		mode.mBase = inst[start + X86.AddrBaseReg].Reg;
+		mode.mScaled = inst[start + X86.AddrIndexReg].Reg;
+		mode.mScale = inst[start + X86.AddrScaleAmt].Imm;
+		mode.mDisplacement = inst[start + X86.AddrDisp].Imm;
+		return true;
+	}
+
+	public override bool VerifyInstruction(MachineInstr inst, String error)
+	{
+		if (!GetAddrMode(inst, let mode))
+			return true;
+		if (mode.mScaled.IsValid && (mode.mScale != 1) && (mode.mScale != 2) && (mode.mScale != 4) && (mode.mScale != 8))
+		{
+			error.Append("Scale factor in address must be 1, 2, 4 or 8");
+			return false;
+		}
+		if (!MathExtras.IsIntN(32, mode.mDisplacement))
+		{
+			error.Append("Displacement in address must fit into 32-bit signed integer");
+			return false;
+		}
+		return true;
+	}
+
+	public override void InsertNoop(MachineBasicBlock block, MachineInstr before) => block.mFunc.Build(block, before, X86.NOOP);
+
+	static (uint16 mFlag, StringView mName)[?] sTargetFlags = .(
+		(X86II.MO_GOT_ABSOLUTE_ADDRESS, "x86-got-absolute-address"),
+		(X86II.MO_PIC_BASE_OFFSET, "x86-pic-base-offset"),
+		(X86II.MO_GOT, "x86-got"),
+		(X86II.MO_GOTOFF, "x86-gotoff"),
+		(X86II.MO_GOTPCREL, "x86-gotpcrel"),
+		(X86II.MO_GOTPCREL_NORELAX, "x86-gotpcrel-norelax"),
+		(X86II.MO_PLT, "x86-plt"),
+		(X86II.MO_TLSGD, "x86-tlsgd"),
+		(X86II.MO_TLSLD, "x86-tlsld"),
+		(X86II.MO_TLSLDM, "x86-tlsldm"),
+		(X86II.MO_GOTTPOFF, "x86-gottpoff"),
+		(X86II.MO_INDNTPOFF, "x86-indntpoff"),
+		(X86II.MO_TPOFF, "x86-tpoff"),
+		(X86II.MO_DTPOFF, "x86-dtpoff"),
+		(X86II.MO_NTPOFF, "x86-ntpoff"),
+		(X86II.MO_GOTNTPOFF, "x86-gotntpoff"),
+		(X86II.MO_DLLIMPORT, "x86-dllimport"),
+		(X86II.MO_DARWIN_NONLAZY, "x86-darwin-nonlazy"),
+		(X86II.MO_DARWIN_NONLAZY_PIC_BASE, "x86-darwin-nonlazy-pic-base"),
+		(X86II.MO_TLVP, "x86-tlvp"),
+		(X86II.MO_TLVP_PIC_BASE, "x86-tlvp-pic-base"),
+		(X86II.MO_SECREL, "x86-secrel"),
+		(X86II.MO_COFFSTUB, "x86-coffstub"));
+
+	public override Span<(uint16 mFlag, StringView mName)> DirectTargetFlags => .(&sTargetFlags, sTargetFlags.Count);
+	public override uint16 DirectTargetFlagMask => uint16.MaxValue;
 }

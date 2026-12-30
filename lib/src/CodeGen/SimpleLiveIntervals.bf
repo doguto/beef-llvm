@@ -12,7 +12,7 @@ namespace BeefLLVM.CodeGen;
 
 /// Instruction number n covers the positions 4n to 4n + 3: sources are read until 4n + 2, results exist from there on.
 /// Results that are written early exist from 4n + 1 on.
-static class SlotIndex
+static class SimpleSlotIndex
 {
 	public const int cPerInstruction = 4;
 	public const int cEarly = 1;
@@ -21,7 +21,7 @@ static class SlotIndex
 }
 
 /// Half open: from mStart up to, but excluding, mEnd.
-struct LiveSegment
+struct SimpleLiveSegment
 {
 	public int32 mStart;
 	public int32 mEnd;
@@ -34,11 +34,11 @@ struct LiveSegment
 }
 
 /// Where a register holds a value that is read later.
-class LiveInterval
+class SimpleLiveInterval
 {
 	public Register mReg;
 	/// Sorted, and neither overlapping nor touching once the interval is complete.
-	public List<LiveSegment> mSegments = new .() ~ delete _;
+	public List<SimpleLiveSegment> mSegments = new .() ~ delete _;
 	/// How much slower the function gets if this is kept in memory; infinite if that is impossible.
 	public float mWeight;
 
@@ -51,7 +51,7 @@ class LiveInterval
 	public bool IsSpillable => mWeight != float.PositiveInfinity;
 
 	/// Index of the first segment that ends after a position.
-	static int Find(List<LiveSegment> segments, int position)
+	static int Find(List<SimpleLiveSegment> segments, int position)
 	{
 		int low = 0, high = segments.Count;
 		while (low < high)
@@ -65,7 +65,7 @@ class LiveInterval
 		return low;
 	}
 
-	public static bool Overlap(List<LiveSegment> a, List<LiveSegment> b)
+	public static bool Overlap(List<SimpleLiveSegment> a, List<SimpleLiveSegment> b)
 	{
 		if (a.IsEmpty || b.IsEmpty)
 			return false;
@@ -82,10 +82,10 @@ class LiveInterval
 		return false;
 	}
 
-	public bool Overlaps(LiveInterval other) => Overlap(mSegments, other.mSegments);
+	public bool Overlaps(SimpleLiveInterval other) => Overlap(mSegments, other.mSegments);
 
 	/// Sorts the segments and joins those that touch.
-	public static void Normalize(List<LiveSegment> segments)
+	public static void Normalize(List<SimpleLiveSegment> segments)
 	{
 		if (segments.Count < 2)
 			return;
@@ -103,7 +103,7 @@ class LiveInterval
 		segments.Count = count;
 	}
 
-	public void Join(LiveInterval other)
+	public void Join(SimpleLiveInterval other)
 	{
 		mSegments.AddRange(other.mSegments);
 		Normalize(mSegments);
@@ -111,13 +111,13 @@ class LiveInterval
 }
 
 /// Live intervals of all registers of a function.
-class LiveIntervals
+class SimpleLiveIntervals
 {
 	readonly MachineFunction mFunc;
 	/// By index of the virtual register; null for registers that are not used.
-	public List<LiveInterval> mIntervals = new .() ~ DeleteContainerAndItems!(_);
+	public List<SimpleLiveInterval> mIntervals = new .() ~ DeleteContainerAndItems!(_);
 	/// Where physical registers are used directly or changed by calls, by unit.
-	public List<LiveSegment>[] mFixed ~ DeleteContainerAndItems!(_);
+	public List<SimpleLiveSegment>[] mFixed ~ DeleteContainerAndItems!(_);
 	/// The unit of each physical register. Registers that overlap have the same unit.
 	public readonly uint16[] mUnits ~ delete _;
 	/// Positions of the first instruction of every block, and behind the last block.
@@ -129,7 +129,7 @@ class LiveIntervals
 	{
 		mFunc = func;
 		mUnits = ComputeUnits(func.mRegisterInfo);
-		mFixed = new List<LiveSegment>[func.mRegisterInfo.NumRegisters];
+		mFixed = new List<SimpleLiveSegment>[func.mRegisterInfo.NumRegisters];
 		for (let unit in mUnits)
 		{
 			if (mFixed[unit] == null)
@@ -157,45 +157,45 @@ class LiveIntervals
 	void Number()
 	{
 		mFunc.RenumberBlocks();
-		mBlockStarts = new int32[mFunc.mBlocks.Count + 1];
+		mBlockStarts = new int32[mFunc.NumBlockIDs + 1];
 		int32 number = 0;
-		for (let block in mFunc.mBlocks)
+		for (let block in mFunc.Blocks)
 		{
-			mBlockStarts[@block.Index] = number * SlotIndex.cPerInstruction;
+			mBlockStarts[block.mNumber] = number * SimpleSlotIndex.cPerInstruction;
 			// A position for registers that are live at the start.
 			number++;
 			for (let inst in block.Instructions)
-				inst.mSlot = number++ * SlotIndex.cPerInstruction;
+				inst.mSlot = number++ * SimpleSlotIndex.cPerInstruction;
 		}
-		mBlockStarts[mFunc.mBlocks.Count] = number * SlotIndex.cPerInstruction;
+		mBlockStarts[mFunc.NumBlockIDs] = number * SimpleSlotIndex.cPerInstruction;
 	}
 
 	/// Which virtual registers have a value at the end of each block.
 	uint64[] ComputeLiveOuts(int words)
 	{
-		let blocks = mFunc.mBlocks;
-		let liveIn = new uint64[blocks.Count * words];
+		let count = mFunc.NumBlockIDs;
+		let liveIn = new uint64[count * words];
 		defer delete liveIn;
-		let liveOut = new uint64[blocks.Count * words];
-		let defined = new uint64[blocks.Count * words];
+		let liveOut = new uint64[count * words];
+		let defined = new uint64[count * words];
 		defer delete defined;
-		for (let block in blocks)
+		for (let block in mFunc.Blocks)
 		{
-			let start = @block.Index * words;
+			let start = block.mNumber * words;
 			for (let inst in block.Instructions)
 			{
 				for (let operand in ref inst.mOperands)
 				{
-					if (!operand.IsUse || !operand.mReg.IsVirtual || operand.mIsUndef)
+					if (!operand.IsUse || !operand.Reg.IsVirtual || operand.IsUndef)
 						continue;
-					let index = operand.mReg.VirtualIndex;
+					let index = operand.Reg.VirtualIndex;
 					if (((defined[start + (index >> 6)] >> (index & 63)) & 1) == 0)
 						liveIn[start + (index >> 6)] |= (uint64)1 << (index & 63);
 				}
 				for (let operand in ref inst.mOperands)
 				{
-					if (operand.IsReg && operand.mIsDef && operand.mReg.IsVirtual)
-						defined[start + (operand.mReg.VirtualIndex >> 6)] |= (uint64)1 << (operand.mReg.VirtualIndex & 63);
+					if (operand.IsReg && operand.IsDef && operand.Reg.IsVirtual)
+						defined[start + (operand.Reg.VirtualIndex >> 6)] |= (uint64)1 << (operand.Reg.VirtualIndex & 63);
 				}
 			}
 		}
@@ -203,10 +203,10 @@ class LiveIntervals
 		while (changed)
 		{
 			changed = false;
-			for (int number = blocks.Count - 1; number >= 0; number--)
+			for (int number = count - 1; number >= 0; number--)
 			{
 				let start = number * words;
-				for (let successor in blocks[number].mSuccessors)
+				for (let successor in mFunc.GetBlock(number).mSuccessors)
 				{
 					let from = successor.mNumber * words;
 					for (int i < words)
@@ -226,7 +226,7 @@ class LiveIntervals
 	void Compute()
 	{
 		Number();
-		let count = mFunc.mVirtualRegisters.Count;
+		let count = mFunc.mRegInfo.NumVirtual;
 		for (int i < count)
 			mIntervals.Add(null);
 		let words = (count + 63) / 64;
@@ -238,14 +238,14 @@ class LiveIntervals
 		let fixedEnds = scope int32[mUnits.Count];
 		let liveRegisters = scope List<int>();
 		let liveUnits = scope List<uint16>();
-		for (let block in mFunc.mBlocks)
+		for (let block in mFunc.Blocks)
 		{
-			let blockStart = mBlockStarts[@block.Index], blockEnd = mBlockStarts[@block.Index + 1];
+			let blockStart = mBlockStarts[block.mNumber], blockEnd = mBlockStarts[block.mNumber + 1];
 			liveRegisters.Clear();
 			liveUnits.Clear();
 			for (int i < words)
 			{
-				var bits = liveOut[@block.Index * words + i];
+				var bits = liveOut[block.mNumber * words + i];
 				while (bits != 0)
 				{
 					let index = i * 64 + MathExtras.CountTrailingZeros(bits);
@@ -260,42 +260,42 @@ class LiveIntervals
 				for (let operand in ref inst.mOperands)
 				{
 					if (operand.mKind == .RegisterMask)
-						mMasks.Add((slot, operand.mMask));
-					if (!operand.IsReg || !operand.mIsDef || !operand.mReg.IsValid)
+						mMasks.Add((slot, operand.Mask));
+					if (!operand.IsReg || !operand.IsDef || !operand.Reg.IsValid)
 						continue;
-					let start = slot + (operand.mIsEarlyClobber ? SlotIndex.cEarly : SlotIndex.cResult);
-					if (operand.mReg.IsVirtual)
+					let start = slot + (operand.IsEarlyClobber ? SimpleSlotIndex.cEarly : SimpleSlotIndex.cResult);
+					if (operand.Reg.IsVirtual)
 					{
-						let index = operand.mReg.VirtualIndex;
-						AddSegment(index, start, (ends[index] != 0) ? ends[index] : slot + SlotIndex.cDead);
+						let index = operand.Reg.VirtualIndex;
+						AddSegment(index, start, (ends[index] != 0) ? ends[index] : slot + SimpleSlotIndex.cDead);
 						ends[index] = 0;
 					}
 					else
 					{
-						let unit = mUnits[operand.mReg.Physical];
-						mFixed[unit].Add(.(start, (fixedEnds[unit] != 0) ? fixedEnds[unit] : slot + SlotIndex.cDead));
+						let unit = mUnits[operand.Reg.Physical];
+						mFixed[unit].Add(.(start, (fixedEnds[unit] != 0) ? fixedEnds[unit] : slot + SimpleSlotIndex.cDead));
 						fixedEnds[unit] = 0;
 					}
 				}
 				for (let operand in ref inst.mOperands)
 				{
-					if (!operand.IsUse || !operand.mReg.IsValid || operand.mIsUndef)
+					if (!operand.IsUse || !operand.Reg.IsValid || operand.IsUndef)
 						continue;
-					if (operand.mReg.IsVirtual)
+					if (operand.Reg.IsVirtual)
 					{
-						let index = operand.mReg.VirtualIndex;
+						let index = operand.Reg.VirtualIndex;
 						if (ends[index] == 0)
 						{
-							ends[index] = slot + SlotIndex.cResult;
+							ends[index] = slot + SimpleSlotIndex.cResult;
 							liveRegisters.Add(index);
 						}
 					}
 					else
 					{
-						let unit = mUnits[operand.mReg.Physical];
+						let unit = mUnits[operand.Reg.Physical];
 						if (fixedEnds[unit] == 0)
 						{
-							fixedEnds[unit] = slot + SlotIndex.cResult;
+							fixedEnds[unit] = slot + SimpleSlotIndex.cResult;
 							liveUnits.Add(unit);
 						}
 					}
@@ -317,12 +317,12 @@ class LiveIntervals
 		for (let interval in mIntervals)
 		{
 			if (interval != null)
-				LiveInterval.Normalize(interval.mSegments);
+				SimpleLiveInterval.Normalize(interval.mSegments);
 		}
 		for (let segments in mFixed)
 		{
 			if (segments != null)
-				LiveInterval.Normalize(segments);
+				SimpleLiveInterval.Normalize(segments);
 		}
 		mMasks.Sort(scope (a, b) => a.mPosition <=> b.mPosition);
 	}
@@ -335,7 +335,7 @@ class LiveIntervals
 	}
 
 	/// The interval of a register that was made for one or two neighboring instructions.
-	public LiveInterval AddShortInterval(Register register, int start, int end)
+	public SimpleLiveInterval AddShortInterval(Register register, int start, int end)
 	{
 		while (mIntervals.Count <= register.VirtualIndex)
 			mIntervals.Add(null);
@@ -346,9 +346,9 @@ class LiveIntervals
 	}
 
 	/// Whether the function uses the physical register directly, or a call changes it, while the interval has a value.
-	public bool ConflictsWithFixed(LiveInterval interval, MCRegister register)
+	public bool ConflictsWithFixed(SimpleLiveInterval interval, MCRegister register)
 	{
-		if (LiveInterval.Overlap(interval.mSegments, mFixed[mUnits[register]]))
+		if (SimpleLiveInterval.Overlap(interval.mSegments, mFixed[mUnits[register]]))
 			return true;
 		for (let segment in interval.mSegments)
 		{
@@ -356,15 +356,14 @@ class LiveIntervals
 			while (low < high)
 			{
 				let middle = (low + high) / 2;
-				if (mMasks[middle].mPosition + SlotIndex.cDead <= segment.mStart)
+				if (mMasks[middle].mPosition + SimpleSlotIndex.cDead <= segment.mStart)
 					low = middle + 1;
 				else
 					high = middle;
 			}
-			for (int i = low; (i < mMasks.Count) && (mMasks[i].mPosition + SlotIndex.cResult < segment.mEnd); i++)
+			for (int i = low; (i < mMasks.Count) && (mMasks[i].mPosition + SimpleSlotIndex.cResult < segment.mEnd); i++)
 			{
-				MachineOperand mask = .() { mMask = mMasks[i].mMask };
-				if (mask.Clobbers(register))
+				if (MachineOperand.Clobbers(mMasks[i].mMask, register))
 					return true;
 			}
 		}

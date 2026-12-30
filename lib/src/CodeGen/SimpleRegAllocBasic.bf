@@ -10,37 +10,37 @@ using BeefLLVM.MC;
 namespace BeefLLVM.CodeGen;
 
 /// Replaces virtual registers with physical ones, heaviest first. What does not fit is kept on the stack.
-class RegAllocBasic
+class SimpleRegAllocBasic
 {
 	readonly MachineFunction mFunc;
-	readonly TargetInstrInfo mInstrInfo;
-	LiveIntervals mIntervals ~ delete _;
+	readonly SimpleTarget mInstrInfo;
+	SimpleLiveIntervals mIntervals ~ delete _;
 	bool[] mReserved ~ delete _;
 	/// The register of each virtual register, 0 as long as it has none.
 	List<MCRegister> mAssigned = new .() ~ delete _;
 	/// The intervals in each unit.
-	List<LiveInterval>[] mUnions ~ DeleteContainerAndItems!(_);
+	List<SimpleLiveInterval>[] mUnions ~ DeleteContainerAndItems!(_);
 	/// Sorted by weight, the heaviest last.
-	List<LiveInterval> mQueue = new .() ~ delete _;
+	List<SimpleLiveInterval> mQueue = new .() ~ delete _;
 	/// Instructions by the virtual registers in them. An instruction may be listed more than once.
 	List<List<MachineInstr>> mUsers = new .() ~ DeleteContainerAndItems!(_);
 	/// Registers to try first.
 	List<Register>[] mHints ~ DeleteContainerAndItems!(_);
 
-	this(MachineFunction func, TargetInstrInfo instrInfo)
+	this(MachineFunction func, SimpleTarget instrInfo)
 	{
 		mFunc = func;
 		mInstrInfo = instrInfo;
 		mReserved = new bool[func.mRegisterInfo.NumRegisters];
 		instrInfo.GetReservedRegisters(func, mReserved);
-		mUnions = new List<LiveInterval>[func.mRegisterInfo.NumRegisters];
+		mUnions = new List<SimpleLiveInterval>[func.mRegisterInfo.NumRegisters];
 	}
 
-	public static void Run(MachineFunction func, TargetInstrInfo instrInfo)
+	public static void Run(MachineFunction func, SimpleTarget instrInfo)
 	{
-		let allocator = scope RegAllocBasic(func, instrInfo);
+		let allocator = scope SimpleRegAllocBasic(func, instrInfo);
 		allocator.mIntervals = new .(func);
-		RegisterCoalescer.Run(func, allocator.mIntervals, instrInfo);
+		SimpleRegisterCoalescer.Run(func, allocator.mIntervals, instrInfo);
 		allocator.Prepare();
 		allocator.Allocate();
 		allocator.Rewrite();
@@ -48,22 +48,22 @@ class RegAllocBasic
 
 	void Prepare()
 	{
-		let count = mFunc.mVirtualRegisters.Count;
+		let count = mFunc.mRegInfo.NumVirtual;
 		mHints = new List<Register>[count];
 		for (int i < count)
 		{
 			mAssigned.Add(0);
 			mUsers.Add(null);
 		}
-		for (let block in mFunc.mBlocks)
+		for (let block in mFunc.Blocks)
 		{
 			for (let inst in block.Instructions)
 			{
 				for (let operand in ref inst.mOperands)
 				{
-					if (!operand.IsReg || !operand.mReg.IsVirtual)
+					if (!operand.IsReg || !operand.Reg.IsVirtual)
 						continue;
-					let index = operand.mReg.VirtualIndex;
+					let index = operand.Reg.VirtualIndex;
 					AddUser(index, inst);
 					let interval = mIntervals.mIntervals[index];
 					if (interval != null)
@@ -71,8 +71,8 @@ class RegAllocBasic
 				}
 				if (inst.Opcode == mInstrInfo.CopyOpcode)
 				{
-					AddHint(inst[0].mReg, inst[1].mReg);
-					AddHint(inst[1].mReg, inst[0].mReg);
+					AddHint(inst[0].Reg, inst[1].Reg);
+					AddHint(inst[1].Reg, inst[0].Reg);
 				}
 			}
 		}
@@ -83,7 +83,7 @@ class RegAllocBasic
 			int size = 0;
 			for (let segment in interval.mSegments)
 				size += segment.mEnd - segment.mStart;
-			interval.mWeight /= size + 25 * SlotIndex.cPerInstruction;
+			interval.mWeight /= size + 25 * SimpleSlotIndex.cPerInstruction;
 			mQueue.Add(interval);
 		}
 		mQueue.Sort(scope (a, b) => a.mWeight <=> b.mWeight);
@@ -117,7 +117,7 @@ class RegAllocBasic
 		}
 	}
 
-	bool IsAvailable(LiveInterval interval, MCRegister register)
+	bool IsAvailable(SimpleLiveInterval interval, MCRegister register)
 	{
 		if (mReserved[register])
 			return false;
@@ -148,7 +148,7 @@ class RegAllocBasic
 		return 0;
 	}
 
-	void Assign(LiveInterval interval, MCRegister register)
+	void Assign(SimpleLiveInterval interval, MCRegister register)
 	{
 		mAssigned[interval.mReg.VirtualIndex] = register;
 		var others = ref mUnions[mIntervals.mUnits[register]];
@@ -157,7 +157,7 @@ class RegAllocBasic
 		others.Add(interval);
 	}
 
-	void SelectOrSpill(LiveInterval interval)
+	void SelectOrSpill(SimpleLiveInterval interval)
 	{
 		let index = interval.mReg.VirtualIndex;
 		let regClass = mFunc.GetClass(interval.mReg);
@@ -200,10 +200,10 @@ class RegAllocBasic
 		Spill(interval);
 	}
 
-	bool SpillOthers(LiveInterval interval, MCRegister register)
+	bool SpillOthers(SimpleLiveInterval interval, MCRegister register)
 	{
 		let others = mUnions[mIntervals.mUnits[register]];
-		let victims = scope List<LiveInterval>();
+		let victims = scope List<SimpleLiveInterval>();
 		for (let other in others)
 		{
 			if (!interval.Overlaps(other))
@@ -222,11 +222,11 @@ class RegAllocBasic
 	}
 
 	/// Keeps a value in the stack frame, with a short-lived register around each instruction that uses it.
-	void Spill(LiveInterval interval)
+	void Spill(SimpleLiveInterval interval)
 	{
 		let register = interval.mReg;
 		let regClass = mFunc.GetClass(register);
-		let slot = mFunc.CreateFrameObject(regClass.mSpillSize / 8, (.)regClass.mSpillAlignment / 8);
+		let slot = mFunc.mFrame.CreateSpillObject(regClass.mSpillSize / 8, (.)regClass.mSpillAlignment / 8);
 		let users = mUsers[register.VirtualIndex];
 		mUsers[register.VirtualIndex] = null;
 		defer delete users;
@@ -236,14 +236,14 @@ class RegAllocBasic
 			bool reads = false, writes = false, isEarly = false;
 			for (let operand in ref inst.mOperands)
 			{
-				if (!operand.IsReg || (operand.mReg != register))
+				if (!operand.IsReg || (operand.Reg != register))
 					continue;
-				if (operand.mIsDef)
+				if (operand.IsDef)
 				{
 					writes = true;
-					isEarly |= operand.mIsEarlyClobber;
+					isEarly |= operand.IsEarlyClobber;
 				}
-				else if (!operand.mIsUndef)
+				else if (!operand.IsUndef)
 					reads = true;
 			}
 			if (!reads && !writes)
@@ -251,7 +251,7 @@ class RegAllocBasic
 				// Listed before, or only an undefined source.
 				bool found = false;
 				for (let operand in ref inst.mOperands)
-					found |= operand.IsReg && (operand.mReg == register);
+					found |= operand.IsReg && (operand.Reg == register);
 				if (!found)
 					continue;
 			}
@@ -260,8 +260,8 @@ class RegAllocBasic
 			mUsers.Add(null);
 			for (var operand in ref inst.mOperands)
 			{
-				if (operand.IsReg && (operand.mReg == register))
-					operand.mReg = temporary;
+				if (operand.IsReg && (operand.Reg == register))
+					operand.Reg = temporary;
 			}
 			let position = inst.mSlot;
 			if (reads)
@@ -269,8 +269,8 @@ class RegAllocBasic
 			if (writes)
 				mInstrInfo.StoreToStackSlot(mFunc, inst.mParent, inst.mNext, temporary, slot);
 			// The load happens right before the instruction, the store right after it.
-			let start = reads ? position : position + (isEarly ? SlotIndex.cEarly : SlotIndex.cResult);
-			let end = writes ? position + SlotIndex.cDead : position + SlotIndex.cResult;
+			let start = reads ? position : position + (isEarly ? SimpleSlotIndex.cEarly : SimpleSlotIndex.cResult);
+			let end = writes ? position + SimpleSlotIndex.cDead : position + SimpleSlotIndex.cResult;
 			let shortInterval = mIntervals.AddShortInterval(temporary, Math.Min(start, end - 1), end);
 			mQueue.Add(shortInterval);
 		}
@@ -281,22 +281,22 @@ class RegAllocBasic
 	{
 		let registerInfo = mFunc.mRegisterInfo;
 		let used = scope bool[registerInfo.NumRegisters];
-		for (let block in mFunc.mBlocks)
+		for (let block in mFunc.Blocks)
 		{
 			for (let inst in block.Instructions)
 			{
 				for (var operand in ref inst.mOperands)
 				{
-					if (!operand.IsReg || !operand.mReg.IsValid)
+					if (!operand.IsReg || !operand.Reg.IsValid)
 						continue;
-					if (operand.mReg.IsVirtual)
+					if (operand.Reg.IsVirtual)
 					{
-						var register = mAssigned[operand.mReg.VirtualIndex];
+						var register = mAssigned[operand.Reg.VirtualIndex];
 						if (register == 0)
 						{
 							// Only undefined sources have no interval.
-							Runtime.Assert(operand.mIsUndef, "a register was not allocated");
-							for (let candidate in mFunc.GetClass(operand.mReg).mRegisters)
+							Runtime.Assert(operand.IsUndef, "a register was not allocated");
+							for (let candidate in mFunc.GetClass(operand.Reg).mRegisters)
 							{
 								if (!mReserved[candidate])
 								{
@@ -305,16 +305,16 @@ class RegAllocBasic
 								}
 							}
 						}
-						if (operand.mSubReg != 0)
+						if (operand.SubReg != 0)
 						{
-							register = registerInfo.GetSubReg(register, operand.mSubReg);
+							register = registerInfo.GetSubReg(register, operand.SubReg);
 							Runtime.Assert(register != 0, "the register has no such part");
-							operand.mSubReg = 0;
+							operand.SubReg = 0;
 						}
-						operand.mReg = register;
+						operand.Reg = register;
 					}
-					if (operand.mIsDef)
-						used[mIntervals.mUnits[operand.mReg.Physical]] = true;
+					if (operand.IsDef)
+						used[mIntervals.mUnits[operand.Reg.Physical]] = true;
 				}
 			}
 		}
@@ -323,14 +323,14 @@ class RegAllocBasic
 			if (used[mIntervals.mUnits[register]])
 				mFunc.mSavedRegisters.Add(register);
 		}
-		for (let block in mFunc.mBlocks)
+		for (let block in mFunc.Blocks)
 		{
 			for (let inst in block.Instructions)
 			{
 				if (inst.Opcode == mInstrInfo.CopyOpcode)
 				{
-					let dest = inst[0].mReg.Physical, source = inst[1].mReg.Physical;
-					if ((dest != source) && !inst[1].mIsUndef)
+					let dest = inst[0].Reg.Physical, source = inst[1].Reg.Physical;
+					if ((dest != source) && !inst[1].IsUndef)
 						mInstrInfo.CopyPhysReg(mFunc, inst, dest, source);
 					inst.Erase();
 				}

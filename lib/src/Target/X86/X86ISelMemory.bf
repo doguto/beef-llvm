@@ -353,7 +353,7 @@ extension X86ISel
 		{
 			if ((mLayout.SizeInBits(type) == 128) && !HasFeature("cx16"))
 			{
-				let slot = mFunc.CreateFrameObject(16, 16);
+				let slot = mFunc.mFrame.CreateObject(16, 16);
 				StoreValue(GetParts(inst.GetOperand(1)), type, .FromFrame(slot));
 				let pointerType = mContext.GetPointer();
 				let int128 = mContext.GetInt(128);
@@ -401,7 +401,7 @@ extension X86ISel
 		let old = Copy(ToInt(LoadPart(address, kind)));
 		let start = mBlock;
 		let loop = StartBlock();
-		start.AddSuccessor(loop);
+		AddEdge(start, loop);
 		let current = FromInt(old, kind);
 		let updated = SelectRMWOperation(operation, current, operand, type);
 		if (!updated.IsValid)
@@ -413,7 +413,7 @@ extension X86ISel
 		CopyTo(old, actual);
 		EmitBranch(X86.COND_NE, loop);
 		let last = mBlock;
-		last.AddSuccessor(StartBlock());
+		AddEdge(last, StartBlock());
 		return Single(FromInt(actual, kind));
 	}
 
@@ -491,18 +491,18 @@ extension X86ISel
 			if ((inst.mParent == mSource.mFirst) && (size < int32.MaxValue / 2) && (alignment <= 1 << 20))
 			{
 				// A larger object contains one with the right alignment.
-				let slot = mFunc.CreateFrameObject(size + alignment, 16);
+				let slot = mFunc.mFrame.CreateObject(size + alignment, 16);
 				let address = EmitAddress(.FromFrame(slot, alignment - 1));
 				return EmitInt(.And, address, -alignment);
 			}
 		}
-		mFunc.mHasVariableSizedObjects = true;
+		mFunc.mFrame.mHasVariableSizedObjects = true;
 		let bits = inst.GetOperand(0).mType.BitWidth;
 		var size = Resize(GetParts(inst.GetOperand(0)), bits, 64, false)[0];
 		if (elementSize != 1)
 			size = MathExtras.IsIntN(32, elementSize) ? EmitMultiply(size, elementSize) : EmitMultiply(size, EmitConstant(elementSize, .I64));
 		let end = NewRegister(PartKind.I64);
-		AddAddress(Emit(X86.LEA64r).Def(end), .FromFrame(X86InstrInfo.cOutgoingAreaEnd));
+		AddAddress(Emit(X86.LEA64r).Def(end), .FromFrame(X86SimpleTarget.cOutgoingAreaEnd));
 		let start = EmitInt(.And, EmitInt(.Sub, end, size), -alignment);
 		SetStackPointer(start);
 		return start;
@@ -512,7 +512,7 @@ extension X86ISel
 	void SetStackPointer(Register end)
 	{
 		let distance = NewRegister(PartKind.I64);
-		AddAddress(Emit(X86.LEA64r).Def(distance), .FromFrame(X86InstrInfo.cOutgoingAreaEnd));
+		AddAddress(Emit(X86.LEA64r).Def(distance), .FromFrame(X86SimpleTarget.cOutgoingAreaEnd));
 		let areaSize = EmitInt(.Sub, distance, CopyFromPhysical(X86.RSP, .I64));
 		CopyTo((MCRegister)X86.RSP, EmitInt(.Sub, end, areaSize));
 	}

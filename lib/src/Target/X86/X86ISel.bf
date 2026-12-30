@@ -65,9 +65,11 @@ enum PartKind : uint8
 /// contain the address of a global.
 struct X86Address
 {
+	public const int cNoFrame = int.MinValue;
+
 	public Register mBase;
-	/// -1 if the base is a register.
-	public int mFrameIndex = -1;
+	/// cNoFrame if the base is a register.
+	public int mFrameIndex = cNoFrame;
 	public Register mIndex;
 	public int mScale = 1;
 	public int64 mDisp;
@@ -79,7 +81,7 @@ struct X86Address
 	public this()
 	{
 		this = default;
-		mFrameIndex = -1;
+		mFrameIndex = cNoFrame;
 		mScale = 1;
 	}
 
@@ -486,7 +488,7 @@ class X86ISel
 
 	/// Lets a 32-bit instruction define a 64-bit register; the upper half becomes zero.
 	static MachineInstr DefineLow32(MachineInstr inst, Register register) =>
-		inst.Add(.() { mReg = register, mIsDef = true, mSubReg = X86.sub_32bit });
+		inst.Def(register, .Define, X86.sub_32bit);
 
 	Register EmitUndef(PartKind kind)
 	{
@@ -728,9 +730,15 @@ class X86ISel
 
 	// Addresses
 
+	static void AddEdge(MachineBasicBlock from, MachineBasicBlock to)
+	{
+		if (!from.IsSuccessor(to))
+			from.AddSuccessor(to);
+	}
+
 	MachineInstr AddAddress(MachineInstr inst, X86Address address)
 	{
-		if (address.mFrameIndex >= 0)
+		if (address.mFrameIndex != X86Address.cNoFrame)
 			inst.Add(.Frame(address.mFrameIndex));
 		else
 			inst.Use(address.mBase);
@@ -738,7 +746,7 @@ class X86ISel
 		if (let global = address.mSymbol as GlobalValue)
 			inst.Add(.Global(global, address.mDisp, address.mFlags));
 		else if (let name = address.mSymbol as String)
-			inst.Add(.() { mKind = .ExternalSymbol, mObject = name, mTargetFlags = address.mFlags, mImm = address.mDisp });
+			inst.Add(.External(name, address.mFlags, address.mDisp));
 		else
 			inst.Imm(address.mDisp);
 		return inst.Use(Register(address.mSegment));
@@ -747,7 +755,7 @@ class X86ISel
 	/// The address as a value.
 	Register EmitAddress(X86Address address)
 	{
-		if ((address.mFrameIndex < 0) && (address.mSymbol == null) && !address.mIndex.IsValid)
+		if ((address.mFrameIndex == X86Address.cNoFrame) && (address.mSymbol == null) && !address.mIndex.IsValid)
 		{
 			if (!address.mBase.IsValid)
 				return EmitConstant(address.mDisp, .I64);
@@ -900,7 +908,7 @@ class X86ISel
 			let size = mLayout.AllocSize(alloca.mAllocatedType) * count.mValue.LimitedValue(int32.MaxValue);
 			if (size >= int32.MaxValue)
 				continue;
-			mStaticAllocas[alloca] = mFunc.CreateFrameObject((.)size, Math.Max(alloca.mAlign, 1));
+			mStaticAllocas[alloca] = mFunc.mFrame.CreateObject((.)size, Math.Max(alloca.mAlign, 1), false, alloca);
 		}
 	}
 
@@ -990,13 +998,13 @@ class X86ISel
 	{
 		let target = mBlocks[block];
 		Emit(X86.JMP_1).Add(.Block(target));
-		mBlock.AddSuccessor(target);
+		AddEdge(mBlock, target);
 	}
 
 	void EmitBranch(int condition, MachineBasicBlock target)
 	{
 		Emit(X86.JCC_1).Add(.Block(target)).Imm(condition);
-		mBlock.AddSuccessor(target);
+		AddEdge(mBlock, target);
 	}
 
 	/// Continues in a new block behind the current one, without connecting them.
@@ -1064,7 +1072,7 @@ class X86ISel
 			let target = GetPart(inst.GetOperand(0));
 			Emit(X86.JMP64r).Use(target);
 			for (int i < inst.NumSuccessors)
-				mBlock.AddSuccessor(mBlocks[inst.GetSuccessor(i)]);
+				AddEdge(mBlock, mBlocks[inst.GetSuccessor(i)]);
 		case .Invoke: SelectInvoke((CallBase)inst);
 		case .CallBr: SelectCallBr((CallBase)inst);
 		case .Resume: EmitLibCall("_Unwind_Resume", mContext.VoidType, .(mContext.GetPointer(), Single(GetParts(inst.GetOperand(0))[0])));
@@ -1112,15 +1120,15 @@ class X86ISel
 				table.Add(defaultBlock);
 			for (int i < numCases)
 				table[(.)(((ConstantInt)inst.GetOperand(2 + i * 2)).ZExtValue - low)] = mBlocks[(BasicBlock)inst.GetOperand(3 + i * 2)];
-			mFunc.mJumpTables.Add(table);
+			let tableIndex = mFunc.GetOrCreateJumpTables(.LabelDifference32).Add(table);
 			let tableAddress = NewRegister(PartKind.I64);
-			Emit(X86.LEA64r).Def(tableAddress).Use((MCRegister)X86.RIP).Imm(1).Use(.(0)).Add(.JumpTable(mFunc.mJumpTables.Count - 1)).Use(.(0));
+			Emit(X86.LEA64r).Def(tableAddress).Use((MCRegister)X86.RIP).Imm(1).Use(.(0)).Add(.JumpTable(tableIndex)).Use(.(0));
 			let offset = NewRegister(PartKind.I64);
 			Emit(X86.MOVSX64rm32).Def(offset).Use(tableAddress).Imm(4).Use(index).Imm(0).Use(.(0));
 			let target = EmitInt(.Add, offset, tableAddress);
 			Emit(X86.JMP64r).Use(target);
 			for (let block in table)
-				mBlock.AddSuccessor(block);
+				AddEdge(mBlock, block);
 			return;
 		}
 		// The registers for large values have to be set up before the first branch.

@@ -15,7 +15,7 @@ namespace BeefLLVM.Target;
 
 extension X86ISel
 {
-	int CreateSlot(int size = 16) => mFunc.CreateFrameObject(size, (.)size);
+	int CreateSlot(int size = 16) => mFunc.mFrame.CreateObject(size, (.)size);
 
 	/// Pushes a value on the x87 stack.
 	void PushX87(Span<Register> value)

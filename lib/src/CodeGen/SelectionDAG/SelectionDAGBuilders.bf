@@ -597,14 +597,14 @@ extension SelectionDAG
 		{
 			mTLI.GetVectorTypeBreakdown(type, let intermediate, ?, ?);
 			result = Math.Min(result, Align(intermediate));
-			if (!mMF.mIsStackRealignable)
+			if (!mMF.mFrame.mIsStackRealignable)
 				result = Math.Min(result, stackAlign);
 		}
 		return result;
 	}
 	public SDValue CreateStackTemporary(int size, uint64 alignment)
 	{
-		let index = mMF.CreateFrameObject(size, alignment);
+		let index = mMF.mFrame.CreateObject(size, alignment);
 		return GetFrameIndex(index, mTLI.GetFrameIndexTy(mDataLayout));
 	}
 	public SDValue CreateStackTemporary(EVT type, uint64 minAlign = 1)

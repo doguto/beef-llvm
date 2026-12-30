@@ -10,20 +10,20 @@ using BeefLLVM.MC;
 namespace BeefLLVM.CodeGen;
 
 /// Removes instructions whose results nobody reads. Runs before registers are allocated.
-static class DeadMachineInstructionElim
+static class SimpleDeadMachineInstructionElim
 {
-	public static void Run(MachineFunction func, TargetInstrInfo instrInfo)
+	public static void Run(MachineFunction func, SimpleTarget instrInfo)
 	{
-		let uses = new int32[func.mVirtualRegisters.Count];
+		let uses = new int32[func.mRegInfo.NumVirtual];
 		defer delete uses;
-		for (let block in func.mBlocks)
+		for (let block in func.Blocks)
 		{
 			for (let inst in block.Instructions)
 			{
 				for (let operand in ref inst.mOperands)
 				{
-					if (operand.IsUse && operand.mReg.IsVirtual)
-						uses[operand.mReg.VirtualIndex]++;
+					if (operand.IsUse && operand.Reg.IsVirtual)
+						uses[operand.Reg.VirtualIndex]++;
 				}
 			}
 		}
@@ -32,11 +32,11 @@ static class DeadMachineInstructionElim
 		while (changed)
 		{
 			changed = false;
-			for (int i = func.mBlocks.Count - 1; i >= 0; i--)
+			for (var block = func.LastBlock; block != null; block = block.mPrev)
 			{
 				// Physical registers do not carry values from one block to another at this stage.
 				Internal.MemSet(&live[0], 0, live.Count);
-				var inst = func.mBlocks[i].mLast;
+				var inst = block.mLast;
 				while (inst != null)
 				{
 					let previous = inst.mPrev;
@@ -44,8 +44,8 @@ static class DeadMachineInstructionElim
 					{
 						for (let operand in ref inst.mOperands)
 						{
-							if (operand.IsUse && operand.mReg.IsVirtual)
-								uses[operand.mReg.VirtualIndex]--;
+							if (operand.IsUse && operand.Reg.IsVirtual)
+								uses[operand.Reg.VirtualIndex]--;
 						}
 						inst.Erase();
 						changed = true;
@@ -68,15 +68,15 @@ static class DeadMachineInstructionElim
 		}
 		for (let operand in ref inst.mOperands)
 		{
-			if (operand.IsReg && operand.mIsDef && operand.mReg.IsPhysical)
-				Mark(operand.mReg.Physical, false);
+			if (operand.IsReg && operand.IsDef && operand.Reg.IsPhysical)
+				Mark(operand.Reg.Physical, false);
 		}
 		for (let operand in ref inst.mOperands)
 		{
-			if (operand.IsUse && operand.mReg.IsPhysical)
+			if (operand.IsUse && operand.Reg.IsPhysical)
 			{
-				Mark(operand.mReg.Physical, true);
-				for (let outer in registerInfo.GetSuperRegs(operand.mReg.Physical))
+				Mark(operand.Reg.Physical, true);
+				for (let outer in registerInfo.GetSuperRegs(operand.Reg.Physical))
 					live[outer] = true;
 			}
 		}
@@ -92,23 +92,23 @@ static class DeadMachineInstructionElim
 		{
 			if (operand.mKind == .RegisterMask)
 				return false;
-			if (!operand.IsReg || !operand.mIsDef)
+			if (!operand.IsReg || !operand.IsDef)
 				continue;
 			hasDef = true;
-			if (operand.mReg.IsVirtual)
+			if (operand.Reg.IsVirtual)
 			{
 				// Instructions that read what they define do not keep each other alive.
 				int own = 0;
 				for (let other in ref inst.mOperands)
 				{
-					if (other.IsUse && (other.mReg == operand.mReg))
+					if (other.IsUse && (other.Reg == operand.Reg))
 						own++;
 				}
-				if (uses[operand.mReg.VirtualIndex] > own)
+				if (uses[operand.Reg.VirtualIndex] > own)
 					return false;
 			}
-			else if (operand.mReg.IsPhysical && // Other registers are only written on purpose.
-				(live[operand.mReg.Physical] || (operand.mReg.Physical != status)))
+			else if (operand.Reg.IsPhysical && // Other registers are only written on purpose.
+				(live[operand.Reg.Physical] || (operand.Reg.Physical != status)))
 				return false;
 		}
 		return hasDef;
