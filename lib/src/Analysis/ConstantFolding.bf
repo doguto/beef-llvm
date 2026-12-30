@@ -24,7 +24,8 @@ static class ConstantFolding
 {
 	typealias ConstantPair = (Constant, Constant);
 
-	static IRType IndexedType(IRType source, Span<Constant> indices) => GetElementPtrInst.GetIndexedType(source, ToValues(indices, .. scope .()));
+	/// The operands start with the pointer.
+	static IRType IndexedType(IRType source, Span<Constant> operands) => GetElementPtrInst.GetIndexedType(source, ToValues(operands, .. scope .()));
 
 	static void ToValues(Span<Constant> constants, List<Value> values)
 	{
@@ -840,7 +841,7 @@ static class ConstantFolding
 		for (int i = 1, int e = ops.Length; i != e; i++)
 		{
 			// The type that the index selects from; structs keep their constant field numbers.
-			if (((i == 1) || (!IndexedType(srcElemTy, ops.Slice(1, i - 1)).IsStruct)) &&
+			if (((i == 1) || (!IndexedType(srcElemTy, ops.Slice(0, i)).IsStruct)) &&
 				(ops[i].mType.ScalarType != intIdxScalarTy))
 			{
 				any = true;
@@ -2862,7 +2863,7 @@ static class ConstantFolding
 		CallBase call)
 	{
 		var operands;
-		if ((intrinsicID != .None) && AnyOf(operands, scope (operand) => operand is PoisonValue) && ValueTracking.IntrinsicPropagatesPoison(intrinsicID))
+		if ((intrinsicID != .None) && AnyOf(operands, scope (value) => value is PoisonValue) && ValueTracking.IntrinsicPropagatesPoison(intrinsicID))
 			return PoisonValue.Get(ty);
 
 		if (operands.Length == 1)

@@ -1,5 +1,4 @@
-// Stand-ins for the parts of ValueTracking, InstructionSimplify and AssumptionCache that the memory passes need, until the
-// full ports are merged. They only answer the easy cases.
+// Stand-ins for parts of llvm/lib/Transforms/Utils/Local.cpp that the memory passes need, until the full port is merged
 using System;
 using System.Collections;
 using BeefLLVM.ADT;
@@ -127,55 +126,3 @@ static class Local
 		return false;
 	}
 }
-
-static class InstructionSimplify
-{
-	public static Value SimplifyCast(Opcode opcode, Value value, IRType type, SimplifyQuery query)
-	{
-		let constant = value as Constant;
-		return (constant != null) ? ConstantFold.GetCast(opcode, constant, type) : null;
-	}
-
-	public static Value SimplifyGEP(IRType sourceType, Value pointer, Span<Value> indices, InstFlags flags, SimplifyQuery query) => null;
-
-	public static Value SimplifyAdd(Value a, Value b, bool nsw, bool nuw, SimplifyQuery query)
-	{
-		if ((a is ConstantInt) && (b is ConstantInt))
-			return ConstantFold.GetBinary(.Add, (Constant)a, (Constant)b);
-		return null;
-	}
-
-	public static Value Simplify(Instruction inst, SimplifyQuery query)
-	{
-		let phi = inst as PHINode;
-		if (phi == null)
-			return null;
-		Value common = null;
-		bool hasPoison = false, hasUndef = false;
-		for (int i < phi.NumIncoming)
-		{
-			let value = phi.GetIncomingValue(i);
-			if (value == phi)
-				continue;
-			if (value is PoisonValue)
-				hasPoison = true;
-			else if (value is UndefValue)
-				hasUndef = true;
-			else if ((common != null) && (value != common))
-				return null;
-			else
-				common = value;
-		}
-		if (common == null)
-			return hasUndef ? phi.Context.GetUndef(phi.mType) : phi.Context.GetPoison(phi.mType);
-		if (hasPoison || hasUndef)
-		{
-			if ((common is Instruction) && !query.mTree.Dominates(common, phi))
-				return null;
-			if (hasUndef && !ValueTracking.IsGuaranteedNotToBePoison(common))
-				return null;
-		}
-		return common;
-	}
-}
-

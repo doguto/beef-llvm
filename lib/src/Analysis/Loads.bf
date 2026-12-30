@@ -129,4 +129,43 @@ static class Loads
 		return IsSafeToLoadUnconditionally(pointer, align, APInt(layout.IndexBits(pointer.mType.AddressSpace), layout.StoreSize(type)), layout, scanFrom,
 			assumptions, tree);
 	}
+
+	/// Whether users of from may use to instead where both are equal, in spite of their provenance.
+	public static bool CanReplacePointersIfEqual(Value from, Value to, DataLayout layout)
+	{
+		if (!from.mType.IsPtrOrPtrVector)
+			return true;
+		// This is not strictly correct, but retains important optimizations.
+		if (to is ConstantPointerNull)
+			return true;
+		if ((to is Constant) && to.mType.IsPointer && IsDereferenceableAndAligned(to, to.Context.GetInt(8), 1, layout))
+			return true;
+		return ValueTracking.GetUnderlyingObjectAggressive(from) == ValueTracking.GetUnderlyingObjectAggressive(to);
+	}
+
+	/// The same for one use, whose result may only depend on the address.
+	public static bool CanReplacePointersInUseIfEqual(Use* use, Value to, DataLayout layout)
+	{
+		let type = to.mType;
+		if (!type.IsPointer || CanReplacePointersIfEqual(use.mValue, to, layout))
+			return true;
+		let hasNonAddressBits = layout.IndexBits(type.AddressSpace) != layout.PointerBits(type.AddressSpace);
+		int limit = 40;
+		let worklist = scope List<User>()..Add(use.mUser);
+		let visited = scope HashSet<User>();
+		while (!worklist.IsEmpty && (--limit > 0))
+		{
+			let user = worklist.PopBack();
+			if (!visited.Add(user))
+				continue;
+			let opcode = (user as Instruction)?.mOpcode ?? .Ret;
+			if ((opcode == .ICmp) || (opcode == .PtrToAddr) || (!hasNonAddressBits && (opcode == .PtrToInt)))
+				continue;
+			if ((opcode != .PHI) && (opcode != .Select))
+				return false;
+			for (let next in user.Uses)
+				worklist.Add(next.mUser);
+		}
+		return limit != 0;
+	}
 }

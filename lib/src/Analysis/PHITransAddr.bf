@@ -96,7 +96,7 @@ class PHITransAddr
 			let source = TranslateExpr(inst.GetOperand(0), from, to, tree);
 			if ((source == null) || (source == inst.GetOperand(0)))
 				return (source == null) ? null : inst;
-			if (let simple = InstructionSimplify.SimplifyCast(inst.mOpcode, source, inst.mType, query))
+			if (let simple = InstructionSimplify.SimplifyCastInst(inst.mOpcode, source, inst.mType, query))
 			{
 				RemoveInputs(source);
 				return AddInput(simple);
@@ -124,7 +124,7 @@ class PHITransAddr
 			}
 			if (!anyChanged)
 				return gep;
-			if (let simple = InstructionSimplify.SimplifyGEP(gep.mSourceType, operands[0], .(operands.Ptr + 1, operands.Count - 1), gep.mFlags, query))
+			if (let simple = InstructionSimplify.SimplifyGEPInst(gep.mSourceType, operands[0], .(operands.Ptr + 1, operands.Count - 1), .(gep.mFlags), query))
 			{
 				for (let operand in operands)
 					RemoveInputs(operand);
@@ -169,7 +169,7 @@ class PHITransAddr
 					}
 				}
 			}
-			if (let simple = InstructionSimplify.SimplifyAdd(left, right, nsw, nuw, query))
+			if (let simple = InstructionSimplify.SimplifyAddInst(left, right, nsw, nuw, query))
 			{
 				RemoveInputs(left);
 				return AddInput(simple);

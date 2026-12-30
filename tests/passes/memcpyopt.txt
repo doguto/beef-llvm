@@ -1,6 +1,5 @@
 glob Transforms/MemCpyOpt/*.ll
 passes memcpyopt
-diff Transforms/MemCpyOpt/memcpy-zero-size.ll
 unsupported Transforms/MemCpyOpt/2008-02-24-MultipleUseofSRet.ll
 unsupported Transforms/MemCpyOpt/capturing-func.ll
 unsupported Transforms/MemCpyOpt/memcpy-tbaa.ll

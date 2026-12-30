@@ -7,6 +7,4 @@ glob Transforms/EarlyCSE/**/*.ll
 glob Transforms/LoopVectorize/*.ll
 pipeline print<memoryssa>,verify<memoryssa>,print<memoryssa-walker>
 output stderr
-diff Analysis/MemorySSA/phi-translation.ll
 diff Transforms/DeadStoreElimination/merge-stores.ll
-diff Transforms/GVN/pr65447.ll

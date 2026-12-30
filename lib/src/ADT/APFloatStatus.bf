@@ -116,6 +116,9 @@ extension APFloat
 		return (a.Compare(this) == .Equal) ? .OK : .Inexact;
 	}
 
+	/// Of either sign.
+	public bool IsLargest => IsFinite && (Abs().Compare(Largest(mKind)) == .Equal);
+
 	/// Truncates; values out of range give the nearest number in range, and NaN gives 0.
 	public APInt ToIntSaturating(int width, bool isSigned)
 	{
