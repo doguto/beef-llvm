@@ -45,8 +45,9 @@ static class X86ISelDAGToDAGTests
 		}
 	}
 
-	/// The instructions for the result of build, which has to come out as expected. Operands come before their users.
-	static void Check(StringView expected, delegate SDValue(Graph) build, StringView features = "")
+	/// The machine nodes for the result of build have to come out as expected, operands before their users, and also the instructions that the
+	/// scheduler makes of them if scheduled is given.
+	static void Check(StringView expected, delegate SDValue(Graph) build, StringView features = "", StringView scheduled = "")
 	{
 		let context = scope Context();
 		let module = new Module(context, "test");
@@ -80,6 +81,18 @@ static class X86ISelDAGToDAGTests
 		}
 		if (text != expected)
 			Test.FatalError(scope $"got '{text}' instead of '{expected}'");
+		if (scheduled.IsEmpty)
+			return;
+
+		let block = func.AddBlock();
+		let scheduler = scope ScheduleDAGRRList(func);
+		scheduler.Run(dag, block);
+		scheduler.EmitSchedule(null);
+		text.Clear();
+		for (let inst in block.Instructions)
+			text.AppendF("{}{}", text.IsEmpty ? "" : " ", func.mInstrInfo.GetName(inst.Opcode));
+		if (text != scheduled)
+			Test.FatalError(scope $"got the schedule '{text}' instead of '{scheduled}'");
 	}
 
 	[Test]
@@ -113,5 +126,30 @@ static class X86ISelDAGToDAGTests
 		Check("PADDDrr", scope (g) => g.Binary(ISD.ADD, g.Register(MVT.v4i32), g.Register(MVT.v4i32)));
 		Check("PADDDrm", scope (g) => g.Binary(ISD.ADD, g.Register(MVT.v4i32), g.Load(MVT.v4i32, g.Register(MVT.i64))));
 		Check("VPADDDrr", scope (g) => g.Binary(ISD.ADD, g.Register(MVT.v4i32), g.Register(MVT.v4i32)), "+avx");
+	}
+
+	/// A copy from the register of an argument to another virtual register needs no instruction, but the one of the result does.
+	[Test]
+	static void TestSchedule()
+	{
+		Check("ADD32ri", scope (g) => g.Binary(ISD.ADD, g.Register(MVT.i32), g.Constant(5, MVT.i32)), "", "ADD32ri");
+		Check("MOV32rm", scope (g) => g.Load(MVT.i32, g.Binary(ISD.ADD, g.Register(MVT.i64), g.Constant(8, MVT.i64))), "", "MOV32rm");
+	}
+
+	/// The flags of the first comparison are needed before and after the second one, which overwrites them. So the first one is done twice.
+	[Test]
+	static void TestLiveFlags()
+	{
+		Check("CMP32rr CMP32rr CMOV32rr CMOV32rr CMOV32rr", scope (g) =>
+			{
+				let x = g.Register(MVT.i32);
+				let y = g.Register(MVT.i32);
+				let z = g.Register(MVT.i32);
+				let first = g.mDAG.GetNode(X86ISD.CMP, .(), MVT.i32, x, y);
+				let second = g.mDAG.GetNode(X86ISD.CMP, .(), MVT.i32, y, z);
+				SDValue Select(SDValue a, SDValue b, int condition, SDValue flags) =>
+					g.mDAG.GetNode(X86ISD.CMOV, .(), MVT.i32, a, b, g.mDAG.GetTargetConstant((.)condition, .(), MVT.i8), flags);
+				return Select(Select(Select(x, y, X86.COND_E, first), z, X86.COND_L, second), y, X86.COND_B, first);
+			}, "", "CMP32rr CMOV32rr CMP32rr CMOV32rr CMP32rr CMOV32rr");
 	}
 }

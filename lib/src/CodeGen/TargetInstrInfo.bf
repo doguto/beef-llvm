@@ -478,6 +478,22 @@ abstract class TargetInstrInfo
 	public virtual bool IsBasicBlockPrologue(MachineInstr inst, Register register = .None) => false;
 	public virtual bool IsSafeToMoveRegClassDefs(TargetRegisterClass regClass) => true;
 	public virtual bool IsHighLatencyDef(int opcode) => false;
+
+	// For the scheduler of selected nodes
+
+	/// Whether both nodes load from the same base pointer. If so, gives the offsets of the addresses.
+	public virtual bool AreLoadsFromSameBasePtr(SDNode load1, SDNode load2, out int64 offset1, out int64 offset2)
+	{
+		offset1 = 0;
+		offset2 = 0;
+		return false;
+	}
+	/// Whether to keep the two loads together. Offset2 is higher than offset1, and there are count loads between them already.
+	public virtual bool ShouldScheduleLoadsNear(SDNode load1, SDNode load2, int64 offset1, int64 offset2, int count) => false;
+	/// Splits a node that folds a load or a store into nodes for each. Returns false if that is not possible.
+	public virtual bool UnfoldMemoryOperand(SelectionDAG dag, SDNode node, List<SDNode> newNodes) => false;
+	public virtual bool CanCopyGluedNodeDuringSchedule(SDNode node) => false;
+
 	public virtual bool AreMemAccessesTriviallyDisjoint(MachineInstr a, MachineInstr b) => false;
 	/// Above this number of pairs of memory operands nobody asks alias analysis.
 	public virtual int MemOperandAACheckLimit => 16;

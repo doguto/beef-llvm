@@ -1611,4 +1611,7 @@ class X86TargetLowering : TargetLowering
 		// Default to having -disable-strictnode-mutation on
 		mIsStrictFPEnabled = true;
 	}
+
+	static MCRegister[2] sRoundingControlRegisters = .(X86.FPCW, X86.MXCSR);
+	public override Span<MCRegister> GetRoundingControlRegisters() => sRoundingControlRegisters;
 }

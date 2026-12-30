@@ -6,6 +6,7 @@
 using System;
 using System.Collections;
 using BeefLLVM.ADT;
+using BeefLLVM.IR;
 using BeefLLVM.MC;
 
 namespace BeefLLVM.CodeGen;
@@ -23,6 +24,8 @@ abstract class TargetSubtargetInfo
 	/// The information of the target about a function, which the function deletes.
 	public virtual MachineFunctionInfo CreateFunctionInfo(MachineFunction func) => null;
 	public virtual bool EnableSubRegLiveness => false;
+	/// The target flags for a reference to a function that is not called.
+	public virtual int32 ClassifyGlobalFunctionReference(GlobalValue global) => 0;
 }
 
 /// Information about a function that only the target understands.
