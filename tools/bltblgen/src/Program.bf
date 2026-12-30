@@ -31,6 +31,13 @@ class Program
 		  -gen-callingconv         generate the calling conventions
 		  -gen-emitter             generate the functions that encode instructions
 		  -gen-sd-node-info        generate the descriptors of the target's nodes
+		  -gen-disassembler        generate the functions that decode instructions
+		options for -gen-disassembler:
+		  -suppress-per-hwmode-duplicates=O0|O1|O2  how far tables of hardware modes leave out common instructions
+		  -use-fn-table-in-decode-to-mcinst  decode operands with a table of functions
+		  -specialize-decoders-per-bitwidth  write a function for each width
+		  -ignore-non-decodable-operands     leave out operands without a field in the encoding
+		  -ignore-fully-defined-operands     leave out constant operands
 		options for -gen-sd-node-info:
 		  -sdnode-namespace=name   the namespace of the nodes (default: <target>ISD)
 		  -warn-on-skipped-nodes=0 don't tell why nodes are left out
@@ -103,7 +110,8 @@ class Program
 				continue;
 			case "print-records", "print-detailed-records", "dump-json", "print-enums", "print-sets", "null-backend",
 				"gen-register-info", "gen-asm-writer", "gen-subtarget", "gen-target-features", "gen-instr-info",
-				"gen-dag-isel", "gen-callingconv", "gen-emitter", "gen-sd-node-info":
+				"gen-dag-isel", "gen-callingconv", "gen-emitter", "gen-sd-node-info",
+				"gen-disassembler":
 				if (hasAction)
 					return Fail("only one action is allowed");
 				hasAction = true;
@@ -117,6 +125,33 @@ class Program
 				continue;
 			case "instr-info-expand-mi-operand-info=0", "instr-info-expand-mi-operand-info=false":
 				InstrInfoEmitter.sExpandOperands = false;
+				continue;
+			case "use-fn-table-in-decode-to-mcinst", "use-fn-table-in-decode-to-mcinst=1", "use-fn-table-in-decode-to-mcinst=true":
+				DecoderEmitter.sUsesFunctionTable = true;
+				continue;
+			case "use-fn-table-in-decode-to-mcinst=0", "use-fn-table-in-decode-to-mcinst=false":
+				DecoderEmitter.sUsesFunctionTable = false;
+				continue;
+			case "specialize-decoders-per-bitwidth", "specialize-decoders-per-bitwidth=1", "specialize-decoders-per-bitwidth=true":
+				DecoderEmitter.sSpecializesWidths = true;
+				continue;
+			case "specialize-decoders-per-bitwidth=0", "specialize-decoders-per-bitwidth=false":
+				DecoderEmitter.sSpecializesWidths = false;
+				continue;
+			case "ignore-non-decodable-operands", "ignore-non-decodable-operands=1", "ignore-non-decodable-operands=true":
+				DecoderEmitter.sIgnoresNonDecodable = true;
+				continue;
+			case "ignore-non-decodable-operands=0", "ignore-non-decodable-operands=false":
+				DecoderEmitter.sIgnoresNonDecodable = false;
+				continue;
+			case "ignore-fully-defined-operands", "ignore-fully-defined-operands=1", "ignore-fully-defined-operands=true":
+				DecoderEmitter.sIgnoresFullyDefined = true;
+				continue;
+			case "ignore-fully-defined-operands=0", "ignore-fully-defined-operands=false":
+				DecoderEmitter.sIgnoresFullyDefined = false;
+				continue;
+			case "suppress-per-hwmode-duplicates=O0", "suppress-per-hwmode-duplicates=O1", "suppress-per-hwmode-duplicates=O2":
+				DecoderEmitter.sSuppressLevel = arg[arg.Length - 1] - '0';
 				continue;
 			case "warn-on-skipped-nodes", "warn-on-skipped-nodes=1", "warn-on-skipped-nodes=true":
 				SDNodeInfoEmitter.sWarnsOnSkipped = true;
@@ -209,6 +244,7 @@ class Program
 		case "gen-callingconv": scope CallingConvEmitter(records).Run(text);
 		case "gen-emitter": scope CodeEmitterGen(records).Run(text);
 		case "gen-sd-node-info": scope SDNodeInfoEmitter(records).Run(text);
+		case "gen-disassembler": DecoderEmitter.EmitDisassembler(records, text);
 		case "gen-dag-isel": scope DAGISelEmitter(records).Run(text);
 		case "gen-register-info":
 			let emitter = scope RegisterInfoEmitter(records);

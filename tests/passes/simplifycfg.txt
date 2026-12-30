@@ -24,14 +24,10 @@ unsupported Transforms/SimplifyCFG/RISCV/switch_to_lookup_table-rv64.ll
 unsupported Transforms/SimplifyCFG/RISCV/umul-extract-pattern.ll
 unsupported Transforms/SimplifyCFG/SPARC/switch_to_lookup_table.ll
 unsupported Transforms/SimplifyCFG/X86/merge-compatible-invokes-of-landingpad-debuginfo.ll
-unsupported Transforms/SimplifyCFG/branch-cond-merge.ll
 unsupported Transforms/SimplifyCFG/cleanup-phis.ll
 unsupported Transforms/SimplifyCFG/debug-info-thread-phi.ll
-unsupported Transforms/SimplifyCFG/duplicate-phis.ll
 unsupported Transforms/SimplifyCFG/gepcost.ll
 unsupported Transforms/SimplifyCFG/hoist-sink-swifterror-store.ll
 unsupported Transforms/SimplifyCFG/merge-cond-stores-2.ll
-unsupported Transforms/SimplifyCFG/merge-cond-stores.ll
 unsupported Transforms/SimplifyCFG/mmra.ll
 unsupported Transforms/SimplifyCFG/return-merge.ll
-unsupported Transforms/SimplifyCFG/unreachable_assume.ll

@@ -1248,7 +1248,9 @@ extension Constant
 	public bool ContainsUndefOrPoisonElement => AnyLane((element) => element is UndefValue);
 	public bool ContainsPoisonElement => AnyLane((element) => element is PoisonValue);
 	public bool ContainsUndefElement => AnyLane((element) => (element is UndefValue) && !(element is PoisonValue));
-	public bool ContainsConstantExpression => mType.IsFixedVector && !(this is ConstantExpr) && AnyLane((element) => element is ConstantExpr);
+	/// A splat of an expression over a scalable vector is an expression itself in LLVM.
+	public bool ContainsConstantExpression => !(this is ConstantExpr) &&
+		(mType.IsScalableVector ? (SplatValue is ConstantExpr) : AnyLane((element) => element is ConstantExpr));
 
 	/// Lanes are the same bits, or undefined in one of the two.
 	public bool IsElementWiseEqual(Value other)

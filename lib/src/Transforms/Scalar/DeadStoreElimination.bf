@@ -1117,13 +1117,19 @@ class DSEPass : FunctionPass
 		if (!mTree.Dominates(malloc, memset) || !IsUnmodifiedBetween(malloc, memset))
 			return false;
 
-		let calloc = zeroedVariant.IsEmpty ? LibCalls.EmitCalloc(malloc, mLibrary) : CallZeroedVariant(malloc, zeroedVariant);
+		let calloc = zeroedVariant.IsEmpty ? EmitCalloc(malloc) : CallZeroedVariant(malloc, zeroedVariant);
 		if (calloc == null)
 			return false;
 		mUpdater.InsertDef((MemoryDef)mUpdater.CreateAfter(calloc, null, mallocDef), true);
 		malloc.ReplaceAllUsesWith(calloc);
 		Delete(malloc);
 		return true;
+	}
+
+	CallBase EmitCalloc(CallBase malloc)
+	{
+		let size = malloc.GetOperand(0);
+		return (CallBase)BuildLibCalls.EmitCalloc(ConstantInt.Get(size.mType, 1), size, scope FoldingBuilder(malloc), mLibrary, malloc.mType.AddressSpace);
 	}
 
 	static CallBase CallZeroedVariant(CallBase malloc, StringView name)

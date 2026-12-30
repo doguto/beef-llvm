@@ -1,0 +1,11 @@
+glob CodeGen/X86/*.ll
+glob Transforms/InstCombine/*.ll
+pipeline instcombine -mtriple=x86_64-unknown-unknown
+diff CodeGen/X86/avx512bw-intrinsics-upgrade.ll
+diff CodeGen/X86/avx512vl_vnni-intrinsics-upgrade.ll
+diff Transforms/InstCombine/bitcast-phi-uselistorder.ll
+unsupported CodeGen/X86/avx10_2_512convert-intrinsics.ll
+unsupported CodeGen/X86/avx512cfmulsh-instrinsics.ll
+unsupported CodeGen/X86/blend-of-shift.ll
+unsupported CodeGen/X86/shuffle-of-shift.ll
+unsupported Transforms/InstCombine/fold-fcmp-trunc.ll

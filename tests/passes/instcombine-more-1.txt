@@ -1,0 +1,7 @@
+glob Transforms/PhaseOrdering/**/*.ll
+glob Transforms/GVN/**/*.ll
+glob Transforms/SimplifyCFG/*.ll
+glob Transforms/LoopVectorize/*.ll
+pipeline instcombine
+diff Transforms/PhaseOrdering/AArch64/vscale.ll
+unsupported Transforms/PhaseOrdering/openmp-opt-module.ll

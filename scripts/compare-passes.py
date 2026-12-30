@@ -11,6 +11,7 @@ The expectation file starts with settings:
   glob <pattern>    input files, relative to llvm/test
   passes <name>...  take from the RUN lines of each file the pipelines that contain one of these passes
   pipeline <text>   run this pipeline, maybe followed by options, on every file instead
+  triple <regex>    leave out RUN lines with another -mtriple
   output stderr     compare what the passes print instead of the module
 The rest lists every file whose result is not the same as upstream's: "<result> <path>". The check fails when the results
 differ from the list in either direction; --update rewrites it, --show prints the differences of the files. Results:
@@ -66,8 +67,13 @@ def oracle(data, pipeline, options):
     key = " ".join((pipeline,) + options)
     path = ir.CACHE / hashlib.sha256(key.encode() + b"\0" + data).hexdigest()
     if path.exists():
-        return json.loads(path.read_text())
-    result = ir.run([ir.ORACLE / "opt", "-S", "-o", "-", "-passes=" + pipeline, *options], data)
+        result = json.loads(path.read_text())
+        if result[0] != "timeout":
+            return result
+    # A busy machine can take long. Without an answer from upstream there is nothing to compare with.
+    result = ir.run([ir.ORACLE / "opt", "-S", "-o", "-", "-passes=" + pipeline, *options], data, timeout=900)
+    if result[0] == "timeout":
+        raise RuntimeError("opt took too long: " + key)
     ir.CACHE.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".%d" % os.getpid())
     temporary.write_text(json.dumps(result))
@@ -75,8 +81,9 @@ def oracle(data, pipeline, options):
     return result
 
 
-def pipelines(data, names):
-    """The pipelines in RUN lines that contain one of the passes and need no option that bllc lacks, each with its options."""
+def pipelines(data, names, triples):
+    """The pipelines in RUN lines that contain one of the passes and need no option that bllc lacks, each with its options.
+    If there are patterns for triples, a -mtriple option has to match one."""
     text = re.sub(r"\\\n[;#]\s*RUN:\s*", " ", data.decode("latin1"))
     found = []
     for line in re.findall(r"^[;#]\s*RUN:\s*(.*)$", text, re.M):
@@ -92,7 +99,9 @@ def pipelines(data, names):
             word = re.sub("^--", "-", word)
             if word.startswith(("-passes=", "-p=")):
                 chosen = word.split("=", 1)[1]
-            elif SHARED.match(word) or MODULE.match(word):
+            elif SHARED.match(word):
+                options.append(word)
+            elif MODULE.match(word) and (not triples or not word.startswith("-mtriple=") or any(re.fullmatch(triple, word[9:]) for triple in triples)):
                 options.append(word)
             elif word not in HARMLESS:
                 break
@@ -112,7 +121,7 @@ def with_layout(data, module):
 
 def compare(path, settings, show):
     data = pathlib.Path(path).read_bytes()
-    chosen = [(words[0], tuple(words[1:])) for words in map(str.split, settings["pipeline"])] or pipelines(data, " ".join(settings["passes"]).split())
+    chosen = [(words[0], tuple(words[1:])) for words in map(str.split, settings["pipeline"])] or pipelines(data, " ".join(settings["passes"]).split(), settings["triple"])
     use_stderr = "stderr" in settings["output"]
     worst = "same" if chosen else "skipped"
     report = []
@@ -153,7 +162,7 @@ def compare(path, settings, show):
 def main():
     expectation = pathlib.Path(sys.argv[-1])
     show = "--show" in sys.argv
-    settings = {"glob": [], "passes": [], "pipeline": [], "output": []}
+    settings = {"glob": [], "passes": [], "pipeline": [], "triple": [], "output": []}
     header, expected = [], set()
     for line in expectation.read_text().splitlines():
         key, _, value = line.partition(" ")

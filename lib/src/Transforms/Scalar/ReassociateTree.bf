@@ -319,7 +319,7 @@ extension ReassociatePass
 			if (negation.IsBinaryOp && (let zero = negation.GetOperand(0) as Constant) && zero.ContainsUndefOrPoisonElement)
 				continue;
 			let source = value as Instruction;
-			let place = (source != null) ? source.InsertionPointAfterDef : before.Func.mFirst.FirstNonPhi;
+			let place = (source != null) ? (Instruction)source.InsertionPointAfterDef : before.Func.mFirst.FirstNonPhi;
 			if (place == null)
 				continue;
 			if (negation.mParent != place.mParent)

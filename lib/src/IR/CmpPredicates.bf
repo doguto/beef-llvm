@@ -183,13 +183,13 @@ extension CmpInst
 	/// i1, or a vector of i1 for vectors.
 	public static IRType ResultType(IRType operand) => operand.WithScalarType(operand.mContext.Int1Type);
 
-	public static CmpInst Create(SameSignPredicate predicate, Value lhs, Value rhs)
-	{
-		let result = new CmpInst(predicate.mPredicate, ResultType(lhs.mType), lhs, rhs);
-		if (predicate.mSameSign)
-			result.mFlags |= .SameSign;
-		return result;
-	}
+	/// The operands may change places without a change of the predicate.
+	public new bool IsCommutative => mPredicate.IsInt ? mPredicate.IsEquality :
+		(mPredicate.IsFPEquality || (mPredicate == .FFalse) || (mPredicate == .FTrue) || (mPredicate == .ORD) || (mPredicate == .UNO));
+
+	/// ICmpInst of LLVM is made from a plain predicate, so samesign is not carried over.
+	public static CmpInst Create(SameSignPredicate predicate, Value lhs, Value rhs) =>
+		new CmpInst(predicate.mPredicate, ResultType(lhs.mType), lhs, rhs);
 
 	public static bool Compare(APInt a, APInt b, CmpPredicate predicate) => ConstantFold.CompareIntegers(predicate, a, b);
 	public static bool Compare(APFloat a, APFloat b, CmpPredicate predicate) => ConstantFold.CompareFloats(predicate, a, b);

@@ -100,6 +100,9 @@ extension APFloat
 			rest = (above.Compare(other) == .Less) ? above : above.Sub(divisor);
 		}
 		this = rest.IsZero ? Zero(mKind, a.IsNegative) : a.IsNegative ? -rest : rest;
+		// Like after a conversion from one long number, a second number that is zero is positive.
+		if (mKind.IsPair && Low.IsZero)
+			this = Pair(High);
 		return .OK;
 	}
 

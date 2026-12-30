@@ -53,15 +53,22 @@ M7(最適化パス)、E2(TableGen のバックエンド、SelectionDAG)。M5 の
   本家 `test/TableGen` の全ファイルと、全25ターゲットの .td で、標準出力・メッセージ・終了コードが `llvm-tblgen` と一致する(`tests/tablegen*.sh`)。
   `-print-detailed-records` の末尾にある本家のメモリ使用量は出力しない。
   - バックエンド(`tools/bltblgen/src`)は `-gen-register-info`、`-gen-asm-writer`、`-gen-subtarget`、`-gen-target-features`、`-gen-instr-info`、
-    `-gen-dag-isel`(命令選択のテーブル)、`-gen-callingconv`、`-gen-emitter`、`-gen-sd-node-info`。
+    `-gen-dag-isel`(命令選択のテーブル)、`-gen-callingconv`、`-gen-emitter`、`-gen-sd-node-info`、
+    `-gen-disassembler`。
     命令選択のパターン(`CodeGenDAGPatterns`: 型推論、断片の展開、可換・結合による変形、命令のフラグの推定)も読む。
     全25ターゲットと、これらを使う `test/TableGen` のファイルで `llvm-tblgen` と一致する(`tests/tablegen-*.sh`)。
     例外は CSKY の `-gen-subtarget` で、同じフィールドの2行の順が違う(本家のソートで順序が決まらない箇所)。ほかの `-gen-*` は未移植で、エラーにする
 - M7(途中): 共有の解析(ValueTracking、InstructionSimplify、ConstantFolding、AssumptionCache、TargetLibraryInfo、DemandedBits、
   BasicAA / TBAA / ScopedNoAlias、MemorySSA、MemoryDependenceAnalysis ほか)と、次のパス。
   結果は `tests/passes/*.txt` に、本家と一致しない入力だけを並べる
-  - `instsimplify`、`dce`、`adce`、`bdce`、`sccp`、`early-cse`、`mem2reg`、`sroa`、`gvn`、`memcpyopt`、`dse`
+  - `instsimplify`、`dce`、`adce`、`bdce`、`sccp`、`early-cse`、`mem2reg`、`sroa`、`gvn`、`memcpyopt`、`dse`、`instcombine`、
+    `simplifycfg`、`reassociate`
   - `loop-simplify`、`lcssa`、`licm`、`break-crit-edges`、`mergereturn`
-  - 未移植: `simplifycfg`、`reassociate`、`instcombine`、`loop-deletion`(ScalarEvolution が必要)
+  - 未移植: `loop-deletion`(ScalarEvolution が必要)
+  - `simplifycfg` は本家の全オプションに対応し、費用は `TargetTransformInfo`(`lib/src/Analysis`)で見積もる。x86-64 の `print<cost-model>` を
+    `scripts/compare-costs.py` で本家と比べた。見積もれない命令とほかのターゲットの費用が必要な入力は、対象を示すエラーになる
+  - `scripts/fuzz-passes.py` は乱数で作ったモジュールにパスを掛け、本家の出力と比べる
+  - `instcombine` はライブラリ関数の変形(SimplifyLibCalls)と x86 の intrinsic の変形を含む。ほかのターゲットの intrinsic の変形、
+    ヒープの熱さを渡す `operator new` への変形はない。旧 x86 intrinsic の更新が未対応なので、それを使う入力はエラーになる
   - `loop-simplify` は最後の1段(SimplifyCFG の `foldBranchToCommonDest`)がなく、`licm` の不一致の多くもこれによる。
     各ターゲットの intrinsic の定数畳み込みもなく、`gvn` と `early-cse<memssa>` の不一致の多くはこれによる

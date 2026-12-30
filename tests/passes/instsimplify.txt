@@ -17,9 +17,6 @@ diff Transforms/InstSimplify/ConstProp/ARM/mve-vctp.ll
 diff Transforms/InstSimplify/ConstProp/WebAssembly/any_all_true.ll
 diff Transforms/InstSimplify/ConstProp/WebAssembly/dot.ll
 diff Transforms/InstSimplify/ConstProp/WebAssembly/trunc.ll
-unsupported Analysis/ValueTracking/aarch64.irg.ll
-unsupported Analysis/ValueTracking/invariant.group.ll
-unsupported Analysis/ValueTracking/known-bits-from-range-md.ll
 unsupported Transforms/InstSimplify/ConstProp/icmp-global.ll
 unsupported Transforms/InstSimplify/ConstProp/vector-calls.ll
 unsupported Transforms/InstSimplify/ConstProp/vscale-inseltpoison.ll

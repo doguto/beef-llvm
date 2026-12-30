@@ -131,6 +131,16 @@ extension Local
 		}
 	}
 
+	/// A new store takes the place of two others: debug records of either refer to it from now on.
+	public static void MergeDIAssignID(Instruction merged, Instruction a, Instruction b)
+	{
+		let nodeA = a.GetMetadata((.)MDKind.DIAssignID);
+		MergeAssignIDs(b, a);
+		let node = nodeA ?? b.GetMetadata((.)MDKind.DIAssignID);
+		if (node != null)
+			merged.SetMetadata((.)MDKind.DIAssignID, node);
+	}
+
 	/// For an instruction that replaces an equal one that it dominates.
 	public static void CombineMetadataForCSE(Instruction kept, Instruction dropped, bool moves) => CombineMetadata(kept, dropped, moves);
 

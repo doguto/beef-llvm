@@ -12,7 +12,6 @@ namespace BeefLLVM.ADT;
 class BitVector
 {
 	List<uint64> mWords = new .() ~ delete _;
-	/// The number of bits, set or not.
 	public int mCount;
 	/// All words outside of these positions are zero. Sets of neighbouring numbers are common.
 	int mFirstWord, mEndWord;
@@ -21,6 +20,9 @@ class BitVector
 	{
 		Resize(count);
 	}
+
+	/// The number of bits, set or not.
+	public int Count => mCount;
 
 	/// Makes room for a number of bits, never fewer than before.
 	public void Resize(int count)
@@ -33,6 +35,13 @@ class BitVector
 	public bool this[int index]
 	{
 		get => (index < mCount) && (((mWords[index >> 6] >> (index & 63)) & 1) != 0);
+		set
+		{
+			if (value)
+				Add(index);
+			else
+				Remove(index);
+		}
 	}
 
 	/// Makes room in the range of words that may have bits.
@@ -50,6 +59,12 @@ class BitVector
 			Resize(index + 1);
 		Extend(index >> 6, (index >> 6) + 1);
 		mWords[index >> 6] |= (uint64)1 << (index & 63);
+	}
+
+	public void Remove(int index)
+	{
+		if (index < mCount)
+			mWords[index >> 6] &= ~((uint64)1 << (index & 63));
 	}
 
 	/// Adds the bits of another set. True if that changed this one.
@@ -89,7 +104,14 @@ class BitVector
 		mEndWord = other.mEndWord;
 	}
 
+	public void AddAll()
+	{
+		for (int i < mCount)
+			Add(i);
+	}
+
 	public bool IsEmpty => First < 0;
+	public bool IsFull => SetCount == mCount;
 
 	/// The number of bits that are set.
 	public int SetCount

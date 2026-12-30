@@ -2,7 +2,7 @@
 // under the Apache License v2.0 with LLVM Exceptions.
 // See LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-// Port of llvm/lib/Analysis/Loads.cpp (pointers that are safe to load from).
+// Port of llvm/lib/Analysis/Loads.cpp (pointers that are safe to load from, values that are already loaded). Facts from assume bundles are not used.
 using System;
 using System.Collections;
 using BeefLLVM.ADT;
@@ -199,5 +199,182 @@ static class Loads
 				worklist.Add(next.mUser);
 		}
 		return limit != 0;
+	}
+
+	/// The value at a pointer that an earlier load or store or memset gives.
+	static Value GetAvailableLoadStore(Instruction inst, Value pointer, IRType accessType, bool atLeastAtomic, DataLayout layout, ref bool isLoadCSE)
+	{
+		if ((inst.mOpcode == .Load) || (inst.mOpcode == .Store))
+		{
+			let access = (MemoryInst)inst;
+			// We can value forward from an atomic to a non-atomic, but not the other way around.
+			if (!access.IsAtomic && atLeastAtomic)
+				return null;
+			if (!AreEquivalentAddresses(access.Pointer.StripPointerCasts(), pointer))
+				return null;
+			if (inst.mOpcode == .Load)
+			{
+				if (!Instruction.IsBitOrNoopPointerCastable(access.mType, accessType, layout))
+					return null;
+				isLoadCSE = true;
+				return access;
+			}
+
+			isLoadCSE = false;
+			let value = access.GetOperand(0);
+			if (Instruction.IsBitOrNoopPointerCastable(value.mType, accessType, layout))
+				return value;
+			if (TypeSize.IsKnownLE(layout.TypeSizeInBits(accessType), layout.TypeSizeInBits(value.mType)))
+			{
+				if (let constant = value as Constant)
+					return ConstantFolding.ConstantFoldLoadFromConst(constant, accessType, layout);
+			}
+			return null;
+		}
+
+		if (let memset = InstCast.AsMemSetInst(inst))
+		{
+			// Don't forward from (non-atomic) memset to atomic load.
+			if (atLeastAtomic)
+				return null;
+			// Only handle constant memsets.
+			let value = memset.GetOperand(1) as ConstantInt;
+			let length = memset.GetOperand(2) as ConstantInt;
+			if ((value == null) || (length == null))
+				return null;
+
+			let storeBase = ValueTracking.GetPointerBaseWithConstantOffset(memset.GetOperand(0), let storeOffset, layout);
+			let loadBase = ValueTracking.GetPointerBaseWithConstantOffset(pointer, let loadOffset, layout);
+			if ((storeBase != loadBase) || (loadOffset < storeOffset))
+				return null;
+			isLoadCSE = false;
+			let loadTypeSize = layout.TypeSizeInBits(accessType);
+			if (loadTypeSize.IsScalable)
+				return null;
+
+			// Make sure the read bytes are contained in the memset.
+			int loadSize = (int)loadTypeSize;
+			if ((length.mValue * APInt(length.mValue.Width, 8)).ULt((uint64)(loadSize + (loadOffset - storeOffset) * 8)))
+				return null;
+			let splat = (loadSize >= 8) ? APInt.Splat(loadSize, value.mValue) : value.mValue.Trunc(loadSize);
+			let constant = ConstantInt.Get(inst.Context.GetInt(loadSize), splat);
+			return Instruction.IsBitOrNoopPointerCastable(constant.mType, accessType, layout) ? constant : null;
+		}
+		return null;
+	}
+
+	/// Scans backwards over a few instructions for a value that the load can use instead.
+	public static Value FindAvailableLoadedValue(MemoryInst load, AAQuery analysis, ref bool isLoadCSE, int maxInstsToScan = 6)
+	{
+		if (load.IsVolatile || (load.mOrdering > .Unordered))
+			return null;
+		let layout = load.DataLayout;
+		let pointer = load.Pointer.StripPointerCasts();
+
+		// Try to find an available value first, and delay expensive alias analysis queries until later.
+		Value available = null;
+		let mustNotAlias = scope List<Instruction>();
+		int left = maxInstsToScan;
+		for (var inst = load.mPrev; inst != null; inst = inst.mPrev)
+		{
+			if (inst.IsDebugOrPseudoInst)
+				continue;
+			if (left-- == 0)
+				return null;
+			available = GetAvailableLoadStore(inst, pointer, load.mType, load.IsAtomic, layout, ref isLoadCSE);
+			if (available != null)
+				break;
+			if (inst.MayWriteMemory)
+				mustNotAlias.Add(inst);
+		}
+
+		if (available != null)
+		{
+			let location = MemoryLocation.Get(load);
+			for (let inst in mustNotAlias)
+			{
+				if (analysis.GetModRefInfo(inst, location).IsMod)
+					return null;
+			}
+		}
+		return available;
+	}
+
+	/// Pointer = base + index * scale + offset. The index is null when there is none.
+	public struct LinearExpression
+	{
+		public Value mBasePtr;
+		public Value mIndex;
+		public APInt mScale;
+		public APInt mOffset;
+		public GEPNoWrapFlags mFlags = .All();
+
+		public this(Value basePtr, int width)
+		{
+			mBasePtr = basePtr;
+			mIndex = null;
+			mScale = .(width, 0);
+			mOffset = .(width, 0);
+		}
+	}
+
+	/// Decompose a pointer into a linear expression. This may look through multiple GEPs.
+	public static LinearExpression DecomposeLinearExpression(DataLayout layout, Value pointer)
+	{
+		let width = layout.IndexBits(pointer.mType.AddressSpace);
+		var expr = LinearExpression(pointer, width);
+		while (true)
+		{
+			let gep = InstCast.AsGEPOperator(expr.mBasePtr);
+			if ((gep == null) || gep.GEPSourceType.IsScalable)
+				return expr;
+
+			Value varIndex = null;
+			for (int i = 1; i < gep.NumOperands; i++)
+			{
+				let index = gep.GetOperand(i);
+				if (index is ConstantInt)
+					continue;
+				// Only allow a single variable index. We do not bother to handle the
+				// case of the same variable index appearing multiple times.
+				if ((expr.mIndex != null) || (varIndex != null))
+					return expr;
+				varIndex = index;
+			}
+
+			// Don't return non-canonical indexes.
+			if ((varIndex != null) && !varIndex.mType.IsIntegerOf(width))
+				return expr;
+
+			// We have verified that we can fully handle this GEP, so we can update Expr
+			// members past this point.
+			expr.mBasePtr = gep.GetOperand(0);
+			expr.mFlags = expr.mFlags.IntersectForOffsetAdd(gep.GEPFlags);
+			var step = GepTypes.GepTypeBegin(gep);
+			for (int i = 1; i < gep.NumOperands; i++)
+			{
+				defer { step.Next(); }
+				let index = gep.GetOperand(i);
+				let constant = index as ConstantInt;
+				if ((constant != null) && constant.mValue.IsZero)
+					continue;
+				if (step.IsStruct)
+				{
+					expr.mOffset += .(width, layout.GetStructLayout(step.StructType).mOffsets[(int)constant.ZExtValue]);
+					continue;
+				}
+				// Truncate if type size exceeds index space.
+				let size = APInt(64, step.GetSequentialElementStride(layout).KnownMinValue).ZExtOrTrunc(width);
+				if (constant != null)
+				{
+					expr.mOffset += constant.mValue.SExtOrTrunc(width) * size;
+					continue;
+				}
+
+				// FIXME: Also look through a mul/shl in the index.
+				expr.mIndex = index;
+				expr.mScale = size;
+			}
+		}
 	}
 }

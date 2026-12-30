@@ -367,3 +367,96 @@ extension Local
 		}
 	}
 }
+
+static class LocalDebugInfo
+{
+	/// The expression with the variable's address followed by a dereference.
+	static MDNode AppendDeref(MDNode expression)
+	{
+		let elements = DIExpr.GetElements(expression, .. scope .());
+		int position = 0;
+		while ((position < elements.Count) && (elements[position] != DIExpr.cStackValue) && (elements[position] != DIExpr.cFragment))
+			position += DIExpr.SizeAt(elements, position);
+		elements.Insert(position, DIExpr.cDeref);
+		return DIExpr.Get(expression.mContext, elements);
+	}
+
+	/// Replaces the declaration of scalar variables in memory by records of the value at each load and store. Those allow
+	/// tracking a variable even if it is not stored on the stack. Later passes will attempt to elide the stack slot.
+	public static bool LowerDbgDeclare(IRFunction func)
+	{
+		let declares = scope List<DbgRecord>();
+		for (let block in func.Blocks)
+		{
+			for (let inst in block.Instructions)
+			{
+				if (!inst.HasDbgRecords)
+					continue;
+				for (let record in inst.mDbgRecords)
+				{
+					if (record.IsDeclare)
+						declares.Add(record);
+				}
+			}
+		}
+
+		bool changed = false;
+		for (let record in declares)
+			changed |= LowerDbgDeclare(record);
+		if (changed)
+		{
+			let ids = DebugInfo.GetLinkedIDs(func, .. scope .());
+			for (let block in func.Blocks)
+				BasicBlockUtils.RemoveRedundantDbgRecords(block, ids);
+		}
+		return changed;
+	}
+
+	static bool LowerDbgDeclare(DbgRecord record)
+	{
+		let alloca = record.LocationValue as AllocaInst;
+		if ((alloca == null) || alloca.IsArrayAllocation || alloca.mAllocatedType.IsArray || alloca.mAllocatedType.IsStruct)
+			return false;
+
+		// A volatile load/store means that the alloca can't be elided anyway.
+		for (let user in alloca.Users)
+		{
+			let access = user as MemoryInst;
+			if ((access != null) && ((access.mOpcode == .Load) || (access.mOpcode == .Store)) && access.IsVolatile)
+				return false;
+		}
+
+		let worklist = scope List<Value>();
+		worklist.Add(alloca);
+		while (!worklist.IsEmpty)
+		{
+			let value = worklist.PopBack();
+			for (let use in value.Uses)
+			{
+				let user = use.mUser as Instruction;
+				switch (user.mOpcode)
+				{
+				case .Store:
+					if (user.GetOperand(1) == value)
+						DebugInfo.ConvertDeclare(record, (MemoryInst)user);
+				case .Load:
+					if (DebugInfo.CoversFragment(user.mType, record))
+						DebugInfo.InsertValue(user, record, record.Expression, user.mNext, true);
+				case .Call:
+					// This is a call by-value or some other instruction that takes a
+					// pointer to the variable. Insert a *value* record that describes
+					// the variable by dereferencing the alloca.
+					let id = ((CallBase)user).IntrinsicID;
+					if ((id != .LifetimeStart) && (id != .LifetimeEnd))
+						DebugInfo.InsertValue(alloca, record, AppendDeref(record.Expression), user, false);
+				case .BitCast:
+					if (user.mType.IsPointer)
+						worklist.Add(user);
+				default:
+				}
+			}
+		}
+		record.EraseFromParent();
+		return true;
+	}
+}

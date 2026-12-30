@@ -73,6 +73,17 @@ class AssumptionCache : IAnalysis<AssumptionCache>, IValueHandle
 		mScanned = false;
 	}
 
+	/// The function has no assumptions at all.
+	public bool IsEmpty
+	{
+		get
+		{
+			if (!mScanned)
+				Scan();
+			return mAssumptions.IsEmpty;
+		}
+	}
+
 	void Scan()
 	{
 		mScanned = true;

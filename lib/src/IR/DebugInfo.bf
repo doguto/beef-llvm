@@ -565,14 +565,23 @@ static class DebugInfo
 
 	// Records
 
-	/// Records that mention the value, latest first.
+	/// Records that mention the value: first those with just this value, latest first, then those with lists, earliest first.
 	public static void FindUsers(Value value, List<DbgRecord> records)
 	{
 		let metadata = value.Context.FindValueMetadata(value);
 		if (metadata?.mDbgUsers == null)
 			return;
 		for (int i = metadata.mDbgUsers.Count - 1; i >= 0; i--)
-			records.Add(metadata.mDbgUsers[i]);
+		{
+			if (!(metadata.mDbgUsers[i].Location is DIArgList))
+				records.Add(metadata.mDbgUsers[i]);
+		}
+		for (let record in metadata.mDbgUsers)
+		{
+			// Lists may have the value several times.
+			if ((record.Location is DIArgList) && (records.IsEmpty || (records.Back != record)))
+				records.Add(record);
+		}
 	}
 
 	/// A new id that links stores to assign records.
@@ -672,7 +681,7 @@ static class DebugInfo
 		return record;
 	}
 
-	static bool CoversFragment(IRType type, DbgRecord record)
+	public static bool CoversFragment(IRType type, DbgRecord record)
 	{
 		let layout = record.mInst.Module.mDataLayout;
 		// Scalable sizes are multiples of vscale, which is at least 1.

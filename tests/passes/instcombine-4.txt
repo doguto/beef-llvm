@@ -1,0 +1,5 @@
+glob Transforms/InstCombine/[s]*.ll
+passes instcombine
+unsupported Transforms/InstCombine/sdiv-1.ll
+unsupported Transforms/InstCombine/storemerge-dbg.ll
+unsupported Transforms/InstCombine/strto-1.ll

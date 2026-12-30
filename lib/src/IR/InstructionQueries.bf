@@ -120,21 +120,6 @@ extension Instruction
 		SetMetadata((.)MDKind.Prof, Context.GetTuple(params operands));
 	}
 
-	/// The first place where the result can be used, in front of the records there. Null if there is no single one.
-	public Instruction InsertionPointAfterDef
-	{
-		get
-		{
-			switch (mOpcode)
-			{
-			case .PHI: return mParent.FirstInsertionPoint;
-			case .Invoke: return ((CallBase)this).NormalDest.FirstInsertionPoint;
-			case .CallBr: return null;
-			default: return mNext;
-			}
-		}
-	}
-
 	/// A copy without parent, name and debug records.
 	public Instruction Clone()
 	{
