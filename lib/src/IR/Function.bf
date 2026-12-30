@@ -148,6 +148,28 @@ class BasicBlock : Value, IGraphNode<BasicBlock>
 		inst.mNext = null;
 	}
 
+	/// Moves start and everything behind it to the end of target, with debug records.
+	public void MoveTail(Instruction start, BasicBlock target)
+	{
+		Debug.Assert(target.mTrailingRecords == null);
+		let last = mLast;
+		mLast = start.mPrev;
+		if (mLast != null)
+			mLast.mNext = null;
+		else
+			mFirst = null;
+		start.mPrev = target.mLast;
+		if (target.mLast != null)
+			target.mLast.mNext = start;
+		else
+			target.mFirst = start;
+		target.mLast = last;
+		for (var inst = start; inst != null; inst = inst.mNext)
+			inst.mParent = target;
+		target.mOrderValid = false;
+		Swap!(mTrailingRecords, target.mTrailingRecords);
+	}
+
 	public Instruction FirstNonPhi
 	{
 		get

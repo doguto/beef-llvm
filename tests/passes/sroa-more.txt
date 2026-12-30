@@ -1,0 +1,9 @@
+glob Transforms/PhaseOrdering/**/*.ll
+glob Transforms/Mem2Reg/*.ll
+glob Transforms/Util/**/*.ll
+glob Transforms/InstCombine/[l-s]*.ll
+glob DebugInfo/**/*.ll
+pipeline sroa
+diff Transforms/Util/clone-dicompileunit.ll
+diff Transforms/Util/strip-nonlinetable-debuginfo-cus.ll
+unsupported Transforms/PhaseOrdering/openmp-opt-module.ll

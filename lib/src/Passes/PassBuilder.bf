@@ -3,6 +3,7 @@ using System;
 using System.Collections;
 using BeefLLVM.Analysis;
 using BeefLLVM.IR;
+using BeefLLVM.Transforms.Scalar;
 using BeefLLVM.Transforms.Utils;
 
 namespace BeefLLVM.Passes;
@@ -35,6 +36,13 @@ class PassBuilder
 			default: return null;
 			}
 		case "mem2reg": return new PromotePass();
+		case "sroa":
+			switch (options)
+			{
+			case "", "modify-cfg": return new SROAPass(false);
+			case "preserve-cfg": return new SROAPass(true);
+			default: return null;
+			}
 		default: return null;
 		}
 	}

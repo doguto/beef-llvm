@@ -164,6 +164,68 @@ class DbgRecord
 	/// The only location operand, or null for lists and empty locations.
 	public Value LocationValue => (Location as ValueAsMetadata)?.Value;
 
+	/// The location operands, one for each entry of a list.
+	public void GetLocationValues(List<Value> values)
+	{
+		if (let list = Location as DIArgList)
+		{
+			for (let arg in list.mArgs)
+				values.Add(arg.Value);
+		}
+		else if (let value = LocationValue)
+			values.Add(value);
+	}
+
+	/// The variable's value is not known from here on.
+	public bool IsKillLocation
+	{
+		get
+		{
+			if (Location is MDNode)
+				return true;
+			let values = GetLocationValues(.. scope .());
+			if (values.IsEmpty)
+				return (Expression.mFields == null) || Expression.mFields.IsEmpty;
+			for (let value in values)
+			{
+				if (value is UndefValue)
+					return true;
+			}
+			return false;
+		}
+	}
+
+	/// Replaces a location operand everywhere it occurs, and the address of an assign record.
+	public void ReplaceLocationValue(Value from, Value to)
+	{
+		let inst = mInst;
+		Untrack();
+		let context = from.Context;
+		if (let list = Location as DIArgList)
+		{
+			for (var arg in ref list.mArgs)
+			{
+				if (arg.Value == from)
+					arg = context.GetValueMetadata(to);
+			}
+		}
+		else if (LocationValue == from)
+			mArgs[0] = context.GetValueMetadata(to);
+		if (IsAssign && ((Address as ValueAsMetadata)?.Value == from))
+			mArgs[4] = context.GetValueMetadata(to);
+		Track(inst);
+	}
+
+	public void KillLocation()
+	{
+		for (let value in GetLocationValues(.. scope .()))
+		{
+			let poison = value.Context.GetPoison(value.mType);
+			if (value != poison)
+				ReplaceLocationValue(value, poison);
+		}
+	}
+
 	/// Calls action for every piece of metadata that keeps a list of its records.
 	void ForEachTracked(delegate void(Metadata) action)
 	{
