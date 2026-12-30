@@ -77,6 +77,21 @@ class FunctionToModuleAdaptor : ModulePass
 	}
 }
 
+/// Stops the program if the module is invalid.
+class VerifierPass : ModulePass
+{
+	public override PreservedAnalyses Run(Module module, AnalysisManager analyses)
+	{
+		let problems = scope String();
+		if (!Verifier.Verify(module, problems, let brokenDebugInfo) || brokenDebugInfo)
+		{
+			Console.Error.Write(problems);
+			Runtime.FatalError("Broken module found, compilation aborted!");
+		}
+		return .All();
+	}
+}
+
 /// Prints an analysis: print<domtree> and so on. Output goes to stderr as upstream's.
 class PrintAnalysisPass<T> : FunctionPass where T : class, IAnalysis<T>
 {

@@ -14,6 +14,8 @@ class AutoUpgrade
 	readonly Context mContext;
 	/// The first thing that could not be upgraded, or empty.
 	public String mError = new .() ~ delete _;
+	/// Describes what was dropped from the module.
+	public String mWarning = new .() ~ delete _;
 
 	public this(Module module)
 	{
@@ -616,7 +618,7 @@ class AutoUpgrade
 
 	const int cDebugMetadataVersion = 3;
 
-	/// Removes debug info of another version.
+	/// Removes debug info that is invalid or of another version.
 	public void UpgradeDebugInfo()
 	{
 		uint64 version = 0;
@@ -634,8 +636,19 @@ class AutoUpgrade
 				}
 			}
 		}
-		if (version != cDebugMetadataVersion)
-			StripDebugInfo();
+		if (version == cDebugMetadataVersion)
+		{
+			let problems = scope String();
+			if (!Verifier.Verify(mModule, problems, let brokenDebugInfo))
+			{
+				mError.AppendF($"{problems}Broken module found, compilation aborted!");
+				return;
+			}
+			if (!brokenDebugInfo)
+				return;
+			mWarning.AppendF($"{problems}warning: ignoring invalid debug info in {mModule.mIdentifier}");
+		}
+		StripDebugInfo();
 	}
 
 	static void RemoveAttachment(List<MDAttachment> attachments, int kind)

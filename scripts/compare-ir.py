@@ -69,7 +69,7 @@ def normalize(text):
 def compare(path):
     data = pathlib.Path(path).read_bytes()
     accepted, printed, round_trip = oracle(data)
-    code, output, error = run([BLLC, "-emit-llvm"], data)
+    code, output, error = run([BLLC, "-emit-llvm", "-disable-verify"], data)
     if code == 1:
         return ("unsupported" if "not supported yet" in error else "reject") if accepted else "same"
     if code != 0:

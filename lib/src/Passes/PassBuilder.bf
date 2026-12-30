@@ -31,6 +31,8 @@ class PassBuilder
 
 	static ModulePass CreateModulePass(StringView name, StringView options)
 	{
+		if (name == "verify")
+			return new VerifierPass();
 		return null;
 	}
 

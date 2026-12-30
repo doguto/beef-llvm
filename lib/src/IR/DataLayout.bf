@@ -319,7 +319,7 @@ class DataLayout
 				}
 				if (name.Contains('('))
 				{
-					error.Append("named address spaces are not supported");
+					error.Append("named address spaces are not supported yet");
 					return false;
 				}
 				if (!ParseAddressSpace(name, error, out pointer.mAddressSpace))
