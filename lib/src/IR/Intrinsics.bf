@@ -111,6 +111,8 @@ class Intrinsic
 					intrinsic.mFunctionSet = (functionSet == "-") ? -1 : int32.Parse(functionSet);
 					intrinsic.mArgumentList = int32.Parse(fields.GetNext());
 					intrinsic.mOverloaded = fields.GetNext().Value == "1";
+					if (fields.GetNext() case .Ok(let number))
+						intrinsic.mID = (.)(int)int32.Parse(number).Value;
 					mIntrinsics.Add(intrinsic);
 					mByName[intrinsic.mName] = intrinsic;
 				}
@@ -135,6 +137,8 @@ class Intrinsic
 
 	/// Without the suffix that names overloaded types.
 	public StringView mName;
+	/// None for intrinsics that code does not refer to.
+	public IntrinsicID mID;
 	public bool mOverloaded;
 	uint8[] mSignature ~ delete _;
 	int32 mFunctionSet;

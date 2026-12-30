@@ -106,6 +106,7 @@ class Program
 				return Fail(error);
 			delete manager.Run(module, analyses);
 			delete manager;
+			analyses.Clear();
 			error.Clear();
 			if (verify && !(Verifier.Verify(module, error, let brokenDebugInfo) && !brokenDebugInfo))
 			{

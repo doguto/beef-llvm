@@ -19,6 +19,10 @@ class IRAttribute
 	/// Lower and upper bounds in turn, for range and initializes.
 	public List<APInt> mBounds ~ delete _;
 
+	public int VScaleRangeMin => (int)(mInt >> 32);
+	/// Null when unbounded.
+	public int? VScaleRangeMax => ((uint32)mInt == cAbsent) ? null : (int)(uint32)mInt;
+
 	public this(AttrKind kind, uint64 value = 0, IRType type = null)
 	{
 		mKind = kind;

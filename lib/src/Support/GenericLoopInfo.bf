@@ -260,6 +260,7 @@ class GenericLoopInfo<T, TLoop> where T : class, IHashable, IGraphNode<T> where 
 	}
 
 	public TLoop GetLoop(T block) => mLoops.TryGetValue(block, let loop) ? loop : null;
+	public bool IsLoopHeader(T block) => GetLoop(block)?.Header == block;
 	public int GetDepth(T block) => (GetLoop(block) != null) ? GetLoop(block).Depth : 0;
 	public bool IsHeader(T block) => GetLoop(block)?.Header == block;
 

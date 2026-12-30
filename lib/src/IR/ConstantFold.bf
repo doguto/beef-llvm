@@ -449,7 +449,7 @@ static class ConstantFold
 		return null;
 	}
 
-	static Constant GetScalarOrSplat(IRType type, Constant scalar) => type.IsVector ? type.mContext.GetSplat(type, scalar) : scalar;
+	public static Constant GetScalarOrSplat(IRType type, Constant scalar) => type.IsVector ? type.mContext.GetSplat(type, scalar) : scalar;
 
 	public static Constant GetSplatInt(IRType type, uint64 value) => GetScalarOrSplat(type, type.mContext.GetInt(type.ScalarType, value));
 

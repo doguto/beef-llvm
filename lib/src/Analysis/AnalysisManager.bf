@@ -135,6 +135,14 @@ class AnalysisManager
 			delete dropped.PopBack();
 	}
 
+	/// Drops everything. Has to happen while the functions exist, as results may refer to their values.
+	public void Clear()
+	{
+		for (let entries in mResults.Values)
+			DeleteEntries(entries);
+		mResults.Clear();
+	}
+
 	/// Drops everything about a function, which may be about to go away.
 	public void Clear(IRFunction func)
 	{

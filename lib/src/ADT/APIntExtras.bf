@@ -12,6 +12,18 @@ enum RoundingWay
 
 extension APInt
 {
+	public static APInt operator|(APInt a, int b) => a | APInt(a.Width, (uint64)b);
+
+	public void operator++() mut { this += APInt.One(Width); }
+
+	/// Remainder of a division by a number that fits 64 bits.
+	public uint64 URem(uint64 divisor)
+	{
+		if (Width <= 64)
+			return ZExtValue % divisor;
+		return URem(APInt(Width, divisor)).ZExtValue;
+	}
+
 	/// A number of the width of the other operand.
 	public static Self operator-(int a, Self b) => APInt(b.Width, (uint64)a) - b;
 

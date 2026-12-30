@@ -186,7 +186,8 @@ extension Value
 	public Value StripInBoundsOffsets() => Strip(.InBounds);
 
 	/// Follows casts and constant offsets, which are added to offset. The offset has the width of indices of this pointer.
-	public Value StripAndAccumulateConstantOffsets(DataLayout layout, ref APInt offset, bool allowNonInBounds, bool allowInvariantGroup = false)
+	public Value StripAndAccumulateConstantOffsets(DataLayout layout, ref APInt offset, bool allowNonInBounds, bool allowInvariantGroup = false,
+		bool lookThroughIntToPtr = false)
 	{
 		if (!mType.IsPtrOrPtrVector)
 			return this;
@@ -221,6 +222,19 @@ extension Value
 					value = returned;
 				else if (allowInvariantGroup && call.IsLaunderOrStripInvariantGroup)
 					value = call.GetOperand(0);
+			}
+			else if (lookThroughIntToPtr && allowNonInBounds && (opcode == .IntToPtr))
+			{
+				// inttoptr (add (ptrtoint p), offset)
+				let add = ((User)value).GetOperand(0);
+				if ((add.mType.ScalarSizeInBits != offset.Width) || (add.OperatorOpcode != .Add))
+					return value;
+				let source = ((User)add).GetOperand(0);
+				let distance = ((User)add).GetOperand(1) as ConstantInt;
+				if ((source.OperatorOpcode != .PtrToInt) || (distance == null))
+					return value;
+				offset += distance.mValue;
+				value = ((User)source).GetOperand(0);
 			}
 		}
 		while (visited.Add(value));
