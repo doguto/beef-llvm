@@ -10,7 +10,7 @@ clang / lld / MLIR は対象外。x86-64 の縦切りを先に通し、動く状
 
 | # | 内容 | 完了条件 |
 |---|---|---|
-| M1 | Support: APInt, APFloat, BumpPtrAllocator, StringMap, raw_ostream 相当 | 乱数入力で本家の定数畳み込みと一致 |
+| M1 | Support: APInt, APFloat(アロケータ、マップ、出力は corlib を使う) | 乱数入力で本家の定数畳み込みと一致 |
 | M2 | IR: Type, Value, Use, Constant, Instruction, Function, Module, DataLayout | API で組んだ Module を出力し `llvm-as` が受理 |
 | M3 | .ll の Lexer / Parser / AsmWriter | `test/Assembler` の対象ファイルで、出力が `llvm-as \| llvm-dis` と一致 |
 | M4 | Verifier, DominatorTree, LoopInfo | `test/Verifier` の対象ファイルで合否が `opt -passes=verify` と一致 |

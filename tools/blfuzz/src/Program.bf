@@ -19,6 +19,7 @@ class Program
 			switch (args[0])
 			{
 			case "apint": IntFuzz.Run(rand, count, ir, expected);
+			case "apfloat": FloatFuzz.Run(rand, count, ir, expected);
 			default:
 				Console.Error.WriteLine($"unknown generator: {args[0]}");
 				return 1;
