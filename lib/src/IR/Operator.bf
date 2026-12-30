@@ -301,6 +301,40 @@ extension Value
 		return (node != null) ? ((ConstantInt)((ValueAsMetadata)node.mOperands[0]).Value).mValue.LimitedValue() : 0;
 	}
 
+	/// Whether the memory behind the pointer may be freed while the pointer is live in its function.
+	public bool CanBeFreed
+	{
+		get
+		{
+			if (this is Constant)
+				return false;
+			var func = (this as Instruction)?.Func;
+			if (let argument = this as Argument)
+			{
+				func = argument.mFunc;
+				let attributes = func.mAttributes.GetParam(argument.mIndex);
+				for (let kind in AttrKind[](.ByVal, .ByRef, .StructRet, .InAlloca, .Preallocated))
+				{
+					if (attributes?.Get(kind) != null)
+						return false;
+				}
+				if (func.HasFnAttribute(.NoFree) && func.HasNoSync)
+					return false;
+			}
+			if ((OperatorOpcode == .IntToPtr) && (((Instruction)this).GetMetadata(Context.GetMDKind("nofree")) != null))
+				return false;
+			// This collector frees only at statepoints.
+			if ((func?.mGC == null) || (func.mGC != "statepoint-example") || (mType.AddressSpace != 1))
+				return true;
+			for (let other in func.mModule.mFunctions)
+			{
+				if (other.IsIntrinsic && other.Name.StartsWith("llvm.experimental.gc.statepoint"))
+					return true;
+			}
+			return false;
+		}
+	}
+
 	/// The alignment that the pointer is known to have, at least 1.
 	public uint64 GetPointerAlignment(DataLayout layout)
 	{

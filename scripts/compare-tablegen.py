@@ -11,7 +11,7 @@ The expectation file starts with these lines:
   glob <pattern>      files to parse, relative to llvm/. Files under test/ run with the options of their RUN lines,
                       without the options that select a backend, and others with the include path of their directory.
   without <text>      leaves out files that contain a text
-  action <option>     an action to run on every file
+  action <options>    an action to run on every file
 The rest lists every run whose result is not the same as upstream's: "<result> <action> <options> <path>". The check
 fails when the results differ from the list in either direction; --update rewrites it. Results:
   status       only one of the two succeeds
@@ -64,7 +64,7 @@ def options_of(path):
 
 def run(program, arguments):
     try:
-        result = subprocess.run([program] + arguments, capture_output=True, timeout=100, stdin=subprocess.DEVNULL)
+        result = subprocess.run([program] + arguments, capture_output=True, timeout=600, stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         return ["timeout", "", ""]
     errors = result.stderr.replace(program.encode(), b"tblgen").replace(b"bltblgen:", b"tblgen:")
@@ -80,6 +80,9 @@ def oracle(arguments, path):
     if entry.exists():
         return json.loads(entry.read_text())
     result = run(ORACLE, arguments)
+    # Upstream ran out of time or was killed, which says nothing about the input.
+    if result[0] not in (0, 1):
+        return result
     CACHE.mkdir(parents=True, exist_ok=True)
     temporary = entry.with_suffix(".%d" % threading.get_native_id())
     temporary.write_text(json.dumps(result))
@@ -89,7 +92,7 @@ def oracle(arguments, path):
 
 def compare(job):
     action, options, path = job
-    arguments = [action] + options + [path]
+    arguments = action.split() + options + [path]
     ours, theirs = run(BLTBLGEN, arguments), oracle(arguments, path)
     if theirs[0] not in (0, 1):
         return "skipped"

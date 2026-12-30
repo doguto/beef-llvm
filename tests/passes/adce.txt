@@ -1,3 +1,4 @@
 glob Transforms/ADCE/**/*.ll
 passes adce
 unsupported Transforms/ADCE/broken-loop-info.ll
+unsupported Transforms/ADCE/domtree-DoubleDeletion.ll

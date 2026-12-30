@@ -410,21 +410,42 @@ static class BasicBlockUtils
 	{
 		for (let block in blocks)
 		{
-			for (let successor in block.GetSuccessors(.. scope .()))
-				successor.RemovePredecessor(block, foldPhis);
-			while (block.mLast != null)
+			let pad = block.FirstNonPhi;
+			if ((pad != null) && ((pad.mOpcode == .CleanupPad) || (pad.mOpcode == .CatchPad)))
 			{
-				let inst = block.mLast;
-				if (inst.HasUses)
-					inst.ReplaceAllUsesWith(block.Context.GetPoison(inst.mType));
-				inst.EraseFromParent();
+				// Returns from the funclet may be in other blocks and would not be valid without the pad.
+				let returns = scope List<BasicBlock>();
+				for (let use in pad.Uses)
+				{
+					let user = (Instruction)use.mUser;
+					if (((user.mOpcode == .CleanupRet) || (user.mOpcode == .CatchRet)) && !returns.Contains(user.mParent))
+						returns.Add(user.mParent);
+				}
+				for (let other in returns)
+					ReplaceByUnreachable(other, foldPhis);
 			}
+			ReplaceByUnreachable(block, foldPhis);
 		}
 		for (let block in blocks)
 		{
 			ForgetAddress(block);
 			block.EraseFromParent();
 		}
+	}
+
+	/// Leaves nothing of a block that cannot be reached but its end.
+	static void ReplaceByUnreachable(BasicBlock block, bool foldPhis)
+	{
+		for (let successor in block.GetSuccessors(.. scope .()))
+			successor.RemovePredecessor(block, foldPhis);
+		while (block.mLast != null)
+		{
+			let inst = block.mLast;
+			if (inst.HasUses)
+				inst.ReplaceAllUsesWith(block.Context.GetPoison(inst.mType));
+			inst.EraseFromParent();
+		}
+		block.Insert(new Instruction(.Unreachable, block.Context.VoidType));
 	}
 
 	/// Replaces blockaddress constants of a block that is about to go by some value that is not null.

@@ -107,9 +107,7 @@ extension Instruction
 	/// Exchanges the successors of a conditional branch, with their weights.
 	public void SwapSuccessors()
 	{
-		let ifTrue = GetOperand(1), ifFalse = GetOperand(2);
-		SetOperand(1, ifFalse);
-		SetOperand(2, ifTrue);
+		SwapOperands(1, 2);
 		let weights = GetMetadata((.)MDKind.Prof);
 		if ((weights == null) || weights.mOperands.IsEmpty || ((weights.mOperands[0] as MDString)?.mString != "branch_weights"))
 			return;

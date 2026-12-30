@@ -679,7 +679,8 @@ class CallBase : Instruction
 		}
 	}
 
-	public bool HasFnAttr(AttrKind kind) => mAttributes.HasFn(kind) || ((CalledFunction != null) && CalledFunction.mAttributes.HasFn(kind));
+	/// Attributes of functions count even if they are called with another type.
+	public bool HasFnAttr(AttrKind kind) => mAttributes.HasFn(kind) || ((Callee is IRFunction) && ((IRFunction)Callee).mAttributes.HasFn(kind));
 
 	/// Encoded as described at IRAttribute.cMemoryLocations.
 	public uint64 MemoryEffects

@@ -302,8 +302,6 @@ class Verifier
 			(name == "llvm.test.vectorelement");
 	}
 
-	static bool IsTokenLike(IRType type) => type.IsToken || (type.IsTargetExt && type.mName.StartsWith("dx.") && (type.mName != "dx.Padding"));
-
 	// Globals
 
 	const uint64 cMaxAlign = (uint64)1 << 32;

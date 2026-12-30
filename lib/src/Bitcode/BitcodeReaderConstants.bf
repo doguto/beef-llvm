@@ -145,10 +145,8 @@ extension BitcodeReader
 		case ConstantCode.cInlineasm:
 			let functionType = TakeType();
 			let flags = Take();
-			let inlineAsm = mContext.Own(new InlineAsm(type));
-			inlineAsm.mAsm = new .();
-			inlineAsm.mConstraints = new .();
-			for (let text in String[?](inlineAsm.mAsm, inlineAsm.mConstraints))
+			let assembly = scope String(), constraints = scope String();
+			for (let text in String[?](assembly, constraints))
 			{
 				let length = Take();
 				if (length > (uint64)(mRecord.Count - mNext))
@@ -158,12 +156,15 @@ extension BitcodeReader
 			}
 			if (Failed || !functionType.IsFunction || !type.IsPointer)
 				return null;
+			let inlineAsm = new InlineAsm(type);
 			inlineAsm.mFunctionType = functionType;
+			inlineAsm.mAsm = new .(assembly);
+			inlineAsm.mConstraints = new .(constraints);
 			inlineAsm.mSideEffect = (flags & 1) != 0;
 			inlineAsm.mAlignStack = (flags & 2) != 0;
 			inlineAsm.mIntelDialect = (flags & 4) != 0;
 			inlineAsm.mCanThrow = (flags & 8) != 0;
-			return inlineAsm;
+			return mContext.OwnInlineAsm(inlineAsm);
 		default: return null;
 		}
 	}

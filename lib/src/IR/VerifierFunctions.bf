@@ -173,7 +173,7 @@ extension Verifier
 			if (!isIntrinsic)
 			{
 				Check!(!argumentType.IsMetadata, "Function takes metadata but isn't an intrinsic", argument);
-				Check!(!IsTokenLike(argumentType), "Function takes token but isn't an intrinsic", argument);
+				Check!(!argumentType.IsTokenLike, "Function takes token but isn't an intrinsic", argument);
 				Check!(argumentType.mKind != .X86AMX, "Function takes x86_amx but isn't an intrinsic", argument);
 			}
 			if (attributes.HasParam(argument.mIndex, .SwiftError))
@@ -181,7 +181,7 @@ extension Verifier
 		}
 		if (!isIntrinsic)
 		{
-			Check!(!IsTokenLike(returnType), "Function returns a token but isn't an intrinsic", func);
+			Check!(!returnType.IsTokenLike, "Function returns a token but isn't an intrinsic", func);
 			Check!(returnType.mKind != .X86AMX, "Function returns a x86_amx but isn't an intrinsic", func);
 		}
 		VerifyFunctionMetadata(func);

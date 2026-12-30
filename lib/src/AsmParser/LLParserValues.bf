@@ -673,7 +673,7 @@ extension LLParser
 			let error = scope String();
 			if (!VerifyInlineAsm(reference.mFunctionType, reference.mConstraints, error))
 				return Fail(error);
-			let inlineAsm = mContext.Own(new InlineAsm(type));
+			let inlineAsm = new InlineAsm(type);
 			inlineAsm.mFunctionType = reference.mFunctionType;
 			inlineAsm.mAsm = new .(reference.mText);
 			inlineAsm.mConstraints = new .(reference.mConstraints);
@@ -681,7 +681,7 @@ extension LLParser
 			inlineAsm.mAlignStack = reference.mAlignStack;
 			inlineAsm.mIntelDialect = reference.mIntelDialect;
 			inlineAsm.mCanThrow = reference.mCanThrow;
-			return inlineAsm;
+			return mContext.OwnInlineAsm(inlineAsm);
 		case .Int:
 			if (!type.IsInteger)
 				return Fail("integer constant must have integer type");

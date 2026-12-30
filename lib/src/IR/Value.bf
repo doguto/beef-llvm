@@ -47,6 +47,18 @@ struct Use
 		mLink = null;
 	}
 
+	/// Exchanges the values. Each keeps the place in its use list, which decides the order in which predecessors are seen.
+	public void Swap(ref Use other) mut
+	{
+		if (mValue == other.mValue)
+			return;
+		Swap!(mValue, other.mValue);
+		Swap!(mNext, other.mNext);
+		Swap!(mLink, other.mLink);
+		Relocated();
+		other.Relocated();
+	}
+
 	/// Repairs the neighbours after this slot was copied to a new address.
 	public void Relocated() mut
 	{

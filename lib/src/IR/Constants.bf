@@ -29,7 +29,7 @@ abstract class Constant : User
 	public virtual bool IsNullValue => false;
 
 	/// Rebuilds this constant with an operand exchanged and moves its users over.
-	public void HandleOperandChange(Value from, Value to)
+	public virtual void HandleOperandChange(Value from, Value to)
 	{
 		let operands = scope List<Constant>();
 		for (int i < NumOperands)
@@ -259,6 +259,29 @@ class BlockAddress : Constant
 
 	public IRFunction Func => (IRFunction)GetOperand(0);
 	public BasicBlock Block => (BasicBlock)mOperands[1].mValue;
+
+	/// There is one address for each block.
+	public override void HandleOperandChange(Value from, Value to)
+	{
+		let block = to as BasicBlock;
+		if (block != null)
+		{
+			for (let use in block.Uses)
+			{
+				if (!(use.mUser is BlockAddress))
+					continue;
+				let existing = (BlockAddress)use.mUser;
+				DropAllReferences();
+				ReplaceAllUsesWith(existing);
+				return;
+			}
+		}
+		for (int i < 2)
+		{
+			if (GetOperand(i) == from)
+				SetOperand(i, to);
+		}
+	}
 }
 
 enum GlobalWrapperKind

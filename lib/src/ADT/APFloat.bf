@@ -105,7 +105,19 @@ struct APFloat
 	{
 		Debug.Assert(bits.Width == kind.SizeInBits);
 		mKind = kind;
-		mBits = bits;
+		mBits = (kind == .X87Extended) ? CanonicalX87(bits) : bits;
+	}
+
+	/// Numbers whose integer bit does not go with the exponent are not valid. As upstream, those that lack it are NaNs, and
+	/// denormals that have it are normal.
+	static APInt CanonicalX87(APInt bits)
+	{
+		let exponent = bits.Extract(15, 64).ZExtValue;
+		if ((exponent == 0) == !bits[63])
+			return bits;
+		if (exponent == 0)
+			return bits.WithBit(64, true);
+		return bits | APInt(80, 0x7FFF).Shl(64);
 	}
 
 	public static APFloat FromFloat(float value) => .(.Single, .(32, (uint64)BitConverter.Convert<float, uint32>(value)));

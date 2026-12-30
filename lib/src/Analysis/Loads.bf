@@ -2,7 +2,7 @@
 // under the Apache License v2.0 with LLVM Exceptions.
 // See LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-// Port of llvm/lib/Analysis/Loads.cpp (pointers that are safe to load from). Facts from assume bundles are not used.
+// Port of llvm/lib/Analysis/Loads.cpp (pointers that are safe to load from).
 using System;
 using System.Collections;
 using BeefLLVM.ADT;
@@ -64,7 +64,28 @@ static class Loads
 		}
 		if (opcode == .AddrSpaceCast)
 			return IsDereferenceable(((User)pointer).GetOperand(0), align, size, query, visited, depth - 1);
-		return false;
+		return IsAssumedDereferenceable(pointer, align, size, query);
+	}
+
+	static bool IsAssumedDereferenceable(Value pointer, uint64 align, APInt size, SimplifyQuery query)
+	{
+		if ((query.mAssumptions == null) || (query.mContext == null))
+			return false;
+		let canBeFreed = pointer.CanBeFreed;
+		bool isAligned = pointer.GetPointerAlignment(query.mLayout) >= align;
+		bool isDereferenceable = false;
+		// The two facts may come from different assumptions.
+		return AssumeBundles.GetKnowledgeForValue(pointer, scope AttrKind[](.Dereferenceable, .Alignment), query.mAssumptions,
+			scope [&](knowledge, assume, bundle) =>
+			{
+				if (!ValueTracking.IsValidAssumeForContext(assume, query.mContext, query.mTree))
+					return false;
+				if (knowledge.mAttrKind == .Alignment)
+					isAligned |= knowledge.mArgValue >= align;
+				else if (!canBeFreed || ValueTracking.WillNotFreeBetween(assume, query.mContext))
+					isDereferenceable |= knowledge.mArgValue >= size.LimitedValue();
+				return isAligned && isDereferenceable;
+			}).IsValid;
 	}
 
 	static bool IsKnownDereferenceable(Value pointer, APInt size, SimplifyQuery query)

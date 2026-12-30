@@ -43,12 +43,22 @@ spec.loader.exec_module(ir)
 SEVERITY = ["same", "unsupported", "diff", "reject", "invalid", "crash"]
 # Options of opt that do not change the output.
 HARMLESS = {"-S", "-o", "-", "<", "%s", "-disable-output", "-verify-each", "-verify-memoryssa", "-verify-dom-info", "-verify-loop-info",
-            "-verify-loop-lcssa", "-enable-new-pm=1", "-disable-verify", "2>&1"}
+            "-verify-loop-lcssa", "-enable-new-pm=1", "-disable-verify", "2>&1",
+            "-simplifycfg-require-and-preserve-domtree=1", "-simplifycfg-require-and-preserve-domtree"}
 
 
 # Options that both programs take.
 SHARED = re.compile("-(aa-pipeline=.*|print-all-alias-modref-info|evaluate-aa-metadata|print-(no|may|partial|must)-aliases|"
-                    "print-(no-modref|ref|mod|modref))$")
+                    "print-(no-modref|ref|mod|modref)|"
+                    # The command line options of simplifycfg.
+                    "(bonus-inst-threshold|forward-switch-cond|switch-range-to-icmp|switch-to-lookup|keep-loops|hoist-common-insts|"
+                    "hoist-loads-stores-with-cond-faulting|sink-common-insts|speculate-unpredictables|phi-node-folding-threshold|"
+                    "two-entry-phi-node-folding-threshold|speculate-one-expensive-inst|hoist-loads-stores-with-cond-faulting-threshold|"
+                    "simplifycfg-hoist-loads-with-cond-faulting|simplifycfg-hoist-stores-with-cond-faulting|simplifycfg-hoist-common-skip-limit|"
+                    "simplifycfg-merge-cond-stores|simplifycfg-merge-cond-stores-aggressively|simplifycfg-max-small-block-size|"
+                    "max-jump-threading-live-blocks)(=.*)?)$")
+# Options of opt that change the module before the passes run, so that the input of bllc has to say it instead.
+MODULE = re.compile("-(mtriple|mcpu|mattr|data-layout)=")
 
 
 def oracle(data, pipeline, options):
@@ -71,7 +81,8 @@ def pipelines(data, names):
     found = []
     for line in re.findall(r"^[;#]\s*RUN:\s*(.*)$", text, re.M):
         try:
-            words = shlex.split(re.split(r"\||&&", line.replace("2>&1", ""))[0])
+            line = re.sub(r"2>&1| -o %t| -p(?= )|(?<=<)(?=%s)", lambda match: {" -p": " -p=", "": " "}.get(match[0], ""), line).replace("-p= ", "-p=")
+            words = shlex.split(re.split(r"\||&&", line)[0])
         except ValueError:
             continue
         if not words or words[0] != "opt":
@@ -79,9 +90,9 @@ def pipelines(data, names):
         chosen, options = None, []
         for word in words[1:]:
             word = re.sub("^--", "-", word)
-            if word.startswith("-passes="):
-                chosen = word[8:]
-            elif SHARED.match(word):
+            if word.startswith(("-passes=", "-p=")):
+                chosen = word.split("=", 1)[1]
+            elif SHARED.match(word) or MODULE.match(word):
                 options.append(word)
             elif word not in HARMLESS:
                 break
@@ -109,7 +120,9 @@ def compare(path, settings, show):
         code, module, messages = oracle(data, pipeline, options)
         if code != 0:
             continue
-        ours = ir.run([ir.BLLC, "-emit-llvm", "-passes=" + pipeline, *options], with_layout(data, module))
+        changes = tuple(option for option in options if MODULE.match(option))
+        source = oracle(data, "no-op-module", changes)[1].encode("latin1") if changes else with_layout(data, module)
+        ours = ir.run([ir.BLLC, "-emit-llvm", "-passes=" + pipeline, *(option for option in options if option not in changes)], source)
         if ours[0] == 1:
             result = "unsupported" if "not supported yet" in ours[2] else "reject"
             report.append(ours[2])
@@ -118,6 +131,9 @@ def compare(path, settings, show):
             report.append("%s\n%s" % (ours[0], ours[2][-1500:]))
         else:
             want, got = (messages, ours[2]) if use_stderr else (ir.normalize(module), ir.normalize(ours[1]))
+            if changes:
+                # opt puts these on the declarations of its own intrinsics as well.
+                want, got = (re.sub(r' "target-(cpu|features)"="[^"]*"', "", text) for text in (want, got))
             result = "same" if want == got else "diff"
             if result == "diff":
                 if not use_stderr:

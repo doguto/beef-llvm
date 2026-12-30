@@ -69,12 +69,7 @@ extension AttributeSet
 				case .Range:
 					let both = ConstantRange(attr.mBounds[0], attr.mBounds[1]).UnionWith(ConstantRange(match.mBounds[0], match.mBounds[1]));
 					if (!both.IsFullSet)
-					{
-						let range = new IRAttribute(.Range) { mType = attr.mType, mBounds = new .() };
-						range.mBounds.Add(both.Lower);
-						range.mBounds.Add(both.Upper);
-						attrs.Add(range);
-					}
+						attrs.Add(IRAttribute.MakeRange(attr.mType, both));
 				default:
 					if (!IsSame(attr, match))
 						return false;

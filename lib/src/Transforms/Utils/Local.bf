@@ -349,7 +349,10 @@ static class Local
 			RecursivelyDeleteTriviallyDeadInstructions(operand, library);
 		// The address no longer keeps its block from being removed.
 		if (!address.HasUses)
+		{
 			block.Context.ForgetConstant(address);
+			address.DropAllReferences();
+		}
 		// Jumping to a block that is not listed is undefined.
 		if (keep != null)
 		{
@@ -473,7 +476,7 @@ static class Local
 	public static bool CanReplaceOperandWithVariable(Instruction inst, int index)
 	{
 		let operand = inst.GetOperand(index);
-		if (operand.mType.IsMetadata || operand.mType.IsToken || operand.IsSwiftError)
+		if (operand.mType.IsMetadata || operand.mType.IsTokenLike || operand.IsSwiftError)
 			return false;
 		if ((operand.IntrinsicID == .ProtectedFieldPtr) || inst.IsLifetimeStartOrEnd)
 			return false;
