@@ -126,6 +126,100 @@ static class ProfData
 	public static bool IsUnknown(MDNode node) => (node.mOperands.Count == 2) && ((node.mOperands[0] as MDString)?.mString == "unknown");
 }
 
+/// Keeps the branch weights of a switch in step with its cases. The first weight is that of the default.
+class SwitchProfile
+{
+	Instruction mSwitch;
+	List<uint64> mWeights ~ delete _;
+	bool mChanged;
+
+	public this(Instruction inst)
+	{
+		mSwitch = inst;
+		let weights = new List<uint64>();
+		if ((ProfData.GetBranchWeightNode(inst) != null) && ProfData.Extract(inst, weights) && (weights.Count == inst.NumSuccessors))
+			mWeights = weights;
+		else
+			delete weights;
+	}
+
+	public ~this()
+	{
+		if (!mChanged)
+			return;
+		bool allZero = true;
+		for (let weight in mWeights)
+			allZero &= weight == 0;
+		if (allZero || (mWeights.Count < 2))
+			mSwitch.SetMetadata((.)MDKind.Prof, null);
+		else
+			ProfData.Set(mSwitch, mWeights, ProfData.HasOrigin(ProfData.GetBranchWeightNode(mSwitch)));
+	}
+
+	public bool HasWeights => mWeights != null;
+
+	public uint64? GetWeight(int successor) => (mWeights != null) ? mWeights[successor] : null;
+
+	public void SetWeight(int successor, uint64? weight)
+	{
+		if (weight == null)
+			return;
+		if ((mWeights == null) && (weight.Value != 0))
+			MakeWeights();
+		if ((mWeights != null) && (mWeights[successor] != weight.Value))
+		{
+			mWeights[successor] = weight.Value;
+			mChanged = true;
+		}
+	}
+
+	void MakeWeights()
+	{
+		mWeights = new .();
+		for (int i < mSwitch.NumSuccessors)
+			mWeights.Add(0);
+	}
+
+	/// The last case takes the place of the removed one.
+	public void RemoveCase(int index)
+	{
+		if (mWeights != null)
+		{
+			mWeights[index + 1] = mWeights.Back;
+			mWeights.PopBack();
+			mChanged = true;
+		}
+		mSwitch.RemoveCase(index);
+	}
+
+	public void AddCase(ConstantInt value, BasicBlock block, uint64? weight)
+	{
+		mSwitch.AddCase(value, block);
+		if (mWeights != null)
+		{
+			mWeights.Add(weight ?? 0);
+			mChanged = true;
+		}
+		else if ((weight != null) && (weight.Value != 0))
+		{
+			MakeWeights();
+			mWeights.Back = weight.Value;
+			mChanged = true;
+		}
+	}
+
+	/// The destination and weight of a case become those of the default.
+	public void ReplaceDefault(int caseIndex)
+	{
+		if (mWeights != null)
+		{
+			mWeights[0] = mWeights[caseIndex + 1];
+			mChanged = true;
+		}
+		mSwitch.SetOperand(1, mSwitch.GetCaseBlock(caseIndex));
+	}
+}
+
 extension Context
 {
 	public Constant GetInt32(uint64 value) => GetInt(Int32Type, value);
