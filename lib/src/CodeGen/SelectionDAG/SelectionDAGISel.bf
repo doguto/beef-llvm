@@ -1771,7 +1771,7 @@ abstract class SelectionDAGISel
 					{
 						if (u.Type != MVT.Other)
 						{
-							if (nNonChainUses++ > 1)
+							if (++nNonChainUses > 1)
 							{
 								hasMultipleUses = true;
 								break;

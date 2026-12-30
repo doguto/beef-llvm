@@ -573,7 +573,8 @@ class Converter:
             if operator == "!":
                 return self.condition(cursor)
             if operator in ("++", "--"):
-                return text + operator
+                # 3 and 4 are the prefix forms. As a statement of its own, the postfix one is the style here.
+                return operator + text if lib.clang_getCursorUnaryOperatorKind(cursor) in (3, 4) else text + operator
             return operator + text
         if len(arguments) == 2 and operator in ("++", "--"):
             return self.operand(arguments[0]) + operator
@@ -689,7 +690,8 @@ class Converter:
                 return self.condition(cursor)
             text = self.operand(inner)
             if operator in ("++", "--"):
-                return text + operator
+                # 3 and 4 are the prefix forms. As a statement of its own, the postfix one is the style here.
+                return operator + text if lib.clang_getCursorUnaryOperatorKind(cursor) in (3, 4) else text + operator
             if operator in ("&", "*"):
                 return text if self.is_class(self.type(inner.type).rstrip("*")) else operator + text
             return operator + text
@@ -1048,7 +1050,7 @@ class Converter:
         if opcode:
             type = "int32"
         if kind in LISTS | SETS | MAPS | {"SmallSetVector", "SetVector", "BitVector", "SmallBitVector"} and "&" not in spelled:
-            constructor = initial if initial is not None else None
+            constructor = self.unwrapped(initial) if initial is not None else None
             arguments = self.arguments(constructor) if constructor is not None and constructor.kind == K.CALL_EXPR else []
             text = f"let {name} = scope {type}()"
             if arguments and not self.is_copy(constructor):
