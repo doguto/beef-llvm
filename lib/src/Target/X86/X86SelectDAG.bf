@@ -36,7 +36,7 @@ class X86AtomicExpandPass : FunctionPass
 {
 	public override PreservedAnalyses Run(IRFunction func, AnalysisManager analyses)
 	{
-		let machine = scope X86ELFMachine(func.mModule);
+		let machine = analyses.mMachine ?? scope X86ELFMachine(func.mModule);
 		let lowering = scope X86TargetLowering(scope X86Subtarget(func, analyses, machine));
 		return AtomicExpand.Run(func, lowering) ? PreservedAnalyses.None() : PreservedAnalyses.All();
 	}
@@ -46,7 +46,7 @@ class X86CodeGenPreparePass : FunctionPass
 {
 	public override PreservedAnalyses Run(IRFunction func, AnalysisManager analyses)
 	{
-		let machine = scope X86ELFMachine(func.mModule);
+		let machine = analyses.mMachine ?? scope X86ELFMachine(func.mModule);
 		let lowering = scope X86TargetLowering(scope X86Subtarget(func, analyses, machine));
 		return CodeGenPrepare.Run(func, lowering, analyses) ? PreservedAnalyses.None() : PreservedAnalyses.All();
 	}
@@ -70,7 +70,7 @@ class X86LoweringPass : FunctionPass
 
 	public override PreservedAnalyses Run(IRFunction func, AnalysisManager analyses)
 	{
-		let machine = scope X86ELFMachine(func.mModule);
+		let machine = analyses.mMachine ?? scope X86ELFMachine(func.mModule);
 		let lowering = scope X86TargetLowering(scope X86Subtarget(func, analyses, machine));
 		return mBody(func, lowering, analyses) ? PreservedAnalyses.None() : PreservedAnalyses.All();
 	}
@@ -95,7 +95,7 @@ class X86SelectOptimizePass : FunctionPass
 {
 	public override PreservedAnalyses Run(IRFunction func, AnalysisManager analyses)
 	{
-		let machine = scope X86ELFMachine(func.mModule);
+		let machine = analyses.mMachine ?? scope X86ELFMachine(func.mModule);
 		let lowering = scope X86TargetLowering(scope X86Subtarget(func, analyses, machine));
 		return scope SelectOptimize(func, lowering, analyses).Run() ? .None() : .All();
 	}
@@ -107,6 +107,7 @@ static class X86SelectDAG
 	/// Expands intrinsics for the whole module. This comes before everything else.
 	public static void PrepareModule(Module module, AnalysisManager analyses, TargetMachine machine)
 	{
+		analyses.mMachine = machine;
 		if (machine.mOptions.mEmulatedTLS)
 			LowerEmuTLS.Run(module);
 		machine.mPassRange?.Begin();
@@ -121,6 +122,7 @@ static class X86SelectDAG
 	public static void PrepareIR(IRFunction source, AnalysisManager analyses, TargetMachine machine)
 	{
 		let level = machine.mOptLevel;
+		analyses.mMachine = machine;
 		// These also expand what functions with optnone cannot keep.
 		void Require(StringView name, FunctionPass pass)
 		{

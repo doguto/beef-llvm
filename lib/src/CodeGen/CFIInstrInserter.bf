@@ -167,12 +167,108 @@ class CFIInstrInserter
 		}
 	}
 
+	static StringView GetName(MachineBasicBlock block) => block.mSource?.mName ?? "";
+
+	void ReportCFAError(MachineBasicBlock from, MachineBasicBlock to, String errors)
+	{
+		let previous = mInfos[from.mNumber], next = mInfos[to.mNumber];
+		errors.Append("*** Inconsistent CFA register and/or offset between pred and succ ***\n");
+		errors.AppendF($"Pred: {GetName(from)} #{from.mNumber} in {mFunc.mSource.Name} outgoing CFA Reg:{previous.mOutRegister}\n");
+		errors.AppendF($"Pred: {GetName(from)} #{from.mNumber} in {mFunc.mSource.Name} outgoing CFA Offset:{previous.mOutOffset}\n");
+		errors.AppendF($"Succ: {GetName(to)} #{to.mNumber} incoming CFA Reg:{next.mInRegister}\n");
+		errors.AppendF($"Succ: {GetName(to)} #{to.mNumber} incoming CFA Offset:{next.mInOffset}\n");
+	}
+
+	void ReportCSRError(MachineBasicBlock from, MachineBasicBlock to, String errors)
+	{
+		void Append(BitVector registers)
+		{
+			for (let register in registers)
+				errors.AppendF($"{register} ");
+			errors.Append("\n");
+		}
+		errors.AppendF($"*** Inconsistent CSR Saved between pred and succ in function {mFunc.mSource.Name} ***\n");
+		errors.AppendF($"Pred: {GetName(from)} #{from.mNumber} outgoing CSR Saved: ");
+		Append(mInfos[from.mNumber].mOutSaved);
+		errors.AppendF($"Succ: {GetName(to)} #{to.mNumber} incoming CSR Saved: ");
+		Append(mInfos[to.mNumber].mInSaved);
+	}
+
+	static bool IsSame(BitVector a, BitVector b)
+	{
+		for (let index in a)
+		{
+			if (!Has(b, index))
+				return false;
+		}
+		for (let index in b)
+		{
+			if (!Has(a, index))
+				return false;
+		}
+		return true;
+	}
+
+	/// Checks that all predecessors of a block agree about the rules at its start. Returns the number of places where they do not.
+	int Verify(String errors)
+	{
+		int count = 0;
+		// Depth first, like the output of upstream.
+		let visited = scope HashSet<MachineBasicBlock>();
+		let stack = scope List<(MachineBasicBlock mBlock, int mNext)>();
+		void Visit(MachineBasicBlock block)
+		{
+			stack.Add((block, 0));
+			let info = mInfos[block.mNumber];
+			for (let successor in block.mSuccessors)
+			{
+				let next = mInfos[successor.mNumber];
+				if ((next.mInOffset != info.mOutOffset) || (next.mInRegister != info.mOutRegister))
+				{
+					// Inconsistent offsets/registers are ok for 'noreturn' blocks because we don't generate epilogues inside such blocks.
+					if (successor.mSuccessors.IsEmpty && !successor.IsReturnBlock)
+						continue;
+					ReportCFAError(block, successor, errors);
+					count++;
+				}
+				if (!IsSame(next.mInSaved, info.mOutSaved))
+				{
+					ReportCSRError(block, successor, errors);
+					count++;
+				}
+			}
+		}
+		visited.Add(mFunc.FirstBlock);
+		Visit(mFunc.FirstBlock);
+		while (!stack.IsEmpty)
+		{
+			let (block, next) = stack.Back;
+			if (next == block.mSuccessors.Count)
+			{
+				stack.PopBack();
+				continue;
+			}
+			stack[stack.Count - 1].mNext++;
+			let successor = block.mSuccessors[next];
+			if (visited.Add(successor))
+				Visit(successor);
+		}
+		return count;
+	}
+
 	public static void Run(MachineFunction func, MachinePassManager manager)
 	{
 		if (!func.NeedsFrameMoves)
 			return;
 		let inserter = scope CFIInstrInserter(func);
 		inserter.Compute();
+		if (CodeGenTuning.sVerifyCFI)
+		{
+			let errors = scope String();
+			let count = inserter.Verify(errors);
+			if (count != 0)
+				CodeGenError.Fatal(scope $"{errors}Found {count} in/out CFI information errors.");
+		}
 		inserter.Insert();
 	}
 }

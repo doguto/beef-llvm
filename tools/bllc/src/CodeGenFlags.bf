@@ -36,7 +36,7 @@ class CodeGenFlags
 
 	Allocator mAllocator;
 	bool? mDisableTailCalls, mOptimizeRegisterAllocation, mNoNaNs, mNoSignedZeros;
-	bool mUsesIntegratedAssembler = true, mRealignsStack;
+	bool mUsesIntegratedAssembler = true, mRealignsStack, mEnableTLSDESC, mEmitStackSizes, mRelaxRelocations = true;
 	int mBinutilsVersion = 226;
 	FPOpFusion mFusion = .Standard;
 	/// The names are constants.
@@ -183,6 +183,9 @@ class CodeGenFlags
 					return false;
 				mBinutilsVersion = major * 100 + minor;
 			}
+		case "-enable-tlsdesc": mEnableTLSDESC = Flag();
+		case "-stack-size-section": mEmitStackSizes = Flag();
+		case "-x86-relax-relocations": mRelaxRelocations = Flag();
 		case "-stackrealign": mRealignsStack = Flag();
 		case "-enable-no-nans-fp-math": mNoNaNs = Flag();
 		case "-enable-no-signed-zeros-fp-math": mNoSignedZeros = Flag();
@@ -201,7 +204,8 @@ class CodeGenFlags
 		case "-exception-model": return value == "dwarf";
 		case "-global-isel": return !Flag() && isValid;
 		// These say what to do when something fails that does not fail here, or check more of what happens.
-		case "-fast-isel-abort", "-global-isel-abort", "-verify-coalescing", "-verify-regalloc", "-verify-dom-info", "-verify-loop-info", "-verify-misched", "-enable-legalize-types-checking",
+		case "-fast-isel-abort", "-global-isel-abort", "-verify-coalescing", "-verify-regalloc", "-verify-dom-info", "-verify-loop-info", "-verify-misched", "-enable-legalize-types-checking", "-verify-each",
+			"-simplifycfg-require-and-preserve-domtree", "-emit-compact-unwind-non-canonical",
 			"-machine-combiner-verify-pattern-order":
 		default:
 			if ((arg.Length > 1) && (value.IsEmpty || !value.StartsWith('=')))
@@ -300,6 +304,9 @@ class CodeGenFlags
 			CodeGenError.Fatal("must use fast (default) register allocator for unoptimized regalloc");
 		if ((mAllocator == .Fast) && optimizesAllocation)
 			CodeGenError.Fatal("the fast register allocator behind the passes for the other one is not supported yet");
+		options.mEnableTLSDESC = mEnableTLSDESC;
+		options.mEmitStackSizeSection = mEmitStackSizes;
+		options.mX86RelaxRelocations = mRelaxRelocations;
 		options.mUsesIntegratedAssembler = mUsesIntegratedAssembler;
 		options.mBinutilsVersion = mBinutilsVersion;
 		options.mAllowFPOpFusion = mFusion;

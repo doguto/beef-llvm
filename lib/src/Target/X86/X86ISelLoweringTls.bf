@@ -24,7 +24,7 @@ extension X86TargetLowering
 		let nodeTys = dag.GetVTList(MVT.Other, MVT.Glue);
 		SDLoc loc = ga;
 		SDValue tga = default;
-		let useTLSDESC = false;
+		let useTLSDESC = dag.mMF.TargetMachine.mOptions.mEnableTLSDESC;
 		var chain = dag.EntryNode;
 		SDValue ret = default;
 		if (localDynamic && useTLSDESC)

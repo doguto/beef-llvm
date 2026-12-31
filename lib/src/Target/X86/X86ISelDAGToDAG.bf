@@ -79,7 +79,6 @@ class X86DAGToDAGISel : SelectionDAGISel
 	// Options of the command line at their defaults
 	const bool cAndImmShrink = true;
 	const bool cEnablePromoteAnyextLoad = true;
-	const bool cIndirectBranchTracking = false;
 
 	/// Decoded from lib/data/x86-dag-isel.txt when the first function is selected.
 	static uint8[] sMatcherTable ~ delete _;
@@ -656,7 +655,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 				{
 					// Check that the cf-protection-branch is enabled.
 					let cfProtectionBranch = mMF.mSource.mModule.GetModuleFlag("cf-protection-branch");
-					if ((cfProtectionBranch != null) || cIndirectBranchTracking)
+					if ((cfProtectionBranch != null) || CodeGenTuning.sEnableIndirectBranchTracking)
 					{
 						SDLoc loc = n;
 						var complement = mDAG.GetConstant((uint64)~imm, loc, type, false, true);

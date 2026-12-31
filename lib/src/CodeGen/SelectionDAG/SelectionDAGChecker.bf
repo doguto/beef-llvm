@@ -71,7 +71,8 @@ class SelectionDAGChecker
 			if (operand.Type == MVT.Glue)
 			{
 				glues++;
-				if (i != node.NumOperands - 1)
+				// These have it behind the chain, with the values that they record at the end.
+				if ((i != node.NumOperands - 1) && (node.mOpcode != ISD.PATCHPOINT))
 					Report(node, "glue is not the last operand");
 			}
 		}

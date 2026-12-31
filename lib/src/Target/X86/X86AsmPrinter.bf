@@ -24,7 +24,7 @@ class X86AsmPrinter : AsmPrinter
 	{
 		mHasIndirectCSPrefix = module.GetModuleFlag("indirect_branch_cs_prefix") != null;
 		let useGOT = module.GetModuleFlag("RtLibUseGOT") as ConstantInt;
-		mUsesGOTForTLS = (useGOT != null) && !useGOT.IsNullValue;
+		mUsesGOTForTLS = (useGOT != null) && !useGOT.IsNullValue && machine.mOptions.mX86RelaxRelocations;
 	}
 
 	protected override uint16 PLTSpecifier => X86.S_PLT;

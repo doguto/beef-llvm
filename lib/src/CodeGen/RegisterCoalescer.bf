@@ -14,7 +14,6 @@ namespace BeefLLVM.CodeGen;
 class RegisterCoalescer : ILiveRangeEditOwner
 {
 	/// Rematerialization shrinks the interval of a register that this many copies read only once, at the end.
-	const int cLateRematUpdateThreshold = 100;
 	/// Intervals with this many values are only joined so many times with others.
 	const int cLargeIntervalSize = 100;
 	const int cLargeIntervalJoins = 256;
@@ -785,7 +784,7 @@ class RegisterCoalescer : ILiveRangeEditOwner
 			if (operand.mParent.IsCopyLike)
 				copies++;
 		}
-		if (copies < cLateRematUpdateThreshold)
+		if (copies < CodeGenTuning.sLateRematerializationThreshold)
 		{
 			// The definition may be dead now.
 			ShrinkToUses(sourceInterval, mDead);

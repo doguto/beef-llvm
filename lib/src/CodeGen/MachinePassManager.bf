@@ -83,6 +83,8 @@ class MachinePassManager
 		Register("init-undef", => InitUndef.Run, .CFG);
 		Register("livevars", => RunLiveVariables, .All);
 		Register("phi-node-elimination", => PHIElimination.Run, .All);
+		Register("gc-empty-basic-blocks", => GCEmptyBasicBlocks.Run, .None);
+		Register("optional-gc-empty-basic-blocks", => GCEmptyBasicBlocks.RunIfEnabled, .None);
 		Register("twoaddressinstruction", => TwoAddressInstructionPass.Run, .All);
 		Register("register-coalescer", => RegisterCoalescer.Run, .CFG | .SlotIndexes | .LiveIntervals);
 		Register("machine-scheduler", => MachineScheduler.Run, .CFG | .SlotIndexes | .LiveIntervals);
@@ -130,6 +132,15 @@ class MachinePassManager
 	/// Adds a pass by the name it has in -run-pass.
 	public bool Add(StringView name)
 	{
+		// The new pass manager calls some passes differently.
+		switch (name)
+		{
+		case "process-imp-defs": return Add("processimpdefs");
+		case "two-address-instruction": return Add("twoaddressinstruction");
+		case "virt-reg-rewriter": return Add("virtregrewriter");
+		case "prolog-epilog": return Add("prologepilog");
+		default:
+		}
 		if (sPipelines.TryGetValue(name, let passes))
 		{
 			for (let pass in passes.Split(' '))

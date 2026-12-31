@@ -36,6 +36,7 @@ static class X86TargetMachine
 			return .Err;
 		}
 		let context = streamer.mContext;
+		context.mRelaxesRelocations = machine.mOptions.mX86RelaxRelocations;
 		X86SelectDAG.PrepareModule(module, analyses, machine);
 		let printer = scope X86AsmPrinter(module, machine, streamer);
 		printer.Begin();

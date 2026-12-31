@@ -53,10 +53,17 @@ static class CodeGenTuning
 	public static bool? sEnablePostRAScheduler;
 	public static int sCombinerIncrementalThreshold = 500;
 	public static bool sSplitsLiveOutPHIEdges;
+	/// How far to look for stores in front of a load that could sink.
+	public static int sSinkLoadInstrsPerBlock = 2000, sSinkLoadBlocks = 20;
+	/// With more copies of a value that can be computed again, live intervals are updated later.
+	public static int sLateRematerializationThreshold = 100;
+	/// Intervals with more segments aren't split around regions if their value can be computed again.
+	public static int sHugeSizeForSplit = 5000;
+	public static bool sEraseEmptyBlocks;
 	public static bool sFixupBWInstructions = true, sUseVZEROUPPER = true, sConvertCMOV = true, sConvertAllCMOV;
 	public static bool sDisableCallFrameOptimization, sDisableStoreForwardingBlocks, sDisableLEAOptimization;
 	public static bool sUseBasePointer = true;
-	public static bool sEnableAPXForRelocation, sDisableNDDHints;
+	public static bool sEnableAPXForRelocation, sDisableNDDHints, sEnableIndirectBranchTracking, sVerifyCFI;
 	public static bool sEnableSESES, sSESESOneFencePerBlock, sSESESOnlyNonConstant, sSESESOmitBranchFences;
 	public static bool sEnableBranchHint;
 	public static int sBranchHintThreshold = 50;
@@ -126,8 +133,15 @@ static class CodeGenTuning
 		case "post-RA-scheduler": sEnablePostRAScheduler = Flag();
 		case "machine-combiner-inc-threshold": sCombinerIncrementalThreshold = Number();
 		case "no-phi-elim-live-out-early-exit": sSplitsLiveOutPHIEdges = Flag();
+		case "machine-sink-load-instrs-threshold": sSinkLoadInstrsPerBlock = Number();
+		case "machine-sink-load-blocks-threshold": sSinkLoadBlocks = Number();
+		case "late-remat-update-threshold": sLateRematerializationThreshold = Number();
+		case "huge-size-for-split": sHugeSizeForSplit = Number();
+		case "gc-empty-basic-blocks": sEraseEmptyBlocks = Flag();
 		case "fixup-byte-word-insts": sFixupBWInstructions = Flag();
 		case "x86-use-vzeroupper": sUseVZEROUPPER = Flag();
+		case "verify-cfiinstrs": sVerifyCFI = Flag();
+		case "x86-indirect-branch-tracking": sEnableIndirectBranchTracking = Flag();
 		case "x86-enable-apx-for-relocation": sEnableAPXForRelocation = Flag();
 		case "x86-disable-regalloc-hints-for-ndd": sDisableNDDHints = Flag();
 		case "x86-cmov-converter": sConvertCMOV = Flag();

@@ -19,7 +19,7 @@ extension AsmPrinter
 	/// Whether something refers to the start and the end of a function.
 	static bool NeedsFunctionLabels(MachineFunction func)
 	{
-		if (func.HasDebugInfo || func.mSource.HasFnAttribute("patchable-function-entry") || func.mSource.HasFnAttribute("function-instrument") ||
+		if (func.HasDebugInfo || func.TargetMachine.mOptions.mEmitStackSizeSection || func.mSource.HasFnAttribute("patchable-function-entry") || func.mSource.HasFnAttribute("function-instrument") ||
 			func.mSource.HasFnAttribute("xray-instruction-threshold") || !func.mLandingPads.IsEmpty || func.mHasEHFunclets ||
 			(func.mSource.GetMetadata((.)MDKind.PCSections) != null))
 			return true;
@@ -108,6 +108,25 @@ extension AsmPrinter
 		mStreamer.EmitSymbolValue(mPatchableEntry, 8);
 	}
 
+	void EmitStackSizeSection()
+	{
+		// Don't emit functions with dynamic stack allocations.
+		if (!mMachine.mOptions.mEmitStackSizeSection || mFunc.mFrame.mHasVariableSizedObjects)
+			return;
+		uint32 flags = ELF.SHF_LINK_ORDER;
+		StringView group = "";
+		if (mFunctionSection.mGroup != null)
+		{
+			group = mFunctionSection.mGroup.mName;
+			flags |= ELF.SHF_GROUP;
+		}
+		mStreamer.PushSection();
+		mStreamer.SwitchSection(mContext.GetELFSection(".stack_sizes", ELF.SHT_PROGBITS, flags, 0, group, true, mFunctionSection.mUniqueID, mFunctionSection.mBegin));
+		mStreamer.EmitSymbolValue(mFunctionBegin, 8);
+		mStreamer.EmitULEB128IntValue((uint64)mFunc.mFrame.mStackSize + mFunc.mFrame.mUnsafeStackSize);
+		mStreamer.PopSection();
+	}
+
 	void EmitFunctionHeader()
 	{
 		let source = mFunc.mSource;
@@ -188,6 +207,7 @@ extension AsmPrinter
 		EmitJumpTables();
 		mExceptions.EndFunction(mFunc);
 		EmitPCSections();
+		EmitStackSizeSection();
 		EmitPatchableEntries();
 		Comment("-- End function");
 		mStreamer.AddBlankLine();

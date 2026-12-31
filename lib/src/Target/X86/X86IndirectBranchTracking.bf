@@ -25,7 +25,7 @@ static class X86IndirectBranchTracking
 	public static void Run(MachineFunction func, MachinePassManager manager)
 	{
 		let source = func.mSource;
-		if (source.mModule.GetModuleFlag("cf-protection-branch") == null)
+		if ((source.mModule.GetModuleFlag("cf-protection-branch") == null) && !CodeGenTuning.sEnableIndirectBranchTracking)
 			return;
 		// Large code calls everything through registers.
 		if (!source.HasFnAttribute(.NoCfCheck) && ((func.TargetMachine?.mCodeModel == .Large) || !source.mLinkage.IsLocal || SCCPSolver.HasAddressTaken(source)))

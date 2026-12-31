@@ -22,14 +22,14 @@ static class X86MachinePasses
 	const String cAfterAllocation = " x86-lower-tile-copy x86-fp-stackifier fixup-statepoint-caller-saved postra-machine-sink shrink-wrap prologepilog machine-latecleanup branch-folder tailduplication machine-cp postrapseudos" +
 		" x86-expand-pseudo kcfi optional-implicit-null-checks post-RA-sched gc-analysis block-placement fentry-insert xray-instrumentation patchable-function x86-execution-domain-fix break-false-deps x86-indirect-branch-tracking x86-vzeroupper" +
 		" x86-fixup-bw-insts x86-pad-short-functions x86-fixup-leas x86-fixup-inst-tuning x86-fixup-vector-constants x86-compress-evex x86-insert-wait" +
-		" remove-loads-into-fake-uses stackmap-liveness x86-seses x86-indirect-thunks x86-return-thunks cfi-instr-inserter x86-lvi-ret unpack-mi-bundles";
+		" remove-loads-into-fake-uses stackmap-liveness optional-gc-empty-basic-blocks x86-seses x86-indirect-thunks x86-return-thunks cfi-instr-inserter x86-lvi-ret unpack-mi-bundles";
 
 	/// The same for -O0.
 	const String cFastPipelineName = "x86-machine-passes-O0";
 	const String cBeforeFastAllocation = "x86-missing-passes x86-global-base-reg x86-argument-stack-rebase finalize-isel x86-suppress-apx-for-relocation x86-flags-copy-lowering x86-dyn-alloca-expander x86-fast-pre-tile-config";
 	const String cFastAllocation = " phi-node-elimination twoaddressinstruction regallocfast x86-fast-tile-config";
 	const String cAfterFastAllocation = " x86-lower-tile-copy x86-fp-stackifier fixup-statepoint-caller-saved prologepilog postrapseudos x86-expand-pseudo kcfi gc-analysis fentry-insert xray-instrumentation patchable-function" +
-		" x86-indirect-branch-tracking x86-vzeroupper x86-compress-evex x86-insert-wait remove-loads-into-fake-uses stackmap-liveness x86-seses x86-indirect-thunks x86-return-thunks cfi-instr-inserter" +
+		" x86-indirect-branch-tracking x86-vzeroupper x86-compress-evex x86-insert-wait remove-loads-into-fake-uses stackmap-liveness optional-gc-empty-basic-blocks x86-seses x86-indirect-thunks x86-return-thunks cfi-instr-inserter" +
 		" x86-lvi-ret unpack-mi-bundles";
 
 	/// All passes that run between instruction selection and the assembly printer.

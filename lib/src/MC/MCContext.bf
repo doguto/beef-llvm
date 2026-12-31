@@ -24,6 +24,8 @@ class MCContext
 	}
 
 	public readonly MCAsmInfo mAsmInfo;
+	/// Whether relocations may let the linker relax an instruction. (X86RelaxRelocations)
+	public bool mRelaxesRelocations = true;
 	public readonly MCRegisterInfo mRegisterInfo;
 	/// The standard sections.
 	public readonly MCObjectFileInfo ObjectFileInfo = new .(this) ~ delete _;

@@ -377,6 +377,10 @@ extension RegAllocGreedy
 
 	void SplitRegion(LiveInterval interval, AllocationOrder order, List<Register> created)
 	{
+		// Splitting takes long then, and computing the value again is cheap. (TargetRegisterInfo::shouldRegionSplitForVirtReg)
+		let def = mRegInfo.GetUniqueDef(interval.mRegister);
+		if ((def != null) && (interval.mSegments.Count > CodeGenTuning.sHugeSizeForSplit) && mFunc.mInstrInfo.IsTriviallyReMaterializable(def))
+			return;
 		let compact = GetRegion(0);
 		let hasCompact = FindCompactRegion(compact);
 		// Splitting off the compact region is progress, so a region with a register can cost anything then.

@@ -127,6 +127,9 @@ class X86ELFObjectWriter : ELFObjectWriter
 			return ELF.R_X86_64_PLT32;
 		case X86.S_GOTPCREL:
 			Check!(RelType.Size32, 32);
+			// Older linkers do not know the others.
+			if (!mContext.mRelaxesRelocations)
+				return ELF.R_X86_64_GOTPCREL;
 			switch (kind)
 			{
 			case X86.reloc_riprel_4byte_relax: return ELF.R_X86_64_GOTPCRELX;

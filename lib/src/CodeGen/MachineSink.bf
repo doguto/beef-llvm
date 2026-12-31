@@ -42,9 +42,6 @@ class MachineSink
 
 	/// Edges that are taken at most this often, in percent, are worth a block.
 	const int cRareEdgePercent = 40;
-	// How far to look for stores in front of a load.
-	const int cMaxInstrsPerBlock = 2000;
-	const int cMaxBlocks = 20;
 
 	MachineFunction mFunc;
 	MachinePassManager mManager;
@@ -477,7 +474,7 @@ class MachineSink
 			if ((block == to) || (block == from) || !postDominators.Dominates(to, block))
 				continue;
 			handled.Add(block);
-			bool isBarrier = (handled.Count > cMaxBlocks) || IsLargerThan(block, cMaxInstrsPerBlock);
+			bool isBarrier = (handled.Count > CodeGenTuning.sSinkLoadBlocks) || IsLargerThan(block, CodeGenTuning.sSinkLoadInstrsPerBlock);
 			if (!isBarrier)
 			{
 				for (let other in block.Instructions)

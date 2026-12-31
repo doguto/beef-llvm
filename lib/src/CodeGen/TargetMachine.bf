@@ -35,6 +35,12 @@ class TargetOptions
 {
 	public bool mNoTrappingFPMath = true;
 	public bool mNoSignedZerosFPMath;
+	/// Use descriptors for thread-local storage.
+	public bool mEnableTLSDESC;
+	/// Emit a section with the size of the stack frame of every function.
+	public bool mEmitStackSizeSection;
+	/// Use relocations that let the linker relax an instruction.
+	public bool mX86RelaxRelocations = true;
 	public bool mNoNaNsFPMath;
 	public bool mEnableAIXExtendedAltivecABI;
 	public bool mHonorSignDependentRoundingFPMath;
