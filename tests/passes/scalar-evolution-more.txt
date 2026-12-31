@@ -5,5 +5,9 @@ glob Transforms/LICM/**/*.ll
 glob Transforms/LoopUnroll/**/*.ll
 pipeline print<scalar-evolution>
 output stderr
+skip Analysis/ScalarEvolution/pr18606-min-zeros.ll
+skip Analysis/ScalarEvolution/pr18606.ll
+skip Transforms/IndVarSimplify/X86/huge_muls.ll
+skip Transforms/LoopUnroll/X86/znver3.ll
 diff Transforms/LICM/AMDGPU/buffer-rsrc-ptrs.ll
 diff Transforms/LICM/gc-relocate.ll

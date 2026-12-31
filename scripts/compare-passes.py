@@ -14,6 +14,7 @@ The expectation file starts with settings:
   triple <regex>    leave out RUN lines with another -mtriple
   output stderr     compare what the passes print instead of the module
   varies <path>     upstream's output for this file differs from run to run, as it goes through a set of pointers: accept "diff"
+  skip <path>       leave this file out: upstream itself takes hours for it or prints hundreds of megabytes
 The rest lists every file whose result is not the same as upstream's: "<result> <path>". The check fails when the results
 differ from the list in either direction; --update rewrites it, --show prints the differences of the files. Results:
   unsupported  bllc names something it does not support yet
@@ -170,7 +171,7 @@ def compare(path, settings, show):
 def main():
     expectation = pathlib.Path(sys.argv[-1])
     show = "--show" in sys.argv
-    settings = {"glob": [], "passes": [], "pipeline": [], "triple": [], "output": [], "varies": []}
+    settings = {"glob": [], "passes": [], "pipeline": [], "triple": [], "output": [], "varies": [], "skip": []}
     header, expected = [], set()
     for line in expectation.read_text().splitlines():
         key, _, value = line.partition(" ")
@@ -180,6 +181,7 @@ def main():
         elif line:
             expected.add(line)
     files = sorted({file for pattern in settings["glob"] for file in glob.glob(ir.TESTS + pattern, recursive=True)})
+    files = [file for file in files if file[len(ir.TESTS):] not in settings["skip"]]
     assert files
     with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as executor:
         results = list(executor.map(lambda file: compare(file, settings, show), files))
