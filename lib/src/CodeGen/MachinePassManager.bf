@@ -65,6 +65,10 @@ class MachinePassManager
 
 	static this()
 	{
+		Register("legalizer", (func, manager) => { Legalizer.Run(func); }, .None);
+		Register("regbankselect", (func, manager) => { RegBankSelect.Run(func); }, .None);
+		Register("instruction-select", (func, manager) => { InstructionSelect.Run(func); }, .None);
+		Register("resetmachinefunction", => ResetMachineFunction, .None);
 		Register("finalize-isel", => FinalizeISel.Run, .None);
 		Register("opt-phis", => OptimizePHIs.Run, .CFG);
 		Register("lrshrink", => LiveRangeShrink.Run, .CFG);
@@ -205,7 +209,7 @@ class MachinePassManager
 				return false;
 			if (name == "finalize-isel")
 				canVerify = true;
-			if (mVerify && canVerify && !func.Has(.FailsVerification) && !MachineVerifier.Verify(func, mError, scope $"After {name}"))
+			if (mVerify && canVerify && !func.Has(.FailsVerification) && !func.Has(.FailedISel) && !MachineVerifier.Verify(func, mError, scope $"After {name}"))
 				return false;
 		}
 		return true;
@@ -227,6 +231,19 @@ class MachinePassManager
 	public LiveStacks Stacks => mStacks ?? (mStacks = new .(mFunc));
 
 	public AAResults Aliases => mSourceAnalyses.Get<AAResults>(mFunc.mSource);
+
+	/// Behind GlobalISel. The caller has to start again with another function if this one has .FailedISel. (ResetMachineFunctionPass.cpp)
+	static void ResetMachineFunction(MachineFunction func, MachinePassManager manager)
+	{
+		func.mRegInfo.ClearTypes();
+		if (!func.Has(.FailedISel))
+			return;
+		let options = func.TargetMachine.mOptions;
+		if (options.mGlobalISelAbort)
+			CodeGenError.Fatal("Instruction selection failed");
+		if (options.mGlobalISelWarns)
+			Console.Error.WriteLine(scope $"warning: Instruction selection used fallback path for {func.mSource.Name}");
+	}
 
 	static void RunLiveVariables(MachineFunction func, MachinePassManager manager)
 	{

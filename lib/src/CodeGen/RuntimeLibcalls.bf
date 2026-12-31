@@ -25,7 +25,7 @@ extension RTLIB
 	public bool IsKnown => this != UNKNOWN_LIBCALL;
 
 	/// The names follow a pattern: what the call does, then the types or the size in bytes.
-	static RTLIB Find(StringView name) => sByKey.TryGetValue(name, let call) ? call : UNKNOWN_LIBCALL;
+	public static RTLIB Find(StringView name) => sByKey.TryGetValue(name, let call) ? call : UNKNOWN_LIBCALL;
 
 	static RTLIB Conversion(StringView operation, EVT from, EVT to)
 	{

@@ -33,8 +33,12 @@ abstract class TargetSubtargetInfo
 	public virtual bool CanFuse(MachineInstr first, MachineInstr branch) => false;
 	/// The registers for the largest legal integers, or null.
 	public virtual TargetRegisterClass LargestIntClass => null;
-	/// For GlobalISel.
-	public virtual Span<RegisterBank> RegBanks => .();
+	// For GlobalISel. Null if the target does not support it.
+	public virtual RegisterBankInfo RegBankInfo => null;
+	public virtual LegalizerInfo LegalizerInfo => null;
+	public virtual TargetLowering TargetLowering => null;
+	public virtual CallLowering CallLowering => null;
+	public virtual InstructionSelector InstructionSelector => null;
 	/// The target flags for a reference to a function that is not called.
 	public virtual int32 ClassifyGlobalFunctionReference(GlobalValue global) => 0;
 	/// Called when all blocks have been selected.

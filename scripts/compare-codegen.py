@@ -5,7 +5,8 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 """Checks the code bllc generates against upstream's llc.
 
-usage: compare-codegen.py programs <.ll file>...
+usage: compare-codegen.py [--bllc=<option>]... <mode> <arguments>, where the options are for bllc only
+       compare-codegen.py programs <.ll file>...
        compare-codegen.py random <first seed> <count>
        compare-codegen.py compile [--update] <expectation file>
 
@@ -31,6 +32,8 @@ ORACLE = TOOLCHAIN / "llvm/bin"
 BLLC = os.environ.get("BLLC", str(ROOT / "build/Release_Linux64/bllc/bllc"))
 TESTS = str(TOOLCHAIN / "llvm-project/llvm/test") + "/"
 LLC = [ORACLE / "llc", "-relocation-model=pic", "-filetype=obj"]
+# From the command line.
+OPTIONS = []
 # Object files of 4 GiB and more.
 TOO_LARGE = ("CodeGen/X86/big-array-init.ll", "CodeGen/X86/global-with-max-align.ll")
 
@@ -57,8 +60,8 @@ def check_program(path):
         base = directory + "/"
         try:
             run(*LLC, path, "-o", base + "llc.o")
-            run(BLLC, "-relocation-model=pic", "-filetype=obj", path, "-o", base + "object.o")
-            run(BLLC, "-relocation-model=pic", path, "-o", base + "text.s")
+            run(BLLC, *OPTIONS, "-relocation-model=pic", "-filetype=obj", path, "-o", base + "object.o")
+            run(BLLC, *OPTIONS, "-relocation-model=pic", path, "-o", base + "text.s")
             run(ORACLE / "llvm-mc", "-filetype=obj", "-triple=x86_64-linux-gnu", base + "text.s", "-o", base + "text.o")
             expected = execute(directory, "llc", base + "llc.o")
             for kind in ("object", "text"):
@@ -76,7 +79,7 @@ def check_random(seed):
                 source = subprocess.run([sys.executable, ROOT / "scripts/random-ir.py", str(seed), part], capture_output=True, check=True)
                 pathlib.Path(base + part + ".ll").write_bytes(source.stdout)
                 run(*LLC, base + part + ".ll", "-o", base + part + ".llc.o")
-                run(BLLC, "-relocation-model=pic", "-filetype=obj", base + part + ".ll", "-o", base + part + ".bllc.o")
+                run(BLLC, *OPTIONS, "-relocation-model=pic", "-filetype=obj", base + part + ".ll", "-o", base + part + ".bllc.o")
             expected = None
             for main, functions in (("llc", "llc"), ("bllc", "llc"), ("llc", "bllc"), ("bllc", "bllc")):
                 result = execute(directory, "program", "%smain.%s.o" % (base, main), "%sfunctions.%s.o" % (base, functions))
@@ -89,7 +92,7 @@ def check_random(seed):
 
 def compile_file(path):
     try:
-        result = subprocess.run([BLLC, "-relocation-model=pic", "-filetype=obj", path, "-o", "/dev/null"], capture_output=True, timeout=300)
+        result = subprocess.run([BLLC, *OPTIONS, "-relocation-model=pic", "-filetype=obj", path, "-o", "/dev/null"], capture_output=True, timeout=300)
     except subprocess.TimeoutExpired:
         return "crash"
     if result.returncode == 0:
@@ -121,6 +124,8 @@ def check_list(update, expectation):
 
 
 def main():
+    while sys.argv[1].startswith("--bllc="):
+        OPTIONS.append(sys.argv.pop(1)[len("--bllc="):])
     mode, arguments = sys.argv[1], sys.argv[2:]
     if mode == "compile":
         problems = check_list(arguments[0] == "--update", pathlib.Path(arguments[-1]))

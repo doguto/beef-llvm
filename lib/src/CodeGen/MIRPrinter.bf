@@ -36,6 +36,15 @@ class MIRPrinter
 		SetOutput(out_);
 	}
 
+	/// Writes one instruction for a message.
+	public static void PrintInst(MachineInstr inst, String out_)
+	{
+		let ir = AsmWriter.ForModule(inst.Func.mSource.mModule);
+		defer delete ir;
+		ir.EnterFunction(inst.Func.mSource);
+		scope MIRPrinter(inst.Func, ir, out_) { mIsStandalone = true }.PrintInstr(inst);
+	}
+
 	void SetOutput(String out_)
 	{
 		mOut = out_;
@@ -645,6 +654,9 @@ class MIRPrinter
 		}
 	}
 
+	/// Whether only an instruction is printed, so that nothing else tells the classes of registers.
+	bool mIsStandalone;
+
 	/// The class or bank of a virtual register in lower case, "_" for none.
 	void PrintClassOrBank(Register register)
 	{
@@ -710,7 +722,7 @@ class MIRPrinter
 			PrintRegister(register);
 			if (operand.SubReg != 0)
 				mOut.Append(".", mRegisterInfo.GetSubRegIndexName(operand.SubReg));
-			if (register.IsVirtual && (!withDef || mRegInfo.HasNoDefs(register)))
+			if (register.IsVirtual && (!withDef || mIsStandalone || mRegInfo.HasNoDefs(register)))
 			{
 				mOut.Append(':');
 				PrintClassOrBank(register);

@@ -22,6 +22,7 @@ import sys
 import clang.cindex as ci
 
 import names
+import names_gisel
 import names_ir
 import names_machine
 
@@ -35,10 +36,16 @@ if IR:
     for table in ("TYPES", "METHODS", "FUNCTIONS"):
         getattr(names, table).update(getattr(names_ir, table))
     names.VALUES |= names_ir.VALUES
+GISEL = "--gisel" in sys.argv
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 TOOLCHAIN = pathlib.Path(os.environ.get("BEEF_LLVM_TOOLCHAIN", ROOT / ".toolchain"))
 LLVM = TOOLCHAIN / "llvm-project/llvm"
+if GISEL:
+    names_gisel.read(LLVM / "include/llvm/CodeGen/GlobalISel/GenericMachineInstrs.h")
+    for table in ("TYPES", "METHODS", "FUNCTIONS", "ENUMS", "ENUMERATORS"):
+        getattr(names, table).update(getattr(names_gisel, table))
+    names.VALUES |= names_gisel.VALUES
 GENERATED = pathlib.Path(os.environ.get("LLVM_GENERATED", "gen"))
 WIDTH = 160
 K = ci.CursorKind
@@ -195,6 +202,10 @@ class Converter:
             return f"SetVector<{arguments[0]}>"
         if name == "pair" or name == "tuple":
             return f"({', '.join(arguments)})"
+        if name == "optional" and GISEL and "unsigned int" in type.spelling:
+            return "MachineInstr.Flags"
+        if name == "optional" and self.is_class(arguments[0]):
+            return arguments[0]
         if name == "optional":
             return f"{arguments[0]}?"
         if name in ("function_ref", "function"):
@@ -251,7 +262,7 @@ class Converter:
         target, source = class_name(cursor.type), class_name(arguments[0].type)
         return (target == source and strip_type(arguments[0].type).kind != T.POINTER) or (target, source) in (
             ("EVT", "MVT"), ("EVT", "SimpleValueType"), ("MVT", "SimpleValueType"), ("ArrayRef", "SmallVector"), ("ArrayRef", "SmallVectorImpl"), ("StringRef", "char"),
-            ("SDLoc", "SDValue"), ("SDLoc", "SDNode"), ("TypeSize", "FixedOrScalableQuantity"), ("ElementCount", "FixedOrScalableQuantity")) or target in ("Twine", "optional", "function_ref", "function", "MaybeAlign")
+            ("SDLoc", "SDValue"), ("SDLoc", "SDNode"), ("CmpPredicate", "Predicate"), ("TypeSize", "FixedOrScalableQuantity"), ("ElementCount", "FixedOrScalableQuantity")) or target in ("Twine", "optional", "function_ref", "function", "MaybeAlign", "SrcOp", "DstOp")
 
     def arguments(self, cursor):
         """The arguments that are in the source, without defaults."""
@@ -335,6 +346,8 @@ class Converter:
             return f"{text} {equal} null"
         if type.kind == T.RECORD:
             name = class_name(type)
+            if name == "optional" and GISEL and self.is_class(self.type(type)):
+                return f"{text} {equal} null"
             if name == "optional":
                 return ("!" if negate else "") + text + ".HasValue"
             if name in ("SDValue", "Register"):
@@ -491,7 +504,7 @@ class Converter:
             inner = inner[0] if inner else self.children(bare)[0]
             text = self.operand(inner)
             name = class_name(inner.type)
-            if name == "optional":
+            if name == "optional" and not (GISEL and self.is_class(self.type(inner.type))):
                 return text + ".Value"
             if name == "SDValue":
                 return text + ".mNode"
@@ -558,7 +571,7 @@ class Converter:
             given = re.match(r"(?:\w+::)*m_\w+\s*<([^<>()]*)>", self.source[cursor.extent.start.offset:cursor.extent.end.offset].decode(errors="replace"))
             if given and re.match(r"Intrinsic::|Instruction::|\d+$", given[1]):
                 texts = [re.sub(r"Instruction::", "Opcode.", re.sub(r"Intrinsic::(\w+)", lambda match: "IntrinsicID." + pascal(match[1]), one.strip())) for one in given[1].split(",")] + texts
-        if scope in ("SDPatternMatch", "PatternMatch") and name.startswith("m_"):
+        if scope in ("SDPatternMatch", "PatternMatch", "MIPatternMatch") and name.startswith("m_"):
             return f"{name}({', '.join(texts)})"
         for candidate in (full, re.sub(r"^Get(?=[A-Z])", "", full)):
             if self.index.find(self.owner, candidate):
@@ -595,6 +608,8 @@ class Converter:
                 tests = [f"Is{one}({text})" if one in names_ir.CASTS else f"({text} is {one})" for one in wanted]
                 return tests[0] if len(tests) == 1 else "(" + " || ".join(tests) + ")"
             return f"As{wanted[0]}({text})" if name.startswith("dyn") else f"({names_ir.CASTS[wanted[0]]}){text}"
+        if GISEL and wanted[0] in names_gisel.CLASSES:
+            return names_gisel.cast(name, text, wanted)
         wanted = [names.TYPES.get(one, one) for one in wanted]
         if class_name(argument.type) in ("SDValue", "SDUse") and not text.endswith(".mNode"):
             text += ".mNode"
@@ -646,7 +661,7 @@ class Converter:
         if len(arguments) == 1:
             text = self.operand(arguments[0])
             if operator == "*":
-                return text + ".Value" if class_name(arguments[0].type) == "optional" else text
+                return text + ".Value" if class_name(arguments[0].type) == "optional" and not (GISEL and (self.is_class(self.type(arguments[0].type)) or self.type(arguments[0].type) == "MachineInstr.Flags")) else text
             if operator == "!":
                 return self.condition(cursor)
             if operator in ("++", "--"):
@@ -814,6 +829,8 @@ class Converter:
                 return f".({', '.join(texts)})"
             element = type.get_array_element_type()
             name = self.type(element) if element.kind != T.INVALID else None
+            if GISEL and name:
+                return f"scope {name}[]({', '.join(texts)})"
             return f"{name}[?]({', '.join(texts)})" if name else f".({', '.join(texts)})"
         if kind == K.LAMBDA_EXPR:
             return self.lambda_expression(cursor)
@@ -1587,6 +1604,7 @@ def main():
     parser.add_argument("--into", default="")
     parser.add_argument("--included", type=pathlib.Path, help="convert this file, which the other one includes")
     parser.add_argument("--ir", action="store_true", help="the file works on IR, not on machine instructions")
+    parser.add_argument("--gisel", action="store_true", help="the file belongs to GlobalISel")
     parser.add_argument("file", type=pathlib.Path)
     parser.add_argument("first", type=int)
     parser.add_argument("last", type=int)
@@ -1598,6 +1616,8 @@ def main():
     text = re.sub(r"\[\(uint64\)(\w+|\([^\[\]]*\))\]", lambda match: f"[{match[1].removeprefix('(').removesuffix(')') if match[1].startswith('(') else match[1]}]", text)
     text = re.sub(r"(\.(?:Resize|Reserve|AddRange)\()\(uint64\)", r"\1", text)
     text = names_machine.finish(text)
+    if GISEL:
+        text = names_gisel.finish(text)
     print(names_ir.finish(text) if IR else text)
     print("Not found here:", ", ".join(f"{name} ×{count}" for name, count in converter.missing.most_common()), file=sys.stderr)
 

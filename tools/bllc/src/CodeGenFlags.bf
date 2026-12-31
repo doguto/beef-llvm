@@ -28,6 +28,8 @@ class CodeGenFlags
 	uint64 mLargeDataThreshold;
 	bool? mEmulatedTLS;
 	bool? mFastISel;
+	bool mGlobalISel;
+	int mGlobalISelAbort = 1;
 	bool mFunctionSections, mDataSections, mUniqueSectionNames = true, mSeparateNamedSections, mNoZerosInBSS, mUseConstructors, mTrapUnreachable,
 		mNoTrapAfterNoreturn, mGuaranteedTailCallOpt, mKeepSymbolOrder;
 	bool mUseRegistersForDeoptValues, mUseRegistersForGCPointersInLandingPad, mPassGCPointersInCSR, mRestrictStatepointRemat, mEnablePatchPointLiveness = true, mEnableImplicitNullChecks;
@@ -103,6 +105,22 @@ class CodeGenFlags
 			if (!(uint64.Parse(value) case .Ok(out mLargeDataThreshold)))
 				return false;
 		case "-fast-isel": mFastISel = Flag();
+		case "-global-isel": mGlobalISel = Flag();
+		case "-global-isel-abort":
+			switch (value)
+			{
+			case "0", "1", "2": mGlobalISelAbort = value[0] - '0';
+			default: return false;
+			}
+		case "-regbankselect-fast": RegBankSelect.sMode = .Fast;
+		case "-regbankselect-greedy": RegBankSelect.sMode = .Greedy;
+		case "-enable-cse-in-irtranslator": IRTranslator.sCSE = Flag();
+		case "-enable-cse-in-legalizer": Legalizer.sCSE = Flag();
+		case "-pass-remarks-missed":
+			// The remarks of other passes are not there.
+			if (!value.StartsWith("gisel"))
+				return false;
+			GISel.sRemarks = true;
 		case "-O0": mOptLevel = .None;
 		case "-O1": mOptLevel = .Less;
 		case "-O2": mOptLevel = .Default;
@@ -231,9 +249,8 @@ class CodeGenFlags
 			}
 		// Programs for Linux have nothing else anyway.
 		case "-exception-model": return value == "dwarf";
-		case "-global-isel": return !Flag() && isValid;
 		// These say what to do when something fails that does not fail here, or check more of what happens.
-		case "-fast-isel-abort", "-global-isel-abort", "-verify-coalescing", "-verify-regalloc", "-verify-dom-info", "-verify-loop-info", "-verify-misched", "-enable-legalize-types-checking", "-verify-each",
+		case "-fast-isel-abort", "-disable-gisel-legality-check", "-verify-coalescing", "-verify-regalloc", "-verify-dom-info", "-verify-loop-info", "-verify-misched", "-enable-legalize-types-checking", "-verify-each",
 			"-simplifycfg-require-and-preserve-domtree", "-emit-compact-unwind-non-canonical",
 			"-machine-combiner-verify-pattern-order":
 		default:
@@ -319,6 +336,9 @@ class CodeGenFlags
 		options.mStackSymbolOrdering = !mKeepSymbolOrder;
 		options.mNoTrapAfterNoreturn = mNoTrapAfterNoreturn;
 		options.mFastISel = mFastISel;
+		options.mGlobalISel = mGlobalISel;
+		options.mGlobalISelAbort = mGlobalISelAbort == 1;
+		options.mGlobalISelWarns = mGlobalISelAbort == 2;
 		options.mUseRegistersForDeoptValues = mUseRegistersForDeoptValues;
 		options.mUseRegistersForGCPointersInLandingPad = mUseRegistersForGCPointersInLandingPad;
 		options.mPassGCPointersInCSR = mPassGCPointersInCSR;

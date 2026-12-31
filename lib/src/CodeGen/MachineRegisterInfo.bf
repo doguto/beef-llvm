@@ -11,15 +11,21 @@ using BeefLLVM.MC;
 
 namespace BeefLLVM.CodeGen;
 
-/// A group of registers for GlobalISel, known by name only.
+/// A group of register classes for GlobalISel.
 class RegisterBank
 {
-	public String mName ~ delete _;
+	public readonly int mID;
+	public readonly String mName ~ delete _;
+	readonly function bool(int bank, int regClass) mCovers;
 
-	public this(StringView name)
+	public this(int id, StringView name, function bool(int bank, int regClass) covers)
 	{
+		mID = id;
 		mName = new .(name);
+		mCovers = covers;
 	}
+
+	public bool Covers(TargetRegisterClass regClass) => mCovers(mID, regClass.mID);
 }
 
 /// Registers that the allocator should try first.
@@ -144,6 +150,12 @@ class MachineRegisterInfo
 	public void SetBank(Register register, RegisterBank bank) => mVirtual[register.VirtualIndex].mBank = bank;
 	/// Invalid unless the register is generic.
 	public LLT GetType(Register register) => register.IsVirtual ? mVirtual[register.VirtualIndex].mType : default;
+	/// For after the selection, which needs no types.
+	public void ClearTypes()
+	{
+		for (var each in ref mVirtual)
+			each.mType = default;
+	}
 	public void SetType(Register register, LLT type) => mVirtual[register.VirtualIndex].mType = type;
 	public uint8 GetFlags(Register register) => mVirtual[register.VirtualIndex].mFlags;
 	public void SetFlag(Register register, uint8 flag) => mVirtual[register.VirtualIndex].mFlags |= flag;

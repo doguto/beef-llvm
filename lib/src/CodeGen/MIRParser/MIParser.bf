@@ -43,7 +43,7 @@ class MIRTargetNames
 			mSubRegIndices[registerInfo.GetSubRegIndexName(i)] = i;
 		for (int i < registerInfo.NumRegClasses)
 			mClasses[Lower(registerInfo.GetRegClass(i).mName)] = registerInfo.GetRegClass(i);
-		for (let bank in subtarget.RegBanks)
+		for (let bank in subtarget.RegBankInfo.Banks)
 			mBanks[Lower(bank.mName)] = bank;
 	}
 

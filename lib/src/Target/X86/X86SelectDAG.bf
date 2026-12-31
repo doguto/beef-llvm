@@ -182,15 +182,25 @@ static class X86SelectDAG
 		Require("safe-stack", scope X86LoweringPass(=> X86LoweringPass.RunSafeStack));
 	}
 
+	/// Runs what follows the translation to generic instructions in GlobalISel. Returns whether no further passes are asked for.
+	public static bool FinishGlobalISel(MachineFunction func, TargetMachine machine, AnalysisManager analyses, bool verify)
+	{
+		let passes = scope MachinePassManager() { mSourceAnalyses = analyses, mVerify = verify };
+		X86MachinePasses.Register();
+		if (!X86MachinePasses.AddGlobalISel(passes, machine))
+			CodeGenError.Fatal(passes.mError);
+		passes.Limit(machine);
+		if (!passes.Run(func))
+			CodeGenError.Fatal(passes.mError);
+		return (machine.mPassRange != null) && machine.mPassRange.IsStopped;
+	}
+
 	/// Turns a function into machine instructions with virtual registers and hands them to consume. number tells the symbols of functions apart.
 	public static void Run(IRFunction source, MCContext context, TargetMachine machine, AnalysisManager analyses, delegate void(MachineFunction) consume,
-		delegate bool(SelectionDAG dag, MachineBasicBlock block) inspector = null, int number = 0)
+		delegate bool(SelectionDAG dag, MachineBasicBlock block) inspector = null, int number = 0, bool verify = false)
 	{
 		machine.ResetTargetOptions(source);
 		let features = scope X86Subtarget(source, analyses, machine);
-		let func = scope MachineFunction(source, context, scope X86CodeGenSubtarget(features)) { mNumber = number };
-		if (source.mGC != null)
-			func.mGCInfo = new .();
 		let lowering = scope X86TargetLowering(features);
 		// This may add blocks, so it comes before the analyses.
 		let protector = scope SSPLayoutInfo();
@@ -198,6 +208,38 @@ static class X86SelectDAG
 			StackProtector.Run(source, lowering, protector);
 		if (protector.mHasPrologue)
 			analyses.Clear(source);
+		if (machine.EnablesGlobalISel)
+		{
+			let func = scope MachineFunction(source, context, scope X86CodeGenSubtarget(features)) { mNumber = number };
+			if (source.mGC != null)
+				func.mGCInfo = new .();
+			if (machine.RunsPass("irtranslator"))
+			{
+				IRTranslator.Analyses used = default;
+				used.mLibrary = analyses.Get<TargetLibraryInfo>(source);
+				used.mAssumptions = analyses.Get<AssumptionCache>(source);
+				if ((machine.mOptLevel != .None) && !source.HasFnAttribute(.OptimizeNone))
+				{
+					used.mAliases = analyses.Get<AAResults>(source);
+					used.mProbabilities = analyses.Get<BranchProbabilityInfo>(source);
+				}
+				used.mStackProtector = protector;
+				IRTranslator.Run(func, used);
+			}
+			else if (!machine.mPassRange.IsStopped)
+				CodeGenError.Fatal("starting behind the translation to machine code needs machine IR as input");
+			let isStopped = FinishGlobalISel(func, machine, analyses, verify);
+			if (isStopped || !func.Has(.FailedISel))
+			{
+				if (!isStopped && !machine.mOptions.mGlobalISelAbort)
+					machine.RunsPass("x86-isel");
+				consume(func);
+				return;
+			}
+		}
+		let func = scope MachineFunction(source, context, scope X86CodeGenSubtarget(features)) { mNumber = number };
+		if (source.mGC != null)
+			func.mGCInfo = new .();
 		if (!machine.RunsPass("x86-isel"))
 		{
 			if (!machine.mPassRange.IsStopped)

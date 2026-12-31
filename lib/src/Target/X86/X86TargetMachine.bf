@@ -120,11 +120,22 @@ static class X86TargetMachine
 				machine.ResetTargetOptions(source);
 				known.mNumber = sourceNumber;
 				machine.RunsPass("stack-protector");
-				machine.RunsPass("x86-isel");
+				let isGlobal = machine.EnablesGlobalISel;
+				if (isGlobal)
+				{
+					machine.RunsPass("irtranslator");
+					X86SelectDAG.FinishGlobalISel(known, machine, analyses, verify);
+				}
+				if (!isGlobal || !machine.mOptions.mGlobalISelAbort)
+				{
+					let selects = machine.RunsPass("x86-isel");
+					if (selects && known.Has(.FailedISel))
+						CodeGenError.Fatal("the fallback from GlobalISel needs IR as input");
+				}
 				Finish(known);
 			}
 			else
-				X86SelectDAG.Run(source, context, machine, analyses, scope => Finish, null, sourceNumber);
+				X86SelectDAG.Run(source, context, machine, analyses, scope => Finish, null, sourceNumber, verify);
 			if (!isAdded)
 				number++;
 			while (addedNumbers.Count < added.Count)

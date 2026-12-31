@@ -17,7 +17,11 @@ class X86CodeGenSubtarget : TargetSubtargetInfo
 	readonly X86InstrInfo mInstrInfo ~ delete _;
 	readonly X86FrameLowering mFrameLowering ~ delete _;
 	X86Subtarget mOwnedFeatures ~ delete _;
-	static RegisterBank[3] sRegBanks = .(new .("GPR"), new .("PSR"), new .("VECR")) ~ { for (let bank in _) delete bank; };
+	X86RegisterBankInfo mRegBankInfo ~ delete _;
+	X86LegalizerInfo mLegalizerInfo ~ delete _;
+	X86TargetLowering mTargetLowering ~ delete _;
+	X86CallLowering mCallLowering ~ delete _;
+	X86InstructionSelector mInstructionSelector ~ delete _;
 
 	/// The features belong to the caller.
 	public this(X86Subtarget features)
@@ -33,7 +37,11 @@ class X86CodeGenSubtarget : TargetSubtargetInfo
 		mOwnedFeatures = mFeatures;
 	}
 
-	public override Span<RegisterBank> RegBanks => sRegBanks;
+	public override RegisterBankInfo RegBankInfo => mRegBankInfo ?? (mRegBankInfo = new .(mFeatures));
+	public override LegalizerInfo LegalizerInfo => mLegalizerInfo ?? (mLegalizerInfo = new .(mFeatures));
+	public override TargetLowering TargetLowering => mTargetLowering ?? (mTargetLowering = new .(mFeatures));
+	public override CallLowering CallLowering => mCallLowering ?? (mCallLowering = new .(mFeatures, (.)TargetLowering));
+	public override InstructionSelector InstructionSelector => mInstructionSelector ?? (mInstructionSelector = new .(mFeatures));
 	public override TargetMachine TargetMachine => mFeatures.mTM;
 	public override TargetInstrInfo InstrInfo => mInstrInfo;
 	public override TargetRegisterInfo RegisterInfo => X86MCTargetDesc.RegisterInfo;

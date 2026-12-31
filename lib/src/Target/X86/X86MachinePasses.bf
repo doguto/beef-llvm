@@ -63,6 +63,14 @@ static class X86MachinePasses
 		return true;
 	}
 
+	/// Adds the passes of GlobalISel behind the translation of the IR.
+	public static bool AddGlobalISel(MachinePassManager manager, TargetMachine machine)
+	{
+		if ((machine.mOptLevel != .None) && !manager.Add("x86-prelegalizer-combiner"))
+			return false;
+		return manager.Add("legalizer") && manager.Add("regbankselect") && manager.Add("instruction-select") && manager.Add("resetmachinefunction");
+	}
+
 	static void AddBlockSections(MachinePassManager manager, TargetOptions options)
 	{
 		if (options.mSplitsFunctions)
@@ -83,6 +91,7 @@ static class X86MachinePasses
 	/// Makes them known by their names.
 	public static void Register()
 	{
+		MachinePassManager.Register("x86-prelegalizer-combiner", (func, manager) => { X86PreLegalizerCombiner.Run(func); }, .CFG);
 		MachinePassManager.Register("x86-missing-passes", => X86MissingPasses.Run, .All);
 		MachinePassManager.Register("x86-suppress-apx-for-relocation", => X86SuppressAPXForReloc.Run, .CFG);
 		MachinePassManager.Register("x86-fixup-setcc", => X86FixupSetCC.Run, .CFG);
@@ -122,6 +131,8 @@ static class X86MachinePasses
 		MachinePassManager.Register("x86-seses", => X86SpeculativeExecutionSideEffectSuppression.Run, .CFG);
 		MachinePassManager.Register("x86-indirect-thunks", => X86IndirectThunks.Run, .None);
 		MachinePassManager.Register("x86-lvi-ret", => X86LoadValueInjectionRetHardening.Run, .CFG);
+		// AddPipeline puts the passes that options ask for here. The pipelines by name have none.
+		MachinePassManager.Register("block-sections", (func, manager) => {}, .All);
 		MachinePassManager.RegisterPipeline(cPipelineName, cBeforeAllocation + cAllocation + cAfterAllocation);
 		MachinePassManager.RegisterPipeline(cFastPipelineName, cBeforeFastAllocation + cFastAllocation + cAfterFastAllocation);
 	}
