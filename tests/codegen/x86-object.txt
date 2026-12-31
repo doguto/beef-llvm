@@ -1,0 +1,27 @@
+glob CodeGen/X86/*.ll
+every 5
+flags -filetype=obj
+diff CodeGen/X86/absolute-bit-mask-fastisel.ll
+diff CodeGen/X86/dbg-changes-codegen-branch-folding.ll
+diff CodeGen/X86/dbg-list-dependencies.ll
+diff CodeGen/X86/debug-loclists.ll
+diff CodeGen/X86/dwarf-aranges-zero-size.ll
+diff CodeGen/X86/fsafdo_test1.ll
+diff CodeGen/X86/indirect-branch-tracking-r2.ll
+diff CodeGen/X86/pr40730.ll
+diff CodeGen/X86/selectiondag-debug-loc.ll
+diff CodeGen/X86/stack-protector.ll
+diff CodeGen/X86/xray-custom-log.ll
+reject CodeGen/X86/lvi-hardening-loads.ll: machine pass 'x86-lvi-load', which the function 'test' asks for, is not supporte
+reject CodeGen/X86/ms-inline-asm-variables-x64-nopic.ll: <inline asm>:N:N: unknown or unsupported directive '.intel_syntax'
+reject CodeGen/X86/safestack.ll: the attribute 'safestack'
+reject CodeGen/X86/speculative-load-hardening.ll: machine pass 'x86-slh', which the function 'test_trivial_entry_load' asks for, i
+reject CodeGen/X86/statepoint-call-lowering.ll: intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
+reject CodeGen/X86/statepoint-forward.ll: intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
+reject CodeGen/X86/statepoint-stack-usage.ll: intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
+reject CodeGen/X86/statepoint-vector-bad-spill.ll: intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
+reject CodeGen/X86/statepoint-vreg.ll: intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
+unsupported CodeGen/X86/amx-fp8-internal.ll: allocating tile registers is not supported yet
+unsupported CodeGen/X86/hipe-prologue.ll: prologues for hipecc are not supported yet
+unsupported CodeGen/X86/huge-stack-offset.ll: stack frames of N GB or more are not supported yet
+unsupported CodeGen/X86/stack-clash-extra-huge.ll: stack frames of N GB or more are not supported yet

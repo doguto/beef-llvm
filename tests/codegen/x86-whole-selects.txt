@@ -4,7 +4,6 @@ glob CodeGen/X86/*stride*.ll
 glob CodeGen/X86/*select*.ll
 glob CodeGen/X86/*cmov*.ll
 whole -disable-select-optimize=false
-CodeGen/X86/lsr-reuse-trunc.ll 0 of 1, 1 upgrading 'llvm.x86.sse2.cvtdq2ps' is not supported yet
 CodeGen/X86/pseudo_cmov_lower2.ll 6 of 7, 1 diff
 CodeGen/X86/selection-dag-salvagetrunc.ll 0 of 1, 1 diff
 CodeGen/X86/selectiondag-debug-loc.ll 0 of 1, 1 diff

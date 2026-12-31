@@ -14,7 +14,6 @@ unsupported CodeGen/X86/2012-10-18-crash-dagco.ll
 unsupported CodeGen/X86/addr-mode-matcher.ll
 unsupported CodeGen/X86/asm-indirect-mem.ll
 unsupported CodeGen/X86/branchfolding-catchpads.ll
-unsupported CodeGen/X86/cmov-into-branch.ll
 unsupported CodeGen/X86/coalesce-esp.ll
 unsupported CodeGen/X86/code_placement_eh.ll
 unsupported CodeGen/X86/codegen-prepare-addrmode-sext.ll

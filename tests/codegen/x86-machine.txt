@@ -2,23 +2,12 @@ glob CodeGen/X86/*.ll
 every 8
 whole
 passes cfi-instr-inserter x86-machine-passes
-CodeGen/X86/avxvnniint8-intrinsics-upgrade.ll 0 of 12, 12 upgrading 'llvm.x86.avx2.vpdpbssd.N' is not supported yet
 CodeGen/X86/debug-loclists.ll 1 of 2, 1 diff
-CodeGen/X86/fake-use-suppress-load.ll 0 of 1, 1 diff
-CodeGen/X86/fentry-insertion.ll 0 of 2, 1 machine pass 'fentry-insert', which the function 'test1' asks for, is not suppor, 1 machine pass 'fentry-insert', which the function 'test2' asks for, is not suppor
-CodeGen/X86/fma-intrinsics-phi-213-to-231.ll 0 of 24, 24 upgrading 'llvm.x86.fma.vfmsubadd.pd' is not supported yet
-CodeGen/X86/fma4-intrinsics-x86.ll 0 of 28, 28 upgrading 'llvm.x86.fma4.vfmadd.ss' is not supported yet
-CodeGen/X86/fold-load-unops.ll 0 of 24, 24 upgrading 'llvm.x86.sse.sqrt.ss' is not supported yet
 CodeGen/X86/frame-lowering-debug-intrinsic-2.ll 1 of 2, 1 diff
-CodeGen/X86/kcfi.ll 0 of 10, 1 machine pass 'kcfi', which the function 'f1' asks for, is not supported yet, 1 machine pass 'kcfi', which the function 'f2' asks for, is not supported yet, 1 machine pass 'kcfi', which the function 'f3' asks for, is not supported yet, 1 machine pass 'kcfi', which the function 'f4' asks for, is not supported yet, 1 machine pass 'kcfi', which the function 'f5' asks for, is not supported yet, 1 machine pass 'kcfi', which the function 'f6' asks for, is not supported yet, 1 machine pass 'kcfi', which the function 'f7' asks for, is not supported yet, 1 machine pass 'kcfi', which the function 'f8' asks for, is not supported yet, 1 machine pass 'kcfi', which the function 'f9' asks for, is not supported yet
+CodeGen/X86/kcfi.ll 0 of 10, 9 diff
 CodeGen/X86/large-displacements.ll 0 of 2, 2 stack frames of N GB or more are not supported yet
 CodeGen/X86/lvi-hardening-gadget-graph.ll 0 of 1, 1 machine pass 'x86-lvi-load', which the function 'test' asks for, is not supporte
-CodeGen/X86/rdtsc-upgrade.ll 0 of 1, 1 upgrading 'llvm.x86.rdtscp' is not supported yet
-CodeGen/X86/sse_reload_fold.ll 0 of 19, 19 upgrading 'llvm.x86.sse.sqrt.ps' is not supported yet
-CodeGen/X86/stack-folding-fp-sse42.ll 0 of 137, 137 upgrading 'llvm.x86.sse2.div.sd' is not supported yet
 CodeGen/X86/statepoint-cmp-sunk-past-statepoint.ll 0 of 2, 2 intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
 CodeGen/X86/statepoint-no-extra-const.ll 0 of 1, 1 intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
 CodeGen/X86/statepoint-stack-usage.ll 0 of 4, 3 intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator, 1 invoke of the intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generat
 CodeGen/X86/statepoint-vreg-invoke.ll 0 of 3, 3 invoke of the intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generat
-CodeGen/X86/vec-loadsingles-alignment.ll 0 of 1, 1 upgrading 'llvm.x86.avx.storeu.dq.N' is not supported yet
-CodeGen/X86/xray-section-group.ll 0 of 2, 1 machine pass 'xray-instrumentation', which the function 'bar' asks for, is not s, 1 machine pass 'xray-instrumentation', which the function 'foo' asks for, is not s
