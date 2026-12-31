@@ -32,6 +32,12 @@ class X86AsmPrinter : AsmPrinter
 
 	protected override void EmitStartOfFile()
 	{
+		EmitPropertyNote();
+		mStreamer.EmitSyntaxDirective();
+	}
+
+	void EmitPropertyNote()
+	{
 		// Assemble feature flags that may require creation of a note section.
 		uint32 features = 0;
 		if (mModule.GetModuleFlag("cf-protection-branch") != null)
@@ -231,6 +237,11 @@ class X86AsmPrinter : AsmPrinter
 		// Add comments for values loaded from constant pool.
 		if (mIsVerbose)
 			EmitTargetComments(inst);
+		if (inst.mIsCompressed && mStreamer.ShowsEncoding)
+		{
+			let encoding = inst.mDesc.mTSFlags & X86II.EncodingMask;
+			mStreamer.AddComment(scope $"EVEX TO {(encoding == X86II.LEGACY) ? "LEGACY" : ((encoding == X86II.VEX) ? "VEX" : "EVEX")} Compression ", false);
+		}
 		let opcode = inst.Opcode;
 		switch (opcode)
 		{

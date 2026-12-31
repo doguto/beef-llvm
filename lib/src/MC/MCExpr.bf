@@ -72,7 +72,9 @@ abstract class MCExpr
 			if (symbolRef.mSpecifier != 0)
 				strBuffer.Append("@", asmInfo.GetSpecifierName(symbolRef.mSpecifier));
 		case .Register:
-			strBuffer..Append('%').Append(((MCRegisterExpr)this).mName);
+			if (asmInfo.mAssemblerDialect == 0)
+				strBuffer.Append('%');
+			strBuffer.Append(((MCRegisterExpr)this).mName);
 		case .Unary:
 			let unary = (MCUnaryExpr)this;
 			switch (unary.mOpcode)

@@ -14,6 +14,11 @@ abstract class MCAsmBackend
 	/// Adjusts target for what the instruction counts offsets from. May change the kind of fixup.
 	public abstract void EvaluateFixup(ref MCFixup fixup, ref MCValue target);
 
+	/// How many bytes such a fixup changes.
+	public abstract int GetFixupSize(MCFixupKind kind);
+	/// What comments on encodings call the kind of fixup.
+	public abstract StringView GetFixupName(MCFixup fixup);
+
 	/// Writes value to data, and records a relocation if the value is not final.
 	public abstract void ApplyFixup(MCAssembler assembler, MCFragment fragment, MCFixup fixup, MCValue target, uint8* data, uint64 value, bool isResolved);
 

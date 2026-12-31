@@ -31,7 +31,7 @@ M7(最適化パス)、E2(TableGen のバックエンド、SelectionDAG)。M5 の
   21,390命令について乱数で作った約128万件を、本家 `llvm-mc` の逆アセンブルとアセンブルの両方向で照合(`tests/x86-encode.sh`)。
   本家の逆アセンブラ側の制限などで照合できないものは、理由つきで `tests/x86-encode.exceptions` に載せてある。
   オブジェクト出力は402本が `llvm-mc -filetype=obj` とバイト単位で一致(`tests/elf-object.sh`)。
-  - 未対応: 16/32ビットモード、Intel 構文、DWARF の行番号表、Mach-O / COFF、`.reloc`、`.symver`、サブセクション。
+  - 未対応: 16/32ビットモード、DWARF の行番号表、Mach-O / COFF、`.reloc`、`.symver`、サブセクション。
 - M5: 命令選択からオブジェクト出力まで(`lib/src/CodeGen`、`lib/src/Target/X86/X86ISel*.bf`)。`bllc` は既定でアセンブリを、
   `-filetype=obj` で ELF を出す。命令選択は IR を1命令ずつ機械命令に置き換える素朴なもので、ベクトルは要素ごとに計算する。
   レジスタ割り当ては生存区間と干渉による基本方式(RegAllocBasic)で、コピーの合体つき。
@@ -42,14 +42,21 @@ M7(最適化パス)、E2(TableGen のバックエンド、SelectionDAG)。M5 の
   - インラインアセンブリ(`X86ISelInlineAsm.bf`、`X86AsmPrinterInlineAsm.bf`)とモジュールアセンブリ、asm goto(`callbr`)、条件フラグ出力(`=@cc`)に対応。
     `tests/codegen/inline-asm*.ll` の実行結果が `llc` と一致する。YMM / ZMM / マスクレジスタのオペランドは開発時に手元で一致を確認し、
     テストに入れたのは AVX の分だけ(AVX-512 は CPU に依存するため)。
-    未対応は、x87 / MMX のオペランド、Intel 構文、上位8ビットレジスタ(`ah` など)、`xmm16` 以降の指名、巻き戻しを起こす asm。
+    未対応は、x87 / MMX のオペランド、上位8ビットレジスタ(`ah` など)、`xmm16` 以降の指名、巻き戻しを起こす asm。
   - 未対応: funclet 形式の例外処理、musttail、x86 固有の intrinsic、AVX の 256 ビット以上の引数、
     64ビットを超える半端な幅の整数のベクトル、32ビット x86、Windows / Darwin、C / fast / cold / SysV 以外の呼び出し規約、デバッグ情報の出力。
+- アセンブリのコメント(シャッフルの内容、定数、ブロック、スピル、`-show-mc-encoding`)は `llc` と同じ形で既定で出る。`-asm-verbose=0` で消える。
+  `tests/codegen/x86-intel.txt` は、本家 `test/CodeGen/X86` の12本に1本を Intel 構文とコメントつきで `llc` の出力と文字単位で比べる。
+  移植していない `-loop-reduce` と `-select-optimize` は `llc` の側で切っている。
 - アセンブラ(`lib/src/MC/MCParser`、`lib/src/Target/X86/AsmParser`)。`bllc input.s` が AT&T 構文を読み、`-filetype=asm|obj` で出す。
   照合表は本家の AsmMatcher の表から `scripts/gen/x86.py` が作る(`lib/data/x86-asm-matcher.txt`)。`tests/assembler.sh` は、乱数の命令約64,000行、
   ディレクティブ・マクロ・エラーの手書き5本、本家 `llc` の出力(CodeGen/X86 の24本に1本)で、`llvm-mc` と出力のバイト列とエラーの行が一致することを見る。
   - 本家は自分が表示する `vcmpeqbf16` の形を読めないが、こちらは両方の形を読む。
-  - 未対応: Intel 構文、`.code16` / `.code32`、`.nops`、番号つきの `.file` / `.loc`、`.debug_frame`、`.symver`、サブセクション、`.cv_*`、`.seh_*`。
+  - Intel 構文: 出力は `-x86-asm-syntax=intel` か `-output-asm-variant=1`、入力は `-x86-asm-syntax=intel`、`.intel_syntax`、`inteldialect` の
+    インラインアセンブリ。`tests/assembler.sh` が、乱数の命令約64,000行と手書きの2本で、両構文の表示・コメント・符号・エラーの文面を `llvm-mc` と比べる。
+    本家 `test/MC/X86` の Intel 構文のファイル(64ビット ELF 向け)は開発時に手元で照合し、違いは COFF 用の `@IMGREL` だけ。
+    MASM(`llvm-ml`)と、フロントエンドが識別子を解決する Microsoft 形式のインラインアセンブリは未対応。
+  - 未対応: `.code16` / `.code32`、`.nops`、番号つきの `.file` / `.loc`、`.debug_frame`、`.symver`、サブセクション、`.cv_*`、`.seh_*`。
 - E1: Bitcode の読み書き(`lib/src/Bitstream`、`lib/src/Bitcode`)。`bllc` は入力の先頭を見て .bc と .ll を判別し、`-emit-bc` で書き出す。
   書いたバイト列を `llvm-as` / `opt` と、読んだ結果の表示を `llvm-dis` と比べる(`tests/bitcode*.sh`、一致しないものは `tests/bitcode/*.txt`)。
   SYMTAB ブロックは出力しない。モジュール要約、複数モジュールのファイル、型付きポインタなど古い形式のレコードはエラーにする。

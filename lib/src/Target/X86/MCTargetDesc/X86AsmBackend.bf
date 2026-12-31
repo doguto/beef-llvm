@@ -66,8 +66,31 @@ class X86AsmBackend : MCAsmBackend
 		}
 	}
 
-	/// In bytes.
-	public static int GetFixupSize(MCFixupKind kind)
+	public override StringView GetFixupName(MCFixup fixup)
+	{
+		switch (fixup.mKind)
+		{
+		case FixupKind.FK_Data_1: return fixup.mPCRel ? "FK_PCRel_1" : "FK_Data_1";
+		case FixupKind.FK_Data_2: return fixup.mPCRel ? "FK_PCRel_2" : "FK_Data_2";
+		case FixupKind.FK_Data_4: return fixup.mPCRel ? "FK_PCRel_4" : "FK_Data_4";
+		case FixupKind.FK_Data_8: return "FK_Data_8";
+		case X86.reloc_riprel_4byte: return "reloc_riprel_4byte";
+		case X86.reloc_riprel_4byte_movq_load: return "reloc_riprel_4byte_movq_load";
+		case X86.reloc_riprel_4byte_movq_load_rex2: return "reloc_riprel_4byte_movq_load_rex2";
+		case X86.reloc_riprel_4byte_relax: return "reloc_riprel_4byte_relax";
+		case X86.reloc_riprel_4byte_relax_rex: return "reloc_riprel_4byte_relax_rex";
+		case X86.reloc_riprel_4byte_relax_rex2: return "reloc_riprel_4byte_relax_rex2";
+		case X86.reloc_riprel_4byte_relax_evex: return "reloc_riprel_4byte_relax_evex";
+		case X86.reloc_signed_4byte: return "reloc_signed_4byte";
+		case X86.reloc_signed_4byte_relax: return "reloc_signed_4byte_relax";
+		case X86.reloc_global_offset_table: return "reloc_global_offset_table";
+		case X86.reloc_branch_4byte_pcrel: return "reloc_branch_4byte_pcrel";
+		case FixupKind.FK_NONE: return "FK_NONE";
+		default: Runtime.FatalError(scope $"unknown fixup kind {fixup.mKind}");
+		}
+	}
+
+	public override int GetFixupSize(MCFixupKind kind)
 	{
 		switch (kind)
 		{

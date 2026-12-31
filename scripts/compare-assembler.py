@@ -6,16 +6,21 @@
 """Checks bllc as an assembler against upstream's llvm-mc.
 
 usage: compare-assembler.py lines <blfuzz x86inst output>
+       compare-assembler.py text <blfuzz x86inst output>
        compare-assembler.py files <.s file>...
+       compare-assembler.py exact <.s file>...
        compare-assembler.py llc <count of processes' part> <.ll file or directory>...
 
 lines  assembles the text of random instructions: both have to reject the same ones, and encode the others in the same way.
+text   prints random instructions in both syntaxes, with comments on them and their encoding, and reads those in Intel syntax.
 files  assembles files to the same bytes, or both report errors for the same lines.
-llc    the same with the output of llc. Input that llc or llvm-mc does not accept is left out.
+exact  checks that both print the same text in both syntaxes, or the same errors.
+llc    the same as files with the output of llc. Input that llc or llvm-mc does not accept is left out.
        What bllc reports as unsupported is counted, but does not fail.
 """
 import collections
 import concurrent.futures
+import itertools
 import os
 import pathlib
 import re
@@ -95,6 +100,55 @@ def check_lines(path):
     return failures
 
 
+PRINTERS = [BLLC], [ORACLE / "llvm-mc", "-triple=x86_64-linux-gnu"]
+
+
+def print_lines(command, lines, directory):
+    """The output for each line, or the errors by the number of their line."""
+    source, output = directory + "/input.s", directory + "/output.s"
+    pathlib.Path(source).write_text("".join('.ident "%d"\n%s\n' % item for item in enumerate(lines)))
+    errors = {}
+    for line, message in assemble(command, source, output).items():
+        errors.setdefault((line - 1) // 2, message)
+    if errors:
+        return None, errors
+    parts = re.split(r'^\t\.ident\t"\d+"\n', pathlib.Path(output).read_text(), flags=re.M)[1:]
+    assert len(parts) == len(lines)
+    return parts, {}
+
+
+def compare_lines(title, lines, directory, *options):
+    """What both print for the lines, the lines that upstream accepts with its output, and the differences."""
+    failures = []
+    # Errors in the encoding only show up once there are none in the syntax.
+    while True:
+        results = [print_lines([*command, *options], lines, directory) for command in PRINTERS]
+        errors = [result[1] for result in results]
+        if not any(errors):
+            break
+        for number, line in enumerate(lines):
+            # Upstream does not read these comparisons as it prints them.
+            known = number not in errors[0] and re.fullmatch(r"invalid instruction mnemonic 'vcmp\w+bf16'", errors[1].get(number, ""))
+            if (number in errors[0]) != (number in errors[1]) and not known:
+                failures.append("%s\n  bllc:     %s\n  upstream: %s" % (line.strip(), errors[0].get(number, "accepted"), errors[1].get(number, "accepted")))
+        lines = [line for number, line in enumerate(lines) if number not in errors[0] and number not in errors[1]]
+    own, other = results[0][0], results[1][0]
+    print("%s: %d instructions accepted by both" % (title, len(lines)))
+    failures += ["%s\n  bllc:     %s\n  upstream: %s" % (line.strip(), *map(str.strip, texts)) for line, *texts in zip(lines, own, other) if texts[0] != texts[1]]
+    return other, failures
+
+
+def check_text(path):
+    lines = [line.split("|")[1] for line in open(path, encoding="latin1")]
+    with tempfile.TemporaryDirectory() as directory:
+        _, failures = compare_lines("AT&T syntax", lines, directory, "-show-encoding")
+        text, more = compare_lines("AT&T to Intel syntax", lines, directory, "-output-asm-variant=1")
+        # Without the comments, and in one line if there are two.
+        lines = [";".join(line.split("#")[0].strip() for line in item.splitlines()) for item in text]
+        _, last = compare_lines("Intel syntax", lines, directory, "-x86-asm-syntax=intel", "-output-asm-variant=0", "-show-encoding")
+    return failures + more + last
+
+
 def check_file(source, directory):
     """Returns the kind of the result and a message."""
     own, other = both(source, directory)
@@ -107,6 +161,22 @@ def check_file(source, directory):
         return ("unsupported" if "support" in message and 0 not in own else "failed"), message
     difference = first_difference(directory)
     return ("failed", difference) if difference else ("same", "")
+
+
+def check_exact(source, directory):
+    """The first difference, or None."""
+    results = []
+    for command in PRINTERS:
+        for variant in "01":
+            output = pathlib.Path(directory) / "output.s"
+            errors = assemble([*command, "-output-asm-variant=" + variant, "-show-encoding"], source, str(output))
+            # Upstream also prints the comments and the blank lines of the source.
+            results.append(sorted(errors.items()) or [line for line in output.read_text().splitlines() if not re.match(r"\s*(#|$)", line)])
+    for own, other in zip(results[:2], results[2:]):
+        for lines in itertools.zip_longest(own, other):
+            if lines[0] != lines[1]:
+                return "\n  bllc:     %s\n  upstream: %s" % lines
+    return None
 
 
 def check_llc(path):
@@ -127,6 +197,15 @@ def main():
     failures = []
     if mode == "lines":
         failures = check_lines(arguments[0])
+    elif mode == "text":
+        failures = check_text(arguments[0])
+    elif mode == "exact":
+        for path in arguments:
+            with tempfile.TemporaryDirectory() as directory:
+                difference = check_exact(path, directory)
+                if difference:
+                    failures.append(path + ": " + difference)
+        print("%d files with the same text" % len(arguments))
     elif mode == "files":
         for path in arguments:
             with tempfile.TemporaryDirectory() as directory:

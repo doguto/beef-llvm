@@ -16,7 +16,7 @@ namespace BeefLLVM.CodeGen;
 extension AsmPrinter
 {
 	/// Whether upstream stores a constant as an array of plain numbers. (ConstantDataSequential)
-	static bool IsData(Constant constant)
+	protected static bool IsData(Constant constant)
 	{
 		if (constant is ConstantString)
 			return true;

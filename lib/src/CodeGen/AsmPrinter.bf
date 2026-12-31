@@ -181,7 +181,7 @@ abstract class AsmPrinter
 		{
 			Comment("Start of file scope inline assembly");
 			mStreamer.AddBlankLine();
-			EmitAssembly(scope $"{mModule.mInlineAsm}\n", false);
+			EmitAssembly(scope $"{mModule.mInlineAsm}\n", mContext.mAsmInfo.mAssemblerDialect == 1);
 			Comment("End of file scope inline assembly");
 			mStreamer.AddBlankLine();
 		}

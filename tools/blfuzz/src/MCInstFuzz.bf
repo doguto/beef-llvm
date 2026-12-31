@@ -29,6 +29,7 @@ class MCInstFuzz
 	MCContext mContext = X86MCTargetDesc.CreateContext() ~ delete _;
 	MCInstPrinter mPrinter = X86MCTargetDesc.CreateInstPrinter() ~ delete _;
 	MCCodeEmitter mEmitter ~ delete _;
+	MCAsmBackend mBackend = X86MCTargetDesc.CreateAsmBackend(mContext) ~ delete _;
 	MCInstrInfo mInstrInfo = X86MCTargetDesc.InstrInfo;
 	MCRegisterInfo mRegisterInfo = X86MCTargetDesc.RegisterInfo;
 
@@ -202,29 +203,6 @@ class MCInstFuzz
 		return !(highByte && needsRex);
 	}
 
-	static StringView GetFixupName(MCFixup fixup)
-	{
-		switch (fixup.mKind)
-		{
-		case FixupKind.FK_Data_1: return fixup.mPCRel ? "FK_PCRel_1" : "FK_Data_1";
-		case FixupKind.FK_Data_2: return fixup.mPCRel ? "FK_PCRel_2" : "FK_Data_2";
-		case FixupKind.FK_Data_4: return fixup.mPCRel ? "FK_PCRel_4" : "FK_Data_4";
-		case FixupKind.FK_Data_8: return "FK_Data_8";
-		case X86.reloc_riprel_4byte: return "reloc_riprel_4byte";
-		case X86.reloc_riprel_4byte_movq_load: return "reloc_riprel_4byte_movq_load";
-		case X86.reloc_riprel_4byte_movq_load_rex2: return "reloc_riprel_4byte_movq_load_rex2";
-		case X86.reloc_riprel_4byte_relax: return "reloc_riprel_4byte_relax";
-		case X86.reloc_riprel_4byte_relax_rex: return "reloc_riprel_4byte_relax_rex";
-		case X86.reloc_riprel_4byte_relax_rex2: return "reloc_riprel_4byte_relax_rex2";
-		case X86.reloc_riprel_4byte_relax_evex: return "reloc_riprel_4byte_relax_evex";
-		case X86.reloc_signed_4byte: return "reloc_signed_4byte";
-		case X86.reloc_signed_4byte_relax: return "reloc_signed_4byte_relax";
-		case X86.reloc_global_offset_table: return "reloc_global_offset_table";
-		case X86.reloc_branch_4byte_pcrel: return "reloc_branch_4byte_pcrel";
-		default: Runtime.FatalError(scope $"unknown fixup kind {fixup.mKind}");
-		}
-	}
-
 	/// Prints bytes and fixups like llvm-mc -show-encoding, without line breaks.
 	void PrintEncoding(MCInst inst, String text)
 	{
@@ -239,7 +217,7 @@ class MCInstFuzz
 			var marker = '\0';
 			for (int n < fixups.Count)
 			{
-				if ((i >= fixups[n].mOffset) && (i < fixups[n].mOffset + X86AsmBackend.GetFixupSize(fixups[n].mKind)))
+				if ((i >= fixups[n].mOffset) && (i < fixups[n].mOffset + mBackend.GetFixupSize(fixups[n].mKind)))
 					marker = (char8)('A' + n);
 			}
 			if (marker == '\0')
@@ -254,7 +232,7 @@ class MCInstFuzz
 		{
 			text.AppendF(" fixup {} - offset: {}, value: ", (char8)('A' + n), fixups[n].mOffset);
 			fixups[n].mValue.Print(text, mContext.mAsmInfo);
-			text.AppendF(", kind: {}", GetFixupName(fixups[n]));
+			text.AppendF(", kind: {}", mBackend.GetFixupName(fixups[n]));
 		}
 	}
 

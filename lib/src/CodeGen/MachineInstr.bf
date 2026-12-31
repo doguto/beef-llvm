@@ -85,6 +85,8 @@ class MachineInstr
 	public uint32 mAsmFlags;
 	/// Must stay even if nobody uses the result. Only set by the simple instruction selector.
 	public bool mIsVolatile;
+	/// Had a longer encoding before the target replaced it. Upstream has a flag for the assembly printer.
+	public bool mIsCompressed;
 	/// The number that DBG_INSTR_REF refers to, or 0.
 	public int32 mDebugInstrNum;
 	/// A DILocation, or null.

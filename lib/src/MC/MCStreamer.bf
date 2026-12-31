@@ -47,6 +47,12 @@ abstract class MCStreamer
 
 	/// Whether the output has comments that explain it.
 	public virtual bool IsVerboseAsm => false;
+	/// Tells the assembler which syntax follows, unless it is the usual one.
+	public virtual void EmitSyntaxDirective()
+	{
+	}
+	/// Whether comments have the bytes of instructions.
+	public virtual bool ShowsEncoding => false;
 	/// Adds a comment to the end of the next line that is written. endsLine is false if more text follows.
 	public virtual void AddComment(StringView text, bool endsLine = true)
 	{

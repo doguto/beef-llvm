@@ -6,3 +6,5 @@
 scripts/compare-codegen.py programs tests/codegen/*.ll
 scripts/compare-codegen.py random 1 100
 scripts/compare-codegen.py compile tests/codegen/x86.txt
+# The text in Intel syntax with all comments. Upstream runs passes there that are not ported yet.
+scripts/compare-assembly.py tests/codegen/x86-intel.txt

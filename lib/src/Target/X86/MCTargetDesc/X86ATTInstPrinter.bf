@@ -11,14 +11,18 @@ namespace BeefLLVM.Target;
 /// Prints instructions of 64-bit code in AT&T syntax.
 class X86ATTInstPrinter : MCInstPrinter
 {
-	enum VecCompareKind : uint8
+	protected enum VecCompareKind : uint8
 	{
 		case None, CMP, VCMP, VPCOM, VPCMP;
 	}
 
-	MCAsmInfo mAsmInfo;
-	MCInstrInfo mInstrInfo;
-	MCRegisterInfo mRegisterInfo;
+	protected MCAsmInfo mAsmInfo;
+	protected MCInstrInfo mInstrInfo;
+	protected MCRegisterInfo mRegisterInfo;
+	bool mHasInstComment;
+
+	/// Number of the syntax in the assembly strings.
+	protected virtual int Variant => 0;
 
 	public this(MCAsmInfo asmInfo, MCInstrInfo instrInfo, MCRegisterInfo registerInfo)
 	{
@@ -30,7 +34,7 @@ class X86ATTInstPrinter : MCInstPrinter
 	public override void PrintRegName(String strBuffer, MCRegister register) => strBuffer.Append("%", mRegisterInfo.GetAsmName(register));
 
 	/// Expressions starting with '$' are put in parentheses because '$' starts an immediate.
-	void PrintExprOperand(String strBuffer, MCExpr expr)
+	protected virtual void PrintExprOperand(String strBuffer, MCExpr expr)
 	{
 		let text = scope String();
 		expr.Print(text, mAsmInfo);
@@ -45,8 +49,10 @@ class X86ATTInstPrinter : MCInstPrinter
 		let desc = mInstrInfo.Get(inst.mOpcode);
 		if (inst.NumOperands != desc.NumOperands)
 			Runtime.FatalError(scope $"{mInstrInfo.GetName(inst.mOpcode)} has {inst.NumOperands} operands instead of {desc.NumOperands}");
+		// If verbose assembly is enabled, we can print some informative comments.
+		mHasInstComment = (mComments != null) && X86InstComments.Print(inst, mComments);
 		PrintInstFlags(inst, desc, strBuffer);
-		if (inst.mOpcode == X86.CALLpcrel32)
+		if ((inst.mOpcode == X86.CALLpcrel32) && (Variant == 0))
 		{
 			strBuffer.Append("\tcallq\t");
 			PrintPCRelImm(inst[0], strBuffer);
@@ -55,7 +61,7 @@ class X86ATTInstPrinter : MCInstPrinter
 		if (PrintAlias(inst, strBuffer) || PrintVecCompare(inst, desc, strBuffer))
 			return;
 
-		let asmString = mInstrInfo.GetAsmString(desc);
+		let asmString = mInstrInfo.GetAsmString(desc, Variant);
 		if (asmString.IsEmpty)
 			Runtime.FatalError(scope $"{mInstrInfo.GetName(inst.mOpcode)} has no assembly syntax");
 		strBuffer.Append('\t');
@@ -93,7 +99,7 @@ class X86ATTInstPrinter : MCInstPrinter
 	}
 
 	/// The letters scripts/gen/x86.py gives to the print methods, see data/x86-operands.txt.
-	void PrintOperandWith(char8 method, MCInst inst, int op, MCInstrDesc desc, String strBuffer)
+	protected virtual void PrintOperandWith(char8 method, MCInst inst, int op, MCInstrDesc desc, String strBuffer)
 	{
 		switch (method)
 		{
@@ -133,12 +139,23 @@ class X86ATTInstPrinter : MCInstPrinter
 		}
 	}
 
-	void PrintOperand(MCOperand operand, String strBuffer)
+	protected virtual void PrintOperand(MCOperand operand, String strBuffer)
 	{
 		if (operand.IsReg)
 			PrintRegName(strBuffer, operand.Reg);
 		else if (operand.IsImm)
-			strBuffer.AppendF("${}", operand.Imm);
+		{
+			let imm = operand.Imm;
+			strBuffer.AppendF("${}", imm);
+			// If there are no instruction-specific comments, add a comment clarifying the hex value of the immediate operand when it isn't in the range
+			// [-256,255].
+			if ((mComments != null) && !mHasInstComment && ((imm > 255) || (imm < -256)))
+			{
+				// Don't print unnecessary hex sign bits.
+				let bits = (imm == (int16)imm) ? (uint16)imm : ((imm == (int32)imm) ? (uint32)imm : (uint64)imm);
+				mComments.AppendF("imm = 0x{:X}\n", bits);
+			}
+		}
 		else
 		{
 			strBuffer.Append('$');
@@ -146,7 +163,7 @@ class X86ATTInstPrinter : MCInstPrinter
 		}
 	}
 
-	void PrintOptionalSegReg(MCOperand operand, String strBuffer)
+	protected void PrintOptionalSegReg(MCOperand operand, String strBuffer)
 	{
 		if (operand.Reg == 0)
 			return;
@@ -154,7 +171,7 @@ class X86ATTInstPrinter : MCInstPrinter
 		strBuffer.Append(':');
 	}
 
-	void PrintMemReference(MCInst inst, int op, String strBuffer)
+	protected virtual void PrintMemReference(MCInst inst, int op, String strBuffer)
 	{
 		let baseReg = inst[op + X86.AddrBaseReg].Reg;
 		let indexReg = inst[op + X86.AddrIndexReg].Reg;
@@ -296,15 +313,9 @@ class X86ATTInstPrinter : MCInstPrinter
 		"ge_oq", "gt_oq", "true_us");
 	const StringView[8] cVPCOMNames = .("lt", "le", "gt", "ge", "eq", "neq", "false", "true");
 
-	/// Prints vector comparisons with the comparison in the mnemonic, if it has a name.
-	bool PrintVecCompare(MCInst inst, MCInstrDesc desc, String strBuffer)
+	/// Prints the mnemonic of a comparison. Returns false if the comparison has no name.
+	protected static bool PrintVecCompareMnemonic(VecCompareKind kind, StringView suffix, int64 imm, String strBuffer)
 	{
-		let numOps = inst.NumOperands;
-		if ((numOps == 0) || !inst[numOps - 1].IsImm)
-			return false;
-		let (kind, suffix) = GetVecCompare(inst.mOpcode);
-		let imm = inst[numOps - 1].Imm;
-		let isMem = (desc.mTSFlags & X86II.FormMask) == X86II.MRMSrcMem;
 		switch (kind)
 		{
 		case .None:
@@ -313,20 +324,10 @@ class X86ATTInstPrinter : MCInstPrinter
 			if ((imm < 0) || (imm > 7))
 				return false;
 			strBuffer.AppendF("\tcmp{}{}\t", cCompareNames[imm], suffix);
-			PrintRegOrMem(inst, 2, isMem, strBuffer);
-			strBuffer.Append(", ");
-			PrintOperand(inst[0], strBuffer);
-			return true;
 		case .VPCOM:
 			if ((imm < 0) || (imm > 7))
 				return false;
 			strBuffer.AppendF("\tvpcom{}{}\t", cVPCOMNames[imm], suffix);
-			PrintRegOrMem(inst, 2, isMem, strBuffer);
-			strBuffer.Append(", ");
-			PrintOperand(inst[1], strBuffer);
-			strBuffer.Append(", ");
-			PrintOperand(inst[0], strBuffer);
-			return true;
 		case .VCMP:
 			if ((imm < 0) || (imm > 31))
 				return false;
@@ -336,6 +337,43 @@ class X86ATTInstPrinter : MCInstPrinter
 				return false;
 			strBuffer.AppendF("\tvpcmp{}{}\t", cCompareNames[imm], suffix);
 		}
+		return true;
+	}
+
+	/// Prints how often an element of memory is repeated.
+	protected static void PrintBroadcast(VecCompareKind kind, uint64 flags, String strBuffer)
+	{
+		var numElements = ((flags & X86II.EVEX_L2) != 0) ? 16 : (((flags & X86II.VEX_L) != 0) ? 8 : 4);
+		if ((flags & X86II.REX_W) != 0)
+			numElements /= 2;
+		// The half precision comparisons are in this map.
+		if ((kind == .VCMP) && ((flags & X86II.OpMapMask) == X86II.TA))
+			numElements *= 2;
+		strBuffer.AppendF("{{1to{}}}", numElements);
+	}
+
+	/// Prints vector comparisons with the comparison in the mnemonic, if it has a name.
+	protected virtual bool PrintVecCompare(MCInst inst, MCInstrDesc desc, String strBuffer)
+	{
+		let numOps = inst.NumOperands;
+		if ((numOps == 0) || !inst[numOps - 1].IsImm)
+			return false;
+		let (kind, suffix) = GetVecCompare(inst.mOpcode);
+		if (!PrintVecCompareMnemonic(kind, suffix, inst[numOps - 1].Imm, strBuffer))
+			return false;
+		let isMem = (desc.mTSFlags & X86II.FormMask) == X86II.MRMSrcMem;
+		if ((kind == .CMP) || (kind == .VPCOM))
+		{
+			PrintRegOrMem(inst, 2, isMem, strBuffer);
+			strBuffer.Append(", ");
+			if (kind == .VPCOM)
+			{
+				PrintOperand(inst[1], strBuffer);
+				strBuffer.Append(", ");
+			}
+			PrintOperand(inst[0], strBuffer);
+			return true;
+		}
 
 		let hasMask = (desc.mTSFlags & X86II.EVEX_K) != 0;
 		var op = hasMask ? 3 : 2;
@@ -344,15 +382,7 @@ class X86ATTInstPrinter : MCInstPrinter
 			strBuffer.Append("{sae}, ");
 		PrintRegOrMem(inst, op--, isMem, strBuffer);
 		if (isMem && hasB)
-		{
-			var numElements = ((desc.mTSFlags & X86II.EVEX_L2) != 0) ? 16 : (((desc.mTSFlags & X86II.VEX_L) != 0) ? 8 : 4);
-			if ((desc.mTSFlags & X86II.REX_W) != 0)
-				numElements /= 2;
-			// The half precision comparisons are in this map.
-			if ((kind == .VCMP) && ((desc.mTSFlags & X86II.OpMapMask) == X86II.TA))
-				numElements *= 2;
-			strBuffer.AppendF("{{1to{}}}", numElements);
-		}
+			PrintBroadcast(kind, desc.mTSFlags, strBuffer);
 		strBuffer.Append(", ");
 		PrintOperand(inst[op--], strBuffer);
 		strBuffer.Append(", ");
@@ -374,7 +404,7 @@ class X86ATTInstPrinter : MCInstPrinter
 			PrintOperand(inst[op], strBuffer);
 	}
 
-	static (VecCompareKind, StringView) GetVecCompare(int opcode)
+	protected static (VecCompareKind, StringView) GetVecCompare(int opcode)
 	{
 		switch (opcode)
 		{

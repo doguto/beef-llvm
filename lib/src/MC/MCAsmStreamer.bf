@@ -21,6 +21,9 @@ class MCAsmStreamer : MCStreamer
 	/// What the end of the next line says as a comment. Every comment ends with a line feed.
 	String mComments = new .() ~ delete _;
 	readonly bool mIsVerbose;
+	/// For comments with the bytes of instructions, or null.
+	MCCodeEmitter mEmitter ~ delete _;
+	MCAsmBackend mBackend ~ delete _;
 
 	const int cCommentColumn = 40;
 
@@ -31,9 +34,19 @@ class MCAsmStreamer : MCStreamer
 		mOutput = output;
 		mInstPrinter = instPrinter;
 		mAsmInfo = context.mAsmInfo;
+		if (isVerbose)
+			instPrinter.mComments = mComments;
 	}
 
 	public override bool IsVerboseAsm => mIsVerbose;
+	public override bool ShowsEncoding => mEmitter != null;
+
+	/// Adds the bytes to instructions, if the output has comments at all. Takes ownership of emitter and backend.
+	public void ShowEncoding(MCCodeEmitter emitter, MCAsmBackend backend)
+	{
+		mEmitter = emitter;
+		mBackend = backend;
+	}
 
 	public override void AddComment(StringView text, bool endsLine = true)
 	{
@@ -42,6 +55,14 @@ class MCAsmStreamer : MCStreamer
 		mComments.Append(text);
 		if (endsLine)
 			mComments.Append('\n');
+	}
+
+	public override void EmitSyntaxDirective()
+	{
+		if (mAsmInfo.mAssemblerDialect != 1)
+			return;
+		mOutput.Append("\t.intel_syntax noprefix");
+		EmitEOL();
 	}
 
 	public override void AddBlankLine() => EmitEOL();
@@ -64,7 +85,8 @@ class MCAsmStreamer : MCStreamer
 			{
 				let c = (uint8)mOutput[i];
 				if (c == (.)'\t')
-					column = (column + 8) & ~7;
+					// Upstream does not count a tab at a tab stop, and those at the start of the line are at one.
+					column = (column + 7) & ~7;
 				else if ((c & 0xC0) != 0x80)
 					column++;
 			}
@@ -72,7 +94,6 @@ class MCAsmStreamer : MCStreamer
 		}
 	}
 
-	/// Ends the line, after the comments for it.
 	String mExplicitComments = new .() ~ delete _;
 
 	public override void AddExplicitComment(StringView text)
@@ -111,6 +132,7 @@ class MCAsmStreamer : MCStreamer
 		mExplicitComments.Clear();
 	}
 
+	/// Ends the line, after the comments for it.
 	void EmitEOL()
 	{
 		EmitExplicitComments();
@@ -510,8 +532,45 @@ class MCAsmStreamer : MCStreamer
 
 	public override void EmitIntValueInHex(uint64 value, int size) => EmitValue(MCConstantExpr.Create((.)value, mContext, (.)size), size);
 
+	void CommentEncoding(MCInst instruction)
+	{
+		let bytes = scope List<uint8>();
+		let fixups = scope List<MCFixup>();
+		mEmitter.EncodeInstruction(instruction, bytes, fixups);
+		// If we are showing fixups, create symbolic markers in the encoded representation.
+		mComments.Append("encoding: [");
+		for (int i < bytes.Count)
+		{
+			if (i != 0)
+				mComments.Append(',');
+			var marker = '\0';
+			for (int n < fixups.Count)
+			{
+				if ((i >= fixups[n].mOffset) && (i < fixups[n].mOffset + mBackend.GetFixupSize(fixups[n].mKind)))
+					marker = (char8)('A' + n);
+			}
+			if ((marker == '\0') || (bytes[i] != 0))
+				mComments.AppendF("0x{:x2}", bytes[i]);
+			if (marker != '\0')
+				mComments.AppendF((bytes[i] != 0) ? "'{}'" : "{}", marker);
+		}
+		mComments.Append("]\n");
+		for (int n < fixups.Count)
+		{
+			mComments.AppendF("  fixup {} - offset: {}, value: ", (char8)('A' + n), fixups[n].mOffset);
+			fixups[n].mValue.Print(mComments, mAsmInfo);
+			if (FixupKind.IsRelocation(fixups[n].mKind))
+				mComments.AppendF(", relocation type: {}\n", fixups[n].mKind);
+			else
+				mComments.AppendF(", kind: {}\n", mBackend.GetFixupName(fixups[n]));
+		}
+	}
+
 	public override void EmitInstruction(MCInst instruction)
 	{
+		// Show the encoding in a comment if we have a code emitter.
+		if ((mEmitter != null) && mIsVerbose)
+			CommentEncoding(instruction);
 		mInstPrinter.PrintInst(instruction, mOutput);
 		if (!mComments.IsEmpty && !mComments.EndsWith('\n'))
 			mComments.Append('\n');

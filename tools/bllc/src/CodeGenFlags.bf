@@ -27,7 +27,12 @@ class CodeGenFlags
 	bool mFunctionSections, mDataSections, mUniqueSectionNames = true, mSeparateNamedSections, mNoZerosInBSS, mUseConstructors, mTrapUnreachable,
 		mNoTrapAfterNoreturn, mGuaranteedTailCallOpt, mDisableTailCalls, mKeepSymbolOrder;
 	/// Whether assembly explains itself in comments.
-	public bool mIsVerbose;
+	public bool mIsVerbose = true;
+	public bool mShowsEncoding;
+	/// Syntax of assembly, which the source has at first too.
+	public bool mIsIntel;
+	/// Syntax of the instructions in the output, or -1 for the same.
+	public int mOutputVariant = -1;
 
 	/// Returns false if the option is for something else.
 	public bool ParseOption(StringView option)
@@ -90,6 +95,21 @@ class CodeGenFlags
 		case "-disable-tail-calls": mDisableTailCalls = Flag();
 		case "-stack-symbol-ordering": mKeepSymbolOrder = !Flag();
 		case "-asm-verbose": mIsVerbose = Flag();
+		case "-x86-asm-syntax":
+			switch (value)
+			{
+			case "att": mIsIntel = false;
+			case "intel": mIsIntel = true;
+			default: return false;
+			}
+		case "-output-asm-variant":
+			switch (value)
+			{
+			case "0", "1": mOutputVariant = value[0] - '0';
+			default: return false;
+			}
+		// The second name is that of llvm-mc.
+		case "-show-mc-encoding", "-show-encoding": mShowsEncoding = Flag();
 		default: return false;
 		}
 		return isValid;

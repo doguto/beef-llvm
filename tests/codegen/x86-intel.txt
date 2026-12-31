@@ -1,0 +1,15 @@
+glob CodeGen/X86/*.ll
+every 12
+flags -x86-asm-syntax=intel
+llc -disable-lsr -disable-select-optimize
+crash CodeGen/X86/huge-stack-offset.ll
+crash CodeGen/X86/large-displacements.ll
+diff CodeGen/X86/debug-loclists.ll
+diff CodeGen/X86/dwo-stats.ll
+diff CodeGen/X86/indirect-branch-tracking-r2.ll
+reject CodeGen/X86/align-branch-boundary-suppressions.ll: intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
+reject CodeGen/X86/retpoline-external.ll: machine pass 'x86-indirect-thunks', which the function 'icall_reg' asks for, is 
+reject CodeGen/X86/safestack_ssp.ll: the attribute 'safestack'
+reject CodeGen/X86/statepoint-stackmap-size.ll: intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
+reject CodeGen/X86/xray-custom-log.ll: Cannot select: intrinsic %XrayCustomevent
+unsupported CodeGen/X86/kcfi.ll: machine pass 'kcfi', which the function 'f1' asks for, is not supported yet

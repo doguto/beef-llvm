@@ -134,6 +134,7 @@ class X86CompressEVEX
 		}
 		move.mDesc = mInstrInfo.Get(opcode);
 		move[1].Reg = source;
+		move.mIsCompressed = true;
 		dead.Add(inst);
 		return true;
 	}
@@ -215,6 +216,7 @@ class X86CompressEVEX
 		if (opcode == 0)
 			return;
 		inst.mDesc = mInstrInfo.Get(opcode);
+		inst.mIsCompressed = true;
 		if (isRedundant)
 			inst.TieOperands(0, 1);
 	}

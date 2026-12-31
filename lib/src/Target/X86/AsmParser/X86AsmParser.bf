@@ -27,6 +27,13 @@ class X86AsmParser : MCTargetAsmParser
 	DispEncoding mForcedDispEncoding;
 	bool mUseApxExtendedReg;
 	bool mForcedNoFlag;
+	/// Whether the source is in Intel syntax.
+	bool mIsIntel;
+
+	public this(bool isIntel = false)
+	{
+		mIsIntel = isIntel;
+	}
 
 	AsmLexer Lexer => mParser.mLexer;
 	AsmToken Token => mParser.mLexer.Token;
@@ -44,27 +51,33 @@ class X86AsmParser : MCTargetAsmParser
 	/// '{' starts a pseudo prefix.
 	public override bool TokenIsStartOfStatement(AsmToken.Kind kind) => kind == .LCurly;
 
-	bool MatchRegisterByName(ref MCRegister register, StringView name, char8* location)
+	/// Returns 0 if there is no register with this name.
+	MCRegister FindRegister(StringView name)
 	{
 		let lowerName = scope String(name.StartsWith('%') ? name.Substring(1) : name)..ToLower();
-		register = X86AsmMatcher.Instance.FindRegister(lowerName);
+		var register = X86AsmMatcher.Instance.FindRegister(lowerName);
 		if (X86.IsApxExtendedReg(register))
 			mUseApxExtendedReg = true;
 		// db0 to db15 are other names of the debug registers.
 		if ((register == 0) && lowerName.StartsWith("db"))
 			register = X86AsmMatcher.Instance.FindRegister(scope $"dr{lowerName.Substring(2)}");
-		return (register == 0) && mParser.Error(location, "invalid register name");
+		return register;
 	}
 
 	public override bool ParseRegister(ref MCRegister register)
 	{
 		let start = Lexer.Loc;
-		mParser.ParseOptionalToken(.Percent);
-		if (!Lexer.Is(.Identifier))
+		if (!mIsIntel)
+			mParser.ParseOptionalToken(.Percent);
+		register = Lexer.Is(.Identifier) ? FindRegister(Token.mText) : 0;
+		if (register == 0)
 			return mParser.Error(start, "invalid register name");
-		if (MatchRegisterByName(ref register, Token.mText, start))
-			return true;
 		mParser.Lex();
+		return ParseStackIndex(ref register);
+	}
+
+	bool ParseStackIndex(ref MCRegister register)
+	{
 		// %st(1) consists of several tokens.
 		if ((register != X86.ST0) || !mParser.ParseOptionalToken(.LParen))
 			return false;
@@ -80,7 +93,7 @@ class X86AsmParser : MCTargetAsmParser
 
 	public override bool ParsePrimaryExpr(ref MCExpr expr)
 	{
-		if (!Lexer.Is(.Percent))
+		if (!Lexer.Is(.Percent) && (!mIsIntel || !Lexer.Is(.Identifier) || (X86AsmMatcher.Instance.FindRegister(Token.mText) == 0)))
 			return mParser.ParsePrimaryExpr(ref expr);
 		MCRegister register = 0;
 		if (ParseRegister(ref register))
@@ -110,6 +123,20 @@ class X86AsmParser : MCTargetAsmParser
 					return .Failure;
 				}
 				if (Token.mText == "prefix")
+					mParser.Lex();
+			}
+			mIsIntel = false;
+			return .Success;
+		case ".intel_syntax":
+			mIsIntel = true;
+			if (!Lexer.Is(.EndOfStatement))
+			{
+				if (Token.mText == "prefix")
+				{
+					mParser.Error(directive.Loc, "'.intel_syntax prefix' is not supported: registers must not have a '%' prefix in .intel_syntax");
+					return .Failure;
+				}
+				if (Token.mText == "noprefix")
 					mParser.Lex();
 			}
 			return .Success;
@@ -334,7 +361,7 @@ class X86AsmParser : MCTargetAsmParser
 		int flags = 0;
 		if (!mParser.ParseOptionalToken(.RCurly))
 		{
-			while (true)
+			for (int number = 1; true; number++)
 			{
 				int flag;
 				switch (scope String(Token.mText)..ToLower())
@@ -351,6 +378,8 @@ class X86AsmParser : MCTargetAsmParser
 				mParser.Lex();
 				if (mParser.ParseOptionalToken(.RCurly))
 					break;
+				if (number == 4)
+					return mParser.TokError("Expected } at this point");
 				if (mParser.ParseToken(.Comma, "Expected } or , at this point"))
 					return true;
 			}
@@ -605,11 +634,12 @@ class X86AsmParser : MCTargetAsmParser
 		}
 	}
 
-	static bool IsPrefixInstruction(StringView name)
+	bool IsPrefixInstruction(StringView name)
 	{
 		switch (name)
 		{
 		case "cs", "ds", "es", "fs", "gs", "ss", "rex64", "data32", "data16", "addr32", "addr16", "xacquire", "xrelease": return true;
+		case "acquire", "release": return mIsIntel;
 		default: return false;
 		}
 	}
@@ -637,6 +667,7 @@ class X86AsmParser : MCTargetAsmParser
 		}
 
 		let patchedName = scope String(name);
+		SkipShort(name);
 		// setneb is another way to write setne.
 		if (name.StartsWith("set") && name.EndsWith('b') && (name != "setzub") && (name != "setzunb") && (name != "setb") && (name != "setnb"))
 			patchedName.RemoveFromEnd(1);
@@ -668,7 +699,7 @@ class X86AsmParser : MCTargetAsmParser
 
 		let operands = scope List<X86Operand>();
 		operands.Add(.CreateToken(patchedName, nameLocation));
-		if (comparisonCode >= 0)
+		if ((comparisonCode >= 0) && !mIsIntel)
 			operands.Add(.CreateImm(MCConstantExpr.Create(comparisonCode, mParser.mContext), nameLocation));
 		if ((name.StartsWith("ccmp") || name.StartsWith("ctest")) && ParseCFlags(operands))
 			return true;
@@ -679,13 +710,15 @@ class X86AsmParser : MCTargetAsmParser
 				operands.Add(.CreateToken("*", ConsumeToken()));
 			repeat
 			{
-				if (ParseOperand(operands) || ParseAVX512Decorations(operands))
+				if ((mIsIntel ? ParseIntelOperand(operands, name) : ParseOperand(operands)) || ParseAVX512Decorations(operands))
 					return true;
 			}
 			while (mParser.ParseOptionalToken(.Comma));
 			if (!Lexer.Is(.EndOfStatement))
 				return mParser.TokError("unexpected token in argument list");
 		}
+		if ((comparisonCode >= 0) && mIsIntel)
+			operands.Add(.CreateImm(MCConstantExpr.Create(comparisonCode, mParser.mContext), nameLocation));
 		if (Lexer.Is(.EndOfStatement) || (isPrefix && Lexer.Is(.Slash)))
 			mParser.Lex();
 		return AdjustOperands(name, nameLocation, operands) || MatchAndEmit(nameLocation, operands, flags);
@@ -742,16 +775,16 @@ class X86AsmParser : MCTargetAsmParser
 		{
 			let dx = X86Operand.CreateReg(X86.DX, location);
 			if (isIns)
-				return AddDefaultOperands(operands, dx, DefaultMemDI(location));
+				return AddDefaultOperandPair(operands, dx, DefaultMemDI(location));
 			if (isOuts)
-				return AddDefaultOperands(operands, DefaultMemSI(location), dx);
+				return AddDefaultOperandPair(operands, DefaultMemSI(location), dx);
 			if (IsStringInstruction(name, "cmps", "bwldq"))
-				return AddDefaultOperands(operands, DefaultMemDI(location), DefaultMemSI(location));
+				return AddDefaultOperandPair(operands, DefaultMemDI(location), DefaultMemSI(location));
 			if (IsStringInstruction(name, "movs", "bwldq") || IsStringInstruction(name, "smov", "bwldq"))
 			{
-				if ((name == "movsd") && (count == 1))
+				if ((name == "movsd") && (count == 1) && !mIsIntel)
 					operands[0].mToken = "movsl";
-				return AddDefaultOperands(operands, DefaultMemSI(location), DefaultMemDI(location));
+				return AddDefaultOperandPair(operands, DefaultMemSI(location), DefaultMemDI(location));
 			}
 		}
 		if ((count == 1) || (count == 2))
@@ -769,6 +802,10 @@ class X86AsmParser : MCTargetAsmParser
 		}
 		return false;
 	}
+
+	/// The destination comes first in Intel syntax.
+	bool AddDefaultOperandPair(List<X86Operand> operands, X86Operand source, X86Operand dest) =>
+		mIsIntel ? AddDefaultOperands(operands, dest, source) : AddDefaultOperands(operands, source, dest);
 
 	/// Adds the operands of a string instruction, or replaces the written ones if they are compatible.
 	bool AddDefaultOperands(List<X86Operand> operands, params X86Operand[] defaults)
@@ -983,6 +1020,9 @@ class X86AsmParser : MCTargetAsmParser
 		case .Disp8: inst.mFlags |= X86.IP_USE_DISP8;
 		case .Disp32: inst.mFlags |= X86.IP_USE_DISP32;
 		}
+
+		if (mIsIntel)
+			return MatchAndEmitIntel(location, operands, inst);
 
 		let matcher = X86AsmMatcher.Instance;
 		delegate bool(MCInst) isSupported = scope => IsSupported;
