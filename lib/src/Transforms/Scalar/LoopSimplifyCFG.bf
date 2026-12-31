@@ -215,6 +215,7 @@ class LoopSimplifyCFGPass : LoopPass
 			mUpdater?.MoveAllAfterSplit(preheader, newPreheader, newPreheader.mFirst);
 			let end = preheader.Terminator;
 			let dispatch = new Instruction(.Switch, context.VoidType, context.GetInt32(0), newPreheader);
+			dispatch.ReserveCases(10);
 			dispatch.InsertBefore(end);
 			dispatch.DebugLoc = end.DebugLoc;
 			end.EraseFromParent();

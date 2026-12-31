@@ -661,8 +661,22 @@ extension Instruction
 	public void SetCaseValue(int index, ConstantInt value) => SetOperand(index * 2 + 2, value);
 	public BasicBlock GetCaseBlock(int index) => (BasicBlock)GetOperand(index * 2 + 3);
 
+	/// Makes room for this many cases at once, which matters for the order of uses only.
+	public void ReserveCases(int count) => ReserveOperands(count * 2 + 2);
+
 	public void AddCase(ConstantInt value, BasicBlock block)
 	{
+		if (NumOperands == OperandCapacity)
+		{
+			// Upstream copies the condition and the blocks to a larger array here, which makes their uses the latest ones.
+			ReserveCases(NumCases * 3 + 4);
+			for (int i = 0; i < NumOperands; i += (i == 0) ? 1 : 2)
+			{
+				let old = GetOperand(i);
+				SetOperand(i, null);
+				SetOperand(i, old);
+			}
+		}
 		AddOperand(value);
 		AddOperand(block);
 	}

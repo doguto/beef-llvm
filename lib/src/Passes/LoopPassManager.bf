@@ -25,10 +25,15 @@ class LoopPassContext
 	List<Loop> mWork = new .() ~ delete _;
 	HashSet<Loop> mQueued = new .() ~ delete _;
 	public Loop mCurrent;
-	/// indvars computed conditions in front of the loop, so unswitching may help now.
-	public bool mMakesUnswitchable;
+	/// indvars computed conditions in front of the loop, so unswitching may help now. This holds until the loop has been tried, and
+	/// longer if it is visited again.
+	public bool MakesUnswitchable => mUnswitchable.Contains(mCurrent);
+	HashSet<Loop> mUnswitchable = new .() ~ delete _;
 	/// The current loop is gone or will be visited again.
 	public bool mSkipCurrent;
+
+	public void MarkUnswitchable() => mUnswitchable.Add(mCurrent);
+	public void ForgetUnswitchable() => mUnswitchable.Remove(mCurrent);
 
 	public bool HasWork => !mWork.IsEmpty;
 
@@ -44,7 +49,6 @@ class LoopPassContext
 		mCurrent = mWork.PopBack();
 		mQueued.Remove(mCurrent);
 		mSkipCurrent = false;
-		mMakesUnswitchable = false;
 		return mCurrent;
 	}
 
@@ -70,6 +74,7 @@ class LoopPassContext
 	{
 		if (loop == mCurrent)
 			mSkipCurrent = true;
+		mUnswitchable.Remove(loop);
 		if (mQueued.Remove(loop))
 			mWork.Remove(loop);
 	}
@@ -200,9 +205,11 @@ class ExtraUnswitchPass : LoopPass
 
 	public override bool Run(Loop loop, LoopPassContext context)
 	{
-		if (!context.mMakesUnswitchable)
+		if (!context.MakesUnswitchable)
 			return false;
-		context.mMakesUnswitchable = false;
-		return mPasses.Run(loop, context);
+		let changed = mPasses.Run(loop, context);
+		if (!context.mSkipCurrent)
+			context.ForgetUnswitchable();
+		return changed;
 	}
 }

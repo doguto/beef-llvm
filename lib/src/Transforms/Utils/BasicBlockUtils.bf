@@ -580,16 +580,12 @@ static class BasicBlockUtils
 	}
 
 	/// Erases blocks that only branch to each other. Phi nodes left with one entry are folded if foldPhis is set.
-	/// Deletes a block without predecessors that is no exception pad.
+	/// Deletes a block without predecessors.
 	public static void DeleteDeadBlock(BasicBlock block, DomTreeUpdater updater)
 	{
 		let updates = scope List<CFGUpdate>();
-		for (let successor in block.GetSuccessors(.. scope .()))
-		{
-			if (!updates.Contains(.Delete(block, successor)))
-				updates.Add(.Delete(block, successor));
-		}
-		ReplaceByUnreachable(block, true);
+		var block;
+		DetachDeadBlocks(.(&block, 1), true, updates);
 		ForgetAddress(block);
 		updater.ApplyUpdates(updates);
 		updater.DeleteBlock(block);
@@ -601,8 +597,8 @@ static class BasicBlockUtils
 		EraseDetachedBlocks(blocks);
 	}
 
-	/// Leaves nothing but unreachable in the blocks.
-	public static void DetachDeadBlocks(Span<BasicBlock> blocks, bool foldPhis = true)
+	/// Leaves nothing but unreachable in the blocks. The edges that are gone are added to updates.
+	public static void DetachDeadBlocks(Span<BasicBlock> blocks, bool foldPhis = true, List<CFGUpdate> updates = null)
 	{
 		for (let block in blocks)
 		{
@@ -618,9 +614,9 @@ static class BasicBlockUtils
 						returns.Add(user.mParent);
 				}
 				for (let other in returns)
-					ReplaceByUnreachable(other, foldPhis);
+					ReplaceByUnreachable(other, foldPhis, updates);
 			}
-			ReplaceByUnreachable(block, foldPhis);
+			ReplaceByUnreachable(block, foldPhis, updates);
 		}
 	}
 
@@ -715,10 +711,14 @@ static class BasicBlockUtils
 	}
 
 	/// Leaves nothing of a block that cannot be reached but its end.
-	static void ReplaceByUnreachable(BasicBlock block, bool foldPhis)
+	static void ReplaceByUnreachable(BasicBlock block, bool foldPhis, List<CFGUpdate> updates)
 	{
 		for (let successor in block.GetSuccessors(.. scope .()))
+		{
 			successor.RemovePredecessor(block, foldPhis);
+			if ((updates != null) && !updates.Contains(.Delete(block, successor)))
+				updates.Add(.Delete(block, successor));
+		}
 		while (block.mLast != null)
 		{
 			let inst = block.mLast;

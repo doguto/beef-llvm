@@ -477,6 +477,7 @@ class LoopUnswitch
 		let location = inst.DebugLoc;
 		oldPreheader.Terminator.EraseFromParent();
 		let moved = new Instruction(.Switch, inst.mType, condition, preheader);
+		moved.ReserveCases(exitCases.Count);
 		oldPreheader.Insert(moved);
 		moved.DebugLoc = location;
 

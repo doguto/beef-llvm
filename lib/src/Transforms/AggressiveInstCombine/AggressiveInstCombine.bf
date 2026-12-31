@@ -957,7 +957,7 @@ class AggressiveInstCombinePass : FunctionPass
 		let byteType = context.GetInt(8);
 		block.Terminator.EraseFromParent();
 		builder.SetInsertPoint(block);
-		let switchInst = builder.CreateSwitch(builder.CreateTrunc(call.GetOperand(1), byteType), next);
+		let switchInst = builder.CreateSwitch(builder.CreateTrunc(call.GetOperand(1), byteType), next, count);
 		ProfData.SetUnknownIfProfiled(switchInst, cName);
 		let indexType = context.GetInt(mLayout.IndexBits(call.mType.AddressSpace));
 		let updates = scope List<CFGUpdate>();

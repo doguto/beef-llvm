@@ -68,7 +68,7 @@ SHARED = re.compile("-(cost-kind=.*|strip-global-constants|(force-specialization
                     "two-entry-phi-node-folding-threshold|speculate-one-expensive-inst|hoist-loads-stores-with-cond-faulting-threshold|"
                     "simplifycfg-hoist-loads-with-cond-faulting|simplifycfg-hoist-stores-with-cond-faulting|simplifycfg-hoist-common-skip-limit|"
                     "simplifycfg-merge-cond-stores|simplifycfg-merge-cond-stores-aggressively|simplifycfg-max-small-block-size|"
-                    "max-jump-threading-live-blocks)(=.*)?)$")
+                    "max-jump-threading-live-blocks|disable-last-run-tracking)(=.*)?)$")
 # Options of opt that change the module before the passes run, so that the input of bllc has to say it instead.
 MODULE = re.compile("-(mtriple|mcpu|mattr|data-layout)=")
 

@@ -204,6 +204,7 @@ abstract class User : Value
 	}
 
 	public int NumOperands => mNumOperands;
+	protected int OperandCapacity => mCapacity;
 
 	public Value GetOperand(int index)
 	{
