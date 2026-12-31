@@ -30,6 +30,7 @@ class Program
 		bool emitIR = false, emitBitcode = false, emitObject = false, keepUseLists = false, verify = true;
 		let analyses = scope AnalysisManager();
 		let selection = scope SelectionTool();
+		let machine = scope MIRTool();
 		for (int i < args.Count)
 		{
 			let arg = args[i];
@@ -44,7 +45,7 @@ class Program
 			case "-filetype=asm": emitObject = false;
 			case "-filetype=obj": emitObject = true;
 			case "-h", "--help":
-				Console.WriteLine("usage: bllc [-emit-llvm | -emit-bc | -filetype=asm|obj] [-passes=pipeline] [-disable-verify] [-preserve-bc-uselistorder] [-o output] [input.ll | input.bc | input.s]");
+				Console.WriteLine("usage: bllc [-emit-llvm | -emit-bc | -filetype=asm|obj] [-passes=pipeline] [-disable-verify] [-preserve-bc-uselistorder] [-o output] [input.ll | input.bc | input.s]\n       bllc [-run-pass=pass,...] [-simplify-mir] [-verify-machineinstrs] [-mtriple=triple] [-mcpu=cpu] [-mattr=+feature,...] [-o output] input.mir");
 				return 0;
 			case "-disable-verify": verify = false;
 			case "-o":
@@ -52,6 +53,8 @@ class Program
 					return Fail("-o needs a file name");
 				output = args[i];
 			default:
+				if (selection.ParseOption(arg) || machine.ParseOption(arg))
+					break;
 				if (arg.StartsWith("-passes="))
 				{
 					passes = arg.Substring(8);
@@ -79,8 +82,6 @@ class Program
 					analyses.SetFlag(arg.Substring(1));
 					break;
 				}
-				if (selection.ParseOption(arg))
-					break;
 				if (arg.StartsWith('-') && (arg.Length > 1))
 					return Fail(scope $"unknown option '{arg}'");
 				input = arg;
@@ -107,6 +108,11 @@ class Program
 				return Fail("assembly input can only be assembled");
 			return EmitCode(emitObject, output, scope (streamer, error) => X86MCTargetDesc.ParseAssembly(input, source, streamer) ? Result<void>.Err : Result<void>.Ok);
 		}
+
+		if (input.EndsWith(".mir") || machine.mIsMIR)
+			return machine.Run(source, input, output);
+		if (machine.mHasOptions)
+			return Fail("options for machine passes need machine IR as input");
 
 		let context = scope Context();
 		let error = scope String();

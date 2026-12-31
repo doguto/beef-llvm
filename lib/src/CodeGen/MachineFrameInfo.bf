@@ -68,6 +68,19 @@ struct CalleeSavedInfo
 	public bool IsSpilledToReg => mDestRegister != 0;
 }
 
+/// A block with a prologue or an epilogue.
+class SaveRestorePoint
+{
+	public MachineBasicBlock mBlock;
+	/// The registers saved or restored there, if they are not the same everywhere.
+	public List<CalleeSavedInfo> mRegisters = new .() ~ delete _;
+
+	public this(MachineBasicBlock block)
+	{
+		mBlock = block;
+	}
+}
+
 /// The stack frame of a function before it has a layout. Objects with fixed places, like arguments, have negative indices.
 class MachineFrameInfo
 {
@@ -116,8 +129,8 @@ class MachineFrameInfo
 	public uint64 mLocalFrameMaxAlign = 1;
 	public bool mUseLocalStackAllocationBlock;
 	/// Blocks that shrink wrapping chose for prologue and epilogues. Empty for the usual ones.
-	public List<MachineBasicBlock> mSavePoints = new .() ~ delete _;
-	public List<MachineBasicBlock> mRestorePoints = new .() ~ delete _;
+	public List<SaveRestorePoint> mSavePoints = new .() ~ DeleteContainerAndItems!(_);
+	public List<SaveRestorePoint> mRestorePoints = new .() ~ DeleteContainerAndItems!(_);
 
 	public this(uint64 stackAlign, bool isStackRealignable, bool isForcedRealign)
 	{

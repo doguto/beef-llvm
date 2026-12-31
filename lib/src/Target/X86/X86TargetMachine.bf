@@ -14,12 +14,15 @@ static class X86TargetMachine
 {
 	public const String cDataLayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128";
 
+	/// Whether there is code generation for a triple.
+	public static bool IsSupported(StringView triple) => triple.IsEmpty || (triple.StartsWith("x86_64") && !triple.Contains("windows") && !triple.Contains("win32") &&
+		!triple.Contains("darwin") && !triple.Contains("macos") && !triple.EndsWith("x32"));
+
 	/// Compiles a module and sends the result to a streamer.
 	public static Result<void> EmitModule(Module module, MCStreamer streamer, String error)
 	{
 		let triple = module.mTargetTriple;
-		if (!triple.IsEmpty && !(triple.StartsWith("x86_64") && !triple.Contains("windows") && !triple.Contains("darwin") && !triple.Contains("macos") &&
-			!triple.EndsWith("x32")))
+		if (!IsSupported(triple))
 		{
 			error.AppendF($"target '{triple}' is not supported yet");
 			return .Err;

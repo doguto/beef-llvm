@@ -198,6 +198,18 @@ class MCContext
 		return entry.mSymbol;
 	}
 
+	/// Stands for the labels that machine code in text form shows without a name. Cannot be emitted.
+	public MCSymbol UnnamedSymbol
+	{
+		get
+		{
+			let entry = GetEntry("");
+			if (entry.mSymbol == null)
+				entry.mSymbol = new:mAlloc MCSymbol(entry.mName, true);
+			return entry.mSymbol;
+		}
+	}
+
 	/// Lets inline assembly refer to a temporary symbol by its name.
 	public void RegisterInlineAsmLabel(MCSymbol symbol) => GetEntry(symbol.mName).mSymbol = symbol;
 

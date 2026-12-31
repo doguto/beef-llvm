@@ -1,0 +1,17 @@
+glob CodeGen/X86/*.mir
+run none
+run none -simplify-mir
+unsupported CodeGen/X86/StackColoring-dbg-invariance.mir
+unsupported CodeGen/X86/StackColoring-use-between-allocas.mir
+unsupported CodeGen/X86/avx512-i386-setallones-pseudo.mir
+unsupported CodeGen/X86/break-false-dep-crash.mir
+unsupported CodeGen/X86/expand-call-rvmarker.mir
+unsupported CodeGen/X86/implicit-null-checks.mir
+unsupported CodeGen/X86/leaFixup32.mir
+unsupported CodeGen/X86/machine-licm-vs-wineh.mir
+unsupported CodeGen/X86/movtopush.mir
+unsupported CodeGen/X86/peephole-nofold-tpoff-x86.mir
+unsupported CodeGen/X86/scheduler-asm-moves.mir
+unsupported CodeGen/X86/shrink_wrap_dbg_value.mir
+unsupported CodeGen/X86/taildup-callsiteinfo.mir
+unsupported CodeGen/X86/win64-eh-empty-block-2.mir

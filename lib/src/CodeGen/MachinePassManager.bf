@@ -1,0 +1,177 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+// Port of the parts of llvm/lib/CodeGen/TargetPassConfig.cpp and llvm/tools/llc/llc.cpp that run machine passes by name
+using System;
+using System.Collections;
+using BeefLLVM.IR;
+
+namespace BeefLLVM.CodeGen;
+
+/// What is known about a function besides its code.
+enum MachineAnalyses : uint32
+{
+	case None = 0;
+	case Dominators = 1;
+	case PostDominators = 2;
+	case Loops = 4;
+	case LiveVariables = 8;
+	case SlotIndexes = 16;
+	case LiveIntervals = 32;
+	case BlockFrequencies = 64;
+
+	/// What only depends on blocks and the edges between them.
+	public const MachineAnalyses CFG = Dominators | PostDominators | Loops | BlockFrequencies;
+	public const MachineAnalyses All = CFG | LiveVariables | SlotIndexes | LiveIntervals;
+}
+
+/// Machine passes in the order in which they run, and what they share.
+class MachinePassManager
+{
+	/// Errors go to manager.mError.
+	public function void Pass(MachineFunction func, MachinePassManager manager);
+
+	static Dictionary<StringView, (Pass mPass, MachineAnalyses mPreserved)> sPasses = new .() ~ delete _;
+
+	List<(StringView mName, Pass mPass, MachineAnalyses mPreserved)> mPasses = new .() ~ delete _;
+	MachineFunction mFunc;
+
+	/// What passes have found out about the function, or null.
+	public MachineDominatorTree mDominators ~ delete _;
+	public MachinePostDominatorTree mPostDominators ~ delete _;
+	public MachineLoopInfo mLoops ~ delete _;
+	public MachineBlockFrequencyInfo mFrequencies ~ delete _;
+	public LiveVariables mLiveVariables ~ delete _;
+	public SlotIndexes mSlotIndexes ~ delete _;
+	public LiveIntervals mLiveIntervals ~ delete _;
+
+	public String mError = new .() ~ delete _;
+	/// What passes that print something have printed.
+	public String mOutput = new .() ~ delete _;
+	/// Whether there is a pass that prints something.
+	public bool mPrints;
+	/// Whether to check the machine code after each pass.
+	public bool mVerify;
+
+	static this()
+	{
+		Register("finalize-isel", => FinalizeISel.Run, .None);
+		Register("opt-phis", => OptimizePHIs.Run, .CFG);
+		Register("dead-mi-elimination", => DeadMachineInstructionElim.Run, .CFG);
+		Register("processimpdefs", => ProcessImplicitDefs.Run, .CFG);
+		Register("unreachable-mbb-elimination", => UnreachableMachineBlockElim.Run, .CFG);
+		Register("livevars", => RunLiveVariables, .All);
+		Register("phi-node-elimination", => PHIElimination.Run, .All);
+		Register("twoaddressinstruction", => TwoAddressInstructionPass.Run, .All);
+		Register("register-coalescer", => RegisterCoalescer.Run, .CFG | .SlotIndexes | .LiveIntervals);
+		Register("slotindexes", (func, manager) => { let indexes = manager.Indexes; }, .All);
+		Register("liveintervals", (func, manager) => { let intervals = manager.Intervals; }, .All);
+		Register("print<live-intervals>", (func, manager) => manager.mOutput.AppendF($"Live intervals for machine function: {func.mSource.mName}:\n{manager.Intervals}"), .All);
+		Register("machine-block-freq", (func, manager) => { let frequencies = manager.Frequencies; }, .All);
+		Register("print<machine-block-freq>",
+			(func, manager) => manager.mOutput.AppendF($"Machine block frequency for machine function: {func.mSource.mName}\n{manager.Frequencies}"), .All);
+		Register("machinedomtree", (func, manager) => { let tree = manager.Dominators; }, .All);
+		Register("machinepostdomtree", (func, manager) => { let tree = manager.PostDominators; }, .All);
+		Register("machine-loops", (func, manager) => { let tree = manager.Loops; }, .All);
+	}
+
+	/// Adds a pass with the name for -run-pass, and says what is still right after it.
+	public static void Register(StringView name, Pass pass, MachineAnalyses preserved) => sPasses[name] = (pass, preserved);
+
+	/// Adds a pass by the name it has in -run-pass.
+	public bool Add(StringView name)
+	{
+		// Does nothing, so that input is just read and printed.
+		if (name == "none")
+			return true;
+		if (!(sPasses.TryGet(name, let known, let found)))
+		{
+			mError.AppendF($"machine pass '{name}' is not supported yet");
+			return false;
+		}
+		mPasses.Add((known, found.mPass, found.mPreserved));
+		mPrints |= known.StartsWith("print<");
+		return true;
+	}
+
+	/// Runs all passes on a function before the next function starts.
+	public bool Run(MachineFunction func)
+	{
+		mFunc = func;
+		defer Forget(.All);
+		for (let (name, pass, preserved) in mPasses)
+		{
+			pass(func, this);
+			Forget(~preserved);
+			if (!mError.IsEmpty)
+				return false;
+			if (mVerify && !func.Has(.FailsVerification) && !MachineVerifier.Verify(func, mError, scope $"After {name}"))
+				return false;
+		}
+		return true;
+	}
+
+	public MachineDominatorTree Dominators => mDominators ?? (mDominators = new .(mFunc));
+	public MachinePostDominatorTree PostDominators => mPostDominators ?? (mPostDominators = new .(mFunc));
+	public SlotIndexes Indexes => mSlotIndexes ?? (mSlotIndexes = new .(mFunc));
+	public bool HasLiveIntervals => mLiveIntervals != null;
+	public LiveIntervals Intervals => mLiveIntervals ?? (mLiveIntervals = new .(mFunc, Indexes, Dominators));
+	public MachineLoopInfo Loops => mLoops ?? (mLoops = new .(Dominators));
+
+	public MachineBlockFrequencyInfo Frequencies => mFrequencies ?? (mFrequencies = new .(mFunc, Loops));
+
+	static void RunLiveVariables(MachineFunction func, MachinePassManager manager)
+	{
+		UnreachableMachineBlockElim.Run(func, manager);
+		manager.Forget(~.CFG);
+		if (!func.Has(.IsSSA))
+		{
+			manager.mError.Append("live variables of machine code that is not in SSA form are not supported yet");
+			return;
+		}
+		manager.mLiveVariables = new .(func);
+	}
+
+	/// Deletes analyses that are not right any more.
+	public void Forget(MachineAnalyses analyses)
+	{
+		if (analyses.HasFlag(.Dominators))
+			DeleteAndNullify!(mDominators);
+		if (analyses.HasFlag(.PostDominators))
+			DeleteAndNullify!(mPostDominators);
+		// Frequencies keep the loops.
+		if (analyses.HasFlag(.BlockFrequencies) || analyses.HasFlag(.Loops))
+			DeleteAndNullify!(mFrequencies);
+		if (analyses.HasFlag(.Loops))
+			DeleteAndNullify!(mLoops);
+		// They refer to the indices.
+		if (analyses.HasFlag(.LiveIntervals) || analyses.HasFlag(.SlotIndexes))
+			DeleteAndNullify!(mLiveIntervals);
+		if (analyses.HasFlag(.SlotIndexes))
+			DeleteAndNullify!(mSlotIndexes);
+		if (analyses.HasFlag(.LiveVariables))
+			DeleteAndNullify!(mLiveVariables);
+	}
+
+	/// A new block is about to be put on an edge.
+	public void OnEdgeSplitStart(MachineBasicBlock added)
+	{
+	}
+
+	/// A new block is on an edge.
+	public void OnEdgeSplit(MachineBasicBlock from, MachineBasicBlock added, MachineBasicBlock to)
+	{
+		mDominators?.SplitBlock(added);
+		Forget(.PostDominators);
+		mFrequencies?.OnEdgeSplit(from, added);
+		let source = mLoops?.GetLoop(from);
+		let dest = mLoops?.GetLoop(to);
+		if ((source == null) || (dest == null))
+			return;
+		// The block belongs to the innermost loop around both ends. If neither loop is in the other, that is around the one of the end, which is its header.
+		let loop = ((source == dest) || source.Contains(dest)) ? source : dest.Contains(source) ? dest : dest.Parent;
+		if (loop != null)
+			mLoops.AddBlock(added, loop);
+	}
+}

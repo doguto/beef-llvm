@@ -262,6 +262,15 @@ namespace BeefLLVM.CodeGen
 
 		public int NumRegUnits => mUnitRoots.Count;
 		public Span<RegUnitLanes> GetUnits(MCRegister register) => mExtras[register].mUnits;
+		public bool HasUnit(MCRegister register, MCRegUnit unit)
+		{
+			for (let part in GetUnits(register))
+			{
+				if (part.mUnit == unit)
+					return true;
+			}
+			return false;
+		}
 		/// The outermost registers that consist of the unit only.
 		public Span<MCRegister> GetUnitRoots(MCRegUnit unit) => mUnitRoots[unit];
 		/// The parts of a register without itself, large ones first.
@@ -328,7 +337,15 @@ namespace BeefLLVM.CodeGen
 		// Parts of registers
 
 		/// Indices are from 1 to NumSubRegIndices - 1.
-		public int NumSubRegIndices => mIndices.Count;
+		/// Calls func for each part of a register with its index.
+	public void ForEachSubReg(MCRegister register, delegate void(MCRegister part, int index) func)
+	{
+		let extra = mExtras[register];
+		for (int i < extra.mSubRegs.Length)
+			func(extra.mSubRegs[i], extra.mSubIndices[i]);
+	}
+
+	public int NumSubRegIndices => mIndices.Count;
 		public LaneBitmask GetLaneMask(int subIndex) => mIndices[subIndex].mLanes;
 		public StringView GetSubRegIndexName(int subIndex) => GetSubRegIndexInfo(subIndex).mName;
 		/// The index with a name in lower or upper case, or 0.
@@ -604,6 +621,11 @@ namespace BeefLLVM.CodeGen
 		/// What the epilogue must preserve although no callee-saved register needs it.
 		public virtual bool IsArgumentRegister(MachineFunction func, MCRegister register) => false;
 		public virtual bool IsFixedRegister(MachineFunction func, MCRegister register) => false;
+		/// The registers in which a landing pad gets the exception and its type, or 0.
+		public virtual MCRegister GetExceptionPointer(BeefLLVM.IR.IRFunction func) => 0;
+		public virtual MCRegister GetExceptionSelector(BeefLLVM.IR.IRFunction func) => 0;
+		/// Whether definitions of the register decide if it is the same throughout a loop.
+		public virtual bool ShouldAnalyzePhysRegInLoops(MCRegister register) => false;
 		public virtual bool IsConstantPhysReg(MCRegister register) => false;
 		public virtual bool IsCallerPreservedPhysReg(MCRegister register, MachineFunction func) => false;
 		public virtual bool IsGeneralPurposeClass(TargetRegisterClass regClass) => false;

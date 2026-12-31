@@ -1,0 +1,6 @@
+glob CodeGen/MIR/Generic/*.mir
+glob CodeGen/MIR/X86/*.mir
+run none
+run none -simplify-mir
+unsupported CodeGen/MIR/X86/diexpr-win32.mir
+unsupported CodeGen/MIR/X86/inline-asm-rm-exhaustion.mir
