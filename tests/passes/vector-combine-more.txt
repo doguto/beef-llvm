@@ -1,0 +1,6 @@
+glob Transforms/InstCombine/**/*.ll
+glob Transforms/PhaseOrdering/**/*.ll
+glob Transforms/InstSimplify/**/*.ll
+glob Transforms/LoopVectorize/**/*.ll
+every 2
+pipeline function(vector-combine)

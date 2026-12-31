@@ -99,7 +99,9 @@ abstract class GlobalValue : Constant
 	/// The function or variable behind aliases, or null.
 	public GlobalObject AliaseeObject => Verifier.FindBaseObject(this, scope .());
 	public virtual bool IsNoBuiltinDefinition => false;
-	public bool HasExactDefinition => !IsDeclaration && !IsInterposable && !IsNoBuiltinDefinition && (mLinkage != .WeakODR) && (mLinkage != .LinkOnceODR) && (mLinkage != .AvailableExternally);
+	public bool HasExactDefinition => !IsDeclaration && IsDefinitionExact;
+	/// Every definition does the same as this one, if it is one. True for most declarations.
+	public bool IsDefinitionExact => !IsInterposable && !IsNoBuiltinDefinition && (mLinkage != .WeakODR) && (mLinkage != .LinkOnceODR) && (mLinkage != .AvailableExternally);
 	/// Another definition may take the place of this one when the program is linked or loaded.
 	public bool IsInterposable => (mLinkage == .WeakAny) || (mLinkage == .LinkOnceAny) || (mLinkage == .Common) || (mLinkage == .ExternalWeak) ||
 		(!mDSOLocal && !ImpliesDSOLocal && (mModule != null) && mModule.HasSemanticInterposition);

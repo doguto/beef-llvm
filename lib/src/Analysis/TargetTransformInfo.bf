@@ -306,6 +306,25 @@ class TargetTransformInfo : IAnalysis<TargetTransformInfo>
 		}
 	}
 
+	/// An intrinsic of which only the types are known.
+	public virtual InstructionCost GetIntrinsicTypeCost(IntrinsicID id, IRType type, Span<IRType> arguments, TargetCostKind kind) =>
+		GetIntrinsicInstrCost(Intrinsic.Get(id).mName, type, default, null, kind);
+
+	// Vectors
+
+	/// Whether there are registers for vectors.
+	public virtual bool HasVectorRegisters => true;
+	public virtual int VectorRegisterBitWidth => 32;
+	public virtual int MinVectorRegisterBitWidth => 128;
+	/// To insert or extract the demanded elements one by one.
+	public virtual InstructionCost GetScalarizationOverhead(IRType type, APInt demandedElements, bool isInsert, bool isExtract, TargetCostKind kind) => 0;
+	public virtual InstructionCost GetArithmeticReductionCost(Opcode opcode, IRType type, TargetCostKind kind) => 1;
+	/// Of extended elements.
+	public virtual InstructionCost GetExtendedReductionCost(Opcode opcode, bool isUnsigned, IRType result, IRType type, TargetCostKind kind) => 1;
+	/// Of the products of extended elements.
+	public virtual InstructionCost GetMulAccReductionCost(bool isUnsigned, Opcode opcode, IRType result, IRType type, TargetCostKind kind) => 1;
+	public virtual InstructionCost GetAddressComputationCost(IRType pointerType, TargetCostKind kind) => 0;
+
 	/// For a getelementptr whose result is used to access the type, if that is known.
 	public virtual InstructionCost GetGEPCost(User gep, Span<Value> operands, IRType accessType, TargetCostKind kind)
 	{

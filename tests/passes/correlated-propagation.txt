@@ -1,5 +1,2 @@
 glob Transforms/CorrelatedValuePropagation/**/*.ll
 passes correlated-propagation
-diff Transforms/CorrelatedValuePropagation/basic.ll
-diff Transforms/CorrelatedValuePropagation/profmd.ll
-diff Transforms/CorrelatedValuePropagation/switch.ll

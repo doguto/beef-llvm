@@ -59,8 +59,11 @@ extension LazyValueInfo
 		}
 	}
 
+	/// Like upstream, prints nothing if nothing asked for a value so far.
 	public void Print(IRFunction func, DominatorTree tree, String text)
 	{
+		if (!mIsUsed)
+			return;
 		let notes = scope Notes() { mValues = this, mTree = tree };
 		AsmWriter.PrintFunction(func, text, notes);
 	}

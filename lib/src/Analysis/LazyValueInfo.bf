@@ -675,24 +675,41 @@ class LazyValueInfo : IAnalysis<LazyValueInfo>, IValueWatcher
 		return null;
 	}
 
+	/// Whether a pass asked for a value.
+	bool mIsUsed;
+
 	/// The value as a constant at the instruction context, or null.
 	public Constant GetConstant(Value value, Instruction context)
 	{
+		mIsUsed = true;
 		if (value.StripPointerCasts() is AllocaInst)
 			return null;
 		return GetSingle(value, GetValueInBlock(value, context.mParent, context));
 	}
 
-	public Constant GetConstantOnEdge(Value value, BasicBlock from, BasicBlock to, Instruction context = null) =>
-		GetSingle(value, GetValueOnEdge(value, from, to, context));
+	public Constant GetConstantOnEdge(Value value, BasicBlock from, BasicBlock to, Instruction context = null)
+	{
+		mIsUsed = true;
+		return GetSingle(value, GetValueOnEdge(value, from, to, context));
+	}
 
-	public ConstantRange GetConstantRange(Value value, Instruction context, bool undefAllowed) =>
-		GetValueInBlock(value, context.mParent, context).AsConstantRange(value.mType, undefAllowed);
+	public ConstantRange GetConstantRange(Value value, Instruction context, bool undefAllowed)
+	{
+		mIsUsed = true;
+		return GetValueInBlock(value, context.mParent, context).AsConstantRange(value.mType, undefAllowed);
+	}
 
-	public ConstantRange GetConstantRangeAtUse(Use* use, bool undefAllowed) => GetValueAtUse(use).AsConstantRange(use.mValue.mType, undefAllowed);
+	public ConstantRange GetConstantRangeAtUse(Use* use, bool undefAllowed)
+	{
+		mIsUsed = true;
+		return GetValueAtUse(use).AsConstantRange(use.mValue.mType, undefAllowed);
+	}
 
-	public ConstantRange GetConstantRangeOnEdge(Value value, BasicBlock from, BasicBlock to, Instruction context = null) =>
-		GetValueOnEdge(value, from, to, context).AsConstantRange(value.mType, true);
+	public ConstantRange GetConstantRangeOnEdge(Value value, BasicBlock from, BasicBlock to, Instruction context = null)
+	{
+		mIsUsed = true;
+		return GetValueOnEdge(value, from, to, context).AsConstantRange(value.mType, true);
+	}
 
 	static Constant GetPredicateResult(CmpPredicate predicate, Constant constant, Lattice lattice, DataLayout layout)
 	{
@@ -718,8 +735,11 @@ class LazyValueInfo : IAnalysis<LazyValueInfo>, IValueWatcher
 	}
 
 	/// The result of the comparison with a constant if it is known on the edge, or null.
-	public Constant GetPredicateOnEdge(CmpPredicate predicate, Value value, Constant constant, BasicBlock from, BasicBlock to, Instruction context = null) =>
-		GetPredicateResult(predicate, constant, GetValueOnEdge(value, from, to, context), mLayout);
+	public Constant GetPredicateOnEdge(CmpPredicate predicate, Value value, Constant constant, BasicBlock from, BasicBlock to, Instruction context = null)
+	{
+		mIsUsed = true;
+		return GetPredicateResult(predicate, constant, GetValueOnEdge(value, from, to, context), mLayout);
+	}
 
 	Constant GetPredicateWithConstantAt(CmpPredicate predicate, Value value, Constant constant, Instruction context, bool useBlockValue)
 	{
@@ -773,6 +793,7 @@ class LazyValueInfo : IAnalysis<LazyValueInfo>, IValueWatcher
 	/// front of the instruction count.
 	public Constant GetPredicateAt(CmpPredicate predicate, Value a, Value b, Instruction context, bool useBlockValue)
 	{
+		mIsUsed = true;
 		if (let constant = b as Constant)
 			return GetPredicateWithConstantAt(predicate, a, constant, context, useBlockValue);
 		if (let constant = a as Constant)

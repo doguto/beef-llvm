@@ -5,5 +5,3 @@ glob Transforms/ConstraintElimination/**/*.ll
 glob Transforms/IndVarSimplify/**/*.ll
 glob Transforms/SCCP/**/*.ll
 pipeline correlated-propagation
-diff Transforms/SimplifyCFG/PR25267.ll
-diff Transforms/SimplifyCFG/pr165301.ll

@@ -1,0 +1,11 @@
+glob Analysis/LoopAccessAnalysis/**/*.ll
+passes access-info
+output stderr
+diff Analysis/LoopAccessAnalysis/loops-with-indirect-reads-and-writes.ll
+diff Analysis/LoopAccessAnalysis/noalias-scope-decl.ll
+diff Analysis/LoopAccessAnalysis/underlying-object-loop-varying-phi.ll
+unsupported Analysis/LoopAccessAnalysis/non-constant-distance-backward.ll
+unsupported Analysis/LoopAccessAnalysis/number-of-memchecks.ll
+unsupported Analysis/LoopAccessAnalysis/pr56672.ll
+unsupported Analysis/LoopAccessAnalysis/reverse-memcheck-bounds.ll
+unsupported Analysis/LoopAccessAnalysis/safe-with-dep-distance-non-power-of-2.ll

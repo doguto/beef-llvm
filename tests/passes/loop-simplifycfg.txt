@@ -1,3 +1,2 @@
 glob Transforms/LoopSimplifyCFG/**/*.ll
 passes loop-simplifycfg
-unsupported Transforms/LoopSimplifyCFG/loop-not-in-simplify-form.ll

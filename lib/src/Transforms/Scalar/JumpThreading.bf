@@ -105,7 +105,7 @@ class JumpThreadingPass : FunctionPass
 			if (!current.HasPredecessors)
 			{
 				Forget(current);
-				BasicBlockUtils.DeleteDeadBlocks(scope BasicBlock[](current), false);
+				BasicBlockUtils.DeleteDeadBlocks(scope BasicBlock[](current));
 				changed = mHasChangedSinceUpdate = true;
 				continue;
 			}

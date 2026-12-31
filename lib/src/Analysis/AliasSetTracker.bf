@@ -168,7 +168,7 @@ class AliasSetTracker
 		Add(MemoryLocation.Get(inst), (inst.mOpcode == .Load) ? .Ref : .Mod);
 	}
 
-	void Add(MemoryLocation location, ModRefInfo access)
+	public void Add(MemoryLocation location, ModRefInfo access)
 	{
 		GetSet(location).mAccess |= access;
 		if ((mAny != null) || (mNumLocations <= cSaturationThreshold))

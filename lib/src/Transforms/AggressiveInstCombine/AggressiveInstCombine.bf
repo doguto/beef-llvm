@@ -107,7 +107,7 @@ class AggressiveInstCombinePass : FunctionPass
 	/// around the funnel-shift/rotation when the shift amount is 0.
 	bool FoldGuardedFunnelShift(Instruction inst)
 	{
-		if ((inst.mOpcode != .PHI) || (inst.NumOperands != 2))
+		if ((inst.mOpcode != .PHI) || (((PHINode)inst).NumIncoming != 2))
 			return false;
 		// As with the one-use checks below, this is not strictly necessary, but we are being cautious to avoid potential perf regressions.
 		let width = inst.mType.ScalarSizeInBits;

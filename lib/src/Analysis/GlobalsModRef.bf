@@ -281,7 +281,7 @@ class GlobalsAA : AliasAnalysis, IValueWatcher
 	void AnalyzeFunctions(List<CallGraph.Node> nodes)
 	{
 		let first = nodes[0].mFunc;
-		if ((first == null) || !first.HasExactDefinition || !Combine(nodes))
+		if ((first == null) || !first.IsDefinitionExact || !Combine(nodes))
 		{
 			for (let node in nodes)
 			{

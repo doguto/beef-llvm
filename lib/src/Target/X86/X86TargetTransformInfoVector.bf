@@ -165,6 +165,36 @@ extension X86TTIImpl
 		}
 	}
 
+	public override bool HasVectorRegisters => mSubtarget.HasSSE1;
+
+	public override int VectorRegisterBitWidth
+	{
+		get
+		{
+			let preferred = mSubtarget.PreferVectorWidth;
+			return (Has(.AVX512) && (preferred >= 512)) ? 512 : (mSubtarget.HasAVX && (preferred >= 256)) ? 256 :
+				(mSubtarget.HasSSE1 && (preferred >= 128)) ? 128 : 0;
+		}
+	}
+
+	public override InstructionCost GetIntrinsicTypeCost(IntrinsicID id, IRType type, Span<IRType> arguments, TargetCostKind kind) =>
+		Unsupported(scope $"{Intrinsic.Get(id).mName} on {type}");
+
+	public override InstructionCost GetScalarizationOverhead(IRType type, APInt demandedElements, bool isInsert, bool isExtract, TargetCostKind kind) =>
+		Unsupported(scope $"scalarization of {type}");
+
+	public override InstructionCost GetArithmeticReductionCost(Opcode opcode, IRType type, TargetCostKind kind) =>
+		Unsupported(scope $"reduction of {type}");
+
+	public override InstructionCost GetExtendedReductionCost(Opcode opcode, bool isUnsigned, IRType result, IRType type, TargetCostKind kind) =>
+		Unsupported(scope $"reduction of {type}");
+
+	public override InstructionCost GetMulAccReductionCost(bool isUnsigned, Opcode opcode, IRType result, IRType type, TargetCostKind kind) =>
+		Unsupported(scope $"reduction of {type}");
+
+	/// Upstream looks at the evolution of the address only for vectors of addresses.
+	public override InstructionCost GetAddressComputationCost(IRType pointerType, TargetCostKind kind) => 0;
+
 	public override InstructionCost GetReplicationShuffleCost(IRType elementType, int factor, int count, TargetCostKind kind) =>
 		Unsupported("getReplicationShuffleCost");
 

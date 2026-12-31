@@ -1,0 +1,5 @@
+glob Transforms/LoopVectorize/**/*.ll
+glob Transforms/PhaseOrdering/**/*.ll
+glob Analysis/LoopAccessAnalysis/**/*.ll
+glob Transforms/LoopUnroll/**/*.ll
+pipeline loop-load-elim,loop-distribute,loop-simplify,loop-versioning -enable-loop-distribute

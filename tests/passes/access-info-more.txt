@@ -1,0 +1,8 @@
+glob Transforms/LoopVectorize/**/*.ll
+glob Transforms/PhaseOrdering/**/*.ll
+glob Transforms/LoopDistribute/**/*.ll
+glob Transforms/LoopLoadElim/**/*.ll
+glob Transforms/LoopVersioning/**/*.ll
+glob Transforms/IndVarSimplify/**/*.ll
+pipeline print<access-info><allow-partial>,print<access-info>
+output stderr

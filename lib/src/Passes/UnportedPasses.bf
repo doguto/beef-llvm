@@ -5,11 +5,13 @@
 // Port of the checks in front of passes that have nothing to do for most modules:
 // llvm/lib/Transforms/Coroutines/{CoroEarly,CoroSplit,CoroElide,CoroCleanup,CoroAnnotationElide}.cpp, llvm/lib/Transforms/IPO/OpenMPOpt.cpp,
 // llvm/lib/Transforms/Instrumentation/AllocToken.cpp, llvm/lib/Transforms/Utils/RelLookupTableConverter.cpp,
-// llvm/lib/Transforms/Vectorize/{LoopVectorize,SLPVectorizer,VectorCombine}.cpp, llvm/lib/Transforms/Scalar/{LoopDistribute,LoopLoadElimination}.cpp
+// llvm/lib/Transforms/Vectorize/{LoopVectorize,SLPVectorizer}.cpp
 using System;
 using System.Collections;
+using BeefLLVM.ADT;
 using BeefLLVM.Analysis;
 using BeefLLVM.IR;
+using BeefLLVM.Support;
 using BeefLLVM.TargetParser;
 using BeefLLVM.Transforms.Utils;
 
@@ -125,22 +127,14 @@ class UnportedFunctionPass : FunctionPass
 	}
 }
 
-/// The part of loop-vectorize, loop-distribute and loop-load-elim that brings loops into canonical form. The run fails if there may be a loop
-/// that they would change beyond that.
-class UnportedLoopTransformPass : FunctionPass
+/// The part of loop-vectorize that brings loops into canonical form. The run fails if there is a loop that it would vectorize.
+class UnportedLoopVectorizePass : FunctionPass
 {
-	public enum Kind { Vectorize, Distribute, LoadElim }
-
-	Kind mKind;
 	/// Upstream vectorizes other loops, too.
 	bool mOnlyForced, mInDefaultPipeline;
-	LoopInfo mLoops;
-	DominatorTree mTree;
-	AnalysisManager mAnalyses;
 
-	public this(Kind kind, bool onlyForced = true, bool inDefaultPipeline = false)
+	public this(bool onlyForced, bool inDefaultPipeline)
 	{
-		mKind = kind;
 		mOnlyForced = onlyForced;
 		mInDefaultPipeline = inDefaultPipeline;
 	}
@@ -152,68 +146,30 @@ class UnportedLoopTransformPass : FunctionPass
 			CollectLoops((Loop)inner, loops);
 	}
 
-	/// A value may get from a store to a load in a later iteration.
-	static bool MayForwardStore(Loop loop)
-	{
-		if ((loop.Latch == null) || !loop.IsExiting(loop.Latch) || (loop.ExitingBlock == null))
-			return false;
-		let stored = scope HashSet<IRType>();
-		for (let block in loop.mBlocks)
-		{
-			for (let inst in block.Instructions)
-			{
-				if (inst.mOpcode == .Store)
-					stored.Add(inst.GetOperand(0).mType);
-			}
-		}
-		for (let block in loop.mBlocks)
-		{
-			for (let inst in block.Instructions)
-			{
-				if ((inst.mOpcode == .Load) && stored.Contains(inst.mType))
-					return true;
-			}
-		}
-		return false;
-	}
-
 	public override PreservedAnalyses Run(IRFunction func, AnalysisManager analyses)
 	{
-		mLoops = analyses.Get<LoopInfo>(func);
-		if (mLoops.mTopLevel.IsEmpty)
+		let loopInfo = analyses.Get<LoopInfo>(func);
+		if (loopInfo.mTopLevel.IsEmpty)
 			return .All();
-		mTree = analyses.Get<DominatorTree>(func);
+		let tree = analyses.Get<DominatorTree>(func);
 		let evolution = analyses.Get<ScalarEvolution>(func);
 		bool changed = false;
-		if (mKind != .Distribute)
-		{
-			for (int i < mLoops.mTopLevel.Count)
-				changed |= scope LoopSimplify(mTree, mLoops, analyses.Get<AssumptionCache>(func), false) { mEvolution = evolution }.Run(mLoops.mTopLevel[i]);
-		}
+		for (int i < loopInfo.mTopLevel.Count)
+			changed |= scope LoopSimplify(tree, loopInfo, analyses.Get<AssumptionCache>(func), false) { mEvolution = evolution }.Run(loopInfo.mTopLevel[i]);
 		let loops = scope List<Loop>();
-		for (let loop in mLoops.mTopLevel)
+		for (let loop in loopInfo.mTopLevel)
 			CollectLoops(loop, loops);
 		for (int i = loops.Count - 1; i >= 0; i--)
 		{
 			let loop = loops[i];
 			if (!loop.mSubLoops.IsEmpty)
 				continue;
-			switch (mKind)
-			{
-			case .Distribute:
-				if (loop.HasTrueOption("llvm.loop.distribute.enable"))
-					analyses.ReportUnsupported("loop-distribute of loops that ask for it");
-			case .LoadElim:
-				if (MayForwardStore(loop))
-					analyses.ReportUnsupported("loop-load-elim of loops with stores and loads");
-			case .Vectorize:
-				if (loop.HasTrueOption("llvm.loop.vectorize.enable"))
-					analyses.ReportUnsupported("loop-vectorize of loops that ask for it");
-				if (!mOnlyForced && !(mInDefaultPipeline && (analyses.GetOption("vectorize-loops", 1) == 0)))
-					analyses.ReportUnsupported("loop-vectorize");
-				if (!scope LoopBlocksDFS(loop, mLoops).HasIrreducibleCFG(mLoops))
-					changed |= scope LCSSA(mTree, mLoops) { mEvolution = evolution }.Form(loop);
-			}
+			if (loop.HasTrueOption("llvm.loop.vectorize.enable"))
+				analyses.ReportUnsupported("loop-vectorize of loops that ask for it");
+			if (!mOnlyForced && !(mInDefaultPipeline && (analyses.GetOption("vectorize-loops", 1) == 0)))
+				analyses.ReportUnsupported("loop-vectorize");
+			if (!scope LoopBlocksDFS(loop, loopInfo).HasIrreducibleCFG(loopInfo))
+				changed |= scope LCSSA(tree, loopInfo) { mEvolution = evolution }.Form(loop);
 		}
 		return changed ? PreservedAnalyses.None().Preserve<DominatorTree>().Preserve<LoopInfo>().Preserve<ScalarEvolution>() : .All();
 	}
@@ -251,41 +207,6 @@ class UnportedSLPVectorizerPass : FunctionPass
 	{
 		if (analyses.GetOption("vectorize-slp", 1) != 0)
 			analyses.ReportUnsupported("slp-vectorizer");
-		return .All();
-	}
-}
-
-/// vector-combine: it leaves functions without vectors alone. The run fails for others.
-class UnportedVectorCombinePass : FunctionPass
-{
-	static bool HasVectors(Instruction inst)
-	{
-		if (inst.mType.IsVector)
-			return true;
-		for (int i < inst.NumOperands)
-		{
-			if (inst.GetOperand(i).mType.IsVector)
-				return true;
-		}
-		return false;
-	}
-
-	public override PreservedAnalyses Run(IRFunction func, AnalysisManager analyses)
-	{
-		let tree = analyses.Get<DominatorTree>(func);
-		for (let block in func.Blocks)
-		{
-			if (!tree.IsReachable(block))
-				continue;
-			for (let inst in block.Instructions)
-			{
-				if (HasVectors(inst))
-				{
-					analyses.ReportUnsupported("vector-combine of functions with vectors");
-					return .All();
-				}
-			}
-		}
 		return .All();
 	}
 }

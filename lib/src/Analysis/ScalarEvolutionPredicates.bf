@@ -511,4 +511,28 @@ class PredicatedScalarEvolution
 		mRewriteMap[mSE.GetSCEV(value)] = (mGeneration, result);
 		return result;
 	}
+
+	/// The instructions with an expression that differs under the predicates.
+	public void Print(String text, int depth)
+	{
+		for (let block in mLoop.mBlocks)
+		{
+			for (let inst in block.Instructions)
+			{
+				if (!mSE.IsSCEVable(inst.mType))
+					continue;
+				let expr = mSE.GetSCEV(inst);
+				if (!mRewriteMap.TryGetValue(expr, let entry) || (entry.value == expr))
+					continue;
+				text.Append(' ', depth);
+				text.Append("[PSE]");
+				AsmWriter.PrintInstruction(inst, text);
+				text.Append(":\n");
+				text.Append(' ', depth + 2);
+				text.AppendF($"{expr}\n");
+				text.Append(' ', depth + 2);
+				text.AppendF($"--> {entry.value}\n");
+			}
+		}
+	}
 }

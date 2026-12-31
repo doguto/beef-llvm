@@ -14,6 +14,7 @@ using BeefLLVM.Transforms.InstCombine;
 using BeefLLVM.Transforms.AggressiveInstCombine;
 using BeefLLVM.Transforms.Scalar;
 using BeefLLVM.Transforms.Utils;
+using BeefLLVM.Transforms.Vectorize;
 
 namespace BeefLLVM.Passes;
 
@@ -29,7 +30,8 @@ class PassBuilder
 		"loop-deletion-enable-symbolic-execution", "rotation-max-header-size", "rotation-prepare-for-lto",
 		"scev-cheap-expansion-budget", "disable-lftr", "indvars-predicate-loops", "indvars-predicate-loop-traps", "indvars-widen-indvars",
 		"indvars-post-increment-ranges", "unroll-count", "unroll-threshold", "unroll-threshold-default", "unroll-threshold-aggressive",
-		"lvi-per-pred-ranges", "vectorize-loops", "aggressive-instcombine-max-scan-instrs", "strncmp-inline-threshold", "memchr-inline-threshold", "vectorize-slp", "constraint-elimination-max-rows", "callsite-splitting-duplication-threshold", "enable-nontrivial-unswitch", "unswitch-threshold", "enable-unswitch-cost-multiplier",
+		"lvi-per-pred-ranges", "vectorize-loops", "aggressive-instcombine-max-scan-instrs", "enable-loop-distribute", "enable-mem-access-versioning", "max-dependences", "max-forked-scev-depth",
+		"runtime-check-per-loop-load-elim", "loop-load-elimination-scev-check-threshold", "strncmp-inline-threshold", "memchr-inline-threshold", "vectorize-slp", "vector-combine-max-scan-instrs", "disable-vector-combine", "disable-binop-extract-shuffle", "constraint-elimination-max-rows", "callsite-splitting-duplication-threshold", "enable-nontrivial-unswitch", "unswitch-threshold", "enable-unswitch-cost-multiplier",
 		"unswitch-siblings-toplevel-div", "unswitch-parent-blocks-div", "unswitch-num-initial-unscaled-candidates", "simple-loop-unswitch-guards",
 		"simple-loop-unswitch-memoryssa-threshold", "simple-loop-unswitch-inject-invariant-conditions", "simple-loop-unswitch-estimate-profile",
 		"freeze-loop-unswitch-cond", "jump-threading-threshold", "jump-threading-implication-search-threshold", "jump-threading-phi-threshold", "jump-threading-across-loop-headers", "force-attribute", "force-remove-attribute", "internalize-public-api-list", "unroll-optsize-threshold", "unroll-partial-threshold", "unroll-max-percent-threshold-boost", "unroll-max-iteration-count-to-analyze",
@@ -90,6 +92,8 @@ class PassBuilder
 			case "loops": return new PrintAnalysisPass<LoopInfo>("Loop info for function '", "':");
 			case "branch-prob": return new PrintAnalysisPass<BranchProbabilityInfo>("Printing analysis 'Branch Probability Analysis' for function '", "':");
 			case "block-freq": return new PrintAnalysisPass<BlockFrequencyInfo>("Printing analysis results of BFI for function '", "':");
+			case "access-info": return new LoopAccessInfoPrinterPass(false);
+			case "access-info><allow-partial": return new LoopAccessInfoPrinterPass(true);
 			case "cost-model": return new CostModelPrinterPass();
 			case "scalar-evolution": return new PrintAnalysisPass<ScalarEvolution>("Printing analysis 'Scalar Evolution Analysis' for function '", "':");
 			case "inline-cost": return new InlineCostPrinterPass();
@@ -104,6 +108,8 @@ class PassBuilder
 			{
 			case "": return new FunctionVerifierPass();
 			case "memoryssa": return new MemorySSAVerifierPass();
+			case "loops": return new LoopVerifierPass();
+			case "domtree": return new DominatorTreeVerifierPass();
 			case "scalar-evolution": return new ScalarEvolutionVerifierPass();
 			default: return null;
 			}
@@ -149,10 +155,11 @@ class PassBuilder
 		case "infer-alignment": return options.IsEmpty ? new InferAlignmentPass() : null;
 		case "alignment-from-assumptions": return options.IsEmpty ? new AlignmentFromAssumptionsPass() : null;
 		case "coro-elide", "chr": return options.IsEmpty ? new UnportedFunctionPass(name) : null;
-		case "loop-distribute": return options.IsEmpty ? new UnportedLoopTransformPass(.Distribute) : null;
-		case "loop-load-elim": return options.IsEmpty ? new UnportedLoopTransformPass(.LoadElim) : null;
+		case "loop-distribute": return options.IsEmpty ? new LoopDistributePass() : null;
+		case "loop-load-elim": return options.IsEmpty ? new LoopLoadEliminationPass() : null;
+		case "loop-versioning": return options.IsEmpty ? new LoopVersioningPass() : null;
 		case "slp-vectorizer": return options.IsEmpty ? new UnportedSLPVectorizerPass() : null;
-		case "vector-combine": return (options.IsEmpty || (options == "early")) ? new UnportedVectorCombinePass() : null;
+		case "vector-combine": return (options.IsEmpty || (options == "early")) ? new VectorCombinePass(options == "early") : null;
 		case "loop-vectorize":
 			bool onlyForced = false, isInDefault = false;
 			for (let option in options.Split(';', .RemoveEmptyEntries))
@@ -166,7 +173,7 @@ class PassBuilder
 				default: return null;
 				}
 			}
-			return new UnportedLoopTransformPass(.Vectorize, onlyForced, isInDefault);
+			return new UnportedLoopVectorizePass(onlyForced, isInDefault);
 		case "invalidate":
 			switch (options)
 			{

@@ -8,4 +8,3 @@ pipeline loop-mssa(loop-instsimplify,loop-simplifycfg),loop-sink
 crash Transforms/IndVarSimplify/2011-10-27-lftrnull.ll
 crash Transforms/LICM/2006-09-12-DeadUserOfSunkInstr.ll
 crash Transforms/SimpleLoopUnswitch/2007-05-09-Unreachable.ll
-diff Transforms/LICM/loopsink.ll

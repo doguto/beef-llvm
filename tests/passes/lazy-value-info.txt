@@ -1,5 +1,5 @@
 glob Analysis/LazyValueAnalysis/**/*.ll
 glob Transforms/CorrelatedValuePropagation/**/*.ll
 glob Transforms/JumpThreading/**/*.ll
-pipeline function(print<lazy-value-info>)
+pipeline function(jump-threading,print<lazy-value-info>)
 output stderr

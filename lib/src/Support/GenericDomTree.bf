@@ -629,7 +629,8 @@ class GenericDomTree<T> where T : class, IHashable, IGraphNode<T>
 		return false;
 	}
 
-	/// Computes the subtree of top again. All its nodes must still be reachable.
+	/// Computes the subtree of top again. If a node is no longer reachable, as the graph has changes that come later, that is done for the
+	/// whole tree.
 	void RebuildBelow(DomTreeNode<T> top)
 	{
 		let above = top.mIDom;
@@ -646,6 +647,12 @@ class GenericDomTree<T> where T : class, IHashable, IGraphNode<T>
 				let node = GetNode(end);
 				return (node != null) && (node.mLevel > level);
 			});
+		if (builder.mNodes.Count - 1 != GetDescendants(top.mBlock, .. scope .()).Count)
+		{
+			var root = mRoots[0];
+			Calculate(.(&root, 1));
+			return;
+		}
 		builder.RunSemiNCA();
 		builder.GetInfo(top.mBlock).mIDom = above.mBlock;
 		for (int i = 1; i < builder.mNodes.Count; i++)
