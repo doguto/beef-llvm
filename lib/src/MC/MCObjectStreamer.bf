@@ -280,6 +280,37 @@ class MCObjectStreamer : MCStreamer
 		PopSection();
 	}
 
+	List<(MCSymbol mFrom, MCSymbol mTo, uint64 mCount)> mCGProfile = new .() ~ delete _;
+
+	public override void EmitCGProfileEntry(MCSymbol from, MCSymbol to, uint64 count) => mCGProfile.Add((from, to, count));
+
+	/// The functions stand in relocations without effect.
+	void FinalizeCGProfile()
+	{
+		if (mCGProfile.IsEmpty)
+			return;
+		void AddFunction(MCSymbol symbol)
+		{
+			if (symbol.IsUndefined && symbol.mName.StartsWith(mContext.mAsmInfo.mPrivateGlobalPrefix))
+			{
+				mContext.ReportError(scope $"Reference to undefined temporary symbol `{symbol.mName}`");
+				return;
+			}
+			let expr = MCSymbolRefExpr.Create(symbol, mContext);
+			VisitUsedExpr(expr);
+			AddFixup(.(0, expr, FixupKind.FirstLiteralRelocationKind));
+		}
+		PushSection();
+		SwitchSection(mContext.GetELFSection(".llvm.call-graph-profile", ELF.SHT_LLVM_CALL_GRAPH_PROFILE, ELF.SHF_EXCLUDE, 8));
+		for (let entry in mCGProfile)
+		{
+			AddFunction(entry.mFrom);
+			AddFunction(entry.mTo);
+			EmitIntValue(entry.mCount, 8);
+		}
+		PopSection();
+	}
+
 	public override void EmitInstruction(MCInst instruction)
 	{
 		for (int i < instruction.NumOperands)
@@ -338,6 +369,7 @@ class MCObjectStreamer : MCStreamer
 		base.Finish();
 		if (mContext.HadError)
 			return;
+		FinalizeCGProfile();
 		if (!mFrames.IsEmpty)
 			MCDwarfFrameEmitter.Emit(this, mFrames);
 		mAssembler.Finish();

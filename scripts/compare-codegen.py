@@ -57,8 +57,8 @@ def check_program(path):
         base = directory + "/"
         try:
             run(*LLC, path, "-o", base + "llc.o")
-            run(BLLC, "-filetype=obj", path, "-o", base + "object.o")
-            run(BLLC, path, "-o", base + "text.s")
+            run(BLLC, "-relocation-model=pic", "-filetype=obj", path, "-o", base + "object.o")
+            run(BLLC, "-relocation-model=pic", path, "-o", base + "text.s")
             run(ORACLE / "llvm-mc", "-filetype=obj", "-triple=x86_64-linux-gnu", base + "text.s", "-o", base + "text.o")
             expected = execute(directory, "llc", base + "llc.o")
             for kind in ("object", "text"):
@@ -76,7 +76,7 @@ def check_random(seed):
                 source = subprocess.run([sys.executable, ROOT / "scripts/random-ir.py", str(seed), part], capture_output=True, check=True)
                 pathlib.Path(base + part + ".ll").write_bytes(source.stdout)
                 run(*LLC, base + part + ".ll", "-o", base + part + ".llc.o")
-                run(BLLC, "-filetype=obj", base + part + ".ll", "-o", base + part + ".bllc.o")
+                run(BLLC, "-relocation-model=pic", "-filetype=obj", base + part + ".ll", "-o", base + part + ".bllc.o")
             expected = None
             for main, functions in (("llc", "llc"), ("bllc", "llc"), ("llc", "bllc"), ("bllc", "bllc")):
                 result = execute(directory, "program", "%smain.%s.o" % (base, main), "%sfunctions.%s.o" % (base, functions))
@@ -89,7 +89,7 @@ def check_random(seed):
 
 def compile_file(path):
     try:
-        result = subprocess.run([BLLC, "-filetype=obj", path, "-o", "/dev/null"], capture_output=True, timeout=300)
+        result = subprocess.run([BLLC, "-relocation-model=pic", "-filetype=obj", path, "-o", "/dev/null"], capture_output=True, timeout=300)
     except subprocess.TimeoutExpired:
         return "crash"
     if result.returncode == 0:

@@ -18,12 +18,74 @@ class MCAsmStreamer : MCStreamer
 	MCAsmInfo mAsmInfo;
 	bool mEmittedSectionDirective;
 
-	/// Appends to output. Takes ownership of instPrinter.
-	public this(MCContext context, MCInstPrinter instPrinter, String output) : base(context)
+	/// What the end of the next line says as a comment. Every comment ends with a line feed.
+	String mComments = new .() ~ delete _;
+	readonly bool mIsVerbose;
+
+	const int cCommentColumn = 40;
+
+	/// Appends to output. Takes ownership of instPrinter. isVerbose adds comments that explain the output.
+	public this(MCContext context, MCInstPrinter instPrinter, String output, bool isVerbose = false) : base(context)
 	{
+		mIsVerbose = isVerbose;
 		mOutput = output;
 		mInstPrinter = instPrinter;
 		mAsmInfo = context.mAsmInfo;
+	}
+
+	public override bool IsVerboseAsm => mIsVerbose;
+
+	public override void AddComment(StringView text, bool endsLine = true)
+	{
+		if (!mIsVerbose)
+			return;
+		mComments.Append(text);
+		if (endsLine)
+			mComments.Append('\n');
+	}
+
+	public override void AddBlankLine() => EmitEOL();
+
+	public override void EmitRawComment(StringView text, bool hasTab = true)
+	{
+		if (hasTab)
+			mOutput.Append('\t');
+		mOutput.Append("#", text);
+		EmitEOL();
+	}
+
+	/// How many columns the current line takes so far.
+	int Column
+	{
+		get
+		{
+			int column = 0;
+			for (int i = mOutput.LastIndexOf('\n') + 1; i < mOutput.Length; i++)
+			{
+				let c = (uint8)mOutput[i];
+				if (c == (.)'\t')
+					column = (column + 8) & ~7;
+				else if ((c & 0xC0) != 0x80)
+					column++;
+			}
+			return column;
+		}
+	}
+
+	/// Ends the line, after the comments for it.
+	void EmitEOL()
+	{
+		if (mComments.IsEmpty)
+		{
+			mOutput.Append('\n');
+			return;
+		}
+		for (let line in mComments.Substring(0, mComments.Length - 1).Split('\n'))
+		{
+			mOutput.Append(' ', Math.Max(cCommentColumn - Column, 1));
+			mOutput.Append("# ", line, "\n");
+		}
+		mComments.Clear();
 	}
 
 	void PrintSymbol(MCSymbol symbol) => mAsmInfo.PrintName(mOutput, symbol.mName);
@@ -39,6 +101,17 @@ class MCAsmStreamer : MCStreamer
 			PrintSwitchToSection(section);
 		}
 		base.SwitchSection(section);
+	}
+
+	public override bool PopSection()
+	{
+		let (hasSection, section) = PopSectionStack();
+		if (!hasSection)
+			return false;
+		// Says where it is even if that is no change.
+		if (section != null)
+			PrintSwitchToSection(section);
+		return true;
 	}
 
 	void PrintSwitchToSection(MCSection section)
@@ -133,7 +206,8 @@ class MCAsmStreamer : MCStreamer
 	{
 		base.EmitLabel(symbol);
 		PrintSymbol(symbol);
-		mOutput.Append(":\n");
+		mOutput.Append(":");
+		EmitEOL();
 	}
 
 	void PrintLine(StringView directive, MCSymbol symbol, MCExpr value)
@@ -142,7 +216,7 @@ class MCAsmStreamer : MCStreamer
 		PrintSymbol(symbol);
 		mOutput.Append(", ");
 		value.Print(mOutput, mAsmInfo);
-		mOutput.Append('\n');
+		EmitEOL();
 	}
 
 	public override void EmitAssignment(MCSymbol symbol, MCExpr value)
@@ -173,7 +247,8 @@ class MCAsmStreamer : MCStreamer
 		}
 		mOutput.Append(directive);
 		PrintSymbol(symbol);
-		mOutput.Append(type, "\n");
+		mOutput.Append(type, "");
+		EmitEOL();
 	}
 
 	public override void EmitELFSize(MCSymbol symbol, MCExpr value) => PrintLine("\t.size\t", symbol, value);
@@ -182,7 +257,8 @@ class MCAsmStreamer : MCStreamer
 	{
 		mOutput.Append("\t.comm\t");
 		PrintSymbol(symbol);
-		mOutput.AppendF(",{},{}\n", size, alignment);
+		mOutput.AppendF(",{},{}", size, alignment);
+		EmitEOL();
 	}
 
 	public override void EmitWeakReference(MCSymbol alias, MCSymbol target)
@@ -191,7 +267,7 @@ class MCAsmStreamer : MCStreamer
 		PrintSymbol(alias);
 		mOutput.Append(", ");
 		PrintSymbol(target);
-		mOutput.Append('\n');
+		EmitEOL();
 	}
 
 	void PrintQuotedString(Span<uint8> data)
@@ -224,7 +300,8 @@ class MCAsmStreamer : MCStreamer
 			return;
 		if (data.Length == 1)
 		{
-			mOutput.AppendF("\t.byte\t{}\n", data[0]);
+			mOutput.AppendF("\t.byte\t{}", data[0]);
+			EmitEOL();
 			return;
 		}
 		if (data[data.Length - 1] == 0)
@@ -237,7 +314,7 @@ class MCAsmStreamer : MCStreamer
 			mOutput.Append("\t.ascii\t");
 			PrintQuotedString(data);
 		}
-		mOutput.Append('\n');
+		EmitEOL();
 	}
 
 	public override void EmitIntValue(uint64 value, int size) => EmitValue(MCConstantExpr.Create((.)value, mContext), size);
@@ -267,7 +344,7 @@ class MCAsmStreamer : MCStreamer
 			return;
 		}
 		value.Print(mOutput, mAsmInfo);
-		mOutput.Append('\n');
+		EmitEOL();
 	}
 
 	public override void EmitULEB128Value(MCExpr value)
@@ -279,7 +356,7 @@ class MCAsmStreamer : MCStreamer
 		}
 		mOutput.Append("\t.uleb128 ");
 		value.Print(mOutput, mAsmInfo);
-		mOutput.Append('\n');
+		EmitEOL();
 	}
 
 	public override void EmitSLEB128Value(MCExpr value)
@@ -291,7 +368,7 @@ class MCAsmStreamer : MCStreamer
 		}
 		mOutput.Append("\t.sleb128 ");
 		value.Print(mOutput, mAsmInfo);
-		mOutput.Append('\n');
+		EmitEOL();
 	}
 
 	public override void EmitFill(MCExpr numBytes, uint8 value)
@@ -302,14 +379,15 @@ class MCAsmStreamer : MCStreamer
 		numBytes.Print(mOutput, mAsmInfo);
 		if (value != 0)
 			mOutput.AppendF(",{}", value);
-		mOutput.Append('\n');
+		EmitEOL();
 	}
 
 	public override void EmitFill(MCExpr numValues, int size, int64 value)
 	{
 		mOutput.Append("\t.fill\t");
 		numValues.Print(mOutput, mAsmInfo);
-		mOutput.AppendF(", {}, 0x{:x}\n", size, (uint32)value);
+		mOutput.AppendF(", {}, 0x{:x}", size, (uint32)value);
+		EmitEOL();
 	}
 
 	public override void EmitValueToAlignment(uint64 alignment, int64 fill = 0, int fillLength = 1, uint64 maxBytesToEmit = 0)
@@ -324,7 +402,7 @@ class MCAsmStreamer : MCStreamer
 		mOutput.AppendF("{}, 0x{:x}", Log2(alignment), (uint64)fill & (((uint64)1 << (fillLength * 8)) - 1));
 		if (maxBytesToEmit != 0)
 			mOutput.AppendF(", {}", maxBytesToEmit);
-		mOutput.Append('\n');
+		EmitEOL();
 	}
 
 	static int Log2(uint64 alignment)
@@ -342,39 +420,62 @@ class MCAsmStreamer : MCStreamer
 		mOutput.AppendF("\t.p2align\t{}", Log2(alignment));
 		if (maxBytesToEmit != 0)
 			mOutput.AppendF(", , {}", maxBytesToEmit);
-		mOutput.Append('\n');
+		EmitEOL();
 	}
 
 	public override void EmitValueToOffset(MCExpr offset, uint8 value)
 	{
 		mOutput.Append(".org ");
 		offset.Print(mOutput, mAsmInfo);
-		mOutput.AppendF(", {}\n", value);
+		mOutput.AppendF(", {}", value);
+		EmitEOL();
 	}
 
 	public override void EmitFileDirective(StringView fileName)
 	{
 		mOutput.Append("\t.file\t");
 		PrintQuotedString(.((.)fileName.Ptr, fileName.Length));
-		mOutput.Append('\n');
+		EmitEOL();
 	}
 
 	public override void EmitIdent(StringView text)
 	{
 		mOutput.Append("\t.ident\t");
 		PrintQuotedString(.((.)text.Ptr, text.Length));
-		mOutput.Append('\n');
+		EmitEOL();
 	}
+
+	public override void EmitCGProfileEntry(MCSymbol from, MCSymbol to, uint64 count)
+	{
+		mOutput.Append("\t.cg_profile ");
+		mContext.mAsmInfo.PrintName(mOutput, from.mName);
+		mOutput.Append(", ");
+		mContext.mAsmInfo.PrintName(mOutput, to.mName);
+		mOutput.AppendF($", {count}");
+		EmitEOL();
+	}
+
+	public override void EmitIntValueInHex(uint64 value, int size) => EmitValue(MCConstantExpr.Create((.)value, mContext, (.)size), size);
 
 	public override void EmitInstruction(MCInst instruction)
 	{
 		mInstPrinter.PrintInst(instruction, mOutput);
-		mOutput.Append('\n');
+		if (!mComments.IsEmpty && !mComments.EndsWith('\n'))
+			mComments.Append('\n');
+		EmitEOL();
 	}
 
-	protected override void EmitCFIStartProcImpl(MCDwarfFrameInfo frame) =>
-		mOutput.Append(frame.mIsSimple ? "\t.cfi_startproc simple\n" : "\t.cfi_startproc\n");
-	protected override void EmitCFIEndProcImpl(MCDwarfFrameInfo frame) => mOutput.Append("\t.cfi_endproc\n");
+	protected override void EmitCFIStartProcImpl(MCDwarfFrameInfo frame)
+	{
+		mOutput.Append(frame.mIsSimple ? "\t.cfi_startproc simple" : "\t.cfi_startproc");
+		EmitEOL();
+	}
+
+	protected override void EmitCFIEndProcImpl(MCDwarfFrameInfo frame)
+	{
+		mOutput.Append("\t.cfi_endproc");
+		EmitEOL();
+	}
 
 	void PrintDwarfRegister(int register)
 	{
@@ -424,7 +525,7 @@ class MCAsmStreamer : MCStreamer
 			PrintEscape(bytes);
 		case .ValOffset: PrintRegisterAndOffset!("\t.cfi_val_offset ");
 		}
-		mOutput.Append('\n');
+		EmitEOL();
 		base.EmitCFIInstruction(instruction);
 	}
 
@@ -439,7 +540,7 @@ class MCAsmStreamer : MCStreamer
 	{
 		mOutput.AppendF("{}{}, ", directive, encoding);
 		PrintSymbol(symbol);
-		mOutput.Append('\n');
+		EmitEOL();
 	}
 
 	public override void EmitCFIPersonality(MCSymbol symbol, int encoding)
@@ -457,7 +558,8 @@ class MCAsmStreamer : MCStreamer
 	public override void EmitCFISignalFrame()
 	{
 		base.EmitCFISignalFrame();
-		mOutput.Append("\t.cfi_signal_frame\n");
+		mOutput.Append("\t.cfi_signal_frame");
+		EmitEOL();
 	}
 
 	public override void EmitCFIReturnColumn(int register)
@@ -465,6 +567,6 @@ class MCAsmStreamer : MCStreamer
 		base.EmitCFIReturnColumn(register);
 		mOutput.Append("\t.cfi_return_column ");
 		PrintDwarfRegister(register);
-		mOutput.Append('\n');
+		EmitEOL();
 	}
 }

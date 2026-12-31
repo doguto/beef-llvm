@@ -107,7 +107,7 @@ class X86AsmBackend : MCAsmBackend
 			data[i] = (uint8)(value >> (i * 8));
 	}
 
-	static bool IsCCMP(uint16 opcode)
+	public static bool IsCCMP(uint16 opcode)
 	{
 		switch (opcode)
 		{

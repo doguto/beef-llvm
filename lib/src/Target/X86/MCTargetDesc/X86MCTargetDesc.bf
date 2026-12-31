@@ -34,7 +34,8 @@ static class X86MCTargetDesc
 	public static MCCodeEmitter CreateCodeEmitter(MCContext context) => new X86MCCodeEmitter(InstrInfo, context);
 
 	/// A streamer that appends assembly text to output.
-	public static MCStreamer CreateAsmStreamer(MCContext context, String output) => new MCAsmStreamer(context, CreateInstPrinter(), output);
+	public static MCStreamer CreateAsmStreamer(MCContext context, String output, bool isVerbose = false) =>
+		new MCAsmStreamer(context, CreateInstPrinter(), output, isVerbose);
 	/// A streamer that appends an ELF object to output in Finish. Padding in code consists of instructions of up to maxNopSize bytes.
 	public static MCStreamer CreateObjectStreamer(MCContext context, List<uint8> output, int maxNopSize = X86AsmBackend.cDefaultMaxNopSize) =>
 		new MCObjectStreamer(new MCAssembler(context, new X86AsmBackend(context, maxNopSize), CreateCodeEmitter(context), new X86ELFObjectWriter(context, output)));

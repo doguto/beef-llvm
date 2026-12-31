@@ -44,6 +44,10 @@ class TargetOptions
 	public bool mUseInitArray = true;
 	public bool mFunctionSections;
 	public bool mDataSections;
+	/// Whether the section of a function or variable has a name of its own. If not, a number tells sections with the same name apart.
+	public bool mUniqueSectionNames = true;
+	/// Whether each symbol with a section attribute gets a section of its own.
+	public bool mSeparateNamedSections;
 	public bool mEmulatedTLS;
 	public bool mTrapUnreachable;
 	public bool mNoTrapAfterNoreturn;
@@ -126,7 +130,7 @@ abstract class TargetMachine
 		if (variable.IsDeclaration && ((variable.Name == "__ehdr_start") || variable.Name.StartsWith("__start_") || variable.Name.StartsWith("__stop_")))
 			return true;
 		if (!variable.IsDeclaration && (variable.mLinkage != .AvailableExternally) && variable.mIsConstant && (mRelocModel != .Static) &&
-			TargetLoweringObjectFile.NeedsRelocation(variable.Initializer))
+			(TargetLoweringObjectFile.GetRelocationInfo(variable.Initializer) == .Global))
 			return false;
 		let size = global.mModule.mDataLayout.AllocSize(variable.mValueType);
 		return (size == 0) || (size > mLargeDataThreshold);

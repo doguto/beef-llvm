@@ -1,0 +1,477 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+// Port of llvm/lib/CodeGen/AsmPrinter/AsmPrinter.cpp, for ELF
+using System;
+using System.Collections;
+using BeefLLVM.ADT;
+using BeefLLVM.Analysis;
+using BeefLLVM.IR;
+using BeefLLVM.MC;
+using BeefLLVM.Support;
+
+namespace BeefLLVM.CodeGen;
+
+extension AsmPrinter
+{
+	/// Whether something refers to the start and the end of a function.
+	static bool NeedsFunctionLabels(MachineFunction func)
+	{
+		if (!func.mLandingPads.IsEmpty || func.mHasEHFunclets)
+			return true;
+		// We might emit an EH table that uses function begin and end labels even if we don't have any landingpads.
+		let personality = func.mSource.Personality;
+		return (personality != null) && !EHPersonality.Classify(personality).IsNoOpWithoutInvoke;
+	}
+
+	/// Whether the unwinder has to know about a function.
+	public static bool NeedsUnwindTable(IRFunction func) =>
+		func.HasFnAttribute(.UWTable) || !func.HasFnAttribute(.NoUnwind) || (func.Personality != null);
+
+	/// Reports what a function asks for that has no output yet.
+	void CheckFunction(MachineFunction func)
+	{
+		let source = func.mSource;
+		if (func.mHasSections)
+			CodeGenError.Fatal(scope $"'{source.Name}': sections for basic blocks are not supported yet");
+		for (let name in StringView[?]("patchable-function-prefix", "patchable-function-entry", "function-instrument"))
+		{
+			if (source.HasFnAttribute(name))
+				CodeGenError.Fatal(scope $"'{source.Name}': the attribute '{name}' is not supported yet");
+		}
+		if (source.mMetadata == null)
+			return;
+		for (let attachment in source.mMetadata)
+		{
+			switch (attachment.mKind)
+			{
+			case (.)MDKind.KCFIType: CodeGenError.Fatal(scope $"'{source.Name}': !kcfi_type is not supported yet");
+			case (.)MDKind.PCSections: CodeGenError.Fatal(scope $"'{source.Name}': !pcsections is not supported yet");
+			default:
+			}
+		}
+	}
+
+	public void EmitFunction(MachineFunction func)
+	{
+		CheckFunction(func);
+		mFunc = func;
+		mFunctionSymbol = GetSymbol(func.mSource);
+		mFunctionBegin = NeedsFunctionLabels(func) ? mContext.CreateTempSymbol("func_begin") : null;
+		mFunctionLocal = null;
+		EmitFunctionHeader();
+		if (mIsVerbose)
+		{
+			DeleteAndNullify!(mLoops);
+			DeleteAndNullify!(mDominators);
+			mDominators = new .(func);
+			mLoops = new .(mDominators);
+		}
+		for (let block in func.Blocks)
+		{
+			EmitBlockStart(block);
+			for (let inst in block.Instructions)
+				EmitAnyInstruction(inst);
+			EmitBlockEnd(block);
+		}
+		EmitFunctionEnd();
+		mFunc = null;
+	}
+
+	MCSection mFunctionSection;
+
+	void EmitFunctionHeader()
+	{
+		let source = mFunc.mSource;
+		if (mIsVerbose)
+			Comment(scope $"-- Begin function {source.Name.StartsWith('\x01') ? source.Name.Substring(1) : source.Name}");
+		// Print out constants referenced by the function.
+		EmitConstantPool();
+		mFunctionSection = mObjectFile.GetSection(source, .Text);
+		mStreamer.SwitchSection(mFunctionSection);
+		EmitVisibility(mFunctionSymbol, source.mVisibility);
+		EmitLinkage(source, mFunctionSymbol);
+		EmitAlignment(mFunc.mAlign, source);
+		mStreamer.EmitSymbolAttribute(mFunctionSymbol, .TypeFunction);
+		if (source.PrefixData != null)
+			EmitConstant(source.PrefixData);
+		if (source.mMetadata != null)
+		{
+			for (let attachment in source.mMetadata)
+			{
+				if (attachment.mKind != (.)MDKind.FuncSanitize)
+					continue;
+				for (let operand in attachment.mNode.mOperands)
+					EmitConstant((Constant)((ValueAsMetadata)operand).Value);
+			}
+		}
+		CommentName(source);
+		// Emit the CurrentFnSym. This is a virtual function to allow targets to do their wild and crazy things as required.
+		mFunctionSymbol.RedefineIfPossible();
+		mStreamer.EmitLabel(mFunctionSymbol);
+		let local = GetSymbolPreferLocal(source);
+		if (local != mFunctionSymbol)
+		{
+			mFunctionLocal = local;
+			mStreamer.EmitLabel(local);
+			mStreamer.EmitSymbolAttribute(local, .TypeFunction);
+		}
+		if (mFunctionBegin != null)
+			mStreamer.EmitLabel(mFunctionBegin);
+		mExceptions.BeginFunction(mFunc);
+		if (source.PrologueData != null)
+			EmitConstant(source.PrologueData);
+	}
+
+	void EmitFunctionEnd()
+	{
+		// Switch to the original section in case basic block sections was used.
+		mStreamer.SwitchSection(mFunctionSection);
+		// Constants may still contain the addresses of blocks that were deleted.
+		for (let block in mFunc.mSource.Blocks)
+		{
+			if (!IsAddressTaken(block))
+				continue;
+			let symbol = GetBlockAddressSymbol(block);
+			if (symbol.IsDefined)
+				continue;
+			Comment("Address of block that was removed by CodeGen");
+			mStreamer.EmitLabel(symbol);
+		}
+		mFunctionEnd = mContext.CreateTempSymbol("func_end");
+		mStreamer.EmitLabel(mFunctionEnd);
+		let size = MCBinaryExpr.CreateSub(mFunctionEnd, mFunctionSymbol, mContext);
+		mStreamer.EmitELFSize(mFunctionSymbol, size);
+		if (mFunctionLocal != null)
+			mStreamer.EmitELFSize(mFunctionLocal, size);
+		mExceptions.EndFrame();
+		EmitJumpTables();
+		mExceptions.EndFunction(mFunc);
+		Comment("-- End function");
+		mStreamer.AddBlankLine();
+	}
+
+	/// Puts constants in the same section next to each other.
+	void EmitConstantPool()
+	{
+		let pool = mFunc.mConstantPool;
+		if ((pool == null) || pool.mEntries.IsEmpty)
+			return;
+		let sections = scope List<MCSection>();
+		let owners = scope List<MCSection>();
+		for (let entry in pool.mEntries)
+		{
+			let section = mObjectFile.GetConstantSection(entry.mValue);
+			owners.Add(section);
+			if (!sections.Contains(section))
+				sections.Add(section);
+		}
+		for (let section in sections)
+		{
+			uint64 alignment = 1, offset = 0;
+			for (let entry in pool.mEntries)
+			{
+				if (owners[@entry.Index] == section)
+					alignment = Math.Max(alignment, entry.mAlign);
+			}
+			bool isStarted = false;
+			for (let entry in pool.mEntries)
+			{
+				let symbol = GetConstantSymbol(@entry.Index);
+				if ((owners[@entry.Index] != section) || !symbol.IsUndefined)
+					continue;
+				if (!isStarted)
+				{
+					mStreamer.SwitchSection(section);
+					EmitAlignment(alignment);
+					isStarted = true;
+				}
+				// Emit inter-object padding for alignment.
+				let start = MathExtras.AlignTo(offset, entry.mAlign);
+				if (start != offset)
+					mStreamer.EmitZeros(start - offset);
+				offset = start + mLayout.AllocSize(entry.mValue.mType);
+				mStreamer.EmitLabel(symbol);
+				EmitConstant(entry.mValue);
+			}
+		}
+	}
+
+	void EmitJumpTables()
+	{
+		let tables = mFunc.mJumpTables;
+		if ((tables == null) || (tables.mKind == .Inline) || tables.mTables.IsEmpty)
+			return;
+		// Pick the directive to use to print the jump table entries, and switch to the appropriate section.
+		mStreamer.SwitchSection(mObjectFile.GetJumpTableSection(mFunc.mSource));
+		let entrySize = tables.GetEntrySize(mLayout);
+		EmitAlignment((.)entrySize);
+		for (let table in tables.mTables)
+		{
+			// If this jump table was deleted, ignore it.
+			if (table.IsEmpty)
+				continue;
+			let index = @table.Index;
+			// The offsets are relative to the table itself.
+			let baseExpr = MCSymbolRefExpr.Create(mFunc.GetJTISymbol(index), mContext);
+			// For the EK_LabelDifference32 entry, if using .set avoids a relocation, emit a .set directive for each unique entry.
+			if (tables.mKind == .LabelDifference32)
+			{
+				let emitted = scope HashSet<MachineBasicBlock>();
+				for (let block in table)
+				{
+					if (emitted.Add(block))
+						mStreamer.EmitAssignment(GetJumpTableSetSymbol(index, block.mNumber),
+							MCBinaryExpr.CreateSub(MCSymbolRefExpr.Create(block.Symbol, mContext), baseExpr, mContext));
+				}
+			}
+			mStreamer.EmitLabel(mFunc.GetJTISymbol(index));
+			for (let block in table)
+			{
+				switch (tables.mKind)
+				{
+				case .BlockAddress: mStreamer.EmitSymbolValue(block.Symbol, entrySize);
+				case .LabelDifference32: mStreamer.EmitSymbolValue(GetJumpTableSetSymbol(index, block.mNumber), entrySize);
+				case .LabelDifference64: mStreamer.EmitValue(MCBinaryExpr.CreateSub(MCSymbolRefExpr.Create(block.Symbol, mContext), baseExpr, mContext), entrySize);
+				default: CodeGenError.Fatal(scope $"'{mFunc.mSource.Name}': this kind of jump table is not supported yet");
+				}
+			}
+		}
+	}
+
+	// Blocks
+
+	/// Whether the only way into a block is from the end of the one in front.
+	static bool IsOnlyReachableByFallthrough(MachineBasicBlock block)
+	{
+		// If this is a landing pad, it isn't a fall through. If it has no preds, then nothing falls through to it.
+		if (block.mIsEHPad || (block.mPredecessors.Count != 1))
+			return false;
+		// The predecessor has to be immediately before this block.
+		let predecessor = block.mPredecessors[0];
+		if (!predecessor.IsLayoutSuccessor(block))
+			return false;
+		if (predecessor.IsEmpty)
+			return true;
+		// Check the terminators in the previous blocks.
+		for (let inst in MachineBasicBlock.Range(predecessor.FirstTerminator, null))
+		{
+			// If it is not a simple branch, we are in a table somewhere.
+			if (!inst.IsBranch || inst.IsIndirectBranch)
+				return false;
+			// If we are the operands of one of the branches, this is not a fall through.
+			for (let operand in ref inst.mOperands)
+			{
+				if (operand.IsJumpTable || (operand.IsBlock && (operand.Block == block)))
+					return false;
+			}
+		}
+		return true;
+	}
+
+	void EmitBlockStart(MachineBasicBlock block)
+	{
+		if (block.mIsEHFuncletEntry)
+			CodeGenError.Fatal(scope $"'{mFunc.mSource.Name}': funclets are not supported yet");
+		// Emit an alignment directive for this block, if needed.
+		EmitAlignment(block.mAlign, null, block.mMaxBytesForAlignment);
+		// If the block has its address taken, emit any labels that were used to reference the block. It is possible that there is more than one label
+		// here, because multiple LLVM BB's may have been RAUW'd to this block after the references were generated.
+		if (block.IsIRBlockAddressTaken)
+		{
+			Comment("Block address taken");
+			mStreamer.EmitLabel(GetBlockAddressSymbol(block.mAddressTakenSource));
+		}
+		else if (block.mIsMachineBlockAddressTaken)
+			Comment("Block address taken");
+		else if (block.mIsInlineAsmBrIndirectTarget)
+			Comment("Inline asm indirect target");
+		// Print some verbose block comments.
+		if (mIsVerbose)
+		{
+			if ((block.mSource != null) && !block.mSource.Name.IsEmpty)
+				CommentName(block.mSource);
+			EmitLoopComments(block);
+		}
+		// Print the main label for the block.
+		if (!block.mPredecessors.IsEmpty && (!IsOnlyReachableByFallthrough(block) || block.mIsLabelMustBeEmitted))
+		{
+			if (block.mIsLabelMustBeEmitted)
+				Comment("Label of block must be emitted");
+			mStreamer.EmitLabel(block.Symbol);
+		}
+		else if (mIsVerbose)
+			// NOTE: Want this comment at start of line, don't emit with AddComment.
+			mStreamer.EmitRawComment(scope $" %bb.{block.mNumber}:", false);
+	}
+
+	/// Tells where a block is in the loops around it.
+	void EmitLoopComments(MachineBasicBlock block)
+	{
+		let loop = mLoops.GetLoop(block);
+		if (loop == null)
+			return;
+		let number = mFunc.mNumber;
+		// If this block is not a loop header, just print out what is the loop header and return.
+		if (loop.Header != block)
+		{
+			Comment(scope $"  in Loop: Header=BB{number}_{loop.Header.mNumber} Depth={loop.Depth}");
+			return;
+		}
+		// Otherwise, it is a loop header. Print out information about child and parent loops.
+		void PrintParents(MachineLoop parent)
+		{
+			if (parent == null)
+				return;
+			PrintParents(parent.Parent);
+			Comment(scope String()..Append(' ', parent.Depth * 2)..AppendF($"Parent Loop BB{number}_{parent.Header.mNumber} Depth={parent.Depth}"));
+		}
+		void PrintChildren(MachineLoop parent)
+		{
+			for (let inner in parent.mSubLoops)
+			{
+				let child = (MachineLoop)inner;
+				Comment(scope String()..Append(' ', child.Depth * 2)..AppendF($"Child Loop BB{number}_{child.Header.mNumber} Depth {child.Depth}"));
+				PrintChildren(child);
+			}
+		}
+		PrintParents(loop.Parent);
+		let isInner = loop.mSubLoops.IsEmpty;
+		Comment(scope String("=>")..Append(' ', loop.Depth * 2 - 2)..AppendF($"This {isInner ? "Inner " : ""}Loop Header: Depth={loop.Depth}"));
+		PrintChildren(loop);
+	}
+
+	// Instructions
+
+	void EmitAnyInstruction(MachineInstr inst)
+	{
+		if (inst.PreSymbol != null)
+			mStreamer.EmitLabel(inst.PreSymbol);
+		if (mIsVerbose)
+			EmitSpillComments(inst);
+		switch (inst.Opcode)
+		{
+		case TargetOpcode.CFI_INSTRUCTION: EmitCFI(inst);
+		case TargetOpcode.ANNOTATION_LABEL, TargetOpcode.GC_LABEL: mStreamer.EmitLabel(inst[0].Symbol);
+		case TargetOpcode.EH_LABEL:
+			Comment("EH_LABEL");
+			mStreamer.EmitLabel(inst[0].Symbol);
+		case TargetOpcode.INLINEASM, TargetOpcode.INLINEASM_BR: EmitInlineAsm(inst);
+		// Variables are not in the output yet.
+		case TargetOpcode.DBG_VALUE, TargetOpcode.DBG_VALUE_LIST, TargetOpcode.DBG_INSTR_REF, TargetOpcode.DBG_PHI, TargetOpcode.DBG_LABEL:
+		case TargetOpcode.IMPLICIT_DEF:
+			if (mIsVerbose)
+				CommentLine(scope String("implicit-def: ")..PrintRegister(inst[0].Reg, mFunc.mRegisterInfo));
+		case TargetOpcode.KILL:
+			if (!mIsVerbose)
+				break;
+			let text = scope String("kill:");
+			for (let operand in ref inst.mOperands)
+				text..Append(operand.IsDef ? " def " : " killed ")..PrintRegister(operand.Reg, mFunc.mRegisterInfo);
+			CommentLine(text);
+		case TargetOpcode.FAKE_USE:
+			if (!mIsVerbose)
+				break;
+			let uses = scope String("fake_use:");
+			for (let operand in ref inst.mOperands)
+			{
+				if (operand.IsReg)
+					uses..Append(' ')..PrintRegister(operand.Reg, mFunc.mRegisterInfo);
+			}
+			CommentLine(uses);
+		case TargetOpcode.ARITH_FENCE:
+			if (mIsVerbose)
+				mStreamer.EmitRawComment("ARITH_FENCE");
+		case TargetOpcode.MEMBARRIER: mStreamer.EmitRawComment("MEMBARRIER");
+		// This instruction is only used to note jump table debug info, it's purely meta information.
+		case TargetOpcode.JUMP_TABLE_DEBUG_INFO, TargetOpcode.INIT_UNDEF:
+		case TargetOpcode.LOCAL_ESCAPE, TargetOpcode.PSEUDO_PROBE, TargetOpcode.RELOC_NONE:
+			CodeGenError.Fatal(scope $"'{mFunc.mSource.Name}': output for {mFunc.mInstrInfo.GetName(inst.Opcode)} is not supported yet");
+		default: EmitInstruction(inst);
+		}
+		// If there is a post-instruction symbol, emit a label for it here.
+		if (inst.PostSymbol != null)
+			mStreamer.EmitLabel(inst.PostSymbol);
+	}
+
+	void CommentLine(StringView text)
+	{
+		Comment(text);
+		mStreamer.AddBlankLine();
+	}
+
+	/// Tells which instructions access the slots of registers that were spilled.
+	void EmitSpillComments(MachineInstr inst)
+	{
+		let instrInfo = mFunc.mInstrInfo;
+		/// The size of all accesses to such slots, or null if one is not known.
+		uint64? SumSizes(bool isLoad, out bool isFound)
+		{
+			isFound = false;
+			uint64 size = 0;
+			bool isKnown = true;
+			for (let memory in inst.MemOperands)
+			{
+				let pseudo = memory.mPointer.mPseudo;
+				if ((isLoad ? !memory.IsLoad : !memory.IsStore) || (pseudo == null) || (pseudo.mKind != .FixedStack))
+					continue;
+				isFound = true;
+				if (!mFunc.mFrame[pseudo.mFrameIndex].mIsSpillSlot)
+					continue;
+				if (!memory.Size.HasValue)
+					isKnown = false;
+				else
+					size += memory.Size.Value;
+			}
+			return isKnown ? size : null;
+		}
+		void Print(bool isLoad, StringView name)
+		{
+			let size = SumSizes(isLoad, let isFound);
+			if (size == null)
+				Comment(scope $"Unknown-size Folded {name}");
+			else if (size.Value != 0)
+				Comment(scope $"{size.Value}-byte Folded {name}");
+		}
+		if (instrInfo.IsLoadFromStackSlotPostFE(inst, let loadSlot).IsValid && mFunc.mFrame[loadSlot].mIsSpillSlot)
+			Comment(scope $"{inst.MemOperands[0].Size.Value}-byte Reload");
+		else if (HasStackAccess(inst, true))
+			Print(true, "Reload");
+		else if (instrInfo.IsStoreToStackSlotPostFE(inst, let storeSlot).IsValid && mFunc.mFrame[storeSlot].mIsSpillSlot)
+			Comment(scope $"{inst.MemOperands[0].Size.Value}-byte Spill");
+		else if (HasStackAccess(inst, false))
+			Print(false, "Spill");
+	}
+
+	static bool HasStackAccess(MachineInstr inst, bool isLoad)
+	{
+		for (let memory in inst.MemOperands)
+		{
+			if ((isLoad ? memory.IsLoad : memory.IsStore) && (memory.mPointer.mPseudo != null) && (memory.mPointer.mPseudo.mKind == .FixedStack))
+				return true;
+		}
+		return false;
+	}
+
+	void EmitCFI(MachineInstr inst)
+	{
+		if (!NeedsUnwindTable(mFunc.mSource))
+			return;
+		// If there is no "real" instruction following this CFI instruction, skip emitting it; it would be beyond the end of the function's FDE range.
+		if (inst.mParent == mFunc.LastBlock)
+		{
+			var next = inst.mNext;
+			while ((next != null) && next.IsMetaInstruction)
+				next = next.mNext;
+			if (next == null)
+				return;
+		}
+		mStreamer.EmitCFI(mFunc.mFrameInstructions[inst[0].Index]);
+	}
+}
+
+static
+{
+	static void PrintRegister(this String self, Register register, TargetRegisterInfo registers) => registers.PrintRegister(register, self);
+}

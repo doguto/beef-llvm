@@ -56,7 +56,16 @@ abstract class MCExpr
 		switch (mKind)
 		{
 		case .Constant:
-			((MCConstantExpr)this).mValue.ToString(strBuffer);
+			let number = (MCConstantExpr)this;
+			switch (number.mHexSize)
+			{
+			case 0: number.mValue.ToString(strBuffer);
+			case 1: strBuffer.AppendF("0x{:x2}", (uint64)number.mValue);
+			case 2: strBuffer.AppendF("0x{:x4}", (uint64)number.mValue);
+			case 4: strBuffer.AppendF("0x{:x8}", (uint64)number.mValue);
+			case 8: strBuffer.AppendF("0x{:x16}", (uint64)number.mValue);
+			default: strBuffer.AppendF("0x{:x}", (uint64)number.mValue);
+			}
 		case .SymbolRef:
 			let symbolRef = (MCSymbolRefExpr)this;
 			asmInfo.PrintName(strBuffer, symbolRef.mSymbol.mName);
@@ -375,13 +384,16 @@ abstract class MCExpr
 class MCConstantExpr : MCExpr
 {
 	public readonly int64 mValue;
+	/// The number of bytes that text shows in hexadecimal digits, or 0 for a decimal number.
+	public readonly uint8 mHexSize;
 
-	this(int64 value) : base(.Constant)
+	this(int64 value, uint8 hexSize) : base(.Constant)
 	{
 		mValue = value;
+		mHexSize = hexSize;
 	}
 
-	public static MCConstantExpr Create(int64 value, MCContext context) => new:(context.mAlloc) MCConstantExpr(value);
+	public static MCConstantExpr Create(int64 value, MCContext context, uint8 hexSize = 0) => new:(context.mAlloc) MCConstantExpr(value, hexSize);
 }
 
 class MCSymbolRefExpr : MCExpr

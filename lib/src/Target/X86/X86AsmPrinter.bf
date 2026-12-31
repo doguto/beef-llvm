@@ -4,76 +4,299 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/Target/X86/{X86AsmPrinter,X86MCInstLower}.cpp
 using System;
-using System.Collections;
+using BeefLLVM.BinaryFormat;
 using BeefLLVM.CodeGen;
 using BeefLLVM.IR;
 using BeefLLVM.MC;
 
 namespace BeefLLVM.Target;
 
+/// Turns machine instructions into the ones that the assembler knows.
 class X86AsmPrinter : AsmPrinter
 {
-	public this(Module module, MCStreamer streamer) : base(module, streamer)
+	/// Whether indirect calls through R11 get a prefix that makes room for patching. (indirect_branch_cs_prefix)
+	readonly bool mHasIndirectCSPrefix;
+	/// Whether __tls_get_addr is called through the global offset table.
+	readonly bool mUsesGOTForTLS;
+
+	public this(Module module, TargetMachine machine, MCStreamer streamer) : base(module, machine, streamer)
 	{
+		mHasIndirectCSPrefix = module.GetModuleFlag("indirect_branch_cs_prefix") != null;
+		let useGOT = module.GetModuleFlag("RtLibUseGOT") as ConstantInt;
+		mUsesGOTForTLS = (useGOT != null) && !useGOT.IsNullValue;
 	}
 
-	protected override void EmitNop() => mStreamer.EmitInstruction(scope MCInst(X86.NOOP));
+	protected override uint16 PLTSpecifier => X86.S_PLT;
+	protected override uint16 GOTPCRelSpecifier => X86.S_GOTPCREL;
+	X86Subtarget Features => ((X86CodeGenSubtarget)mFunc.mSubtarget).mFeatures;
 
-	protected override MCExpr LowerWrapper(GlobalWrapper wrapper)
+	protected override void EmitStartOfFile()
 	{
-		let symbol = GetSymbol((GlobalValue)wrapper.GetOperand(0));
-		return MCSymbolRefExpr.Create(symbol, mContext, (wrapper.mKind == .DSOLocalEquivalent) ? X86.S_PLT : X86.S_None);
+		// Assemble feature flags that may require creation of a note section.
+		uint32 features = 0;
+		if (mModule.GetModuleFlag("cf-protection-branch") != null)
+			features |= ELF.GNU_PROPERTY_X86_FEATURE_1_IBT;
+		if (mModule.GetModuleFlag("cf-protection-return") != null)
+			features |= ELF.GNU_PROPERTY_X86_FEATURE_1_SHSTK;
+		if (features == 0)
+			return;
+		// Emit a .note.gnu.property section with the flags.
+		let current = mStreamer.mCurrentSection;
+		mStreamer.SwitchSection(mContext.GetELFSection(".note.gnu.property", ELF.SHT_NOTE, ELF.SHF_ALLOC));
+		// Emitting note header.
+		mStreamer.EmitValueToAlignment(8);
+		mStreamer.EmitIntValue(4, 4); // The size of the name.
+		mStreamer.EmitIntValue(8 + 8, 4); // The size of the property.
+		mStreamer.EmitIntValue(ELF.NT_GNU_PROPERTY_TYPE_0, 4);
+		mStreamer.EmitBytes("GNU\0");
+		// Emitting an Elf_Prop for the CET properties.
+		mStreamer.EmitInt32((.)ELF.GNU_PROPERTY_X86_FEATURE_1_AND);
+		mStreamer.EmitInt32(4); // The size of the data.
+		mStreamer.EmitInt32((.)features);
+		mStreamer.EmitValueToAlignment(8);
+		mStreamer.SwitchSection(current);
 	}
 
-	MCExpr LowerSymbol(MCSymbol symbol, in MachineOperand operand)
+	protected override void EmitBlockEnd(MachineBasicBlock block)
 	{
-		MCExpr expr = MCSymbolRefExpr.Create(symbol, mContext, operand.TargetFlags);
-		if ((operand.Offset != 0) && (operand.mKind != .JumpTable))
+		let features = Features;
+		if (!features.HardenSlsRet && !features.HardenSlsIJmp)
+			return;
+		let last = block.LastNonDebug;
+		if (last == null)
+			return;
+		bool isIndirectJump = last.IsIndirectBranch;
+		switch (last.Opcode)
+		{
+		case X86.TAILJMPr, X86.TAILJMPm, X86.TAILJMPr64, X86.TAILJMPm64, X86.TAILJMPr64_REX, X86.TAILJMPm64_REX: isIndirectJump = true;
+		}
+		// Keeps the processor from running into what comes behind.
+		if ((features.HardenSlsRet && last.IsReturn && !last.IsCall) || (features.HardenSlsIJmp && isIndirectJump))
+			mStreamer.EmitInstruction(scope MCInst(X86.INT3));
+	}
+
+	// Operands
+
+	MCSymbol GetOperandSymbol(in MachineOperand operand)
+	{
+		if (operand.IsGlobal)
+			return GetSymbolPreferLocal(operand.Global);
+		if (operand.IsExternalSymbol)
+			return mContext.GetOrCreateSymbol(operand.SymbolName);
+		if (operand.IsSymbol)
+			return operand.Symbol;
+		if (operand.IsBlock)
+			return operand.Block.Symbol;
+		if (operand.IsJumpTable)
+			return mFunc.GetJTISymbol(operand.Index);
+		if (operand.IsConstantPool)
+			return GetConstantSymbol(operand.Index);
+		if (operand.IsBlockAddress)
+			return GetBlockAddressSymbol(operand.BlockAddress.Block);
+		Runtime.FatalError("this operand has no symbol");
+	}
+
+	static uint16 GetSpecifier(int targetFlags)
+	{
+		switch (targetFlags)
+		{
+		case X86II.MO_NO_FLAG: return X86.S_None;
+		case X86II.MO_TLSGD: return X86.S_TLSGD;
+		case X86II.MO_TLSLD: return X86.S_TLSLD;
+		case X86II.MO_TLSLDM: return X86.S_TLSLDM;
+		case X86II.MO_GOTTPOFF: return X86.S_GOTTPOFF;
+		case X86II.MO_INDNTPOFF: return X86.S_INDNTPOFF;
+		case X86II.MO_TPOFF: return X86.S_TPOFF;
+		case X86II.MO_DTPOFF: return X86.S_DTPOFF;
+		case X86II.MO_NTPOFF: return X86.S_NTPOFF;
+		case X86II.MO_GOTNTPOFF: return X86.S_GOTNTPOFF;
+		case X86II.MO_GOTPCREL: return X86.S_GOTPCREL;
+		case X86II.MO_GOTPCREL_NORELAX: return X86.S_GOTPCREL_NORELAX;
+		case X86II.MO_GOT: return X86.S_GOT;
+		case X86II.MO_GOTOFF: return X86.S_GOTOFF;
+		case X86II.MO_PLT: return X86.S_PLT;
+		case X86II.MO_ABS8: return X86.S_ABS8;
+		default: CodeGenError.Fatal(scope $"no ELF relocation for the target flag {targetFlags} of an operand");
+		}
+	}
+
+	MCExpr LowerSymbol(in MachineOperand operand)
+	{
+		let symbol = GetOperandSymbol(operand);
+		MCExpr expr;
+		if (operand.TargetFlags == X86II.MO_PIC_BASE_OFFSET)
+		{
+			// Subtract the pic base.
+			expr = MCBinaryExpr.CreateSub(symbol, mFunc.PICBaseSymbol, mContext);
+			if (operand.IsJumpTable)
+			{
+				// If .set directive is supported, use it to reduce the number of relocations the assembler will generate for differences between local
+				// labels. This is only safe when the symbols are in the same section so we are restricting it to jumptable references.
+				let label = mContext.CreateTempSymbol();
+				mStreamer.EmitAssignment(label, expr);
+				expr = MCSymbolRefExpr.Create(label, mContext);
+			}
+		}
+		else
+			expr = MCSymbolRefExpr.Create(symbol, mContext, GetSpecifier(operand.TargetFlags));
+		if (!operand.IsJumpTable && !operand.IsBlock && (operand.Offset != 0))
 			expr = MCBinaryExpr.CreateAdd(expr, MCConstantExpr.Create(operand.Offset, mContext), mContext);
 		return expr;
 	}
 
-	protected override void EmitInstruction(MachineInstr inst)
+	void Lower(MachineInstr inst, MCInst result)
 	{
-		switch (inst.Opcode)
-		{
-		case X86.KILL: return;
-		case X86.INLINEASM, X86.INLINEASM_BR:
-			EmitInlineAsm(inst);
-			return;
-		case X86.EH_LABEL:
-			mStreamer.EmitLabel((MCSymbol)inst[0].Object);
-			return;
-		case X86.CFI_INSTRUCTION:
-			let register = (int)inst[1].Imm;
-			let offset = inst[2].Imm;
-			switch ((X86SimpleTarget.CFIKind)inst[0].Imm)
-			{
-			case .DefCfaOffset: mStreamer.EmitCFIDefCfaOffset(offset);
-			case .DefCfaRegister: mStreamer.EmitCFIDefCfaRegister(register);
-			case .Offset: mStreamer.EmitCFIOffset(register, offset);
-			case .DefCfa: mStreamer.EmitCFIDefCfa(register, offset);
-			}
-			return;
-		}
-		let lowered = scope MCInst(inst.Opcode, inst.mAsmFlags);
+		result.mOpcode = (.)inst.Opcode;
 		for (let operand in ref inst.mOperands)
 		{
-			if (operand.IsImplicit)
-				continue;
-			switch (operand.mKind)
+			// Returns also list the registers with the results.
+			if (result.NumOperands == inst.mDesc.NumOperands)
+				break;
+			if (operand.IsReg)
 			{
-			case .Register: lowered.AddReg(operand.Reg.IsValid ? operand.Reg.Physical : 0);
-			case .Immediate: lowered.AddImm(operand.Imm);
-			case .Block: lowered.AddExpr(LowerSymbol(GetBlockLabel(operand.Block), operand));
-			case .Global: lowered.AddExpr(LowerSymbol(GetSymbol((GlobalValue)operand.Object), operand));
-			case .ExternalSymbol: lowered.AddExpr(LowerSymbol(mContext.GetOrCreateSymbol((String)operand.Object), operand));
-			case .Symbol: lowered.AddExpr(LowerSymbol((MCSymbol)operand.Object, operand));
-			case .JumpTable: lowered.AddExpr(LowerSymbol(GetJumpTableSymbol((.)operand.Imm), operand));
-			case .RegisterMask:
-			default: Runtime.FatalError(scope $"unexpected operand of {X86MCTargetDesc.InstrInfo.GetName(inst.Opcode)}");
+				// Ignore all implicit register operands.
+				if (!operand.IsImplicit)
+					result.AddReg(operand.Reg.IsValid ? operand.Reg.Physical : 0);
+			}
+			else if (operand.IsImm)
+				result.AddImm(operand.Imm);
+			// Ignore call clobbers.
+			else if (!operand.IsRegMask)
+				result.AddExpr(LowerSymbol(operand));
+		}
+		if (X86EncodingOptimization.OptimizeVEX3ToVEX2(result) || X86EncodingOptimization.OptimizeShiftRotateWithImmediateOne(result) ||
+			X86EncodingOptimization.OptimizeVPCMPWithImmediateOneOrSix(result) || X86EncodingOptimization.OptimizeMOVSX(result) ||
+			X86EncodingOptimization.OptimizeToFixedRegisterOrShortImmediateForm(result))
+			return;
+		// Handle a few special cases to eliminate operand modifiers.
+		switch ((int)result.mOpcode)
+		{
+		// Turn into regular MULX by duplicating the destination.
+		case X86.MULX32Hrr: DuplicateDestination(result, X86.MULX32rr);
+		case X86.MULX32Hrm: DuplicateDestination(result, X86.MULX32rm);
+		case X86.MULX64Hrr: DuplicateDestination(result, X86.MULX64rr);
+		case X86.MULX64Hrm: DuplicateDestination(result, X86.MULX64rm);
+		case X86.EH_RETURN, X86.EH_RETURN64:
+			result.Clear();
+			result.mOpcode = (.)X86.RET64;
+		// Lower to the correct jump instruction.
+		case X86.TAILJMPr: result.mOpcode = (.)X86.JMP32r;
+		case X86.TAILJMPm: result.mOpcode = (.)X86.JMP32m;
+		case X86.TAILJMPr64: result.mOpcode = (.)X86.JMP64r;
+		case X86.TAILJMPm64: result.mOpcode = (.)X86.JMP64m;
+		case X86.TAILJMPr64_REX: result.mOpcode = (.)X86.JMP64r_REX;
+		case X86.TAILJMPm64_REX: result.mOpcode = (.)X86.JMP64m_REX;
+		case X86.TAILJMPd, X86.TAILJMPd64: result.mOpcode = (.)X86.JMP_1;
+		case X86.TAILJMPd_CC, X86.TAILJMPd64_CC: result.mOpcode = (.)X86.JCC_1;
+		case X86.MASKMOVDQU, X86.VMASKMOVDQU: result.mFlags = X86.IP_HAS_AD_SIZE;
+		case X86.BSF16rm, X86.BSF16rr, X86.BSF32rm, X86.BSF32rr, X86.BSF64rm, X86.BSF64rr:
+			// Add an REP prefix to BSF instructions so that new processors can recognize as TZCNT, which has better performance than BSF. BSF and TZCNT
+			// have different interpretations on ZF bit. So make sure it won't be used later.
+			if (!mFunc.mSource.HasOptSize && inst.RegisterDefIsDead(X86.EFLAGS, null))
+				result.mFlags = X86.IP_HAS_REPEAT;
+		}
+	}
+
+	static void DuplicateDestination(MCInst inst, int opcode)
+	{
+		let old = scope MCInst();
+		old.CopyFrom(inst);
+		inst.Clear();
+		inst.mOpcode = (.)opcode;
+		inst.Add(old[0]);
+		for (int i < old.NumOperands)
+			inst.Add(old[i]);
+	}
+
+	// Instructions
+
+	void Emit(MCInst inst) => mStreamer.EmitInstruction(inst);
+	void Emit(int opcode) => mStreamer.EmitInstruction(scope MCInst(opcode));
+
+	protected override void EmitInstruction(MachineInstr inst)
+	{
+		// Add comments for values loaded from constant pool.
+		if (mIsVerbose)
+			EmitTargetComments(inst);
+		let opcode = inst.Opcode;
+		switch (opcode)
+		{
+		case X86.EH_RETURN, X86.EH_RETURN64:
+			// Lower these as normal, but add some comments.
+			Comment(scope $"eh_return, addr: %{mContext.mRegisterInfo.GetAsmName(inst[0].Reg.Physical)}");
+		case X86.TAILJMPd64:
+			EmitIndirectPrefix(inst);
+			Comment("TAILCALL");
+		case X86.TAILJMPr, X86.TAILJMPm, X86.TAILJMPd, X86.TAILJMPd_CC, X86.TAILJMPr64, X86.TAILJMPm64, X86.TAILJMPd64_CC, X86.TAILJMPm64_REX,
+			X86.TAILJMPr64_REX:
+			Comment("TAILCALL");
+		case X86.CALL64pcrel32: EmitIndirectPrefix(inst);
+		case X86.TLS_addr64, X86.TLS_base_addr64, X86.TLS_desc64:
+			EmitTLSAddress(inst);
+			return;
+		case X86.MORESTACK_RET:
+			Emit(X86.RET64);
+			return;
+		case X86.MORESTACK_RET_RESTORE_R10:
+			// Return, then restore R10.
+			Emit(X86.RET64);
+			Emit(scope MCInst(X86.MOV64rr)..AddReg(X86.R10)..AddReg(X86.RAX));
+			return;
+		case X86.UBSAN_UD1:
+			Emit(scope MCInst(X86.UD1Lm)..AddReg(X86.EAX)..AddReg(X86.EAX)..AddImm(1)..AddReg(0)..AddImm(inst[0].Imm)..AddReg(0));
+			return;
+		case X86.TLS_addr32, X86.TLS_addrX32, X86.TLS_base_addr32, X86.TLS_base_addrX32, X86.TLS_desc32, X86.MOVPC32r, X86.CLEANUPRET, X86.CATCHRET,
+			X86.KCFI_CHECK, X86.ASAN_CHECK_MEMACCESS, X86.STATEPOINT, X86.FAULTING_OP, X86.FENTRY_CALL, X86.PATCHABLE_OP, X86.STACKMAP, X86.PATCHPOINT,
+			X86.PATCHABLE_FUNCTION_ENTER, X86.PATCHABLE_RET, X86.PATCHABLE_TAIL_CALL, X86.PATCHABLE_EVENT_CALL, X86.PATCHABLE_TYPED_EVENT_CALL:
+			CodeGenError.Fatal(scope $"'{mFunc.mSource.Name}': output for {mFunc.mInstrInfo.GetName(opcode)} is not supported yet");
+		}
+		let lowered = scope MCInst();
+		Lower(inst, lowered);
+		Emit(lowered);
+	}
+
+	void EmitIndirectPrefix(MachineInstr inst)
+	{
+		if (!mHasIndirectCSPrefix)
+			return;
+		for (let operand in ref inst.mOperands)
+		{
+			if (operand.IsReg && operand.IsImplicit && !operand.IsDef && (operand.Reg == .(X86.R11)))
+			{
+				Emit(X86.CS_PREFIX);
+				return;
 			}
 		}
-		mStreamer.EmitInstruction(lowered);
+	}
+
+	/// Calls the runtime for the address of a thread local variable. The linker replaces these sequences, so they consist of fixed bytes.
+	void EmitTLSAddress(MachineInstr inst)
+	{
+		let symbol = GetOperandSymbol(inst[3]);
+		MCExpr Reference(uint16 specifier) => MCSymbolRefExpr.Create(symbol, mContext, specifier);
+		MCInst AddMemory(MCInst inst, MCRegister baseReg, MCExpr displacement) =>
+			inst.AddReg(baseReg).AddImm(1).AddReg(0).AddExpr(displacement).AddReg(0);
+		if (inst.Opcode == X86.TLS_desc64)
+		{
+			Emit(AddMemory(scope MCInst(X86.LEA64r)..AddReg(X86.RAX), X86.RIP, Reference(X86.S_TLSDESC)));
+			Emit(AddMemory(scope MCInst(X86.CALL64m), X86.RAX, Reference(X86.S_TLSCALL)));
+			return;
+		}
+		let needsPadding = inst.Opcode == X86.TLS_addr64;
+		if (needsPadding)
+			Emit(X86.DATA16_PREFIX);
+		Emit(AddMemory(scope MCInst(X86.LEA64r)..AddReg(X86.RDI), X86.RIP, Reference(needsPadding ? X86.S_TLSGD : X86.S_TLSLD)));
+		let getAddress = mContext.GetOrCreateSymbol("__tls_get_addr");
+		if (needsPadding)
+		{
+			if (!mUsesGOTForTLS)
+				Emit(X86.DATA16_PREFIX);
+			Emit(X86.DATA16_PREFIX);
+			Emit(X86.REX64_PREFIX);
+		}
+		if (mUsesGOTForTLS)
+			Emit(AddMemory(scope MCInst(X86.CALL64m), X86.RIP, MCSymbolRefExpr.Create(getAddress, mContext, X86.S_GOTPCREL)));
+		else
+			Emit(scope MCInst(X86.CALL64pcrel32)..AddExpr(MCSymbolRefExpr.Create(getAddress, mContext, X86.S_PLT)));
 	}
 }

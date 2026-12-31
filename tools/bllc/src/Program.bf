@@ -29,8 +29,9 @@ class Program
 		StringView input = "-", output = "-", passes = default;
 		bool emitIR = false, emitBitcode = false, emitObject = false, keepUseLists = false, verify = true;
 		let analyses = scope AnalysisManager();
-		let selection = scope SelectionTool();
-		let machine = scope MIRTool();
+		let flags = scope CodeGenFlags();
+		let selection = scope SelectionTool(flags);
+		let machine = scope MIRTool(flags);
 		for (int i < args.Count)
 		{
 			let arg = args[i];
@@ -45,7 +46,7 @@ class Program
 			case "-filetype=asm": emitObject = false;
 			case "-filetype=obj": emitObject = true;
 			case "-h", "--help":
-				Console.WriteLine("usage: bllc [-emit-llvm | -emit-bc | -filetype=asm|obj] [-passes=pipeline] [-disable-verify] [-preserve-bc-uselistorder] [-o output] [input.ll | input.bc | input.s]\n       bllc [-run-pass=pass,...] [-simplify-mir] [-verify-machineinstrs] [-mtriple=triple] [-mcpu=cpu] [-mattr=+feature,...] [-o output] input.mir");
+				Console.WriteLine("usage: bllc [-emit-llvm | -emit-bc | -filetype=asm|obj] [-passes=pipeline] [-disable-verify] [-preserve-bc-uselistorder] [-o output] [input.ll | input.bc | input.s]\n       bllc [-run-pass=pass,...] [-simplify-mir] [-verify-machineinstrs] [-o output] input.mir\n       options for the target: [-mtriple=triple] [-mcpu=cpu] [-mattr=+feature,...] [-relocation-model=static|pic] [-code-model=small|kernel|medium|large] [-O0..3] [-function-sections] [-data-sections] [-frame-pointer=all|non-leaf|none] [-asm-verbose]");
 				return 0;
 			case "-disable-verify": verify = false;
 			case "-o":
@@ -53,7 +54,7 @@ class Program
 					return Fail("-o needs a file name");
 				output = args[i];
 			default:
-				if (selection.ParseOption(arg) || machine.ParseOption(arg))
+				if (flags.ParseOption(arg) || selection.ParseOption(arg) || machine.ParseOption(arg))
 					break;
 				if (arg.StartsWith("-passes="))
 				{
@@ -169,7 +170,11 @@ class Program
 			return 0;
 		}
 		if (!emitIR)
-			return EmitCode(emitObject, output, scope (streamer, error) => X86TargetMachine.EmitModule(module, streamer, error));
+		{
+			let target = flags.CreateMachine(module);
+			defer delete target;
+			return EmitCode(emitObject, output, scope (streamer, error) => X86TargetMachine.EmitModule(module, target, analyses, streamer, error), flags.mIsVerbose);
+		}
 		let text = scope String();
 		module.ToString(text);
 		if (output == "-")
@@ -180,13 +185,13 @@ class Program
 	}
 
 	/// Writes what emit sends to the streamer.
-	static int EmitCode(bool emitObject, StringView output, delegate Result<void>(MCStreamer streamer, String error) emit)
+	static int EmitCode(bool emitObject, StringView output, delegate Result<void>(MCStreamer streamer, String error) emit, bool isVerbose = false)
 	{
 		let context = X86MCTargetDesc.CreateContext();
 		defer delete context;
 		let text = scope String();
 		let object = scope System.Collections.List<uint8>();
-		let streamer = emitObject ? X86MCTargetDesc.CreateObjectStreamer(context, object) : X86MCTargetDesc.CreateAsmStreamer(context, text);
+		let streamer = emitObject ? X86MCTargetDesc.CreateObjectStreamer(context, object) : X86MCTargetDesc.CreateAsmStreamer(context, text, isVerbose);
 		defer delete streamer;
 		let error = scope String();
 		let result = emit(streamer, error);

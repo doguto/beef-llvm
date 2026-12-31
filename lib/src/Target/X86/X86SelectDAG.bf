@@ -133,13 +133,13 @@ static class X86SelectDAG
 		Require(scope CallBrPreparePass());
 	}
 
-	/// Turns a function into machine instructions with virtual registers and hands them to use.
+	/// Turns a function into machine instructions with virtual registers and hands them to consume. number tells the symbols of functions apart.
 	public static void Run(IRFunction source, MCContext context, TargetMachine machine, AnalysisManager analyses, delegate void(MachineFunction) consume,
-		delegate bool(SelectionDAG dag, MachineBasicBlock block) inspector = null)
+		delegate bool(SelectionDAG dag, MachineBasicBlock block) inspector = null, int number = 0)
 	{
 		machine.ResetTargetOptions(source);
 		let features = scope X86Subtarget(source, analyses, machine);
-		let func = scope MachineFunction(source, context, scope X86CodeGenSubtarget(features));
+		let func = scope MachineFunction(source, context, scope X86CodeGenSubtarget(features)) { mNumber = number };
 		let lowering = scope X86TargetLowering(features);
 		// This may add blocks, so it comes before the analyses.
 		let protector = scope SSPLayoutInfo();

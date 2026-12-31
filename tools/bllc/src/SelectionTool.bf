@@ -18,7 +18,7 @@ namespace bllc;
 ///   -isel-names   selects instructions and prints their names, with a bar between blocks
 ///   -isel-mir     selects instructions and prints the machine IR, without the LLVM IR
 ///   -isel-run     runs main on the graphs and returns its result
-/// One of them comes first. After it, llc's options -mtriple, -mcpu, -mattr, -relocation-model, -code-model and -O are known.
+/// One of them comes first. The options for the target apply as usual.
 class SelectionTool
 {
 	enum Mode
@@ -33,14 +33,14 @@ class SelectionTool
 	/// Machine passes that run after selection.
 	String mPasses = new .() ~ delete _;
 	static bool sDump = Environment.GetEnvironmentVariable("ISEL_DUMP", scope .()) case .Ok;
-	String mTriple = new .() ~ delete _;
-	String mCPU = new .() ~ delete _;
-	String mFeatures = new .() ~ delete _;
-	RelocModel mRelocModel = .Static;
-	CodeModel mCodeModel = .Small;
-	CodeGenOptLevel mOptLevel = .Default;
+	CodeGenFlags mFlags;
 	/// Which function with a body is the first to compile. What bllc does not support ends it, so another run goes on behind it.
 	int mFirstFunction;
+
+	public this(CodeGenFlags flags)
+	{
+		mFlags = flags;
+	}
 
 	public bool mIsActive => mMode != .None;
 
@@ -56,19 +56,6 @@ class SelectionTool
 			case "-isel-prepared": mIsPrepared = true;
 			case "-isel-passes": mPasses.Set(value);
 			case "-isel-first": mFirstFunction = int.Parse(value).GetValueOrDefault();
-			case "-mtriple":
-				mTriple.Set(value);
-				// llc fills in a vendor that is left out.
-				if (value.StartsWith("x86_64-linux"))
-					mTriple.Insert("x86_64-".Length, "unknown-");
-			case "-mcpu": mCPU.Set(value);
-			case "-mattr": mFeatures.Set(value);
-			case "-relocation-model": mRelocModel = (value == "pic") ? .PIC : .Static;
-			case "-code-model": mCodeModel = (value == "large") ? .Large : ((value == "medium") ? .Medium : ((value == "kernel") ? .Kernel : .Small));
-			case "-O0": mOptLevel = .None;
-			case "-O1": mOptLevel = .Less;
-			case "-O2": mOptLevel = .Default;
-			case "-O3": mOptLevel = .Aggressive;
 			default: return false;
 			}
 			return true;
@@ -91,16 +78,10 @@ class SelectionTool
 	public int Run(Module module, AnalysisManager analyses)
 	{
 		// What a function is compiled for comes from its module.
-		if (!mTriple.IsEmpty)
-			module.mTargetTriple.Set(mTriple);
-		if (module.mTargetTriple.IsEmpty)
-			module.mTargetTriple.Set("x86_64-unknown-linux-gnu");
+		let machine = mFlags.CreateMachine(module);
+		defer delete machine;
 		let context = X86MCTargetDesc.CreateContext();
 		defer delete context;
-		let machine = scope X86ELFMachine(module);
-		machine.mRelocModel = mRelocModel;
-		machine.mCodeModel = mCodeModel;
-		machine.mOptLevel = mOptLevel;
 		let output = scope String();
 		let errors = scope String();
 		if (!mPasses.IsEmpty)
@@ -162,9 +143,8 @@ class SelectionTool
 		{
 			if ((func.mFirst == null) || (func.mLinkage == .AvailableExternally) || (mFirstFunction-- > 0))
 				continue;
-			SetAttributes(func);
 			if (!mIsPrepared)
-				X86SelectDAG.PrepareIR(func, analyses, mOptLevel);
+				X86SelectDAG.PrepareIR(func, analyses, mFlags.mOptLevel);
 			if (mMode == .Run)
 			{
 				current = new .(func);
@@ -179,28 +159,5 @@ class SelectionTool
 			return (mMode == .Run) ? scope GraphInterpreter(module, functions).Run() : 0;
 		Console.Error.Write(errors);
 		return Program.Fail("wrong graphs");
-	}
-
-	/// The attributes of the function win over the processor, and the given features over the function's.
-	void SetAttributes(IRFunction func)
-	{
-		if (!mCPU.IsEmpty && !func.HasFnAttribute("target-cpu"))
-			func.AddFnAttr("target-cpu", mCPU);
-		if (mFeatures.IsEmpty)
-			return;
-		let features = scope String();
-		if (let old = func.GetFnAttribute("target-features"))
-			features.Append(old.mString);
-		if (!features.IsEmpty)
-			features.Append(',');
-		for (let feature in mFeatures.Split(',', .RemoveEmptyEntries))
-		{
-			if (!features.IsEmpty && !features.EndsWith(','))
-				features.Append(',');
-			if (!feature.StartsWith('+') && !feature.StartsWith('-'))
-				features.Append('+');
-			features.Append(feature);
-		}
-		func.AddFnAttr("target-features", features);
 	}
 }

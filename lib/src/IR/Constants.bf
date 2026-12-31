@@ -214,7 +214,7 @@ class ConstantAggregate : Constant
 		mIsData = isData;
 	}
 
-	static bool IsDataElement(IRType type)
+	public static bool IsDataElement(IRType type)
 	{
 		switch (type.mKind)
 		{

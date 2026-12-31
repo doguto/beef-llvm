@@ -45,6 +45,21 @@ abstract class MCStreamer
 			mContext.ReportError("Unfinished frame!");
 	}
 
+	/// Whether the output has comments that explain it.
+	public virtual bool IsVerboseAsm => false;
+	/// Adds a comment to the end of the next line that is written. endsLine is false if more text follows.
+	public virtual void AddComment(StringView text, bool endsLine = true)
+	{
+	}
+	/// Ends a line that consists of the comments so far.
+	public virtual void AddBlankLine()
+	{
+	}
+	/// Writes a line with a comment, even if the output is not verbose.
+	public virtual void EmitRawComment(StringView text, bool hasTab = true)
+	{
+	}
+
 	/// Where the values of symbols come from, null if the output is text.
 	public virtual MCAssembler Assembler => null;
 
@@ -64,15 +79,21 @@ abstract class MCStreamer
 	/// Remembers the current section for PopSection.
 	public void PushSection() => mSectionStack.Add((mCurrentSection, mPreviousSection));
 	/// Returns false if there is no such section.
-	public bool PopSection()
+	public virtual bool PopSection() => PopSectionStack().hasSection;
+
+	/// Goes back to the remembered section and returns it.
+	protected (bool hasSection, MCSection section) PopSectionStack()
 	{
 		if (mSectionStack.IsEmpty)
-			return false;
+			return (false, null);
 		let (current, previous) = mSectionStack.PopBack();
-		if (current != null)
-			SwitchSection(current);
+		if ((current != null) && (current != mCurrentSection))
+		{
+			ChangeSection(current);
+			mCurrentSection = current;
+		}
 		mPreviousSection = previous;
-		return true;
+		return (true, current);
 	}
 
 	protected virtual void VisitUsedSymbol(MCSymbol symbol)
@@ -145,6 +166,9 @@ abstract class MCStreamer
 		EmitBytes(Span<uint8>(&bytes, size));
 	}
 
+	/// Emits a value that text shows as a hexadecimal number with all its digits.
+	public virtual void EmitIntValueInHex(uint64 value, int size) => EmitIntValue(value, size);
+
 	public void EmitInt8(uint64 value) => EmitIntValue(value, 1);
 	public void EmitInt16(uint64 value) => EmitIntValue(value, 2);
 	public void EmitInt32(uint64 value) => EmitIntValue(value, 4);
@@ -197,6 +221,8 @@ abstract class MCStreamer
 	public abstract void EmitFileDirective(StringView fileName);
 	/// Adds text to the .comment section.
 	public abstract void EmitIdent(StringView text);
+	/// Tells the linker how often one function calls another.
+	public abstract void EmitCGProfileEntry(MCSymbol from, MCSymbol to, uint64 count);
 	public abstract void EmitInstruction(MCInst instruction);
 
 	/// Returns the label CFI instructions refer to for the current location, null if there is none.
@@ -242,6 +268,18 @@ abstract class MCStreamer
 			frame.mInstructions.Add(instruction);
 		else
 			delete instruction;
+	}
+
+	/// Emits a copy of an instruction.
+	public void EmitCFI(MCCFIInstruction instruction)
+	{
+		let copy = new MCCFIInstruction(instruction.mOperation);
+		copy.mRegister = instruction.mRegister;
+		copy.mRegister2 = instruction.mRegister2;
+		copy.mOffset = instruction.mOffset;
+		if (instruction.mBytes != null)
+			copy.mBytes = new List<uint8>(instruction.mBytes.GetEnumerator());
+		EmitCFIInstruction(copy);
 	}
 
 	public void EmitCFIDefCfa(int register, int64 offset) => EmitCFIInstruction(new .(.DefCfa) { mRegister = register, mOffset = offset });

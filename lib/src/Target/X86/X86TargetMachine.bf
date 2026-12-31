@@ -4,6 +4,8 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/Target/X86/X86TargetMachine.cpp and llvm/lib/CodeGen/CodeGenTargetMachineImpl.cpp
 using System;
+using System.Collections;
+using BeefLLVM.Analysis;
 using BeefLLVM.CodeGen;
 using BeefLLVM.IR;
 using BeefLLVM.MC;
@@ -19,7 +21,7 @@ static class X86TargetMachine
 		!triple.Contains("darwin") && !triple.Contains("macos") && !triple.EndsWith("x32"));
 
 	/// Compiles a module and sends the result to a streamer.
-	public static Result<void> EmitModule(Module module, MCStreamer streamer, String error)
+	public static Result<void> EmitModule(Module module, TargetMachine machine, AnalysisManager analyses, MCStreamer streamer, String error)
 	{
 		let triple = module.mTargetTriple;
 		if (!IsSupported(triple))
@@ -32,30 +34,33 @@ static class X86TargetMachine
 			error.AppendF($"data layout '{module.mDataLayout.mText}' does not fit the target");
 			return .Err;
 		}
-		let instrInfo = scope X86SimpleTarget();
-		let printer = scope X86AsmPrinter(module, streamer);
-		bool failed = false;
-		printer.Run(scope [&] (source) =>
-			{
-				if (failed)
-					return;
-				let features = scope X86Subtarget(source, null);
-				let subtarget = scope X86CodeGenSubtarget(features);
-				let func = scope MachineFunction(source, streamer.mContext, subtarget);
-				if (X86ISel.Run(func, module, printer, error) case .Err)
+		X86MachinePasses.Register();
+		let context = streamer.mContext;
+		X86SelectDAG.PrepareModule(module, analyses);
+		let printer = scope X86AsmPrinter(module, machine, streamer);
+		printer.Begin();
+		int number = 0;
+		// Selection may declare functions of the library.
+		for (let source in scope List<IRFunction>(module.mFunctions.GetEnumerator()))
+		{
+			if ((source.mFirst == null) || (source.mLinkage == .AvailableExternally))
+				continue;
+			X86SelectDAG.PrepareIR(source, analyses, machine.mOptLevel);
+			X86SelectDAG.Run(source, context, machine, analyses, scope [&] (func) =>
 				{
-					failed = true;
-					return;
-				}
-				SimpleDeadMachineInstructionElim.Run(func, instrInfo);
-				SimpleRegAllocBasic.Run(func, instrInfo);
-				instrInfo.LowerFrame(func);
-				if (streamer.mContext.HadError)
-					failed = true;
-				else
-					printer.EmitFunction(func);
-			});
-		for (let message in streamer.mContext.Errors)
+					let passes = scope MachinePassManager() { mSourceAnalyses = analyses };
+					if (!passes.Add(X86MachinePasses.cPipelineName) || !passes.Run(func))
+						CodeGenError.Fatal(passes.mError);
+					if (!context.HadError)
+						printer.EmitFunction(func);
+				}, null, number++);
+			analyses.Clear();
+			if (context.HadError)
+				break;
+		}
+		if (!context.HadError)
+			printer.Finish();
+		for (let message in context.Errors)
 		{
 			if (!error.IsEmpty)
 				error.Append('\n');

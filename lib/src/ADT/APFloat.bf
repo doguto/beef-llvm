@@ -688,6 +688,93 @@ struct APFloat
 		return .Ok;
 	}
 
+	/// The shortest way that upstream has to write a number for people, with enough digits to tell it from others. (APFloat::toString)
+	public void ToDecimalString(String text)
+	{
+		// How many zeros there may be in place of an exponent.
+		const int cMaxPadding = 3;
+		if (IsNaN)
+		{
+			text.Append("NaN");
+			return;
+		}
+		if (!IsFinite)
+		{
+			text.Append(IsNegative ? "-Inf" : "+Inf");
+			return;
+		}
+		let value = Unpack();
+		if (value.mSign)
+			text.Append('-');
+		if (value.mSig.IsZero)
+		{
+			text.Append('0');
+			return;
+		}
+		// We use enough digits so the number can be round-tripped back to an APFloat. The formula comes from "How to Print Floating-Point Numbers
+		// Accurately" by Steele and White.
+		let precision = 2 + mKind.Precision * 59 / 196;
+		// Change the exponent from 2^e to 10^e.
+		let zeros = value.mSig.CountTrailingZeros();
+		var scaled = value.mSig.LShr(zeros);
+		var exponent = value.mExp + zeros;
+		if (exponent >= 0)
+		{
+			scaled = scaled.ZExt(scaled.Width + exponent).Shl(exponent);
+			exponent = 0;
+		}
+		else
+		{
+			let width = scaled.Width + (137 * -exponent + 136) / 59;
+			scaled = scaled.ZExt(width) * IntPower(width, 5, -exponent);
+		}
+		let removable = Math.Max(scaled.ActiveBits - (precision * 196 + 58) / 59, 0) * 59 / 196;
+		if (removable > 0)
+		{
+			scaled = scaled.UDiv(IntPower(scaled.Width, 10, removable));
+			exponent += removable;
+		}
+		let digits = scope String();
+		scaled.ToString(digits, 10, false);
+		if (digits.Length > precision)
+		{
+			let isUp = digits[(int)precision] >= '5';
+			exponent += digits.Length - precision;
+			digits.RemoveToEnd(precision);
+			if (isUp)
+			{
+				while (!digits.IsEmpty && (digits[digits.Length - 1] == '9'))
+				{
+					digits.RemoveFromEnd(1);
+					exponent++;
+				}
+				if (digits.IsEmpty)
+					digits.Append('1');
+				else
+					digits[digits.Length - 1]++;
+			}
+		}
+		while (digits.EndsWith('0'))
+		{
+			digits.RemoveFromEnd(1);
+			exponent++;
+		}
+		let count = digits.Length;
+		// Power of the most significant digit.
+		let first = exponent + count - 1;
+		if ((exponent >= 0) ? ((exponent > cMaxPadding) || (count + exponent > precision)) : (-first > cMaxPadding))
+		{
+			text..Append(digits[0])..Append('.').Append((count == 1) ? "0" : digits.Substring(1));
+			text.AppendF($"E{(first >= 0) ? "+" : "-"}{Math.Abs(first)}");
+		}
+		else if (exponent >= 0)
+			text..Append(digits)..Append('0', exponent);
+		else if (first >= 0)
+			text..Append(digits.Substring(0, first + 1))..Append('.').Append(digits.Substring(first + 1));
+		else
+			text..Append("0.")..Append('0', -first - 1)..Append(digits);
+	}
+
 	static void AppendHex(String strBuffer, uint64 value, int digits)
 	{
 		for (int i = digits - 1; i >= 0; i--)

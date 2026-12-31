@@ -863,99 +863,12 @@ class X86AsmParser : MCTargetAsmParser
 		return isVEXForced || ((tsFlags & X86II.ExplicitOpPrefixMask) != X86II.ExplicitVEXPrefix);
 	}
 
-	/// r8 to r15, xmm8 to xmm31 and the like, whose numbers do not fit into the instruction itself.
-	static bool IsExtendedReg(MCRegister register) => (register != 0) && (X86MCTargetDesc.RegisterInfo.GetEncodingValue(register) >= 8);
-
-	/// Uses VEX.R in place of VEX.B by exchanging operands, which allows the shorter prefix.
-	static bool OptimizeVEX3ToVEX2(MCInst inst)
-	{
-		int index1 = 0;
-		int index2 = 1;
-		int newOpcode = 0;
-		switch (inst.mOpcode)
-		{
-		case X86.VCMPPDrri, X86.VCMPPDYrri, X86.VCMPPSrri, X86.VCMPPSYrri, X86.VCMPSDrri, X86.VCMPSSrri:
-			if (!inst[3].IsImm)
-				return false;
-			switch (inst[3].Imm & 7)
-			{
-			case 0, 3, 4, 7:
-			default: return false;
-			}
-			index1 = 1;
-			index2 = 2;
-		case X86.VMOVZPQILo2PQIrr: newOpcode = X86.VMOVPQI2QIrr;
-		case X86.VMOVAPDrr: newOpcode = X86.VMOVAPDrr_REV;
-		case X86.VMOVAPDYrr: newOpcode = X86.VMOVAPDYrr_REV;
-		case X86.VMOVAPSrr: newOpcode = X86.VMOVAPSrr_REV;
-		case X86.VMOVAPSYrr: newOpcode = X86.VMOVAPSYrr_REV;
-		case X86.VMOVDQArr: newOpcode = X86.VMOVDQArr_REV;
-		case X86.VMOVDQAYrr: newOpcode = X86.VMOVDQAYrr_REV;
-		case X86.VMOVDQUrr: newOpcode = X86.VMOVDQUrr_REV;
-		case X86.VMOVDQUYrr: newOpcode = X86.VMOVDQUYrr_REV;
-		case X86.VMOVUPDrr: newOpcode = X86.VMOVUPDrr_REV;
-		case X86.VMOVUPDYrr: newOpcode = X86.VMOVUPDYrr_REV;
-		case X86.VMOVUPSrr: newOpcode = X86.VMOVUPSrr_REV;
-		case X86.VMOVUPSYrr: newOpcode = X86.VMOVUPSYrr_REV;
-		case X86.VMOVSDrr: newOpcode = X86.VMOVSDrr_REV; index2 = 2;
-		case X86.VMOVSSrr: newOpcode = X86.VMOVSSrr_REV; index2 = 2;
-		// These are not really commutable.
-		case X86.VMOVHLPSrr, X86.VUNPCKHPDrr: return false;
-		default:
-			let desc = X86MCTargetDesc.InstrInfo.Get(inst.mOpcode);
-			let tsFlags = desc.mTSFlags;
-			if (!desc.IsCommutable || ((tsFlags & X86II.EncodingMask) != X86II.VEX) || ((tsFlags & X86II.OpMapMask) != X86II.TB) ||
-				((tsFlags & X86II.FormMask) != X86II.MRMSrcReg) || ((tsFlags & X86II.REX_W) != 0) || ((tsFlags & X86II.VEX_4V) == 0) ||
-				(inst.NumOperands != 3))
-				return false;
-			index1 = 1;
-			index2 = 2;
-		}
-		if (IsExtendedReg(inst[index1].Reg) || !IsExtendedReg(inst[index2].Reg))
-			return false;
-		if (newOpcode != 0)
-			inst.mOpcode = (.)newOpcode;
-		else
-			Swap!(inst[index1], inst[index2]);
-		return true;
-	}
-
-	/// Uses the forms of shifts and rotates by one bit, which have no immediate.
-	static bool OptimizeShiftByOne(MCInst inst)
-	{
-		let instrInfo = X86MCTargetDesc.InstrInfo;
-		let name = instrInfo.GetName(inst.mOpcode);
-		if (name.Length < 6)
-			return false;
-		switch (name.Substring(0, 3))
-		{
-		case "RCR", "RCL", "ROR", "ROL", "SAR", "SHR", "SHL":
-		default: return false;
-		}
-		var end = 3;
-		while ((end < name.Length) && name[end].IsDigit)
-			end++;
-		if ((end == 3) || (end + 1 >= name.Length) || ((name[end] != 'r') && (name[end] != 'm')) || (name[end + 1] != 'i'))
-			return false;
-		if ((end + 2 != name.Length) && (name[end + 2] != '_'))
-			return false;
-		let last = inst[inst.NumOperands - 1];
-		if (!last.IsImm || (last.Imm != 1))
-			return false;
-		let newOpcode = instrInfo.FindOpcode(scope $"{name.Substring(0, end + 1)}1{name.Substring(end + 2)}");
-		if (newOpcode <= 0)
-			return false;
-		inst.mOpcode = (.)newOpcode;
-		inst.RemoveLast();
-		return true;
-	}
-
 	/// Changes a found instruction to a better or requested encoding. Returns whether it did.
 	bool ProcessInstruction(MCInst inst)
 	{
-		if ((mForcedOpcodePrefix != .VEX3) && OptimizeVEX3ToVEX2(inst))
+		if ((mForcedOpcodePrefix != .VEX3) && X86EncodingOptimization.OptimizeVEX3ToVEX2(inst))
 			return true;
-		if (OptimizeShiftByOne(inst))
+		if (X86EncodingOptimization.OptimizeShiftRotateWithImmediateOne(inst))
 			return true;
 		switch (inst.mOpcode)
 		{
@@ -1014,7 +927,7 @@ class X86AsmParser : MCTargetAsmParser
 			let register = inst[i].Reg;
 			if (X86.IsHighByteReg(register))
 				highReg = register;
-			if (X86.IsX86_64NonExtLowByteReg(register) || IsExtendedReg(register))
+			if (X86.IsX86_64NonExtLowByteReg(register) || X86EncodingOptimization.IsExtendedReg(register))
 				usesRex = true;
 		}
 		if ((highReg == 0) || !usesRex)

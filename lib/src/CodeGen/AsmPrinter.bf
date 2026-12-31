@@ -5,64 +5,108 @@
 // Port of llvm/lib/CodeGen/AsmPrinter/AsmPrinter.cpp, for ELF
 using System;
 using System.Collections;
+using System.IO;
 using BeefLLVM.ADT;
+using BeefLLVM.Analysis;
 using BeefLLVM.BinaryFormat;
 using BeefLLVM.IR;
 using BeefLLVM.MC;
+using BeefLLVM.Support;
 
 namespace BeefLLVM.CodeGen;
 
-/// Writes a module to a streamer: globals, and functions after they went through all passes.
+/// Writes a module to a streamer: first Begin, then EmitFunction for functions after they went through all passes, then Finish.
 abstract class AsmPrinter
 {
 	public readonly Module mModule;
+	public readonly TargetMachine mMachine;
 	public readonly MCContext mContext;
 	public readonly MCStreamer mStreamer;
 	protected readonly DataLayout mLayout;
 	public readonly TargetLoweringObjectFile mObjectFile ~ delete _;
+	/// Whether the streamer wants comments.
+	protected readonly bool mIsVerbose;
 	EHStreamer mExceptions ~ delete _;
 	Dictionary<BasicBlock, MCSymbol> mBlockSymbols = new .() ~ delete _;
 
-	protected this(Module module, MCStreamer streamer)
+	// The current function
+
+	protected MachineFunction mFunc;
+	protected MCSymbol mFunctionSymbol;
+	/// A label at the start, if something refers to it.
+	public MCSymbol mFunctionBegin;
+	public MCSymbol mFunctionEnd;
+	/// The symbol that this module uses for a function that others may not replace, or null.
+	MCSymbol mFunctionLocal;
+	MachineDominatorTree mDominators ~ delete _;
+	MachineLoopInfo mLoops ~ delete _;
+
+	protected this(Module module, TargetMachine machine, MCStreamer streamer)
 	{
 		mModule = module;
+		mMachine = machine;
 		mStreamer = streamer;
 		mContext = streamer.mContext;
 		mLayout = module.mDataLayout;
-		mObjectFile = new .(mContext, mLayout);
+		mIsVerbose = streamer.IsVerboseAsm;
+		mObjectFile = new .(mContext, module, machine);
 		mExceptions = new .(this);
 	}
 
 	protected abstract void EmitInstruction(MachineInstr inst);
 	/// Assembles source in the current section.
-	protected abstract void EmitAssembly(StringView source);
+	protected abstract void EmitAssembly(StringView source, bool isIntel);
 	/// Prints a register or an immediate the way modifier asks for, 0 if there is none. Fails if they do not fit.
 	protected abstract Result<void> PrintAsmOperand(MachineInstr inst, int operand, char8 modifier, String text);
 	protected abstract Result<void> PrintAsmMemoryOperand(MachineInstr inst, int operand, char8 modifier, String text);
+	/// What stands for a function in the procedure linkage table.
+	protected abstract uint16 PLTSpecifier { get; }
+	/// What stands for an entry of the global offset table, relative to the program counter.
+	protected abstract uint16 GOTPCRelSpecifier { get; }
+
+	/// For what a target has at the start of each file.
+	protected virtual void EmitStartOfFile()
+	{
+	}
+	protected virtual void EmitEndOfFile()
+	{
+	}
+	/// For what a target has behind a block.
+	protected virtual void EmitBlockEnd(MachineBasicBlock block)
+	{
+	}
+	/// Explains constants that an instruction loads.
+	protected virtual void EmitTargetComments(MachineInstr inst)
+	{
+	}
 
 	public void ReportError(StringView message) => mContext.ReportError(message);
+	protected void Comment(StringView text) => mStreamer.AddComment(text);
 
 	// Symbols
 
-	Dictionary<GlobalValue, int> mUnnamed = new .() ~ delete _;
+	public MCSymbol GetSymbol(GlobalValue global) => mObjectFile.GetSymbol(global);
 
-	public MCSymbol GetSymbol(GlobalValue global)
+	/// The symbol for references from this module. A local one saves the linker work where no other definition can win.
+	public MCSymbol GetSymbolPreferLocal(GlobalValue global)
 	{
-		var name = global.Name;
-		if (name.IsEmpty)
-		{
-			if (!mUnnamed.TryGetValue(global, var number))
-			{
-				number = mUnnamed.Count + 1;
-				mUnnamed[global] = number;
-			}
-			name = scope:: $"__unnamed_{number}";
-		}
-		if (name.StartsWith('\x01'))
-			return mContext.GetOrCreateSymbol(name.Substring(1));
-		if (global.mLinkage == .Private)
-			return mContext.GetOrCreateSymbol(scope $"{mContext.mAsmInfo.mPrivateGlobalPrefix}{name}");
-		return mContext.GetOrCreateSymbol(name);
+		// On ELF, use .Lfoo$local if GV is a non-interposable GlobalObject with an exact definition (intersection of GlobalValue::hasExactDefinition()
+		// and !isInterposable()). These linkages include: external, appending, internal, private. It may be profitable to use a local alias for
+		// external. The assembler would otherwise be conservative and assume a global default visibility symbol can be interposable, even if the code
+		// generator already assumed it.
+		if (CanBenefitFromLocalAlias(global) && (mMachine.mRelocModel != .Static) && (mModule.GetModuleFlag("PIE Level") == null) && global.mDSOLocal)
+			return mObjectFile.GetSymbolWithSuffix(global, "$local");
+		return GetSymbol(global);
+	}
+
+	static bool CanBenefitFromLocalAlias(GlobalValue global)
+	{
+		// See the comments on isDeduplicateComdat: a comdat that the linker may drop has to keep its symbols global.
+		let object = global.AliaseeObject;
+		let comdat = object?.mComdat;
+		let isIFunc = ((global as GlobalIndirect)?.mIsIFunc).GetValueOrDefault();
+		return (global.mVisibility == .Default) && (global.mLinkage == .External) && !global.IsDeclaration && !isIFunc &&
+			((comdat == null) || (comdat.mSelection == "nodeduplicate"));
 	}
 
 	/// The label of a block whose address is taken.
@@ -75,6 +119,10 @@ abstract class AsmPrinter
 		}
 		return symbol;
 	}
+
+	StringView PrivatePrefix => mContext.mAsmInfo.mPrivateGlobalPrefix;
+	public MCSymbol GetConstantSymbol(int index) => mContext.GetOrCreateSymbol(scope $"{PrivatePrefix}CPI{mFunc.mNumber}_{index}");
+	MCSymbol GetJumpTableSetSymbol(int table, int block) => mContext.GetOrCreateSymbol(scope $"{PrivatePrefix}{mFunc.mNumber}_{table}_set_{block}");
 
 	static bool IsAddressTaken(BasicBlock block)
 	{
@@ -107,48 +155,180 @@ abstract class AsmPrinter
 		}
 	}
 
+	/// Aligns to at least alignment, and to what object asks for if there is one.
+	void EmitAlignment(uint64 alignment, GlobalObject object = null, int maxBytes = 0)
+	{
+		let total = (object != null) ? mObjectFile.GetAlign(object, alignment) : alignment;
+		if (total <= 1)
+			return;
+		if (mStreamer.mCurrentSection.IsText)
+			mStreamer.EmitCodeAlignment(total, (.)maxBytes);
+		else
+			mStreamer.EmitValueToAlignment(total);
+	}
+
 	// Module
 
-	public void Run(delegate void(IRFunction) emitFunction)
+	public void Begin()
 	{
 		mStreamer.InitSections();
-		mStreamer.EmitFileDirective(mModule.mSourceFileName);
-		EmitModuleAssembly();
-		for (let func in mModule.mFunctions)
+		EmitStartOfFile();
+		let name = mModule.mSourceFileName;
+		let slash = name.LastIndexOf('/');
+		mStreamer.EmitFileDirective((slash < 0) ? name : name.Substring(slash + 1));
+		if (!mModule.mInlineAsm.IsEmpty)
 		{
-			if (!func.IsDeclaration && (func.mLinkage != .AvailableExternally))
-				emitFunction(func);
+			Comment("Start of file scope inline assembly");
+			mStreamer.AddBlankLine();
+			EmitAssembly(scope $"{mModule.mInlineAsm}\n", false);
+			Comment("End of file scope inline assembly");
+			mStreamer.AddBlankLine();
 		}
-		for (let global in mModule.mGlobals)
-			EmitGlobalVariable(global);
-		mExceptions.EndModule();
-		for (let func in mModule.mFunctions)
-		{
-			if (func.IsDeclaration && !func.IsIntrinsic)
-				EmitVisibility(GetSymbol(func), func.mVisibility);
-		}
-		for (let global in mModule.mGlobals)
-			EmitExternalWeak(global);
-		for (let func in mModule.mFunctions)
-			EmitExternalWeak(func);
-		for (let alias in mModule.mAliases)
-			EmitAlias(alias);
-		for (let ifunc in mModule.mIFuncs)
-			EmitIFunc(ifunc);
+	}
+
+	NamedMDNode GetNamedMetadata(StringView name)
+	{
 		for (let named in mModule.mNamedMetadata)
 		{
-			if (named.mName != "llvm.ident")
-				continue;
-			for (let node in named.mOperands)
+			if (named.mName == name)
+				return named;
+		}
+		return null;
+	}
+
+	public void Finish()
+	{
+		mFunc = null;
+		ComputeGOTEquivalents();
+		for (let global in mModule.mGlobals)
+			EmitGlobalVariable(global);
+		EmitGOTEquivalents();
+		for (let func in mModule.mFunctions)
+		{
+			if (func.IsDeclaration || (func.mLinkage == .AvailableExternally))
 			{
-				if (let text = node.mOperands[0] as MDString)
-					mStreamer.EmitIdent(text.mString);
+				if (!func.IsIntrinsic)
+					EmitVisibility(GetSymbol(func), func.mVisibility);
 			}
 		}
+		EmitModuleMetadata();
+		if (!mObjectFile.mStubs.IsEmpty)
+		{
+			mStreamer.SwitchSection(mContext.ObjectFileInfo.DataSection);
+			EmitAlignment(8);
+			for (let stub in mObjectFile.mStubs)
+			{
+				mStreamer.EmitLabel(stub.mStub);
+				mStreamer.EmitSymbolValue(stub.mTarget, 8);
+			}
+		}
+		EmitAliases();
+		for (let ifunc in mModule.mIFuncs)
+			EmitIFunc(ifunc);
+		mExceptions.EndModule();
+		for (let func in mModule.mFunctions)
+			EmitExternalWeak(func);
+		for (let global in mModule.mGlobals)
+			EmitExternalWeak(global);
+		if (let idents = GetNamedMetadata("llvm.ident"))
+		{
+			for (let node in idents.mOperands)
+				mStreamer.EmitIdent(((MDString)node.mOperands[0]).mString);
+		}
+		let commandLines = GetNamedMetadata("llvm.commandline");
+		if ((commandLines != null) && !commandLines.mOperands.IsEmpty)
+		{
+			mStreamer.PushSection();
+			mStreamer.SwitchSection(mObjectFile.CommandLineSection);
+			mStreamer.EmitZeros(1);
+			for (let node in commandLines.mOperands)
+			{
+				mStreamer.EmitBytes(((MDString)node.mOperands[0]).mString);
+				mStreamer.EmitZeros(1);
+			}
+			mStreamer.PopSection();
+		}
+		// If we don't have any trampolines, then we don't require stack memory to be executable. Some targets have a directive to declare this.
 		let trampoline = mModule.GetNamed("llvm.init.trampoline");
-		if ((trampoline == null) || !trampoline.HasUses)
-			mStreamer.SwitchSection(mContext.ObjectFileInfo.StackSection);
+		let isExecutable = (trampoline != null) && trampoline.HasUses;
+		mStreamer.SwitchSection(isExecutable ? mContext.GetELFSection(".note.GNU-stack", ELF.SHT_PROGBITS, ELF.SHF_EXECINSTR) :
+			mContext.ObjectFileInfo.StackSection);
+		EmitPartitions();
+		EmitEndOfFile();
 		mStreamer.Finish();
+	}
+
+	/// Lists the symbols that the linker puts into other files than the main one.
+	void EmitPartitions()
+	{
+		void EmitPartition(GlobalValue global)
+		{
+			if ((global.mPartition == null) || global.mPartition.IsEmpty || (global.mVisibility != .Default))
+				return;
+			mStreamer.SwitchSection(mContext.GetELFSection(".llvm_sympart", ELF.SHT_LLVM_SYMPART, 0, 0, "", false, ++mNumPartitions));
+			mStreamer.EmitBytes(global.mPartition);
+			mStreamer.EmitZeros(1);
+			mStreamer.EmitValue(MCSymbolRefExpr.Create(GetSymbol(global), mContext), 8);
+		}
+		for (let func in mModule.mFunctions)
+			EmitPartition(func);
+		for (let global in mModule.mGlobals)
+			EmitPartition(global);
+		for (let alias in mModule.mAliases)
+			EmitPartition(alias);
+		for (let ifunc in mModule.mIFuncs)
+			EmitPartition(ifunc);
+	}
+	uint32 mNumPartitions;
+
+	/// Emits what the module tells the linker.
+	void EmitModuleMetadata()
+	{
+		if (let options = GetNamedMetadata("llvm.linker.options"))
+		{
+			mStreamer.SwitchSection(mContext.GetELFSection(".linker-options", ELF.SHT_LLVM_LINKER_OPTIONS, ELF.SHF_EXCLUDE));
+			for (let node in options.mOperands)
+			{
+				if (node.mOperands.Count != 2)
+					CodeGenError.Fatal("invalid llvm.linker.options");
+				for (let option in node.mOperands)
+				{
+					mStreamer.EmitBytes(((MDString)option).mString);
+					mStreamer.EmitInt8(0);
+				}
+			}
+		}
+		if (let libraries = GetNamedMetadata("llvm.dependent-libraries"))
+		{
+			mStreamer.SwitchSection(mContext.GetELFSection(".deplibs", ELF.SHT_LLVM_DEPENDENT_LIBRARIES, ELF.SHF_MERGE | ELF.SHF_STRINGS, 1));
+			for (let node in libraries.mOperands)
+			{
+				mStreamer.EmitBytes(((MDString)node.mOperands[0]).mString);
+				mStreamer.EmitInt8(0);
+			}
+		}
+		for (let name in StringView[?]("llvm.pseudo_probe_desc", "llvm.stats"))
+		{
+			if (GetNamedMetadata(name) != null)
+				CodeGenError.Fatal(scope $"output for the metadata !{name} is not supported yet");
+		}
+		if (mModule.GetModuleFlag("Objective-C Image Info Section") != null)
+			CodeGenError.Fatal("Objective-C image information is not supported yet");
+		let profile = mModule.GetModuleFlagMetadata("CG Profile") as MDNode;
+		if (profile == null)
+			return;
+		for (let edge in profile.mOperands)
+		{
+			MCSymbol Function(int index)
+			{
+				let value = ((MDNode)edge).mOperands[index] as ValueAsMetadata;
+				return (value != null) ? GetSymbol((GlobalValue)value.Value.StripPointerCasts()) : null;
+			}
+			let from = Function(0), to = Function(1);
+			// Skip null functions. This can happen if functions are dead stripped after the CGProfile pass has been run.
+			if ((from != null) && (to != null))
+				mStreamer.EmitCGProfileEntry(from, to, ((ConstantInt)((ValueAsMetadata)((MDNode)edge).mOperands[2]).Value).ZExtValue);
+		}
 	}
 
 	void EmitExternalWeak(GlobalValue global)
@@ -157,21 +337,132 @@ abstract class AsmPrinter
 			mStreamer.EmitSymbolAttribute(GetSymbol(global), .Weak);
 	}
 
+	// Constants with nothing but the address of another global can go into the global offset table
+
+	struct GOTEquivalent
+	{
+		public GlobalVariable mVariable;
+		public MCSymbol mSymbol;
+		public int mNumUses;
+	}
+	List<GOTEquivalent> mGOTEquivalents = new .() ~ delete _;
+
+	int FindGOTEquivalent(MCSymbol symbol)
+	{
+		for (let equivalent in ref mGOTEquivalents)
+		{
+			if (equivalent.mSymbol == symbol)
+				return @equivalent.Index;
+		}
+		return -1;
+	}
+
+	/// How many global variables have a constant in their value.
+	static int CountVariableUses(Constant constant, ref bool hasOtherUsers)
+	{
+		if (constant == null)
+		{
+			hasOtherUsers = true;
+			return 0;
+		}
+		if (constant is GlobalVariable)
+			return 1;
+		int count = 0;
+		for (let use in constant.Uses)
+			count += CountVariableUses(use.mUser as Constant, ref hasOtherUsers);
+		return count;
+	}
+
+	void ComputeGOTEquivalents()
+	{
+		for (let global in mModule.mGlobals)
+		{
+			// Global GOT equivalents are unnamed private globals with a constant pointer initializer to another global symbol. They must point to a
+			// GlobalVariable or Function, i.e., as GlobalValue.
+			let isDiscardable = global.mLinkage.IsLocal || (global.mLinkage == .LinkOnceAny) || (global.mLinkage == .LinkOnceODR) ||
+				(global.mLinkage == .AvailableExternally);
+			if ((global.mUnnamedAddr != .Global) || !global.mIsConstant || !isDiscardable || !(global.Initializer is GlobalValue))
+				continue;
+			int numUses = 0;
+			bool hasOtherUsers = false;
+			for (let use in global.Uses)
+				numUses += CountVariableUses(use.mUser as Constant, ref hasOtherUsers);
+			// Is it a candidate? It is only if there is at least one use in a variable.
+			if (numUses == 0)
+				continue;
+			// If non-global variables use it, we still need to emit it.
+			if (hasOtherUsers)
+				numUses++;
+			mGOTEquivalents.Add(.() { mVariable = global, mSymbol = GetSymbol(global), mNumUses = numUses });
+		}
+	}
+
+	/// Emits those that something still refers to.
+	void EmitGOTEquivalents()
+	{
+		let failed = scope List<GlobalVariable>();
+		for (let equivalent in mGOTEquivalents)
+		{
+			if (equivalent.mNumUses != 0)
+				failed.Add(equivalent.mVariable);
+		}
+		mGOTEquivalents.Clear();
+		for (let global in failed)
+			EmitGlobalVariable(global);
+	}
+
+	/// The distance from a place at offset in the variable user to a pointer that is itself in no other table becomes the distance to the entry of the
+	/// global offset table.
+	MCExpr UseGOTEntry(MCExpr expr, Constant user, uint64 offset)
+	{
+		// The global @foo below illustrates a global that uses a got equivalent.
+		//
+		//  @bar = global i32 42
+		//  @gotequiv = private unnamed_addr constant ptr @bar
+		//  @foo = i32 trunc (i64 sub (i64 ptrtoint (ptr @gotequiv to i64),
+		//                             i64 ptrtoint (ptr @foo to i64))
+		//                    to i32)
+		if (mGOTEquivalents.IsEmpty)
+			return expr;
+		if (!expr.EvaluateAsRelocatable(let value, null) || value.IsAbsolute || (value.mAddSym == null))
+			return expr;
+		let index = FindGOTEquivalent(value.mAddSym);
+		let global = user as GlobalValue;
+		if ((index < 0) || (global == null) || (value.mSubSym == null) || (GetSymbol(global) != value.mSubSym))
+			return expr;
+		var equivalent = ref mGOTEquivalents[index];
+		if (equivalent.mNumUses > 0)
+			equivalent.mNumUses--;
+		let target = MCSymbolRefExpr.Create(GetSymbol((GlobalValue)equivalent.mVariable.Initializer), mContext, GOTPCRelSpecifier);
+		return MCBinaryExpr.CreateAdd(target, MCConstantExpr.Create((int64)offset &+ value.mConstant, mContext), mContext);
+	}
+
+	// Globals
+
 	void EmitGlobalVariable(GlobalVariable global)
 	{
-		let symbol = GetSymbol(global);
-		if (!global.IsDeclaration && EmitSpecialGlobal(global))
+		if ((global.mThreadLocal != .None) && mMachine.mOptions.mEmulatedTLS)
 			return;
+		if (global.Initializer != null)
+		{
+			if (EmitSpecialGlobal(global))
+				return;
+			// Skip the emission of global equivalents. The symbol can be emitted later on in case it is needed.
+			if (FindGOTEquivalent(GetSymbol(global)) >= 0)
+				return;
+			CommentName(global);
+		}
+		let symbol = GetSymbol(global);
 		EmitVisibility(symbol, global.mVisibility);
-		if (global.IsDeclaration)
+		if (global.Initializer == null)
 			return;
 		symbol.RedefineIfPossible();
 		if (symbol.IsDefined || symbol.IsVariable)
 			ReportError(scope $"symbol '{symbol.mName}' is already defined");
-		mStreamer.EmitSymbolAttribute(symbol, (global.mThreadLocal != .None) ? .TypeTLS : .TypeObject);
+		mStreamer.EmitSymbolAttribute(symbol, .TypeObject);
 		let kind = mObjectFile.GetKind(global);
 		let size = mLayout.AllocSize(global.mValueType);
-		let alignment = GetAlignment(global);
+		let alignment = mObjectFile.GetAlign(global);
 		if (kind == .Common)
 		{
 			mStreamer.EmitCommonSymbol(symbol, Math.Max(size, 1), alignment);
@@ -185,24 +476,20 @@ abstract class AsmPrinter
 		}
 		mStreamer.SwitchSection(section);
 		EmitLinkage(global, symbol);
-		if (alignment > 1)
-			mStreamer.EmitValueToAlignment(alignment);
+		EmitAlignment(alignment, global);
 		mStreamer.EmitLabel(symbol);
+		let local = GetSymbolPreferLocal(global);
+		if (local != symbol)
+			mStreamer.EmitLabel(local);
 		EmitConstant(global.Initializer);
 		mStreamer.EmitELFSize(symbol, MCConstantExpr.Create((.)size, mContext));
+		mStreamer.AddBlankLine();
 	}
 
-	/// The given alignment, or else the preferred one of the type.
-	uint64 GetAlignment(GlobalVariable global)
+	void CommentName(Value value)
 	{
-		if ((global.mAlign != 0) && (global.mSection != null))
-			return global.mAlign;
-		var alignment = mLayout.PreferredAlign(global.mValueType);
-		if (global.mAlign != 0)
-			alignment = (global.mAlign >= alignment) ? global.mAlign : Math.Max(global.mAlign, mLayout.ABIAlign(global.mValueType));
-		else if (mLayout.SizeInBits(global.mValueType) > 128)
-			alignment = Math.Max(alignment, 16);
-		return alignment;
+		if (mIsVerbose)
+			Comment(AsmWriter.PrintOperand(value, .. scope .(), false));
 	}
 
 	/// Handles variables that only tell the compiler something.
@@ -217,7 +504,7 @@ abstract class AsmPrinter
 		else if (global.Name == "llvm.global_dtors")
 			EmitStructors(global.Initializer, false);
 		else
-			ReportError(scope $"unknown special variable with appending linkage: {global.Name}");
+			CodeGenError.Fatal(scope $"unknown special variable with appending linkage: {global.Name}");
 		return true;
 	}
 
@@ -229,386 +516,101 @@ abstract class AsmPrinter
 			for (int i < array.NumOperands)
 			{
 				let entry = array.GetOperand(i) as ConstantAggregate;
+				// Found a null terminator, skip the rest.
 				if ((entry == null) || entry.GetElement(1).IsNullValue)
+					break;
+				let priority = entry.GetElement(0) as ConstantInt;
+				// Malformed.
+				if (priority == null)
 					continue;
-				structors.Add(((int)((ConstantInt)entry.GetElement(0)).mValue.LimitedValue(65535), entry.GetElement(1), entry.GetElement(2) as GlobalValue));
+				structors.Add(((int)priority.mValue.LimitedValue(65535), entry.GetElement(1), entry.GetElement(2).StripPointerCasts() as GlobalValue));
 			}
 		}
-		// Equal priorities keep their order.
+		// Emit the function pointers in the target-specific order. Equal priorities keep their order.
 		for (int i = 1; i < structors.Count; i++)
 		{
 			for (int j = i; (j > 0) && (structors[j - 1].mPriority > structors[j].mPriority); j--)
 				Swap!(structors[j - 1], structors[j]);
 		}
-		for (let structor in structors)
+		for (int i < structors.Count)
 		{
-			if ((structor.mKey != null) && structor.mKey.IsDeclaration)
-				continue;
-			mStreamer.SwitchSection(mObjectFile.GetStructorSection(isConstructor, structor.mPriority, (structor.mKey != null) ? GetSymbol(structor.mKey) : null));
-			mStreamer.EmitValueToAlignment(8);
-			mStreamer.EmitValue(LowerConstant(structor.mFunc), 8);
+			let structor = structors[mMachine.mOptions.mUseInitArray ? i : structors.Count - 1 - i];
+			MCSymbol key = null;
+			if (structor.mKey != null)
+			{
+				// If the associated variable is not defined in this module (it might be available_externally, or have been an available_externally
+				// definition that was dropped by the EliminateAvailableExternally pass), some other TU will provide its dynamic initializer.
+				if (structor.mKey.IsDeclaration || (structor.mKey.mLinkage == .AvailableExternally))
+					continue;
+				key = GetSymbol(structor.mKey);
+			}
+			mStreamer.SwitchSection(mObjectFile.GetStructorSection(isConstructor, structor.mPriority, key));
+			if (mStreamer.mCurrentSection != mStreamer.mPreviousSection)
+				EmitAlignment(8);
+			EmitConstant(structor.mFunc);
 		}
+	}
+
+	/// The assembler does not have forward references between aliases, so an alias comes after the ones that its target has.
+	void EmitAliases()
+	{
+		let visited = scope HashSet<GlobalIndirect>();
+		let stack = scope List<GlobalIndirect>();
+		for (let alias in mModule.mAliases)
+		{
+			if (alias.mLinkage == .AvailableExternally)
+				continue;
+			for (var current = alias; current != null; current = current.Target.StripInBoundsConstantOffsets() as GlobalIndirect)
+			{
+				if (current.mIsIFunc || !visited.Add(current))
+					break;
+				stack.Add(current);
+			}
+			while (!stack.IsEmpty)
+				EmitAlias(stack.PopBack());
+		}
+	}
+
+	void EmitIndirectLinkage(GlobalIndirect indirect, MCSymbol symbol)
+	{
+		if (indirect.mLinkage == .External)
+			mStreamer.EmitSymbolAttribute(symbol, .Global);
+		else if (!indirect.mLinkage.IsLocal)
+			mStreamer.EmitSymbolAttribute(symbol, .Weak);
+	}
+
+	void EmitTarget(GlobalIndirect indirect, MCSymbol symbol)
+	{
+		let target = LowerConstant(indirect.Target);
+		mStreamer.EmitAssignment(symbol, target);
+		let local = GetSymbolPreferLocal(indirect);
+		if (local != symbol)
+			mStreamer.EmitAssignment(local, target);
 	}
 
 	void EmitAlias(GlobalIndirect alias)
 	{
-		if (alias.mLinkage == .AvailableExternally)
-			return;
 		let symbol = GetSymbol(alias);
-		if (!alias.mLinkage.IsLocal)
-			EmitLinkage(alias, symbol);
-		if (alias.mValueType.IsFunction)
+		EmitIndirectLinkage(alias, symbol);
+		// Set the symbol type to function if the alias has a function type. This affects codegen when the aliasee is not a function.
+		if (alias.mValueType.IsFunction || (alias.Target.StripPointerCasts() is IRFunction))
 			mStreamer.EmitSymbolAttribute(symbol, .TypeFunction);
-		else
-			mStreamer.EmitSymbolAttribute(symbol, .TypeObject);
 		EmitVisibility(symbol, alias.mVisibility);
-		mStreamer.EmitAssignment(symbol, LowerConstant(alias.Target));
-		if (!(alias.Target is GlobalValue) && !alias.mValueType.IsFunction && alias.mValueType.IsSized)
+		EmitTarget(alias, symbol);
+		// If the aliasee does not correspond to a symbol in the output, i.e. the alias is not of an object or the aliased object is private, then set
+		// the size of the alias symbol from the type of the alias. We don't do this in other situations as the alias and aliasee having differing
+		// types but same size may be intentional.
+		let object = alias.AliaseeObject;
+		if (alias.mValueType.IsSized && ((object == null) || (object.mLinkage == .Private)))
 			mStreamer.EmitELFSize(symbol, MCConstantExpr.Create((.)mLayout.AllocSize(alias.mValueType), mContext));
 	}
 
 	void EmitIFunc(GlobalIndirect ifunc)
 	{
 		let symbol = GetSymbol(ifunc);
-		if (!ifunc.mLinkage.IsLocal)
-			EmitLinkage(ifunc, symbol);
+		EmitIndirectLinkage(ifunc, symbol);
 		mStreamer.EmitSymbolAttribute(symbol, .TypeIndFunction);
 		EmitVisibility(symbol, ifunc.mVisibility);
-		mStreamer.EmitAssignment(symbol, LowerConstant(ifunc.Target));
+		EmitTarget(ifunc, symbol);
 	}
-
-	// Functions
-
-	public void EmitFunction(MachineFunction func)
-	{
-		let source = func.mSource;
-		let symbol = GetSymbol(source);
-		let section = mObjectFile.GetSection(source, .Text);
-		mStreamer.SwitchSection(section);
-		EmitVisibility(symbol, source.mVisibility);
-		EmitLinkage(source, symbol);
-		mStreamer.EmitCodeAlignment(Math.Max(source.mAlign, 16));
-		mStreamer.EmitSymbolAttribute(symbol, .TypeFunction);
-		if (source.PrefixData != null)
-			EmitConstant(source.PrefixData);
-		mStreamer.EmitLabel(symbol);
-		if (source.PrologueData != null)
-			EmitConstant(source.PrologueData);
-
-		mBlockLabels.Clear();
-		for (let block in func.Blocks)
-		{
-			for (let inst in block.Instructions)
-			{
-				for (let operand in ref inst.mOperands)
-				{
-					if (operand.mKind == .Block)
-						GetBlockLabel(operand.Block);
-				}
-			}
-		}
-		if (func.mJumpTables != null)
-		{
-			for (let table in func.mJumpTables.mTables)
-			{
-				for (let block in table)
-					GetBlockLabel(block);
-			}
-		}
-		// Constants may still contain the addresses of blocks that were never generated.
-		let generated = scope HashSet<BasicBlock>();
-		for (let block in func.Blocks)
-		{
-			if (block.mSource != null)
-				generated.Add(block.mSource);
-		}
-		for (let block in source.Blocks)
-		{
-			if (IsAddressTaken(block) && !generated.Contains(block))
-				mStreamer.EmitLabel(GetBlockAddressSymbol(block));
-		}
-		mStreamer.EmitCFIStartProc();
-		mExceptions.BeginFunction(func);
-		EmitFunctionBodyStart(func);
-		for (let block in func.Blocks)
-		{
-			if (block.mAlign > 1)
-				mStreamer.EmitCodeAlignment(block.mAlign);
-			if ((block.mSource != null) && IsAddressTaken(block.mSource))
-				mStreamer.EmitLabel(GetBlockAddressSymbol(block.mSource));
-			if (mBlockLabels.TryGetValue(block, let label))
-				mStreamer.EmitLabel(label);
-			for (let inst in block.Instructions)
-				EmitInstruction(inst);
-		}
-		if ((func.FirstBlock == func.LastBlock) && (func.FirstBlock.mFirst == null))
-		{
-			// Two functions must not have the same address.
-			EmitNop();
-		}
-		let end = mContext.CreateTempSymbol("func_end");
-		mStreamer.EmitLabel(end);
-		mStreamer.EmitELFSize(symbol, MCBinaryExpr.CreateSub(end, symbol, mContext));
-		mStreamer.EmitCFIEndProc();
-		mExceptions.EndFunction(func, end);
-		mStreamer.SwitchSection(section);
-		EmitFunctionBodyEnd(func, section);
-		EmitJumpTables(func);
-	}
-
-	Dictionary<MachineBasicBlock, MCSymbol> mBlockLabels = new .() ~ delete _;
-
-	public MCSymbol GetBlockLabel(MachineBasicBlock block)
-	{
-		if (!mBlockLabels.TryGetValue(block, var label))
-		{
-			label = mContext.CreateTempSymbol("BB");
-			mBlockLabels[block] = label;
-		}
-		return label;
-	}
-
-	List<MCSymbol> mJumpTableSymbols = new .() ~ delete _;
-
-	public MCSymbol GetJumpTableSymbol(int index)
-	{
-		while (mJumpTableSymbols.Count <= index)
-			mJumpTableSymbols.Add(mContext.CreateTempSymbol("JTI"));
-		return mJumpTableSymbols[index];
-	}
-
-	/// Entries are distances from the table, so that they need no relocation at run time.
-	void EmitJumpTables(MachineFunction func)
-	{
-		if (func.mJumpTables != null)
-		{
-			mStreamer.SwitchSection(mContext.ObjectFileInfo.ReadOnlySection);
-			for (let table in func.mJumpTables.mTables)
-			{
-				let symbol = GetJumpTableSymbol(@table.Index);
-				mStreamer.EmitValueToAlignment(4);
-				mStreamer.EmitLabel(symbol);
-				for (let block in table)
-					mStreamer.EmitValue(MCBinaryExpr.CreateSub(GetBlockLabel(block), symbol, mContext), 4);
-			}
-		}
-		mJumpTableSymbols.Clear();
-	}
-
-	protected abstract void EmitNop();
-
-	protected virtual void EmitFunctionBodyStart(MachineFunction func)
-	{
-	}
-
-	/// For tables that belong to a function. The section may be changed.
-	protected virtual void EmitFunctionBodyEnd(MachineFunction func, MCSection section)
-	{
-	}
-
-	// Constants
-
-	void EmitZeros(uint64 size)
-	{
-		if (size > 0)
-			mStreamer.EmitZeros(size);
-	}
-
-	/// The bits of an integer or a floating point number, least significant byte first.
-	void EmitBits(APInt value, uint64 size)
-	{
-		uint64 left = size;
-		for (int i = 0; left > 0; i++)
-		{
-			let part = Math.Min(left, 8);
-			var word = (i < value.WordCount) ? value.GetWord(i) : 0;
-			if (part < 8)
-				word &= ((uint64)1 << (int)(part * 8)) - 1;
-			// Only sizes the assembler has a directive for.
-			for (uint64 done = 0; done < part;)
-			{
-				uint64 step = 8;
-				while (step > part - done)
-					step /= 2;
-				mStreamer.EmitIntValue((step == 8) ? word : ((word >> (int)(done * 8)) & (((uint64)1 << (int)(step * 8)) - 1)), (.)step);
-				done += step;
-			}
-			left -= part;
-		}
-	}
-
-	/// Emits a constant with the padding of its type.
-	public void EmitConstant(Constant constant)
-	{
-		let type = constant.mType;
-		let size = mLayout.AllocSize(type);
-		if (size == 0)
-			return;
-		if (constant.IsNullValue || (constant is UndefValue))
-		{
-			EmitZeros(size);
-			return;
-		}
-		if (let number = constant as ConstantInt)
-		{
-			let storeSize = mLayout.StoreSize(type);
-			EmitBits(number.mValue.ZExt((.)storeSize * 8), storeSize);
-			EmitZeros(size - storeSize);
-			return;
-		}
-		if (let number = constant as ConstantFP)
-		{
-			let storeSize = mLayout.StoreSize(type);
-			EmitBits(number.mValue.mBits, storeSize);
-			EmitZeros(size - storeSize);
-			return;
-		}
-		if (let text = constant as ConstantString)
-		{
-			mStreamer.EmitBytes(text.mBytes);
-			return;
-		}
-		if (type.IsStruct)
-		{
-			let layout = mLayout.GetStructLayout(type);
-			uint64 position = 0;
-			for (int i < type.mContained.Count)
-			{
-				let offset = layout.mOffsets[i];
-				EmitZeros(offset - position);
-				EmitConstant(constant.GetElement(i));
-				position = offset + mLayout.AllocSize(type.mContained[i]);
-			}
-			EmitZeros(size - position);
-			return;
-		}
-		if (type.IsArray)
-		{
-			for (int i < (int)type.NumElements)
-				EmitConstant(constant.GetElement(i));
-			return;
-		}
-		if (type.IsVector && ((constant is ConstantAggregate) || (constant is ConstantSplat)))
-		{
-			EmitVector(constant, size);
-			return;
-		}
-		if (type.IsPointer || (type.IsInteger && (type.BitWidth <= 64)))
-		{
-			let storeSize = mLayout.StoreSize(type);
-			if ((storeSize & (storeSize - 1)) == 0)
-			{
-				mStreamer.EmitValue(LowerConstant(constant), (.)storeSize);
-				EmitZeros(size - storeSize);
-				return;
-			}
-		}
-		let text = scope String();
-		AsmWriter.PrintOperand(constant, text, true);
-		ReportError(scope $"unsupported expression in static initializer: {text}");
-	}
-
-	/// Vectors have no padding between their elements.
-	void EmitVector(Constant constant, uint64 size)
-	{
-		let element = constant.mType.ElementType;
-		let count = (int)constant.mType.NumElements;
-		if (element.IsPointer)
-		{
-			for (int i < count)
-				EmitConstant(constant.GetElement(i));
-			EmitZeros(size - (uint64)count * 8);
-			return;
-		}
-		let width = element.PrimitiveSizeInBits;
-		APInt bits = .Zero(width * count);
-		for (int i < count)
-		{
-			let value = constant.GetElement(i);
-			if (let number = value as ConstantInt)
-				bits = bits.Insert(number.mValue, i * width);
-			else if (let number = value as ConstantFP)
-				bits = bits.Insert(number.mValue.mBits, i * width);
-			else if (!(value is UndefValue) && !value.IsNullValue)
-				ReportError("unsupported vector element in static initializer");
-		}
-		let storeSize = (uint64)(width * count + 7) / 8;
-		EmitBits(bits, storeSize);
-		EmitZeros(size - storeSize);
-	}
-
-	/// An expression for the value of a constant of up to 64 bits.
-	public MCExpr LowerConstant(Constant constant)
-	{
-		if (constant.IsNullValue || (constant is UndefValue))
-			return MCConstantExpr.Create(0, mContext);
-		if (let number = constant as ConstantInt)
-			return MCConstantExpr.Create((.)number.ZExtValue, mContext);
-		if (let global = constant as GlobalValue)
-			return MCSymbolRefExpr.Create(GetSymbol(global), mContext);
-		if (let address = constant as BlockAddress)
-			return MCSymbolRefExpr.Create(GetBlockAddressSymbol(address.Block), mContext);
-		if (let wrapper = constant as GlobalWrapper)
-			return LowerWrapper(wrapper);
-		if (let expr = constant as ConstantExpr)
-		{
-			Constant Operand(int index) => (Constant)expr.GetOperand(index);
-			switch (expr.mOpcode)
-			{
-			case .GetElementPtr:
-				let baseExpr = LowerConstant(Operand(0));
-				if (GetConstantOffset(expr, mLayout, let offset))
-					return (offset == 0) ? baseExpr : MCBinaryExpr.CreateAdd(baseExpr, MCConstantExpr.Create(offset, mContext), mContext);
-			case .Trunc, .BitCast, .IntToPtr, .PtrToInt, .PtrToAddr, .AddrSpaceCast: return LowerConstant(Operand(0));
-			case .Sub: return MCBinaryExpr.CreateSub(LowerConstant(Operand(0)), LowerConstant(Operand(1)), mContext);
-			case .Add: return MCBinaryExpr.CreateAdd(LowerConstant(Operand(0)), LowerConstant(Operand(1)), mContext);
-			default:
-			}
-		}
-		let text = scope String();
-		AsmWriter.PrintOperand(constant, text, true);
-		ReportError(scope $"unsupported expression in static initializer: {text}");
-		return MCConstantExpr.Create(0, mContext);
-	}
-
-	protected abstract MCExpr LowerWrapper(GlobalWrapper wrapper);
-
-	/// The distance in bytes of an element address with constant indices.
-	public static bool GetConstantOffset(User address, DataLayout layout, out int64 offset)
-	{
-		offset = 0;
-		let isInst = address is GetElementPtrInst;
-		var type = isInst ? ((GetElementPtrInst)address).mSourceType : ((ConstantExpr)address).mSourceType;
-		for (int i = 1; i < address.NumOperands; i++)
-		{
-			var index = address.GetOperand(i) as Constant;
-			if (index == null)
-				return false;
-			if (index.mType.IsVector)
-				index = index.SplatValue;
-			let number = index as ConstantInt;
-			if (number == null)
-				return false;
-			if (i > 1)
-			{
-				if (type.IsStruct)
-				{
-					let field = (int)number.ZExtValue;
-					offset += (.)layout.GetStructLayout(type).mOffsets[field];
-					type = type.mContained[field];
-					continue;
-				}
-				let element = type.ElementType;
-				offset &+= number.mValue.SExtOrTrunc(64).SExtValue &* (int64)GetElementStride(type, layout);
-				type = element;
-				continue;
-			}
-			offset &+= number.mValue.SExtOrTrunc(64).SExtValue &* (int64)layout.AllocSize(type);
-		}
-		return true;
-	}
-
-	/// The distance between elements of an array or vector.
-	public static uint64 GetElementStride(IRType type, DataLayout layout) =>
-		type.IsVector ? (layout.SizeInBits(type.ElementType) + 7) / 8 : layout.AllocSize(type.ElementType);
 }

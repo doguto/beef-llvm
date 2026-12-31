@@ -106,6 +106,8 @@ class MachineBasicBlock : IHashable, IGraphNode<MachineBasicBlock>
 
 	public bool IsEmpty => mFirst == null;
 	public bool IsEntry => mFunc.FirstBlock == this;
+	/// The label of the block in assembly.
+	public MCSymbol Symbol => mFunc.mContext.GetOrCreateSymbol(scope $"{mFunc.mContext.mAsmInfo.mPrivateGlobalPrefix}BB{mFunc.mNumber}_{mNumber}");
 	public bool IsIRBlockAddressTaken => mAddressTakenSource != null;
 	public bool HasAddressTaken => mIsMachineBlockAddressTaken || IsIRBlockAddressTaken || mIsInlineAsmBrIndirectTarget;
 	public bool IsReturnBlock => (mLast != null) && mLast.BundleStart.IsReturn;

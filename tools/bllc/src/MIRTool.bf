@@ -17,23 +17,20 @@ namespace bllc;
 /// Reads machine IR, runs machine passes and writes machine IR.
 class MIRTool
 {
-	/// The settings of llc without options.
-	class Machine : TargetMachine
-	{
-	}
-
 	/// Reads machine IR whatever the name of the input is.
 	public bool mIsMIR;
 	public bool mHasOptions;
 	bool mSimplify;
 	bool mWithCallSites;
 	bool mHasPasses;
-	StringView mCPU;
-	/// Replaces the triple of the module.
-	StringView mTriple;
-	String mFeatures = new .() ~ delete _;
+	CodeGenFlags mFlags;
 	String mPassNames = new .() ~ delete _;
 	MachinePassManager mPasses = new .() ~ delete _;
+
+	public this(CodeGenFlags flags)
+	{
+		mFlags = flags;
+	}
 
 	/// Returns false if the option is for something else.
 	public bool ParseOption(StringView arg)
@@ -52,42 +49,11 @@ class MIRTool
 				mHasPasses = true;
 				mPassNames.Append(mPassNames.IsEmpty ? "" : ",", arg.Substring(10));
 			}
-			else if (arg.StartsWith("-mtriple="))
-				mTriple = arg.Substring(9);
-			else if (arg.StartsWith("-mcpu="))
-				mCPU = arg.Substring(6);
-			else if (arg.StartsWith("-mattr="))
-				mFeatures.Append(mFeatures.IsEmpty ? "" : ",", arg.Substring(7));
 			else
 				return false;
 		}
 		mHasOptions = true;
 		return true;
-	}
-
-	/// What the options say holds for functions that do not say anything themselves.
-	void SetAttributes(IRFunction func)
-	{
-		let builder = scope AttrBuilder();
-		builder.AddAll(func.mAttributes.mFn);
-		if (!mCPU.IsEmpty && (builder.Get("target-cpu") == null))
-			Set(builder, "target-cpu", mCPU);
-		if (!mFeatures.IsEmpty)
-		{
-			let old = builder.Get("target-features");
-			let features = scope String();
-			if ((old != null) && !old.mString.IsEmpty)
-				features.Append(old.mString, ",");
-			features.Append(mFeatures);
-			Set(builder, "target-features", features);
-		}
-		func.mAttributes.mFn = builder.Build(func.mModule.mContext);
-	}
-
-	static void Set(AttrBuilder builder, StringView key, StringView value)
-	{
-		builder.Remove(key);
-		builder.Add(new IRAttribute(key, value));
 	}
 
 	public int Run(StringView source, StringView name, StringView output)
@@ -102,22 +68,15 @@ class MIRTool
 		}
 		let context = scope Context() { mMergesDebugTypes = false };
 		let error = scope String();
-		let parser = scope MIRParser(context, source, (name == "-") ? "<stdin>" : name, error) { mWithCallSites = mWithCallSites, mOnCreateFunction = new => SetAttributes };
+		let parser = scope MIRParser(context, source, (name == "-") ? "<stdin>" : name, error) { mWithCallSites = mWithCallSites, mOnCreateFunction = new => mFlags.SetAttributes };
 		if (!(parser.ParseModule(X86TargetMachine.cDataLayout) case .Ok(let module)))
 			return Program.Fail(error);
-		if (!mTriple.IsEmpty)
-		{
-			module.mTargetTriple.Clear();
-			TripleNormalizer.Normalize(mTriple, module.mTargetTriple);
-		}
+		let machine = mFlags.CreateMachine(module);
+		defer delete machine;
 		if (!X86TargetMachine.IsSupported(module.mTargetTriple))
 			return Program.Fail(scope $"target '{module.mTargetTriple}' is not supported yet");
-		for (let func in module.mFunctions)
-			SetAttributes(func);
 		let machineContext = X86MCTargetDesc.CreateContext();
 		defer delete machineContext;
-		let machine = scope Machine();
-		machine.mTriple.Set(module.mTargetTriple);
 		let functions = scope MachineModuleInfo(module, machineContext, new (func) => new X86CodeGenSubtarget(func, machine));
 		if (!parser.ParseFunctions(functions))
 			return Program.Fail(error);

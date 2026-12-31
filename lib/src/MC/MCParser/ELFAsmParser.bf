@@ -41,6 +41,7 @@ extension AsmParser
 		case ".size": failed = ParseDirectiveSize();
 		case ".type": failed = ParseDirectiveType();
 		case ".ident": failed = ParseDirectiveIdent();
+		case ".cg_profile": failed = ParseDirectiveCGProfile();
 		case ".version": failed = ParseDirectiveVersion();
 		case ".weakref": failed = ParseDirectiveWeakref();
 		case ".weak": failed = ParseDirectiveSymbolAttribute(.Weak);
@@ -415,6 +416,29 @@ extension AsmParser
 		if (ParseRawString(ref text))
 			return true;
 		mStreamer.EmitIdent(text);
+		return false;
+	}
+
+	/// .cg_profile identifier, identifier, number
+	bool ParseDirectiveCGProfile()
+	{
+		MCSymbol from = null, to = null;
+		if (ParseSymbol(ref from))
+			return TokError("expected identifier in directive");
+		if (!mLexer.Is(.Comma))
+			return TokError("expected a comma");
+		Lex();
+		if (ParseSymbol(ref to))
+			return TokError("expected identifier in directive");
+		if (!mLexer.Is(.Comma))
+			return TokError("expected a comma");
+		Lex();
+		int64 count = 0;
+		if (!mLexer.Is(.Integer) || ParseAbsoluteExpression(ref count))
+			return TokError("unexpected token");
+		if (!mLexer.Is(.EndOfStatement))
+			return TokError("unexpected token in directive");
+		mStreamer.EmitCGProfileEntry(from, to, (.)count);
 		return false;
 	}
 

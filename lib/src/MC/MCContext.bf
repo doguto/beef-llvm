@@ -30,6 +30,10 @@ class MCContext
 	public BumpAllocator mAlloc = new .() ~ delete _;
 	Dictionary<StringView, NameEntry> mSymbols = new .() ~ delete _;
 	Dictionary<StringView, MCSection> mSections = new .() ~ delete _;
+	/// Names whose sections have several entry sizes, which their unique IDs tell apart.
+	HashSet<StringView> mGenericMergeableNames = new .() ~ delete _;
+	/// Keys have the name, the flags and the entry size.
+	Dictionary<StringView, uint32> mEntrySizeIDs = new .() ~ delete _;
 	List<MCSection> mOwnedSections = new .() ~ DeleteContainerAndItems!(_);
 	List<String> mErrors = new .() ~ DeleteContainerAndItems!(_);
 	List<String> mWarnings = new .() ~ DeleteContainerAndItems!(_);
@@ -257,8 +261,33 @@ class MCContext
 		let section = CreateSection(name, type, group.IsEmpty ? flags : (flags | ELF.SHF_GROUP), entrySize,
 			group.IsEmpty ? null : GetOrCreateSymbol(group), isComdat, uniqueID, linkedTo);
 		mSections.Add(new:mAlloc String(key), section);
+		RecordMergeable(section);
 		return section;
 	}
+
+	void RecordMergeable(MCSection section)
+	{
+		var isMergeable = (section.mFlags & ELF.SHF_MERGE) != 0;
+		if (!section.IsUnique)
+		{
+			mGenericMergeableNames.Add(section.mName);
+			isMergeable = true;
+		}
+		// Compatible globals can be assigned to the same section.
+		if (isMergeable || IsGenericMergeableName(section.mName))
+			{
+			let key = scope $"{section.mName}\0{section.mFlags}\0{section.mEntrySize}";
+			if (!mEntrySizeIDs.ContainsKey(key))
+				mEntrySizeIDs[new:mAlloc String(key)] = section.mUniqueID;
+		}
+	}
+
+	/// Whether the name is one that the compiler chooses for mergeable constants.
+	public static bool IsImplicitMergeableName(StringView name) => name.StartsWith(".rodata.str") || name.StartsWith(".rodata.cst");
+	public bool IsGenericMergeableName(StringView name) => IsImplicitMergeableName(name) || mGenericMergeableNames.Contains(name);
+	/// The ID of the section with that name for entries like these, if there is one.
+	public uint32? GetUniqueIDForEntrySize(StringView name, uint32 flags, uint32 entrySize) =>
+		mEntrySizeIDs.TryGetValue(scope $"{name}\0{flags}\0{entrySize}", let uniqueID) ? uniqueID : null;
 
 	/// A section outside of the table, for the object writer.
 	public MCSection CreateSection(StringView name, uint32 type, uint32 flags, uint32 entrySize, MCSymbol group, bool isComdat,
