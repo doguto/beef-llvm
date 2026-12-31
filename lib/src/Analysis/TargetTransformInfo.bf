@@ -318,7 +318,8 @@ class TargetTransformInfo : IAnalysis<TargetTransformInfo>
 	public virtual int MinVectorRegisterBitWidth => 128;
 	/// To insert or extract the demanded elements one by one.
 	public virtual InstructionCost GetScalarizationOverhead(IRType type, APInt demandedElements, bool isInsert, bool isExtract, TargetCostKind kind) => 0;
-	public virtual InstructionCost GetArithmeticReductionCost(Opcode opcode, IRType type, TargetCostKind kind) => 1;
+	/// Flags are given if the order matters without permission to reassociate.
+	public virtual InstructionCost GetArithmeticReductionCost(Opcode opcode, IRType type, TargetCostKind kind, InstFlags? flags = null) => 1;
 	/// Of extended elements.
 	public virtual InstructionCost GetExtendedReductionCost(Opcode opcode, bool isUnsigned, IRType result, IRType type, TargetCostKind kind) => 1;
 	/// Of the products of extended elements.

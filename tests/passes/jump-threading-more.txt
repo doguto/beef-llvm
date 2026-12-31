@@ -5,10 +5,6 @@ glob Transforms/GVN/**/*.ll
 glob Transforms/LoopUnroll/**/*.ll
 glob Transforms/SimpleLoopUnswitch/**/*.ll
 pipeline jump-threading
-diff Transforms/GVN/2011-04-27-phioperands.ll
-diff Transforms/LoopUnroll/2007-11-05-Crash.ll
-diff Transforms/SimplifyCFG/2008-10-03-SpeculativelyExecuteBeforePHI.ll
-diff Transforms/SimplifyCFG/fold-debug-info.ll
 unsupported Transforms/CorrelatedValuePropagation/srem.ll
 unsupported Transforms/CorrelatedValuePropagation/srem_missing_debugloc.ll
 unsupported Transforms/GVN/big-endian.ll

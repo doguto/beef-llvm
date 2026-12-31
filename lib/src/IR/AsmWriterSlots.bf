@@ -76,6 +76,8 @@ extension AsmWriter
 			WriteIndirect(indirect);
 		else
 			WriteOperand(constant, true);
+		if (text.EndsWith('\n'))
+			text.RemoveFromEnd(1);
 		mOut = null;
 	}
 

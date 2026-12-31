@@ -60,6 +60,8 @@ class GlobalsAA : AliasAnalysis, IValueWatcher
 		mModule = module;
 		module.mContext.mWatchers.Add(this);
 		Analyze();
+		// Upstream forgets this when the result moves to where it is kept. Only recompute-globalsaa finds out.
+		mHasUnknownLocalFunctions = false;
 	}
 
 	public ~this() { mModule.mContext.mWatchers.Remove(this); }

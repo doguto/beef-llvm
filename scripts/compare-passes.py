@@ -53,7 +53,7 @@ HARMLESS = {"-S", "-o", "-", "<", "%s", "-disable-output", "-verify-each", "-ver
 
 
 # Options that both programs take.
-SHARED = re.compile("-(enable-loop-distribute|enable-mem-access-versioning=.*|max-dependences=.*|max-forked-scev-depth=.*|runtime-check-per-loop-load-elim=.*|loop-load-elimination-scev-check-threshold=.*|"
+SHARED = re.compile("-(cost-kind=.*|enable-loop-distribute|enable-mem-access-versioning=.*|max-dependences=.*|max-forked-scev-depth=.*|runtime-check-per-loop-load-elim=.*|loop-load-elimination-scev-check-threshold=.*|"
     "aa-pipeline=.*|print-all-alias-modref-info|evaluate-aa-metadata|print-(no|may|partial|must)-aliases|"
                     "print-(no-modref|ref|mod|modref)|memssa-check-limit=.*|"
                     "scalar-evolution-(classify-expressions|max-iterations|max-arith-depth|max-cast-depth|max-add-rec-size|huge-expr-threshold)=.*|"
@@ -124,6 +124,25 @@ def pipelines(data, names, triples):
     return found
 
 
+def merge_groups(module):
+    """Gives attribute groups with the same content one number. They can only differ in what was taken out before."""
+    definitions = re.findall(r"^attributes #(\d+) = (.*)$", module, re.M)
+    first, numbers = {}, {}
+    for number, content in definitions:
+        numbers[number] = first.setdefault(content, str(len(first)))
+    lines = []
+    for line in module.split("\n"):
+        definition = re.match(r"attributes #(\d+) = (.*)$", line)
+        if not definition:
+            # Not in names, strings or comments: a reference stands after a space.
+            lines.append(re.sub(r"(?<= )#(\d+)(?=[ ,\n]|$)", lambda match: "#" + numbers.get(match[1], match[1]), line))
+        else:
+            merged = "attributes #%s = %s" % (numbers[definition[1]], definition[2])
+            if merged not in lines[-len(definitions) - 1:]:
+                lines.append(merged)
+    return "\n".join(lines)
+
+
 def with_layout(data, module):
     """opt gives modules without a data layout the default one of their target triple."""
     layout = re.search(r"^target datalayout = .*$", module, re.M)
@@ -166,7 +185,7 @@ def compare(path, settings, show):
             want, got = (messages, ours[2]) if use_stderr else (ir.normalize(module), ir.normalize(ours[1]))
             if changes:
                 # opt puts these on the declarations of its own intrinsics as well.
-                want, got = (re.sub(r' "target-(cpu|features)"="[^"]*"', "", text) for text in (want, got))
+                want, got = (merge_groups(re.sub(r' "target-(cpu|features)"="[^"]*"', "", text)) for text in (want, got))
             result = "same" if want == got else "diff"
             if result == "diff":
                 if not use_stderr:
