@@ -54,6 +54,8 @@ class SCCPSolver
 	Dictionary<IRFunction, PredicateInfo> mPredicates = new .() ~ DeleteDictionaryAndValues!(_);
 	/// Instructions that depend on a value without using it.
 	Dictionary<Value, SetVector<Instruction>> mAdditionalUsers = new .() ~ DeleteDictionaryAndValues!(_);
+	/// What followed from the results of calls that go to other functions now.
+	SetVector<Instruction> mInvalidated = new .() ~ delete _;
 	/// What simplification created. Nothing is known about these.
 	HashSet<Value> mInserted = new .() ~ delete _;
 
@@ -231,6 +233,105 @@ class SCCPSolver
 				mCurrent = null;
 			}
 		}
+	}
+
+	/// For functions that were called and are not any more.
+	public void MarkFunctionUnreachable(IRFunction func)
+	{
+		for (let block in func.Blocks)
+			mExecutable.Remove(block);
+	}
+
+	public ValueLatticeElement GetValueState(Value value) => *GetState(value);
+
+	/// For a copy of a function that is only called with certain constants. Other arguments are like those of the original.
+	public void SetArguments(IRFunction clone, IRFunction original, Span<(Argument formal, Constant actual)> constants)
+	{
+		int next = 0;
+		for (let argument in clone.mArgs)
+		{
+			let old = original.mArgs[argument.mIndex];
+			let isConstant = (next < constants.Length) && (constants[next].formal == old);
+			let isStruct = argument.mType.IsStruct;
+			for (int i < NumFields(argument.mType))
+			{
+				if (isConstant)
+					GetState(argument, i).MarkConstant(isStruct ? constants[next].actual.GetAggregateElement(i) : constants[next].actual);
+				else
+				{
+					// Looking up the second one may move the table, but not the states.
+					let state = GetState(old, i);
+					*GetState(argument, i) = *state;
+				}
+			}
+			if (isConstant)
+				next++;
+		}
+	}
+
+	/// All that the function returns is constant.
+	public bool IsReturnKnown(IRFunction func)
+	{
+		let states = mReturns[func];
+		for (int i < NumFields(func.ReturnType))
+		{
+			// Of a struct, each field has to be known.
+			if (func.ReturnType.IsStruct ? !IsConstant(states[i]) : IsOverdefined(states[i]))
+				return false;
+		}
+		return true;
+	}
+
+	/// The call goes to another function now, so forgets what followed from its result.
+	public void ResetCall(CallBase call)
+	{
+		let worklist = scope List<Instruction>() { call };
+		while (!worklist.IsEmpty)
+		{
+			let inst = worklist.PopBack();
+			if (!mInvalidated.Add(inst) || !mExecutable.Contains(inst.mParent))
+				continue;
+			Value value = null;
+			if (inst.mOpcode == .Ret)
+			{
+				if (mReturns.TryGetValue(inst.Func, let states))
+				{
+					for (int i < NumFields(inst.Func.ReturnType))
+						states[i] = default;
+					value = inst.Func;
+				}
+			}
+			else if (mStates.TryGetValue(inst, let states))
+			{
+				for (int i < NumFields(inst.mType))
+					states[i] = default;
+				value = inst;
+			}
+			if (value == null)
+				continue;
+			for (let use in value.Uses)
+			{
+				if (let user = use.mUser as Instruction)
+					worklist.Add(user);
+			}
+			if (mAdditionalUsers.TryGetValue(value, let users))
+				worklist.AddRange(users.mItems);
+		}
+		VisitCallResult(call);
+	}
+
+	public void SolveInvalidated()
+	{
+		bool isResolved;
+		repeat
+		{
+			Solve();
+			isResolved = true;
+			for (let inst in mInvalidated.mItems)
+				isResolved &= !ResolveUndef(inst);
+		}
+		while (!isResolved);
+		mInvalidated.Clear();
 	}
 
 	/// Instructions with an undef operand have no result while solving, as undef may still become a certain constant.

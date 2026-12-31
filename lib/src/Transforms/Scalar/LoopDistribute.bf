@@ -430,8 +430,7 @@ class LoopDistributePass : FunctionPass
 		let work = scope List<Loop>();
 		for (let loop in loops.mTopLevel)
 			LoopVersioningPass.CollectInnermost(loop, work);
-		LoopAccessInfoManager infos = null;
-		defer { delete infos; }
+		let infos = analyses.Get<LoopAccessInfoManager>(func);
 		bool changed = false;
 		for (let loop in work)
 		{
@@ -442,8 +441,6 @@ class LoopDistributePass : FunctionPass
 			let forced = loop.GetBoolOption("llvm.loop.distribute.enable");
 			if (!(forced ?? analyses.HasFlag("enable-loop-distribute")))
 				continue;
-			if (infos == null)
-				infos = new .(func, analyses);
 			changed |= scope:: LoopDistribution(loop, infos, forced ?? false).Run(infos);
 		}
 		return changed ? PreservedAnalyses.None().Preserve<DominatorTree>().Preserve<LoopInfo>() : .All();

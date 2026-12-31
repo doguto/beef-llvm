@@ -1793,6 +1793,8 @@ class LoopAccessInfo
 	{
 		if (let inst = value as Instruction)
 			writer.WriteNumbered(inst, text);
+		else if (let global = value as GlobalVariable)
+			writer.WriteDefinition(global, text);
 		else
 			AsmWriter.PrintOperand(value, text, true);
 		text.Append("\n");
@@ -1874,8 +1876,12 @@ class LoopAccessInfo
 }
 
 /// The access information of the innermost loops of a function, computed on demand. (LoopAccessInfoManager)
-class LoopAccessInfoManager
+class LoopAccessInfoManager : IAnalysis<LoopAccessInfoManager>
 {
+	public static LoopAccessInfoManager Run(IRFunction func, AnalysisManager analyses) => new .(func, analyses);
+	public static bool DependsOnlyOnCFG => false;
+	public static bool IsStateless => false;
+
 	public ScalarEvolution mEvolution;
 	public AAResults mAliases;
 	public DominatorTree mTree;
@@ -1944,7 +1950,7 @@ class LoopAccessInfoPrinterPass : FunctionPass
 
 	public override PreservedAnalyses Run(IRFunction func, AnalysisManager analyses)
 	{
-		let infos = scope LoopAccessInfoManager(func, analyses);
+		let infos = analyses.Get<LoopAccessInfoManager>(func);
 		let text = scope String();
 		text.AppendF($"Printing analysis 'Loop Access Analysis' for function '{func.Name}':\n");
 		let loops = scope List<Loop>();

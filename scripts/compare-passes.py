@@ -53,7 +53,7 @@ HARMLESS = {"-S", "-o", "-", "<", "%s", "-disable-output", "-verify-each", "-ver
 
 
 # Options that both programs take.
-SHARED = re.compile("-(cost-kind=.*|enable-loop-distribute|enable-mem-access-versioning=.*|max-dependences=.*|max-forked-scev-depth=.*|runtime-check-per-loop-load-elim=.*|loop-load-elimination-scev-check-threshold=.*|"
+SHARED = re.compile("-(cost-kind=.*|(force-specialization|funcspec-[a-z-]+)(=.*)?|enable-loop-distribute|enable-mem-access-versioning=.*|max-dependences=.*|max-forked-scev-depth=.*|runtime-check-per-loop-load-elim=.*|loop-load-elimination-scev-check-threshold=.*|"
     "aa-pipeline=.*|print-all-alias-modref-info|evaluate-aa-metadata|print-(no|may|partial|must)-aliases|"
                     "print-(no-modref|ref|mod|modref)|memssa-check-limit=.*|"
                     "scalar-evolution-(classify-expressions|max-iterations|max-arith-depth|max-cast-depth|max-add-rec-size|huge-expr-threshold)=.*|"

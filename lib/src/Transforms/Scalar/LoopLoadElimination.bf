@@ -334,7 +334,7 @@ class LoopLoadEliminationPass : FunctionPass
 		// There are no loops in the function. Return before computing other expensive analyses.
 		if (loops.mTopLevel.IsEmpty)
 			return .All();
-		let infos = scope LoopAccessInfoManager(func, analyses);
+		let infos = analyses.Get<LoopAccessInfoManager>(func);
 		// Build up a worklist of inner-loops to transform to avoid iterator invalidation.
 		bool changed = false;
 		let work = scope List<Loop>();

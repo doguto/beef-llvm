@@ -25,7 +25,6 @@ unsupported Transforms/InstCombine/AArch64/tbl.ll
 unsupported Transforms/InstCombine/AMDGPU/select-from-load.ll
 unsupported Transforms/InstCombine/ARM/vld1.ll
 unsupported Transforms/InstCombine/PowerPC/vsx-unaligned.ll
-unsupported Transforms/InstCombine/sink-into-catchswitch.ll
 unsupported Transforms/PhaseOrdering/AArch64/constraint-elimination-placement.ll
 unsupported Transforms/PhaseOrdering/AArch64/hoist-runtime-checks.ll
 unsupported Transforms/PhaseOrdering/AArch64/interleave_vec.ll
@@ -34,7 +33,6 @@ unsupported Transforms/PhaseOrdering/AArch64/sinking-vs-if-conversion.ll
 unsupported Transforms/PhaseOrdering/AArch64/udotabd.ll
 unsupported Transforms/PhaseOrdering/ARM/arm_fill_q7.ll
 unsupported Transforms/PhaseOrdering/X86/preserve-access-group.ll
-unsupported Transforms/PhaseOrdering/X86/shuffle.ll
 unsupported Transforms/PhaseOrdering/always-inline-alloca-promotion.ll
 unsupported Transforms/PhaseOrdering/varargs.ll
 unsupported Transforms/SimplifyCFG/2006-08-03-Crash.ll

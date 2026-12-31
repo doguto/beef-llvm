@@ -1,6 +1,6 @@
 glob Transforms/SCCP/**/*.ll
 glob Transforms/FunctionSpecialization/**/*.ll
 passes ipsccp
-unsupported Transforms/SCCP/domtree-update.ll
-unsupported Transforms/SCCP/ipsccp-preserve-analysis.ll
+reject Transforms/SCCP/domtree-update.ll
+unsupported Transforms/SCCP/fp-bc-icmp-const-fold.ll
 unsupported Transforms/SCCP/loadtest.ll

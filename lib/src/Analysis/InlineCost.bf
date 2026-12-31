@@ -19,7 +19,7 @@ class InlineParams
 	const int cOptSizeThreshold = 50;
 	const int cOptMinSizeThreshold = 5;
 	const int cAggressiveThreshold = 250;
-	const int cIndirectCallThreshold = 100;
+	public const int cIndirectCallThreshold = 100;
 
 	public int mThreshold = -1;
 	public int? mHint, mCold, mOptSize, mOptMinSize, mHotCallSite, mLocallyHotCallSite, mColdCallSite;
@@ -289,13 +289,19 @@ class InlineCostAnalyzer
 
 	public static InlineCost GetCost(CallBase call, InlineParams params_, AnalysisManager analyses, ProfileSummaryInfo summary)
 	{
-		let callee = call.CalledFunction;
+		return GetCostOf(call, call.CalledFunction, params_, analyses, summary, true);
+	}
+
+	/// If the call went to a certain function.
+	public static InlineCost GetCostOf(CallBase call, IRFunction callee, InlineParams params_, AnalysisManager analyses, ProfileSummaryInfo summary = null,
+		bool useAnalyses = false)
+	{
 		let decision = GetTrivialDecision(call, callee, analyses);
 		if (decision.HasValue)
 			return decision.Value;
 		if (analyses.HasFlag("inline-all-viable-calls") && !GetObstacle(callee).HasValue)
 			return .Always("Inlining forced by -inline-all-viable-calls");
-		let analyzer = scope Self(call, callee, params_, analyses, summary);
+		let analyzer = scope Self(call, callee, params_, analyses, summary, useAnalyses);
 		let reason = analyzer.Analyze();
 		if (analyzer.mBenefitDecision.HasValue)
 			return analyzer.mBenefitDecision.Value ? .Always("benefit over cost") : .Never("cost over benefit");

@@ -2,8 +2,7 @@
 // under the Apache License v2.0 with LLVM Exceptions.
 // See LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-// Port of llvm/lib/Transforms/IPO/SCCP.cpp, and of the parts of llvm/lib/Transforms/IPO/FunctionSpecialization.cpp that find out whether
-// there is something to specialize
+// Port of llvm/lib/Transforms/IPO/SCCP.cpp
 using System;
 using System.Collections;
 using BeefLLVM.ADT;
@@ -17,9 +16,6 @@ namespace BeefLLVM.Transforms.IPO;
 /// ipsccp: constant propagation that follows values through calls, results and variables of the module.
 class IPSCCPPass : ModulePass
 {
-	/// Smaller functions are left to the inliner.
-	const int cMinFunctionSize = 500;
-
 	bool mSpecialize;
 
 	public this(bool specialize)
@@ -57,14 +53,17 @@ class IPSCCPPass : ModulePass
 			globals.Add(global);
 		}
 		solver.Solve(module.mFunctions);
+		let specializer = scope FunctionSpecializer(module, solver, analyses);
 		if (mSpecialize)
-			CheckSpecialization(module, solver, analyses);
+			specializer.Run();
 
 		bool changed = false;
 		for (let func in module.mFunctions)
 		{
-			if (!func.IsDeclaration)
-				changed |= Rewrite(func, solver);
+			if (func.IsDeclaration)
+				continue;
+			// These are removed at the end.
+			changed |= specializer.IsDead(func) || Rewrite(func, solver);
 		}
 		solver.InferReturnAttributes();
 		solver.InferArgumentAttributes();
@@ -79,6 +78,7 @@ class IPSCCPPass : ModulePass
 				changed = true;
 			}
 		}
+		specializer.RemoveDeadFunctions();
 		return changed ? .CFG() : .All();
 	}
 
@@ -203,63 +203,5 @@ class IPSCCPPass : ModulePass
 				expressions[0].GetField("expr").mNode = expression;
 		}
 		global.mModule.Erase(global);
-	}
-
-	// ---- Function specialization
-
-	/// Specialized copies of functions are not made yet. Reports functions that are large enough for these and get constants.
-	static void CheckSpecialization(Module module, SCCPSolver solver, AnalysisManager analyses)
-	{
-		for (let func in module.mFunctions)
-		{
-			if (func.IsDeclaration || func.mArgs.IsEmpty || func.HasFnAttribute(.NoDuplicate) || func.HasFnAttribute(.OptimizeForSize)
-				|| func.HasFnAttribute(.MinSize) || !solver.IsBlockExecutable(func.mFirst) || func.HasFnAttribute(.AlwaysInline))
-				continue;
-			if (!HasCandidate(func, solver))
-				continue;
-			let ephemerals = CodeMetrics.GetEphemeralValues(null, analyses.Get<AssumptionCache>(func), .. scope .());
-			CodeMetrics metrics = default;
-			for (let block in func.Blocks)
-				metrics.Add(block, analyses.Get<TargetTransformInfo>(func), ephemerals);
-			if (metrics.mCannotDuplicate || !metrics.mNumInsts.IsValid || (metrics.mNumInsts < cMinFunctionSize))
-				continue;
-			analyses.ReportUnsupported(scope $"specialization of function '{func.Name}'");
-			return;
-		}
-	}
-
-	/// Some call passes a constant for an argument that is not always the same.
-	static bool HasCandidate(IRFunction func, SCCPSolver solver)
-	{
-		let interesting = scope List<int>();
-		for (let argument in func.mArgs)
-		{
-			let type = argument.mType;
-			if (!argument.HasUses || (!type.IsPointer && !type.IsInteger && !type.IsFloatingPoint && !type.IsStruct))
-				continue;
-			if (func.mAttributes.HasParam(argument.mIndex, .ByVal) && !func.OnlyReadsMemory)
-				continue;
-			if (!solver.IsArgumentTracked(func) || solver.IsOverdefined(argument))
-				interesting.Add(argument.mIndex);
-		}
-		for (let user in func.Users)
-		{
-			let call = user as CallBase;
-			if ((call == null) || (call.CalledFunction != func) || call.HasFnAttr(.MinSize) || !solver.IsBlockExecutable(call.mParent))
-				continue;
-			for (let index in interesting)
-			{
-				let value = call.GetOperand(index);
-				if (value is PoisonValue)
-					continue;
-				let constant = (value as Constant) ?? solver.GetConstantOrNull(value);
-				if (constant == null)
-					continue;
-				let global = constant.mType.IsPointer ? ValueTracking.GetUnderlyingObject(constant) as GlobalVariable : null;
-				if ((global == null) || global.mIsConstant)
-					return true;
-			}
-		}
-		return false;
 	}
 }

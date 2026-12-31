@@ -24,7 +24,7 @@ static class RuntimeChecks
 	}
 
 	/// Expand code for the lower and upper bound of the pointer group in TheLoop.
-	static Bounds Expand(PointerGroup group, Loop loop, Instruction before, SCEVExpander expander, ScalarEvolution evolution)
+	static Bounds Expand(PointerGroup group, Loop loop, Instruction before, SCEVExpander expander, ScalarEvolution evolution, bool hoist = false)
 	{
 		SCEV low = group.mLow, high = group.mHigh, stride = null;
 		// If the Low and High values are themselves loop-variant, then we may want to expand the range to include those covered by the outer loop as well.
@@ -33,7 +33,7 @@ static class RuntimeChecks
 		// a chance we may now never enter the vectorized inner loop, whereas using a restricted range check could have allowed us to enter at least once.
 		let lowRecurrence = low as SCEVAddRecExpr, highRecurrence = high as SCEVAddRecExpr;
 		let outer = loop.Parent;
-		if ((outer != null) && (lowRecurrence != null) && (highRecurrence != null))
+		if (hoist && (outer != null) && (lowRecurrence != null) && (highRecurrence != null))
 		{
 			let step = lowRecurrence.GetStepRecurrence(evolution);
 			if ((step == highRecurrence.GetStepRecurrence(evolution)) && (highRecurrence.mLoop == outer) && (lowRecurrence.mLoop == outer))
@@ -70,7 +70,7 @@ static class RuntimeChecks
 	}
 
 	/// Tells at run time whether groups overlap. Null without checks.
-	public static Value Add(Instruction before, Loop loop, List<PointerCheck> checks, SCEVExpander expander, ScalarEvolution evolution)
+	public static Value Add(Instruction before, Loop loop, List<PointerCheck> checks, SCEVExpander expander, ScalarEvolution evolution, bool hoist = false)
 	{
 		// TODO: Move noalias annotation code from LoopVersioning here and share with LV if possible.
 		// TODO: Pass  RtPtrChecking instead of PointerChecks and SE separately, if possible
@@ -78,8 +78,8 @@ static class RuntimeChecks
 		defer { ClearAndDeleteItems!(bounds); }
 		for (let check in checks)
 		{
-			bounds.Add(Expand(check.mFirst, loop, before, expander, evolution));
-			bounds.Add(Expand(check.mSecond, loop, before, expander, evolution));
+			bounds.Add(Expand(check.mFirst, loop, before, expander, evolution, hoist));
+			bounds.Add(Expand(check.mSecond, loop, before, expander, evolution, hoist));
 		}
 		let builder = scope InstSimplifyBuilder(before.Context, evolution.mLayout);
 		builder.SetInsertPoint(before);
@@ -374,7 +374,7 @@ class LoopVersioningPass : FunctionPass
 
 	public override PreservedAnalyses Run(IRFunction func, AnalysisManager analyses)
 	{
-		let infos = scope LoopAccessInfoManager(func, analyses);
+		let infos = analyses.Get<LoopAccessInfoManager>(func);
 		let loops = infos.mLoops;
 		// Build up a worklist of inner-loops to version. This is necessary as the act of versioning a loop creates new loops and can invalidate iterators across
 		// the loops.

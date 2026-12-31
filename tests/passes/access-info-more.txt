@@ -7,9 +7,6 @@ glob Transforms/IndVarSimplify/**/*.ll
 pipeline print<access-info><allow-partial>,print<access-info>
 output stderr
 diff Transforms/LoopVectorize/X86/int128_no_gather.ll
-diff Transforms/LoopVectorize/pr47343-expander-lcssa-after-cfg-update.ll
-diff Transforms/LoopVersioning/add-phi-update-users.ll
-diff Transforms/LoopVersioning/exit-block-dominates-rt-check-block.ll
 unsupported Transforms/IndVarSimplify/2011-10-27-lftrnull.ll
 unsupported Transforms/IndVarSimplify/AArch64/fold-ext-add.ll
 unsupported Transforms/IndVarSimplify/AArch64/loop-guards.ll
