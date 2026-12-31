@@ -2918,8 +2918,6 @@ extension TargetLowering
 		return dag.GetVectorShuffle(type, loc, n0, n1, mask);
 	}
 
-	public virtual Constant GetTargetConstantFromLoad(LoadSDNode _) => null;
-
 	public virtual bool IsGuaranteedNotToBeUndefOrPoisonForTargetNode(SDValue op, APInt demandedElts, SelectionDAG dag, bool poisonOnly, int depth)
 	{
 		// If Op can't create undef/poison and none of its operands are undef/poison
