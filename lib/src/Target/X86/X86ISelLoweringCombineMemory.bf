@@ -598,7 +598,7 @@ extension X86TargetLowering
 				mask = dag.GetNot(loc, mask, MVT.i32);
 			res = dag.GetNode(storedVal.Opcode, loc, MVT.i32, x, mask);
 		}
-		let newStore = dag.GetStore(st.Chain, loc, res, newPtr, MachinePointerInfo.Unknown(st.PointerInfo.mAddressSpace), 0, st.mMMO.mFlags);
+		let newStore = dag.GetStore(st.Chain, loc, res, newPtr, MachinePointerInfo.Unknown(st.PointerInfo.mAddressSpace), 1, st.mMMO.mFlags);
 		// If there are other uses of StoredVal, replace with a new load of the
 		// whole (updated) value.
 		if (!storedVal.HasOneUse)

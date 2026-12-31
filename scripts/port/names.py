@@ -49,7 +49,7 @@ METHODS = {
     "SDNode.op_values": "{0}.Operands", "SDNode.getNodeId": "{0}.mNodeID", "SDNode.setNodeId": "{0}.mNodeID = {1}", "SDNode.getIROrder": "{0}.mIROrder",
     "SDNode.getDebugLoc": "{0}.mDebugLoc", "SDNode.getAsZExtVal": "{0}.AsZExtValue", "SDNode.getAsAPIntVal": "{0}.AsAPIntValue", "SDNode.use_size": "{0}.UseCount",
     "SDNode.setCFIType": "{0}.mCFIType = {1}", "SDNode.getCFIType": "{0}.mCFIType", "SDNode.getCombinerWorklistIndex": "{0}.mCombinerWorklistIndex",
-    "SDNode.setCombinerWorklistIndex": "{0}.mCombinerWorklistIndex = (.)({1})", "SDNode.dropFlags": "{0}.mFlags &= {1}", "SDNode.intersectFlagsWith": "{0}.mFlags &= {1}",
+    "SDNode.setCombinerWorklistIndex": "{0}.mCombinerWorklistIndex = (.)({1})", "SDNode.dropFlags": "{0}.mFlags &= ~{1}", "SDNode.intersectFlagsWith": "{0}.mFlags &= {1}",
     "SDNode.getValueSizeInBits": "{0}.GetType({1}).Bits", "SDNode.isUndef": "{0}.IsUndef",
     "SDUse.getUser": "{0}.mUser", "SDUse.getNode": "{0}.Node", "SDUse.getValueType": "{0}.Type", "SDUse.get": "{0}.mValue",
     "SDVTList.VTs": "{0}.mTypes", "SDVTList.NumVTs": "{0}.mCount",

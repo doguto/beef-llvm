@@ -259,7 +259,7 @@ class MIRPrinter
 				continue;
 			let isFixed = i < 0;
 			MIRStackObject entry = .() { mIsFixed = isFixed, mID = .() { mValue = (.)(isFixed ? i - frame.IndexBegin : i) }, mOffset = object.mOffset,
-				mSize = (.)object.mSize, mAlign = object.mAlign, mStackID = object.mStackID, mIsImmutable = object.mIsImmutable, mIsAliased = object.mIsAliased };
+				mSize = (.)object.mSize, mAlign = object.mAlign, mStackID = object.mStackID, mIsImmutable = frame.IsImmutable(i), mIsAliased = object.mIsAliased };
 			if (object.mIsSpillSlot)
 				entry.mType = MIRStackObject.cSpillSlot;
 			else if (!isFixed && object.IsVariableSized)

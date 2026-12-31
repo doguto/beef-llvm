@@ -1,61 +1,25 @@
 glob CodeGen/X86/*.ll
 every 6
-CodeGen/X86/2008-08-31-EH_RETURN64.ll 1 of 2, 1 stack protector
-CodeGen/X86/2009-05-28-DAGCombineCrash.ll 0 of 1, 1 stack protector
-CodeGen/X86/2010-06-25-CoalescerSubRegDefDead.ll 0 of 1, 1 stack protector
-CodeGen/X86/atomic-idempotent.ll 12 of 23, 11 diff
-CodeGen/X86/avx-cmp.ll 11 of 13, 2 stack protector
-CodeGen/X86/avx2-logic.ll 3 of 7, 4 stack protector
-CodeGen/X86/basic-block-address-map-pgo-features.ll 0 of 1, 1 diff
-CodeGen/X86/basic-block-sections-code-prefetch-call-terminates-block.ll 0 of 1, 1 diff
-CodeGen/X86/cmov.ll 12 of 13, 1 diff
-CodeGen/X86/combine-fround.ll 0 of 6, 6 diff
 CodeGen/X86/dbg-list-dependencies.ll 0 of 1, 1 diff
-CodeGen/X86/eh-null-personality.ll 0 of 1, 1 diff
-CodeGen/X86/emutls-pie.ll 3 of 5, 2 diff
-CodeGen/X86/fp-une-cmp.ll 3 of 4, 1 stack protector
 CodeGen/X86/fp128-g.ll 2 of 6, 4 diff
 CodeGen/X86/frame-order.ll 0 of 1, 1 diff
-CodeGen/X86/gcc_except_table_bb_sections.ll 0 of 1, 1 stack protector
 CodeGen/X86/immediate_merging.ll 4 of 5, 1 diff
 CodeGen/X86/large-displacements.ll 0 of 2, 2 diff
-CodeGen/X86/lround-conv-i32.ll 4 of 5, 1 diff
-CodeGen/X86/machine-cse.ll 2 of 5, 3 stack protector
 CodeGen/X86/machinesink-null-debuginfo.ll 0 of 1, 1 diff
-CodeGen/X86/memset-inline.ll 19 of 20, 1 diff
-CodeGen/X86/merge-consecutive-loads-128.ll 3 of 33, 30 stack protector
-CodeGen/X86/misched-balance.ll 1 of 3, 2 stack protector
 CodeGen/X86/mmx-arith.ll 6 of 13, 7 no IR type for x86mmx
 CodeGen/X86/ms-inline-asm-array.ll 0 of 1, 1 diff
-CodeGen/X86/musttail-struct.ll 1 of 12, 11 diff
-CodeGen/X86/narrow_op-1.ll 0 of 3, 3 stack protector
 CodeGen/X86/patchpoint-invoke.ll 0 of 1, 1 invoke of the intrinsic 'llvm.experimental.patchpoint.i64' in the code generator
-CodeGen/X86/personality_size.ll 0 of 1, 1 diff
-CodeGen/X86/pmovext.ll 0 of 3, 3 stack protector
-CodeGen/X86/powi-const.ll 3 of 5, 1 diff, 1 stack protector
+CodeGen/X86/powi-const.ll 4 of 5, 1 diff
 CodeGen/X86/pr149841.ll 0 of 1, 1 diff
-CodeGen/X86/pr32282.ll 0 of 1, 1 diff
-CodeGen/X86/pr36312.ll 0 of 1, 1 diff
 CodeGen/X86/pr40730.ll 1 of 2, 1 diff
 CodeGen/X86/sadd_sat_vec.ll 23 of 25, 2 diff
 CodeGen/X86/splat-for-size.ll 17 of 25, 8 diff
-CodeGen/X86/sse4a-upgrade.ll 0 of 2, 2 stack protector
 CodeGen/X86/stack-folding-fp-avx512fp16.ll 120 of 136, 16 diff
-CodeGen/X86/stack-protector-recursively.ll 0 of 1, 1 stack protector
 CodeGen/X86/statepoint-allocas.ll 0 of 2, 2 intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
 CodeGen/X86/statepoint-forward.ll 0 of 4, 4 intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
 CodeGen/X86/statepoint-ra-no-ls.ll 0 of 1, 1 intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
 CodeGen/X86/statepoint-stack-usage.ll 0 of 4, 3 intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator, 1 invoke of the intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generat
 CodeGen/X86/statepoint-vector.ll 0 of 5, 5 intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
-CodeGen/X86/switch.ll 17 of 27, 10 diff
-CodeGen/X86/tailcallbyval64.ll 0 of 1, 1 diff
-CodeGen/X86/tailccbyval64.ll 0 of 1, 1 diff
-CodeGen/X86/tls-android-negative.ll 0 of 4, 4 diff
-CodeGen/X86/trap.ll 1 of 2, 1 diff
-CodeGen/X86/vec-loadsingles-alignment.ll 0 of 1, 1 stack protector
-CodeGen/X86/vec_shift4.ll 0 of 2, 2 stack protector
 CodeGen/X86/vector-shift-lshr-256.ll 25 of 26, 1 diff
 CodeGen/X86/vector-shuffle-sse1.ll 27 of 29, 2 diff
-CodeGen/X86/x86-shrink-wrap-unwind.ll 3 of 6, 2 diff, 1 stack protector
 CodeGen/X86/xor-combine-debugloc.ll 0 of 1, 1 diff
-CodeGen/X86/xor.ll 19 of 20, 1 diff

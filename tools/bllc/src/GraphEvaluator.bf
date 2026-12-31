@@ -5,6 +5,7 @@
 using System;
 using BeefLLVM.ADT;
 using BeefLLVM.CodeGen;
+using BeefLLVM.Target;
 
 namespace bllc;
 
@@ -439,6 +440,15 @@ static class GraphEvaluator
 			for (int i = 1; i < Count(node.mInputs[0].mType); i++)
 				total = Binary(step, total, In(0)[i], ref isKnown);
 			result[0] = total.ZExtOrTrunc(width);
+		case X86ISD.MOVMSK:
+			let signs = node.mInputs[0].mType;
+			var mask = APInt.Zero(width);
+			for (int i < Count(signs))
+			{
+				if (In(0)[i][signs.ScalarBits - 1])
+					mask = mask | APInt(width, 1UL << i);
+			}
+			result[0] = mask;
 
 		// Memory
 		case ISD.LOAD, ISD.ATOMIC_LOAD:

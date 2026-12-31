@@ -769,10 +769,11 @@ extension SelectionDAG
 		return GetAtomic(ISD.ATOMIC_LOAD, loc, memoryVT, GetVTList(type, MVT.Other), operands, mmo, extType);
 	}
 
+	/// An alignment of 0 stands for the usual one of the type.
 	public SDValue GetMemIntrinsicNode(int32 opcode, SDLoc loc, SDVTList types, Span<SDValue> operands, EVT memoryVT, MachinePointerInfo info, uint64 alignment,
 		MachineMemOperand.Flags flags = .Load | .Store, LocationSize? size = null, AAMDNodes aaInfo = default) =>
 		GetMemIntrinsicNode(opcode, loc, types, operands, memoryVT, mMF.CreateMemOperand(info, flags, MachineMemOperand.TypeOf(size ?? LocationSize.Precise((.)memoryVT.StoreSize, memoryVT.IsScalableVector)),
-			alignment, aaInfo));
+			(alignment != 0) ? alignment : GetEVTAlign(memoryVT), aaInfo));
 	public SDValue GetMemIntrinsicNode(int32 opcode, SDLoc loc, SDVTList types, Span<SDValue> operands, EVT memoryVT, MachineMemOperand mmo) =>
 		Intern(new:mAlloc MemIntrinsicSDNode(opcode, loc, types, memoryVT, mmo), operands, loc).Value();
 

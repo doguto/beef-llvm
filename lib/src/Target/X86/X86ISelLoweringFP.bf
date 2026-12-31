@@ -361,7 +361,7 @@ extension X86TargetLowering
 		bool ignored = false;
 		var point5Pred = APFloat(0.5f);
 		point5Pred = point5Pred.Convert(sem);
-		point5Pred.Next(true);
+		point5Pred = point5Pred.Next(true);
 		let adder = dag.GetNode(ISD.FCOPYSIGN, loc, type, dag.GetConstantFP(point5Pred, loc, type), n0);
 		n0 = dag.GetNode(ISD.FADD, loc, type, n0, adder);
 		// Truncate the result to remove fraction.

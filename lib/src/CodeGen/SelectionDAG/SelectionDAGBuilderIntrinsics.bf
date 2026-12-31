@@ -437,8 +437,10 @@ extension SelectionDAGBuilder
 		case .ExperimentalConvergenceAnchor: SetValue(call, mDAG.GetNode(ISD.CONVERGENCECTRL_ANCHOR, loc, MVT.Untyped));
 		case .ExperimentalConvergenceEntry: SetValue(call, mDAG.GetNode(ISD.CONVERGENCECTRL_ENTRY, loc, MVT.Untyped));
 
+		case .Stackguard: VisitStackguard(call);
+		case .Stackprotector: VisitStackprotector(call);
 		case .CallbrLandingpad, .Objectsize, .IsConstant, .LoadRelative, .TypeCheckedLoad, .TypeCheckedLoadRelative, .MatrixMultiply, .MatrixTranspose, .MatrixColumnMajorLoad,
-			.MatrixColumnMajorStore, .CallPreallocatedSetup, .CallPreallocatedArg, .EhSjljCallsite, .EhSjljFunctioncontext, .Stackguard, .Stackprotector,
+			.MatrixColumnMajorStore, .CallPreallocatedSetup, .CallPreallocatedArg, .EhSjljCallsite, .EhSjljFunctioncontext,
 			.CodeviewAnnotation, .Gcroot, .Gcread, .Gcwrite, .ExperimentalStackmap, .ExperimentalPatchpoint, .ExperimentalPatchpointVoid, .ExperimentalGcStatepoint,
 			.ExperimentalGcResult, .ExperimentalGcRelocate, .InstrprofCover, .InstrprofIncrement, .InstrprofTimestamp, .InstrprofValueProfile,
 			.InstrprofMcdcParameters, .InstrprofMcdcTvbitmapUpdate, .Localescape, .Localrecover, .EhExceptionpointer, .EhExceptioncode, .ExperimentalDeoptimize,

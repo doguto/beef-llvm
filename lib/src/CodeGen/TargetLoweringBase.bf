@@ -424,6 +424,9 @@ abstract class TargetLoweringBase
 	}
 
 	public virtual bool UseSoftFloat => false;
+
+	/// TargetSubtargetInfo::useAA: whether the combiner asks alias analysis. X86 doesn't.
+	public virtual bool UseAA => false;
 	/// Whether to keep f16 in integer registers where the target does not have it.
 	public virtual bool SoftPromoteHalfType => true;
 	public virtual bool UseFPRegsForHalfType => false;

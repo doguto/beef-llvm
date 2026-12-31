@@ -54,8 +54,8 @@ def upstream(path, options):
 
 
 def normalize(text):
-    # Upstream prints the address of metadata without a number.
-    return re.sub("<0x[0-9a-f]+>", "<badref>", text)
+    # Upstream prints the address of metadata without a number, and does not name labels as long as it writes no assembler text.
+    return re.sub("<0x[0-9a-f]+>", "<badref>", re.sub(r"<mcsymbol \.Ltmp\d+>", "<mcsymbol >", text))
 
 
 def compare(path, options, show):

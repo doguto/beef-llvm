@@ -9,6 +9,7 @@ using BeefLLVM.Analysis;
 using BeefLLVM.CodeGen;
 using BeefLLVM.IR;
 using BeefLLVM.MC;
+using BeefLLVM.TargetParser;
 
 namespace BeefLLVM.Target;
 
@@ -18,6 +19,9 @@ class X86ELFMachine : TargetMachine
 	public this(Module module)
 	{
 		mTriple.Set(module.mTargetTriple);
+		let triple = Triple(mTriple);
+		mOptions.mTrapUnreachable = triple.IsPS;
+		mOptions.mEmulatedTLS = triple.HasDefaultEmulatedTLS;
 	}
 }
 
@@ -31,6 +35,11 @@ static class X86SelectDAG
 		let features = scope X86Subtarget(source, analyses, machine);
 		let func = scope MachineFunction(source, context, scope X86CodeGenSubtarget(features));
 		let lowering = scope X86TargetLowering(features);
+		// This may add blocks, so it comes before the analyses.
+		let protector = scope SSPLayoutInfo();
+		StackProtector.Run(source, lowering, protector);
+		if (protector.mHasPrologue)
+			analyses.Clear(source);
 		let level = source.HasFnAttribute(.OptimizeNone) ? CodeGenOptLevel.None : machine.mOptLevel;
 		let dag = scope SelectionDAG(func, lowering, scope X86SelectionDAGInfo(features), level);
 		let selector = scope X86DAGToDAGISel(machine, level);
@@ -43,6 +52,7 @@ static class X86SelectDAG
 			used.mAliases = analyses.Get<AAResults>(source);
 			used.mProbabilities = analyses.Get<BranchProbabilityInfo>(source);
 		}
+		used.mStackProtector = protector;
 		selector.mInspector = inspector;
 		selector.RunOnMachineFunction(func, dag, used);
 		consume(func);

@@ -64,11 +64,12 @@ extension X86TargetLowering
 	static SDValue LowerATOMICFENCE(SDValue op, X86Subtarget subtarget, SelectionDAG dag)
 	{
 		SDLoc loc = op;
-		let fenceOrdering = (AtomicOrdering)op.GetConstantOperand(1);
+		// The number of upstream, as the builder writes it: sequentially consistent is 7.
+		let fenceOrdering = op.GetConstantOperand(1);
 		let fenceSSID = (uint8)op.GetConstantOperand(2);
 		// The only fence that needs an instruction is a sequentially-consistent
 		// cross-thread fence.
-		if ((fenceOrdering == AtomicOrdering.SequentiallyConsistent) && (fenceSSID == 1))
+		if ((fenceOrdering == 7) && (fenceSSID == 1))
 		{
 			if (!subtarget.AvoidMFence && subtarget.HasMFence)
 				return dag.GetNode(X86ISD.MFENCE, loc, MVT.Other, op[0]);

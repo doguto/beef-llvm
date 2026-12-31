@@ -33,14 +33,15 @@ extension SelectionDAGISel
 		public AssumptionCache mAssumptions;
 		public AAResults mAliases;
 		public BranchProbabilityInfo mProbabilities;
+		public SSPLayoutInfo mStackProtector;
 	}
 
 	/// Selects instructions for a whole function.
 	public void RunOnMachineFunction(MachineFunction func, SelectionDAG dag, Analyses analyses)
 	{
 		let source = func.mSource;
-		if (source.HasFnAttribute(.StackProtect) || source.HasFnAttribute(.StackProtectStrong) || source.HasFnAttribute(.StackProtectReq))
-			CodeGenError.Fatal(scope $"stack protector in the function '{source.Name}'");
+		mStackProtector = analyses.mStackProtector;
+		mStackCheck = default;
 		SetFunction(func, dag);
 		// Of the targets here, it is x86-64 that has them.
 		func.mUseDebugInstrRef = (func.OptLevel != .None) && !source.HasFnAttribute(.OptimizeNone);
@@ -285,11 +286,14 @@ extension SelectionDAGISel
 			mFuncInfo.mExceptionSelector = default;
 			if (block.IsEHPad)
 				PrepareEHLandingPad((LandingPadInst)block.FirstNonPHI);
+			if ((mStackProtector != null) && mStackProtector.ShouldEmitSDCheck(block))
+				mStackCheck.Initialize(block, mFuncInfo.mBlock);
 			SelectBasicBlock(block);
 			FinishBasicBlock();
 			mFuncInfo.mPHINodesToUpdate.Clear();
 			mElidedArgCopyInstrs.Clear();
 		}
+		mStackProtector?.CopyToFrame(mMF.mFrame);
 	}
 
 	static void AddIncoming(MachineInstr phi, Register register, MachineBasicBlock block)
@@ -306,6 +310,7 @@ extension SelectionDAGISel
 			if (mFuncInfo.mBlock.IsSuccessor(phi.mParent))
 				AddIncoming(phi, register, mFuncInfo.mBlock);
 		}
+		EmitStackCheck();
 
 		for (let test in mSDB.mSwitch.mBitTests)
 		{

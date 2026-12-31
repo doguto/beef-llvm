@@ -60,7 +60,7 @@ extension X86TargetLowering
 					let ptrBitOfs = dag.GetZExtOrTrunc(shAmt, loc, ptrVT);
 					let ptrByteOfs = dag.GetNode(ISD.SRL, loc, ptrVT, ptrBitOfs, dag.GetShiftAmountConstant(3, ptrVT, loc));
 					let newPtr = dag.GetMemBasePlusOffset(ld.BasePtr, ptrByteOfs, loc, .NoUnsignedWrap);
-					let newLoad = dag.GetLoad(type, loc, ld.Chain, newPtr, MachinePointerInfo.Unknown(ld.PointerInfo.mAddressSpace), 0, ld.mMMO.mFlags);
+					let newLoad = dag.GetLoad(type, loc, ld.Chain, newPtr, MachinePointerInfo.Unknown(ld.PointerInfo.mAddressSpace), 1, ld.mMMO.mFlags);
 					dag.MakeEquivalentMemoryOrdering(ld, newLoad);
 					return newLoad;
 				}

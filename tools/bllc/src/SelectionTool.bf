@@ -50,7 +50,11 @@ class SelectionTool
 			{
 			case "-isel-combine": mCombine = true;
 			case "-isel-first": mFirstFunction = int.Parse(value).GetValueOrDefault();
-			case "-mtriple": mTriple.Set(value);
+			case "-mtriple":
+				mTriple.Set(value);
+				// llc fills in a vendor that is left out.
+				if (value.StartsWith("x86_64-linux"))
+					mTriple.Insert("x86_64-".Length, "unknown-");
 			case "-mcpu": mCPU.Set(value);
 			case "-mattr": mFeatures.Set(value);
 			case "-relocation-model": mRelocModel = (value == "pic") ? .PIC : .Static;

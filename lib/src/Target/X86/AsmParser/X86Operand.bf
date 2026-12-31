@@ -198,7 +198,7 @@ struct X86Operand
 			inst.AddExpr(mExpr);
 	}
 
-	/// The 16 or 32 bit part of a general purpose register of any size.
+	/// The part with size bits, up to 64, of the register that a general purpose register of any size belongs to. For 8 bits it is the low part.
 	public static MCRegister GetSubSuperRegister(MCRegister register, int size)
 	{
 		let registerInfo = X86MCTargetDesc.RegisterInfo;
@@ -212,7 +212,14 @@ struct X86Operand
 					whole = superReg;
 			}
 		}
-		return registerInfo.GetSubReg(whole, (size == 32) ? X86.sub_32bit : X86.sub_16bit);
+		switch (size)
+		{
+		case 8: return registerInfo.GetSubReg(whole, X86.sub_8bit);
+		case 16: return registerInfo.GetSubReg(whole, X86.sub_16bit);
+		case 32: return registerInfo.GetSubReg(whole, X86.sub_32bit);
+		case 64: return whole;
+		default: Runtime.FatalError(scope $"no general purpose register has {size} bits");
+		}
 	}
 
 	/// Adds the operand to inst as the method of the operand class with this name does.
