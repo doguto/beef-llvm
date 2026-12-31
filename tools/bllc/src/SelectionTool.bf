@@ -106,7 +106,7 @@ class SelectionTool
 		{
 			if (mMode != .Names)
 				return;
-			output.Append(func.mSource.mName);
+			output.Append(func.mSource.mName ?? "");
 			for (var block = func.FirstBlock; block != null; block = block.mNext)
 			{
 				output.Append(" |");
@@ -115,11 +115,13 @@ class SelectionTool
 			}
 			output.Append('\n');
 		}
-		for (let func in module.mFunctions)
+		// Library functions may be added on the way.
+		for (let func in scope List<IRFunction>(module.mFunctions.GetEnumerator()))
 		{
 			if (func.mFirst == null)
 				continue;
 			SetAttributes(func);
+			X86SelectDAG.PrepareIR(func, analyses);
 			X86SelectDAG.Run(func, context, machine, analyses, scope => Print, scope => Inspect);
 			analyses.Clear();
 			Console.Write(output);

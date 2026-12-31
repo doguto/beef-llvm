@@ -71,6 +71,74 @@ class X86TTIImpl : TargetTransformInfo
 		}
 	}
 
+	bool IsLegalMaskedLoadStore(IRType type, bool isStore)
+	{
+		let scalar = type.ScalarType;
+		// The backend can't handle a single element vector w/o CFCMOV.
+		if ((type.mKind == .FixedVector) && (type.NumElements == 1))
+			return Has(.CF) && HasConditionalLoadStoreForType(scalar, isStore);
+		if (!Has(.AVX))
+			return false;
+		if (scalar.IsPointer || (scalar.mKind == .Float) || (scalar.mKind == .Double))
+			return true;
+		if (scalar.mKind == .Half)
+			return Has(.BWI);
+		if (scalar.mKind == .BFloat)
+			return Has(.BF16);
+		if (!scalar.IsInteger)
+			return false;
+		let width = scalar.PrimitiveSizeInBits;
+		return (width == 32) || (width == 64) || (((width == 8) || (width == 16)) && Has(.BWI));
+	}
+
+	public override bool IsLegalMaskedLoad(IRType type, uint64 align) => IsLegalMaskedLoadStore(type, false);
+	public override bool IsLegalMaskedStore(IRType type, uint64 align) => IsLegalMaskedLoadStore(type, true);
+
+	public override bool IsLegalMaskedExpandLoad(IRType type, uint64 align)
+	{
+		// The backend can't handle a single element vector.
+		if (!type.IsVector || !Has(.AVX512) || (type.NumElements == 1))
+			return false;
+		let scalar = type.ElementType;
+		if ((scalar.mKind == .Float) || (scalar.mKind == .Double))
+			return true;
+		if (!scalar.IsInteger)
+			return false;
+		let width = scalar.PrimitiveSizeInBits;
+		return (width == 32) || (width == 64) || (((width == 8) || (width == 16)) && Has(.VBMI2));
+	}
+
+	public override bool IsLegalMaskedCompressStore(IRType type, uint64 align) => IsLegalMaskedExpandLoad(type, align);
+
+	/// Some CPUs have better gather performance than others.
+	bool SupportsGather => Has(.AVX512) || (Has(.FastGather) && Has(.AVX2));
+
+	public override bool ForceScalarizeMaskedGather(IRType type, uint64 align)
+	{
+		// Gather / Scatter for vector 2 is not profitable on KNL / SKX
+		// Vector-4 of gather/scatter instruction does not exist on KNL. We can extend
+		// it to 8 elements, but zeroing upper bits of the mask vector will add more
+		// instructions. Right now we give the scalar cost of vector-4 for KNL. TODO:
+		// Check, maybe the gather/scatter instruction is better in the VariableMask
+		// case.
+		let count = type.NumElements;
+		return (count == 1) || (Has(.AVX512) && ((count == 2) || ((count == 4) && !Has(.VLX))));
+	}
+
+	public override bool ForceScalarizeMaskedScatter(IRType type, uint64 align) => ForceScalarizeMaskedGather(type, align);
+
+	static bool IsLegalMaskedGatherScatter(IRType type)
+	{
+		let scalar = type.ScalarType;
+		if (scalar.IsPointer || (scalar.mKind == .Float) || (scalar.mKind == .Double))
+			return true;
+		return scalar.IsInteger && ((scalar.PrimitiveSizeInBits == 32) || (scalar.PrimitiveSizeInBits == 64));
+	}
+
+	public override bool IsLegalMaskedGather(IRType type, uint64 align) => SupportsGather && !Has(.PreferNoGather) && IsLegalMaskedGatherScatter(type);
+	/// AVX2 doesn't support scatter.
+	public override bool IsLegalMaskedScatter(IRType type, uint64 align) => Has(.AVX512) && !Has(.PreferNoScatter) && IsLegalMaskedGatherScatter(type);
+
 	public override bool IsLegalAddressingMode(IRType accessType, GlobalValue global, int offset, bool hasBase, int scale, int addressSpace) =>
 		mSubtarget.IsLegalAddress(global, offset, hasBase, scale);
 
