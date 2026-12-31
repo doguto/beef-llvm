@@ -260,9 +260,16 @@ class X86AsmPrinter : AsmPrinter
 			EmitPatchableOp(inst);
 			return;
 		case X86.PATCHABLE_FUNCTION_ENTER:
-			var count = GetCount("patchable-function-entry");
-			while (count > 0)
-				count -= EmitNop(count);
+			EmitPatchableEntry();
+			return;
+		case X86.PATCHABLE_RET:
+			EmitPatchableReturn(inst);
+			return;
+		case X86.PATCHABLE_TAIL_CALL:
+			EmitPatchableTailCall(inst);
+			return;
+		case X86.PATCHABLE_EVENT_CALL, X86.PATCHABLE_TYPED_EVENT_CALL:
+			EmitEventCall(inst, opcode == X86.PATCHABLE_TYPED_EVENT_CALL);
 			return;
 		case X86.KCFI_CHECK:
 			EmitKCFICheck(inst);
@@ -282,7 +289,7 @@ class X86AsmPrinter : AsmPrinter
 			Emit(scope MCInst(X86.UD1Lm)..AddReg(X86.EAX)..AddReg(X86.EAX)..AddImm(1)..AddReg(0)..AddImm(inst[0].Imm)..AddReg(0));
 			return;
 		case X86.TLS_addr32, X86.TLS_addrX32, X86.TLS_base_addr32, X86.TLS_base_addrX32, X86.TLS_desc32, X86.MOVPC32r, X86.CLEANUPRET, X86.CATCHRET,
-			X86.ASAN_CHECK_MEMACCESS, X86.STATEPOINT, X86.FAULTING_OP, X86.STACKMAP, X86.PATCHPOINT, X86.PATCHABLE_RET, X86.PATCHABLE_TAIL_CALL, X86.PATCHABLE_EVENT_CALL, X86.PATCHABLE_TYPED_EVENT_CALL:
+			X86.ASAN_CHECK_MEMACCESS, X86.STATEPOINT, X86.FAULTING_OP, X86.STACKMAP, X86.PATCHPOINT:
 			CodeGenError.Fatal(scope $"'{mFunc.mSource.Name}': output for {mFunc.mInstrInfo.GetName(opcode)} is not supported yet");
 		}
 		let lowered = scope MCInst();

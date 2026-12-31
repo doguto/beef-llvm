@@ -159,6 +159,8 @@ abstract class MCStreamer
 	}
 
 	public abstract void EmitBytes(Span<uint8> data);
+	/// The same for binary data, which text shows as a grid of hexadecimal bytes.
+	public virtual void EmitBinaryData(Span<uint8> data) => EmitBytes(data);
 	public void EmitBytes(StringView data) => EmitBytes(Span<uint8>((.)data.Ptr, data.Length));
 
 	/// Emits the low size bytes of value.

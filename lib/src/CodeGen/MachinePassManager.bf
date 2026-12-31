@@ -91,6 +91,7 @@ class MachinePassManager
 		Register("stack-slot-coloring", => StackSlotColoring.Run, .CFG | .SlotIndexes | .LiveIntervals);
 		Register("machine-latecleanup", => MachineLateInstrsCleanup.Run, .CFG);
 		Register("fentry-insert", => FunctionEntryPasses.InsertFEntry, .CFG);
+		Register("xray-instrumentation", => XRayInstrumentation.Run, .CFG);
 		Register("patchable-function", => FunctionEntryPasses.InsertPatchable, .CFG);
 		Register("remove-loads-into-fake-uses", => RemoveLoadsIntoFakeUses.Run, .CFG);
 		Register("machine-cp", => MachineCopyPropagation.Run, .CFG);

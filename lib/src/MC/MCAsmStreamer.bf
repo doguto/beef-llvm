@@ -348,6 +348,18 @@ class MCAsmStreamer : MCStreamer
 		mOutput.Append('"');
 	}
 
+	public override void EmitBinaryData(Span<uint8> data)
+	{
+		const int cColumns = 4;
+		for (int i = 0; i < data.Length; i += cColumns)
+		{
+			mOutput.Append("\t.byte\t");
+			for (int j = i; j < Math.Min(i + cColumns, data.Length); j++)
+				mOutput.AppendF((j > i) ? ", 0x{0:x2}" : "0x{0:x2}", (int)data[j]);
+			EmitEOL();
+		}
+	}
+
 	public override void EmitBytes(Span<uint8> data)
 	{
 		if (data.IsEmpty)

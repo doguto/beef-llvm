@@ -268,7 +268,7 @@ class MCContext
 		CreateRenamableSymbol(scope $"{mAsmInfo.mPrivateGlobalPrefix}{name}", true, true);
 
 	/// The same, but it stays in the symbol table. (createLinkerPrivateTempSymbol)
-	public MCSymbol CreateLinkerPrivateTempSymbol() => CreateRenamableSymbol(scope $"{mAsmInfo.mPrivateGlobalPrefix}tmp", true, false);
+	public MCSymbol CreateLinkerPrivateTempSymbol(StringView name = "tmp") => CreateRenamableSymbol(scope $"{mAsmInfo.mPrivateGlobalPrefix}{name}", true, false);
 
 	/// A symbol that only this object refers to and that cannot be looked up by name.
 	public MCSymbol CreateLocalSymbol(StringView name) => new:mAlloc MCSymbol(GetEntry(name).mName, false);

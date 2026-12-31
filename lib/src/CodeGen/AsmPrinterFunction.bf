@@ -19,7 +19,8 @@ extension AsmPrinter
 	/// Whether something refers to the start and the end of a function.
 	static bool NeedsFunctionLabels(MachineFunction func)
 	{
-		if (func.HasDebugInfo || func.mSource.HasFnAttribute("patchable-function-entry") || !func.mLandingPads.IsEmpty || func.mHasEHFunclets)
+		if (func.HasDebugInfo || func.mSource.HasFnAttribute("patchable-function-entry") || func.mSource.HasFnAttribute("function-instrument") ||
+			func.mSource.HasFnAttribute("xray-instruction-threshold") || !func.mLandingPads.IsEmpty || func.mHasEHFunclets)
 			return true;
 		// We might emit an EH table that uses function begin and end labels even if we don't have any landingpads.
 		let personality = func.mSource.Personality;
@@ -36,8 +37,6 @@ extension AsmPrinter
 		let source = func.mSource;
 		if (func.mHasSections)
 			CodeGenError.Fatal(scope $"'{source.Name}': sections for basic blocks are not supported yet");
-		if (source.HasFnAttribute("function-instrument"))
-			CodeGenError.Fatal(scope $"'{source.Name}': the attribute 'function-instrument' is not supported yet");
 		if (source.mMetadata == null)
 			return;
 		for (let attachment in source.mMetadata)
@@ -189,6 +188,7 @@ extension AsmPrinter
 		EmitPatchableEntries();
 		Comment("-- End function");
 		mStreamer.AddBlankLine();
+		EmitXRayTable();
 	}
 
 	/// Puts constants in the same section next to each other.

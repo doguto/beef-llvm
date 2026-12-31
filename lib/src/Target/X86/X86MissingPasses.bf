@@ -2,7 +2,7 @@
 // under the Apache License v2.0 with LLVM Exceptions.
 // See LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-// Port of the conditions of machine passes that are not ported, from llvm/lib/CodeGen/{XRayInstrumentation,GCRootLowering}.cpp and
+// Port of the conditions of machine passes that are not ported, from llvm/lib/CodeGen/GCRootLowering.cpp and
 // llvm/lib/Target/X86/{X86SpeculativeLoadHardening,X86LoadValueInjectionLoadHardening,X86SuppressAPXForReloc}.cpp
 using System;
 using BeefLLVM.CodeGen;
@@ -15,8 +15,6 @@ static class X86MissingPasses
 	static StringView FindNeeded(MachineFunction func)
 	{
 		let source = func.mSource;
-		if ((source.GetFnAttribute("function-instrument")?.mString == "xray-always") || source.HasFnAttribute("xray-instruction-threshold"))
-			return "xray-instrumentation";
 		if ((source.mGC != null) && ((source.mGC == "ocaml") || (source.mGC == "erlang")))
 			return "gc-analysis";
 		if (source.HasFnAttribute(.SpeculativeLoadHardening))

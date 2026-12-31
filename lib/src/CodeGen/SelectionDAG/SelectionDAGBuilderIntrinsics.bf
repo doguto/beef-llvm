@@ -143,6 +143,16 @@ extension SelectionDAGBuilder
 			mDAG.SetRoot(mDAG.GetNode(ISD.EH_RETURN, loc, MVT.Other, root, offset, Arg(1)));
 		case .EhUnwindInit: MF.mCallsUnwindInit = true;
 		case .EhDwarfCfa: SetValue(call, mDAG.GetNode(ISD.EH_DWARF_CFA, loc, pointerVT, Arg(0)));
+		case .XrayCustomevent, .XrayTypedevent:
+			// Here we want to make sure that the intrinsic behaves as if it has a specific calling convention, with all arguments in registers.
+			let isTyped = call.IntrinsicID == .XrayTypedevent;
+			let operands = scope List<SDValue>();
+			for (int i < (isTyped ? 3 : 2))
+				operands.Add(Arg(i));
+			operands.Add(GetRoot());
+			let event = mDAG.GetMachineNode(isTyped ? TargetOpcode.PATCHABLE_TYPED_EVENT_CALL : TargetOpcode.PATCHABLE_EVENT_CALL, loc, MVT.Other, MVT.Glue,
+				(Span<SDValue>)operands);
+			mDAG.SetRoot(.(event, 0));
 		case .EhSjljSetjmp:
 			let root = GetRoot();
 			Chained(ISD.EH_SJLJ_SETJMP, MVT.i32, root, Arg(0));
