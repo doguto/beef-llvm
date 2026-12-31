@@ -1,0 +1,4 @@
+glob Transforms/LoopStrengthReduce/**/*.ll
+glob Transforms/IndVarSimplify/*.ll
+pipeline loop-term-fold -mtriple=x86_64-linux-gnu
+reprint yes
