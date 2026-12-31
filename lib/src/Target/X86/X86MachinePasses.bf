@@ -23,6 +23,13 @@ static class X86MachinePasses
 		" x86-fixup-bw-insts x86-pad-short-functions x86-fixup-leas x86-fixup-inst-tuning x86-fixup-vector-constants x86-compress-evex x86-insert-wait" +
 		" remove-loads-into-fake-uses x86-seses x86-indirect-thunks x86-return-thunks cfi-instr-inserter x86-lvi-ret unpack-mi-bundles";
 
+	/// The same for -O0.
+	public const String cFastPipelineName = "x86-machine-passes-O0";
+	const String cFastPipeline = "x86-missing-passes x86-global-base-reg x86-argument-stack-rebase finalize-isel x86-flags-copy-lowering x86-dyn-alloca-expander" +
+		" phi-node-elimination twoaddressinstruction regallocfast x86-fp-stackifier prologepilog postrapseudos x86-expand-pseudo kcfi fentry-insert xray-instrumentation patchable-function" +
+		" x86-indirect-branch-tracking x86-vzeroupper x86-compress-evex x86-insert-wait remove-loads-into-fake-uses x86-seses x86-indirect-thunks x86-return-thunks cfi-instr-inserter" +
+		" x86-lvi-ret unpack-mi-bundles";
+
 	/// Makes them known by their names.
 	public static void Register()
 	{
@@ -59,5 +66,6 @@ static class X86MachinePasses
 		MachinePassManager.Register("x86-indirect-thunks", => X86IndirectThunks.Run, .None);
 		MachinePassManager.Register("x86-lvi-ret", => X86LoadValueInjectionRetHardening.Run, .CFG);
 		MachinePassManager.RegisterPipeline(cPipelineName, cPipeline);
+		MachinePassManager.RegisterPipeline(cFastPipelineName, cFastPipeline);
 	}
 }

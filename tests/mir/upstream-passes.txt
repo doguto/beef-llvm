@@ -1,10 +1,12 @@
 glob CodeGen/X86/*.mir
-lines finalize-isel opt-phis dead-mi-elimination processimpdefs unreachable-mbb-elimination livevars phi-node-elimination twoaddressinstruction register-coalescer greedy virtregrewriter prologepilog postrapseudos early-tailduplication tailduplication machine-cse early-machinelicm machinelicm machine-sink postra-machine-sink peephole-opt machine-scheduler stack-coloring shrink-wrap machine-cp branch-folder block-placement x86-fp-stackifier x86-flags-copy-lowering x86-cf-opt x86-dyn-alloca-expander x86-cmov-conversion x86-optimize-leas lrshrink post-RA-sched cfi-instr-inserter machine-combiner stack-slot-coloring machine-latecleanup x86-fixup-setcc x86-execution-domain-fix break-false-deps x86-fixup-bw-insts x86-fixup-leas x86-fixup-inst-tuning x86-fixup-vector-constants x86-compress-evex x86-avoid-sfb x86-domain-reassignment x86-return-thunks init-undef
+lines regallocfast finalize-isel opt-phis dead-mi-elimination processimpdefs unreachable-mbb-elimination livevars phi-node-elimination twoaddressinstruction register-coalescer greedy virtregrewriter prologepilog postrapseudos early-tailduplication tailduplication machine-cse early-machinelicm machinelicm machine-sink postra-machine-sink peephole-opt machine-scheduler stack-coloring shrink-wrap machine-cp branch-folder block-placement x86-fp-stackifier x86-flags-copy-lowering x86-cf-opt x86-dyn-alloca-expander x86-cmov-conversion x86-optimize-leas lrshrink post-RA-sched cfi-instr-inserter machine-combiner stack-slot-coloring machine-latecleanup x86-fixup-setcc x86-execution-domain-fix break-false-deps x86-fixup-bw-insts x86-fixup-leas x86-fixup-inst-tuning x86-fixup-vector-constants x86-compress-evex x86-avoid-sfb x86-domain-reassignment x86-return-thunks init-undef
 unsupported CodeGen/X86/StackColoring-use-between-allocas.mir
 unsupported CodeGen/X86/branchfolding-ehpad.mir
 unsupported CodeGen/X86/branchfolding-landingpad-cfg.mir
 unsupported CodeGen/X86/branchfolding-undef.mir
 unsupported CodeGen/X86/break-false-dep-crash.mir
+unsupported CodeGen/X86/bug47278-eflags-error.mir
+unsupported CodeGen/X86/bug47278.mir
 unsupported CodeGen/X86/implicit-use-spill.mir
 unsupported CodeGen/X86/lea-fixup-blockaddress.mir
 unsupported CodeGen/X86/leaFixup32.mir
@@ -22,7 +24,6 @@ unsupported CodeGen/X86/pr57673.mir
 unsupported CodeGen/X86/prologepilog_deref_size.mir
 unsupported CodeGen/X86/scheduler-asm-moves.mir
 unsupported CodeGen/X86/shrink_wrap_dbg_value.mir
-unsupported CodeGen/X86/sjlj-shadow-stack-liveness.mir
 unsupported CodeGen/X86/statepoint-invoke-ra-hoist-copies.mir
 unsupported CodeGen/X86/statepoint-invoke-ra-inline-spiller.mir
 unsupported CodeGen/X86/statepoint-invoke-ra-remove-back-copies.mir

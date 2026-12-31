@@ -56,7 +56,7 @@ static class X86TargetMachine
 			X86SelectDAG.Run(source, context, machine, analyses, scope [&] (func) =>
 				{
 					let passes = scope MachinePassManager() { mSourceAnalyses = analyses };
-					if (!passes.Add(X86MachinePasses.cPipelineName) || !passes.Run(func))
+					if (!passes.Add((machine.mOptLevel == .None) ? X86MachinePasses.cFastPipelineName : X86MachinePasses.cPipelineName) || !passes.Run(func))
 						CodeGenError.Fatal(passes.mError);
 					X86IndirectThunks.AddFunctions(func, added);
 					if (!context.HadError)
