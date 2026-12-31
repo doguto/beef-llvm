@@ -38,8 +38,94 @@ class MemCmpExpansionOptions
 	public bool IsEnabled => mMaxNumLoads > 0;
 }
 
+/// What a solution of loop strength reduction costs. Every number is the maximum if the solution is out of the question.
+struct LSRCost
+{
+	/// TODO: Some of these could be merged. Also, a lexical ordering isn't always optimal.
+	public uint32 mInsns;
+	public uint32 mNumRegs;
+	public uint32 mAddRecCost;
+	public uint32 mNumIVMuls;
+	public uint32 mNumBaseAdds;
+	public uint32 mImmCost;
+	public uint32 mSetupCost;
+	public uint32 mScaleCost;
+
+	public bool IsLoser => mNumRegs == uint32.MaxValue;
+
+	/// Set this cost to a losing value.
+	public void Lose() mut
+	{
+		mInsns = uint32.MaxValue;
+		mNumRegs = uint32.MaxValue;
+		mAddRecCost = uint32.MaxValue;
+		mNumIVMuls = uint32.MaxValue;
+		mNumBaseAdds = uint32.MaxValue;
+		mImmCost = uint32.MaxValue;
+		mSetupCost = uint32.MaxValue;
+		mScaleCost = uint32.MaxValue;
+	}
+
+	/// Whether the first number that differs is smaller in this one. The instructions only count if asked for.
+	public bool IsLess(Self other, bool compareInsns)
+	{
+		if (compareInsns && (mInsns != other.mInsns))
+			return mInsns < other.mInsns;
+		if (mNumRegs != other.mNumRegs)
+			return mNumRegs < other.mNumRegs;
+		if (mAddRecCost != other.mAddRecCost)
+			return mAddRecCost < other.mAddRecCost;
+		if (mNumIVMuls != other.mNumIVMuls)
+			return mNumIVMuls < other.mNumIVMuls;
+		if (mNumBaseAdds != other.mNumBaseAdds)
+			return mNumBaseAdds < other.mNumBaseAdds;
+		if (mScaleCost != other.mScaleCost)
+			return mScaleCost < other.mScaleCost;
+		if (mImmCost != other.mImmCost)
+			return mImmCost < other.mImmCost;
+		return mSetupCost < other.mSetupCost;
+	}
+}
+
+/// Addressing modes that change the base register, of which a target may prefer some.
+enum AddressingModeKind
+{
+	None = 0,
+	PreIndexed = 1,
+	PostIndexed = 2,
+	All = 3
+}
+
 extension TargetTransformInfo
 {
+	/// Whether an integer can be the immediate operand of an integer comparison.
+	public virtual bool IsLegalICmpImmediate(int64 value) => false;
+	/// The same for an addition of a multiple of vscale.
+	public virtual bool IsLegalAddScalableImmediate(int64 value) => false;
+	/// The cost of the scale in an addressing mode, which has to be legal.
+	public virtual InstructionCost GetScalingFactorCost(IRType accessType, GlobalValue global, int offset, bool hasBase, int scale, int addressSpace) =>
+		IsLegalAddressingMode(accessType, global, offset, hasBase, scale, addressSpace) ? 0 : .Invalid;
+
+	/// Return true if LSR cost of C1 is lower than C2.
+	public virtual bool IsLSRCostLess(LSRCost a, LSRCost b) => a.IsLess(b, false);
+	/// Return true if LSR major cost is number of registers. Targets which implement their own isLSRCostLess and unset number of
+	/// registers as major cost should return false, otherwise return true.
+	public virtual bool IsNumRegsMajorCostOfLSR => true;
+	/// Return true if LSR should drop a found solution if it's calculated to be less profitable than the baseline.
+	public virtual bool ShouldDropLSRSolutionIfLessProfitable => false;
+	/// Whether the instruction is a user that LSR should always put into a chain.
+	public virtual bool IsProfitableLSRChainElement(Instruction inst) => false;
+	/// Return true if the target can fuse a compare and branch. Loop-strength-reduction (LSR) uses that knowledge to adjust its
+	/// cost calculation for the instructions in a loop.
+	public virtual bool CanMacroFuseCmp => false;
+	/// The addressing mode LSR should prefer for the loop.
+	public virtual AddressingModeKind GetPreferredAddressingMode(Loop loop, ScalarEvolution se) => .None;
+	/// Whether loads or stores of the type can increment the address before or after.
+	public virtual bool IsIndexedLoadLegal(IRType type) => false;
+	public virtual bool IsIndexedStoreLegal(IRType type) => false;
+	/// The registers for integers and pointers, or for a scalar type or null.
+	public virtual int GetNumberOfScalarRegisters(IRType type) => 8;
+
 	/// Taking the low part of an integer costs nothing.
 	public virtual bool IsTruncateFree(IRType from, IRType to) => false;
 

@@ -29,6 +29,7 @@ class X86Subtarget
 		public FeatureBits mTuneBits;
 		public StringView mSchedModel;
 		public int mMicroOpBufferSize;
+		public int mMispredictPenalty;
 	}
 
 	/// With all that they imply.
@@ -44,7 +45,8 @@ class X86Subtarget
 			if (parts[0] == "F")
 				sFeatures.Add(.() { mName = parts[1], mBits = ParseBits(parts[2], sFeatures.Count) });
 			else
-				sProcessors.Add(parts[1], .() { mName = parts[1], mSchedModel = parts[2], mMicroOpBufferSize = int.Parse(parts[3]).Value, mBits = ParseBits(parts[4]), mTuneBits = ParseBits(parts[5]) });
+				sProcessors.Add(parts[1], .() { mName = parts[1], mSchedModel = parts[2], mMicroOpBufferSize = int.Parse(parts[3]).Value, mMispredictPenalty = int.Parse(parts[4]).Value,
+					mBits = ParseBits(parts[5]), mTuneBits = ParseBits(parts[6]) });
 		}
 		// Features may imply later ones.
 		bool changed;
@@ -136,6 +138,8 @@ class X86Subtarget
 	/// Of the processor to optimize for.
 	public readonly StringView mSchedModel;
 	public readonly int mMicroOpBufferSize;
+	/// The cycles that a branch takes longer when it was not predicted.
+	public readonly int mMispredictPenalty;
 	public readonly StringView mTriple;
 	public readonly bool mIs64Bit;
 	/// Null for analyses of IR without a code generator.
@@ -183,6 +187,7 @@ class X86Subtarget
 		Merge(ref mFeatures, tuneProcessor.mTuneBits);
 		mSchedModel = tuneProcessor.mSchedModel;
 		mMicroOpBufferSize = tuneProcessor.mMicroOpBufferSize;
+		mMispredictPenalty = tuneProcessor.mMispredictPenalty;
 		ApplyFeature(mIs64Bit ? "+64bit-mode" : "+32bit-mode");
 		if (mIs64Bit)
 			ApplyFeature("+sse2");

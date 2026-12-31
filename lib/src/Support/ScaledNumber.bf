@@ -140,6 +140,54 @@ struct ScaledNumber
 
 	public Self Inverse => One / this;
 
+	/// Gives both numbers the same scale, if that leaves something of the smaller one. The result is the scale of what is added.
+	static int MatchScales(ref Self a, ref Self b)
+	{
+		if (a.mScale < b.mScale)
+			return MatchScales(ref b, ref a);
+		if (a.IsZero)
+			return b.mScale;
+		if (b.IsZero || (a.mScale == b.mScale))
+			return a.mScale;
+		int difference = (int)a.mScale - b.mScale;
+		// Shift the larger one left as much as possible, then the smaller one right.
+		int left = Math.Min(LeadingZeros(a.mDigits), difference);
+		int right = difference - left;
+		if ((difference >= 128) || (right >= 64))
+		{
+			b.mDigits = 0;
+			return a.mScale;
+		}
+		a = .(a.mDigits << left, a.mScale - left);
+		b = .(b.mDigits >> right, b.mScale + right);
+		return a.mScale;
+	}
+
+	public static Self operator+(Self a, Self b)
+	{
+		var a, b;
+		let scale = MatchScales(ref a, ref b);
+		let sum = a.mDigits &+ b.mDigits;
+		if (sum >= b.mDigits)
+			return .(sum, scale);
+		return (scale + 1 > cMaxScale) ? Largest : .(((uint64)1 << 63) | (sum >> 1), scale + 1);
+	}
+
+	/// Zero if b is larger.
+	public static Self operator-(Self a, Self b)
+	{
+		var a, b;
+		let subtrahend = b;
+		MatchScales(ref a, ref b);
+		if (a.mDigits <= b.mDigits)
+			return Zero;
+		if (!b.IsZero || subtrahend.IsZero)
+			return .(a.mDigits - b.mDigits, a.mScale);
+		// It may just barely have lost its last bit.
+		let floor = subtrahend.mScale + Log2(subtrahend.mDigits);
+		return ((a <=> Self(1, floor + 64)) == 0) ? .(uint64.MaxValue, floor) : a;
+	}
+
 	public static int operator<=>(Self a, Self b)
 	{
 		if (a.IsZero || b.IsZero)

@@ -46,6 +46,16 @@ class PassBuilder
 			if ((name == option) || (name.StartsWith(option) && (name[option.Length] == '=')))
 				return true;
 		}
+		for (let option in LoopStrengthReducePass.cOptions)
+		{
+			if ((name == option) || (name.StartsWith(option) && (name[option.Length] == '=')))
+				return true;
+		}
+		for (let option in SelectOptimize.cOptions)
+		{
+			if ((name == option) || (name.StartsWith(option) && (name[option.Length] == '=')))
+				return true;
+		}
 		for (let option in ScalarEvolution.cOptions)
 		{
 			if (name.StartsWith(option) && (name.Length > option.Length) && (name[option.Length] == '='))
@@ -124,6 +134,7 @@ class PassBuilder
 		case "expand-memcmp": return new ExpandMemCmpPass();
 		case "lower-constant-intrinsics": return new LowerConstantIntrinsicsPass();
 		case "expand-reductions": return new ExpandReductionsPass();
+		case "select-optimize": return new X86SelectOptimizePass();
 		case "partially-inline-libcalls": return new PartiallyInlineLibCallsPass();
 		case "codegenprepare": return new X86CodeGenPreparePass();
 		case "scalarize-masked-mem-intrin": return new ScalarizeMaskedMemIntrinPass();
@@ -171,6 +182,8 @@ class PassBuilder
 			default: return null;
 			}
 		case "canon-freeze": return options.IsEmpty ? new CanonicalizeFreezeInLoopsPass() : null;
+		case "loop-term-fold": return options.IsEmpty ? new LoopTermFoldPass() : null;
+		case "loop-reduce": return options.IsEmpty ? new LoopStrengthReducePass() : null;
 		case "indvars":
 			switch (options)
 			{

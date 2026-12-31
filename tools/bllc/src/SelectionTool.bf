@@ -16,14 +16,15 @@ namespace bllc;
 ///   -isel-dump    also prints them
 ///   -isel-combine checks them after the first run of the combiner; behind another option, that one looks at those graphs
 ///   -isel-names   selects instructions and prints their names, with a bar between blocks
+///   -isel-ir      runs the passes before selection and prints the LLVM IR
 ///   -isel-mir     selects instructions and prints the machine IR, without the LLVM IR
 ///   -isel-run     runs main on the graphs and returns its result
-/// One of them comes first. After it, llc's options -mtriple, -mcpu, -mattr, -relocation-model, -code-model and -O are known.
+/// One of them comes first. After it, llc's options -mtriple, -mcpu, -mattr, -relocation-model, -code-model, -O, -disable-lsr and -disable-select-optimize are known.
 class SelectionTool
 {
 	enum Mode
 	{
-		case None, Check, Dump, MIR, Names, Run;
+		case None, Check, Dump, IR, MIR, Names, Run;
 	}
 
 	Mode mMode;
@@ -39,6 +40,8 @@ class SelectionTool
 	CodeGenOptLevel mOptLevel = .Default;
 	/// Which function with a body is the first to compile. What bllc does not support ends it, so another run goes on behind it.
 	int mFirstFunction;
+	/// Options of llc that say which passes run before selection.
+	List<String> mPassOptions = new .() ~ DeleteContainerAndItems!(_);
 
 	public bool mIsActive => mMode != .None;
 
@@ -62,6 +65,7 @@ class SelectionTool
 			case "-mattr": mFeatures.Set(value);
 			case "-relocation-model": mRelocModel = (value == "pic") ? .PIC : .Static;
 			case "-code-model": mCodeModel = (value == "large") ? .Large : ((value == "medium") ? .Medium : ((value == "kernel") ? .Kernel : .Small));
+			case "-disable-lsr", "-disable-select-optimize": mPassOptions.Add(new .(arg.Substring(1)));
 			case "-O0": mOptLevel = .None;
 			case "-O1": mOptLevel = .Less;
 			case "-O2": mOptLevel = .Default;
@@ -77,6 +81,7 @@ class SelectionTool
 			mMode = .Check;
 			mCombine = true;
 		case "-isel-dump": mMode = .Dump;
+		case "-isel-ir": mMode = .IR;
 		case "-isel-mir": mMode = .MIR;
 		case "-isel-names": mMode = .Names;
 		case "-isel-run": mMode = .Run;
@@ -103,8 +108,8 @@ class SelectionTool
 		let functions = scope Dictionary<IRFunction, GraphFunction>();
 		defer { for (let func in functions.Values) delete func; }
 		GraphFunction current = null;
-		let writer = (mMode == .MIR) ? AsmWriter.ForModule(module) : null;
-		defer delete writer;
+		var writer = (mMode == .MIR) ? AsmWriter.ForModule(module) : null;
+		defer { delete writer; }
 		bool Inspect(SelectionDAG dag, MachineBasicBlock block)
 		{
 			if ((mMode == .Names) || (mMode == .MIR))
@@ -142,6 +147,9 @@ class SelectionTool
 			}
 			output.Append('\n');
 		}
+		analyses.mMachine = machine;
+		for (let name in mPassOptions)
+			analyses.SetFlag(name);
 		if (!mIsPrepared)
 			X86SelectDAG.PrepareModule(module, analyses);
 		// Library functions may be added on the way.
@@ -152,6 +160,17 @@ class SelectionTool
 			SetAttributes(func);
 			if (!mIsPrepared)
 				X86SelectDAG.PrepareIR(func, analyses, mOptLevel);
+			if (!mIsPrepared && (writer != null))
+			{
+				// The passes change what gets which number.
+				delete writer;
+				writer = AsmWriter.ForModule(module);
+			}
+			if (mMode == .IR)
+			{
+				analyses.Clear();
+				continue;
+			}
 			if (mMode == .Run)
 			{
 				current = new .(func);
@@ -161,6 +180,12 @@ class SelectionTool
 			analyses.Clear();
 			Console.Write(output);
 			output.Clear();
+		}
+		if (mMode == .IR)
+		{
+			// What the selection gets.
+			module.ToString(output);
+			Console.Write(output);
 		}
 		if (errors.IsEmpty)
 			return (mMode == .Run) ? scope GraphInterpreter(module, functions).Run() : 0;
