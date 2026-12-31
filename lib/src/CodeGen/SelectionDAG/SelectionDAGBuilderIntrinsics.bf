@@ -359,7 +359,7 @@ extension SelectionDAGBuilder
 			mDAG.SetRoot(GetRoot());
 		case .LifetimeStart, .LifetimeEnd:
 			// Stack coloring only runs with optimization.
-			if (TLI.mTM.mOptLevel == .None)
+			if (!Optimizes)
 				return;
 			let object = call.GetOperand(0) as AllocaInst;
 			if ((object != null) && mFuncInfo.mStaticAllocaMap.TryGetValue(object, let frameIndex))

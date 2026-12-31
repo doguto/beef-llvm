@@ -2,7 +2,7 @@
 
 ## 現在地
 
-M7(最適化パス)、E2(TableGen のバックエンド、SelectionDAG)。M5 の残りは記録を参照
+E2(SelectionDAG と x86 の機械パスが既定になった。LoopStrengthReduce、デバッグ情報の出力、Intel 構文を移植中)、M7 と E3(IPO)
 
 ## 記録
 
@@ -32,19 +32,21 @@ M7(最適化パス)、E2(TableGen のバックエンド、SelectionDAG)。M5 の
   本家の逆アセンブラ側の制限などで照合できないものは、理由つきで `tests/x86-encode.exceptions` に載せてある。
   オブジェクト出力は402本が `llvm-mc -filetype=obj` とバイト単位で一致(`tests/elf-object.sh`)。
   - 未対応: 16/32ビットモード、Intel 構文、DWARF の行番号表、Mach-O / COFF、`.reloc`、`.symver`、サブセクション。
-- M5: 命令選択からオブジェクト出力まで(`lib/src/CodeGen`、`lib/src/Target/X86/X86ISel*.bf`)。`bllc` は既定でアセンブリを、
-  `-filetype=obj` で ELF を出す。命令選択は IR を1命令ずつ機械命令に置き換える素朴なもので、ベクトルは要素ごとに計算する。
-  レジスタ割り当ては生存区間と干渉による基本方式(RegAllocBasic)で、コピーの合体つき。
-  - `tests/codegen.sh`: C / C++(例外処理を含む)から作った8本と乱数プログラム(`scripts/random-ir.py`)の実行結果が `llc` と一致する。乱数プログラムは
-    呼び出し側と呼ばれる側を `llc` / `bllc` で別々にコンパイルして全4通りを結合するので、ABI の互換性も見ている。開発時に600シードで一致。
-  - 本家 `test/CodeGen/X86` の約5,000ファイルを通し、コンパイルできないものを理由の種類つきで `tests/codegen/x86.txt` に載せてある。
-    このテストは最後までコンパイルできることだけを見る。生成コードの内容は比べていない。
-  - インラインアセンブリ(`X86ISelInlineAsm.bf`、`X86AsmPrinterInlineAsm.bf`)とモジュールアセンブリ、asm goto(`callbr`)、条件フラグ出力(`=@cc`)に対応。
-    `tests/codegen/inline-asm*.ll` の実行結果が `llc` と一致する。YMM / ZMM / マスクレジスタのオペランドは開発時に手元で一致を確認し、
-    テストに入れたのは AVX の分だけ(AVX-512 は CPU に依存するため)。
-    未対応は、x87 / MMX のオペランド、Intel 構文、上位8ビットレジスタ(`ah` など)、`xmm16` 以降の指名、巻き戻しを起こす asm。
-  - 未対応: funclet 形式の例外処理、musttail、x86 固有の intrinsic、AVX の 256 ビット以上の引数、
-    64ビットを超える半端な幅の整数のベクトル、32ビット x86、Windows / Darwin、C / fast / cold / SysV 以外の呼び出し規約、デバッグ情報の出力。
+- M5 / E2: 命令選択からオブジェクト出力まで(`lib/src/CodeGen`、`lib/src/CodeGen/SelectionDAG`、`lib/src/Target/X86`)。`bllc` は既定でアセンブリを、
+  `-filetype=obj` で ELF を出す。M5 の素朴な命令選択と RegAllocBasic は捨て、本家の -O2 と同じ流れに置き換えた:
+  選択前の IR パス(CodeGenPrepare、AtomicExpand、ExpandMemCmp ほか)、SelectionDAG(構築、型と演算の合法化、DAGCombiner、x86 のロワリング、
+  `bltblgen -gen-dag-isel` の表)、機械パス(スケジューラ、GreedyRA、MachineCSE、BranchFolder、x86 固有のものなど)、AsmPrinter。機械 IR(.mir)も読み書きする。
+  - `tests/codegen.sh`: C / C++(例外処理を含む)から作ったプログラムと乱数プログラム(`scripts/random-ir.py`)の実行結果が `llc` と一致する。
+    乱数プログラムは呼び出し側と呼ばれる側を `llc` / `bllc` で別々にコンパイルして全4通りを結合する。
+  - `tests/assembly.sh`: 本家 `test/CodeGen/X86` のアセンブリを `llc` と比べる(`scripts/compare-assembly.py`、6本に1本)。開発時に全件を通し、
+    x86-64 ELF の対象2,875本のうち ASMTOTAL 本が、コメントを除いて `llc` と1文字も違わない。照合では `llc` に `-disable-lsr -disable-select-optimize` を付ける。
+    不一致の多くはデバッグ情報(未対応)と、`optnone` の関数(本家は別の命令選択器を使う)による。
+  - `tests/selection*.sh`、`tests/mir-passes*.sh` は、選択直後の機械命令と、機械パスごとの結果を本家と比べる。
+  - 未対応(エラーで止まる): statepoint / patchpoint、funclet 形式の例外処理、SafeStack、分割スタック、XRay、fentry、KCFI、
+    投機実行対策のパス、AMX のタイルの割り当て、`.intel_syntax`、32ビット x86、Windows / Darwin、medium コードモデルの一部。
+  - デバッグ情報は警告を出して捨てる。FastISel と GlobalISel、-O0 用の割り当て器はなく、`-O0` と `optnone` でも SelectionDAG と GreedyRA を使う。
+    ReplaceWithVeclib(`-vector-library`)、両方向の命令スケジューリング、ExtTSP による配置もない。
+  - `pr40730.ll` で、定数をシャッフルした結果を畳まず、命令が2つ多くなる。原因は分かっていない
 - アセンブラ(`lib/src/MC/MCParser`、`lib/src/Target/X86/AsmParser`)。`bllc input.s` が AT&T 構文を読み、`-filetype=asm|obj` で出す。
   照合表は本家の AsmMatcher の表から `scripts/gen/x86.py` が作る(`lib/data/x86-asm-matcher.txt`)。`tests/assembler.sh` は、乱数の命令約64,000行、
   ディレクティブ・マクロ・エラーの手書き5本、本家 `llc` の出力(CodeGen/X86 の24本に1本)で、`llvm-mc` と出力のバイト列とエラーの行が一致することを見る。
@@ -90,5 +92,5 @@ M7(最適化パス)、E2(TableGen のバックエンド、SelectionDAG)。M5 の
     `scripts/compare-costs.py` で本家と比べた。見積もれない命令とほかのターゲットの費用が必要な入力は、対象を示すエラーになる
   - `scripts/fuzz-passes.py` は乱数で作ったモジュールにパスを掛け、本家の出力と比べる
   - `instcombine` はライブラリ関数の変形(SimplifyLibCalls)と x86 の intrinsic の変形を含む。ほかのターゲットの intrinsic の変形、
-    ヒープの熱さを渡す `operator new` への変形はない。旧 x86 intrinsic の更新が未対応なので、それを使う入力はエラーになる
+    ヒープの熱さを渡す `operator new` への変形はない
   - 各ターゲットの intrinsic の定数畳み込みがなく、`gvn` と `early-cse<memssa>` の不一致の多くはこれによる

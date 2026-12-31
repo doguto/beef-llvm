@@ -21,7 +21,7 @@ static class X86MachinePasses
 		" x86-fp-stackifier postra-machine-sink shrink-wrap prologepilog machine-latecleanup branch-folder tailduplication machine-cp postrapseudos" +
 		" x86-expand-pseudo post-RA-sched block-placement x86-execution-domain-fix break-false-deps x86-indirect-branch-tracking x86-vzeroupper" +
 		" x86-fixup-bw-insts x86-pad-short-functions x86-fixup-leas x86-fixup-inst-tuning x86-fixup-vector-constants x86-compress-evex x86-insert-wait" +
-		" x86-return-thunks cfi-instr-inserter";
+		" remove-loads-into-fake-uses x86-return-thunks cfi-instr-inserter";
 
 	/// Makes them known by their names.
 	public static void Register()

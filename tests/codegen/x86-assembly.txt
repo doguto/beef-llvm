@@ -1,0 +1,35 @@
+glob CodeGen/X86/*.ll
+every 6
+flags -asm-verbose=0
+llc -disable-lsr -disable-select-optimize
+crash CodeGen/X86/huge-stack-offset.ll
+crash CodeGen/X86/large-displacements.ll
+crash CodeGen/X86/segmented-stacks-dynamic.ll
+diff CodeGen/X86/code-model-kernel.ll
+diff CodeGen/X86/dbg-line-0-no-discriminator.ll
+diff CodeGen/X86/debug-loclists.ll
+diff CodeGen/X86/dwo-stats.ll
+diff CodeGen/X86/fold-sext-trunc.ll
+diff CodeGen/X86/fsafdo_test4.ll
+diff CodeGen/X86/indirect-branch-tracking-r2.ll
+diff CodeGen/X86/machinesink-null-debuginfo.ll
+diff CodeGen/X86/nocf_check.ll
+diff CodeGen/X86/stack-protector.ll
+reject CodeGen/X86/align-branch-boundary-suppressions.ll: intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
+reject CodeGen/X86/asm-dialect.ll: <inline asm>:N:N: unknown or unsupported directive '.intel_syntax'
+reject CodeGen/X86/blockaddress-stale-addresstaken.ll: machine pass 'x86-indirect-thunks', which the function 'test_stale_addresstaken'
+reject CodeGen/X86/jcc-indirect-thunk-kernel.ll: machine pass 'x86-indirect-thunks', which the function 'foo' asks for, is not su
+reject CodeGen/X86/lvi-hardening-loads.ll: machine pass 'x86-lvi-load', which the function 'test' asks for, is not supporte
+reject CodeGen/X86/ms-inline-asm-PR44272.ll: <inline asm>:N:N: unknown or unsupported directive '.intel_syntax'
+reject CodeGen/X86/patchpoint-invoke.ll: invoke of the intrinsic 'llvm.experimental.patchpoint.i64' in the code generator
+reject CodeGen/X86/retpoline-external.ll: machine pass 'x86-indirect-thunks', which the function 'icall_reg' asks for, is 
+reject CodeGen/X86/safestack_ssp.ll: the attribute 'safestack'
+reject CodeGen/X86/speculative-load-hardening-gather.ll: machine pass 'x86-slh', which the function 'test_llvm_x86_avx2_gather_d_ps' asks
+reject CodeGen/X86/stackmap-large-location-size.ll: operand bundle 'deopt' in the code generator
+reject CodeGen/X86/statepoint-far-call.ll: intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
+reject CodeGen/X86/statepoint-relocate-undef.ll: intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
+reject CodeGen/X86/statepoint-stackmap-size.ll: intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
+reject CodeGen/X86/statepoint-vreg-invoke.ll: invoke of the intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generat
+reject CodeGen/X86/xray-custom-log.ll: Cannot select: intrinsic %XrayCustomevent
+reject CodeGen/X86/xray-section-group.ll: machine pass 'xray-instrumentation', which the function 'foo' asks for, is not s
+unsupported CodeGen/X86/kcfi.ll: machine pass 'kcfi', which the function 'f1' asks for, is not supported yet
