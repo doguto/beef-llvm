@@ -698,6 +698,19 @@ class AsmParser
 		case ".octa": return ParseDirectiveOctaValue();
 		case ".single", ".float", ".dc.s": return ParseDirectiveRealValue(.Single);
 		case ".double", ".dc.d": return ParseDirectiveRealValue(.Double);
+		case ".addrsig":
+			if (ParseEOL())
+				return true;
+			mStreamer.EmitAddrsig();
+			return false;
+		case ".addrsig_sym":
+			MCSymbol symbol = null;
+			if (ParseSymbol(ref symbol))
+				return TokError("expected identifier");
+			if (ParseEOL())
+				return true;
+			mStreamer.EmitAddrsigSymbol(symbol);
+			return false;
 		case ".align", ".balign": return ParseDirectiveAlign(false, 1);
 		case ".align32", ".balignl": return ParseDirectiveAlign(false, 4);
 		case ".balignw": return ParseDirectiveAlign(false, 2);

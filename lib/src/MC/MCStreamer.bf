@@ -26,6 +26,8 @@ abstract class MCStreamer
 	public MCSection mCurrentSection;
 	/// The longest no-op for the padding of code, which depends on the processor of the function, or 0 for the default of the backend.
 	public uint8 mMaxNopSize;
+	/// Whether padding may precede instructions now.
+	public bool mAllowsAutoPadding;
 	/// The one before the last SwitchSection.
 	public MCSection mPreviousSection;
 	List<(MCSection current, MCSection previous)> mSectionStack = new .() ~ delete _;
@@ -70,6 +72,14 @@ abstract class MCStreamer
 	/// Writes a line with a comment, even if the output is not verbose.
 	public virtual void EmitRawComment(StringView text, bool hasTab = true)
 	{
+	}
+
+	/// Adds count bytes of instructions without effect, none longer than size, or as long as they may be if it is 0.
+	public virtual void EmitNops(int count, int size, char8* location)
+	{
+		mContext.mErrorLocation = location;
+		mContext.ReportError("'.nops' is not supported in assembly output");
+		mContext.mErrorLocation = null;
 	}
 
 	/// Writes text into the output that nobody has looked at.
@@ -161,6 +171,8 @@ abstract class MCStreamer
 	public abstract void EmitCommonSymbol(MCSymbol symbol, uint64 size, uint64 alignment);
 	/// Makes alias another name for target that makes the reference weak if there is no other: .weakref
 	public abstract void EmitWeakReference(MCSymbol alias, MCSymbol target);
+	/// Gives symbol a name with a version, like foo@V1. keepsOriginal tells whether the object also has it without the version.
+	public abstract void EmitSymver(MCSymbol symbol, StringView name, bool keepsOriginal);
 
 	/// A common symbol that is not visible outside of the object.
 	public virtual void EmitLocalCommonSymbol(MCSymbol symbol, uint64 size, uint64 alignment)
@@ -241,6 +253,9 @@ abstract class MCStreamer
 	public abstract void EmitFileDirective(StringView fileName);
 	/// Adds text to the .comment section.
 	public abstract void EmitIdent(StringView text);
+	/// Asks for a list of the symbols whose addresses matter, which EmitAddrsigSymbol fills.
+	public abstract void EmitAddrsig();
+	public abstract void EmitAddrsigSymbol(MCSymbol symbol);
 	/// Tells the linker how often one function calls another.
 	public abstract void EmitCGProfileEntry(MCSymbol from, MCSymbol to, uint64 count);
 	public abstract void EmitInstruction(MCInst instruction);

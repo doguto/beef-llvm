@@ -8,6 +8,7 @@ using System.Collections;
 using System.IO;
 using BeefLLVM.Analysis;
 using BeefLLVM.CodeGen;
+using BeefLLVM.MC;
 using BeefLLVM.IR;
 using BeefLLVM.Support;
 using BeefLLVM.TargetParser;
@@ -54,6 +55,8 @@ class CodeGenFlags
 	/// Whether assembly explains itself in comments.
 	public bool mIsVerbose = true;
 	public bool mShowsEncoding;
+	public bool mRelaxesAll;
+	bool mEmitAddrsig, mPartitionsStaticData;
 	/// Syntax of assembly, which the source has at first too.
 	public bool mIsIntel;
 	/// Syntax of the instructions in the output, or -1 for the same.
@@ -123,6 +126,8 @@ class CodeGenFlags
 		case "-filter-print-funcs":
 			for (let name in value.Split(','))
 				MachinePassPrinting.sFunctions.Add(new .(name));
+		case "-addrsig": mEmitAddrsig = Flag();
+		case "-partition-static-data-sections": mPartitionsStaticData = Flag();
 		case "-function-sections": mFunctionSections = Flag();
 		case "-data-sections": mDataSections = Flag();
 		case "-unique-section-names": mUniqueSectionNames = Flag();
@@ -222,6 +227,25 @@ class CodeGenFlags
 		case "-split-machine-functions": mSplitsFunctions = Flag();
 		case "-enable-tlsdesc": mEnableTLSDESC = Flag();
 		case "-stack-size-section": mEmitStackSizes = Flag();
+		case "-x86-branches-within-32B-boundaries": X86AsmBackend.sAlignsWithin32Bytes = Flag();
+		case "-x86-align-branch-boundary":
+			if (!(uint64.Parse(value) case .Ok(let boundary)) || ((boundary & (boundary - 1)) != 0))
+				return false;
+			X86AsmBackend.sBranchBoundary = boundary;
+		case "-x86-align-branch":
+			if (!X86AsmBackend.ParseBranchKinds(value, let kinds))
+				return false;
+			X86AsmBackend.sBranchKinds = kinds;
+		case "-x86-pad-max-prefix-size":
+			if (!(int.Parse(value) case .Ok(out X86AsmBackend.sMaxPrefixSize)))
+				return false;
+		case "-x86-pad-for-align": X86AsmBackend.sPadsForAlign = Flag();
+		case "-x86-pad-for-branch-align": X86AsmBackend.sPadsForBranchAlign = Flag();
+		// These choose between two forms of the same constants in the memory of llc. There is only one here.
+		case "-use-constant-int-for-fixed-length-splat", "-use-constant-fp-for-fixed-length-splat", "-use-constant-int-for-scalable-splat",
+			"-use-constant-fp-for-scalable-splat": Flag();
+		case "-mc-relax-all": mRelaxesAll = Flag();
+		case "-save-temp-labels": MCContext.sSavesTempLabels = Flag();
 		case "-x86-relax-relocations": mRelaxRelocations = Flag();
 		case "-stackrealign": mRealignsStack = Flag();
 		case "-enable-no-nans-fp-math": mNoNaNs = Flag();
@@ -332,6 +356,8 @@ class CodeGenFlags
 		options.mFastISel = mFastISel;
 		options.mUseRegistersForDeoptValues = mUseRegistersForDeoptValues;
 		options.mUseRegistersForGCPointersInLandingPad = mUseRegistersForGCPointersInLandingPad;
+		options.mEmitAddrsig = mEmitAddrsig;
+		options.mPartitionsStaticData = mPartitionsStaticData;
 		options.mPassGCPointersInCSR = mPassGCPointersInCSR;
 		options.mRestrictStatepointRemat = mRestrictStatepointRemat;
 		options.mEnableImplicitNullChecks = mEnableImplicitNullChecks;

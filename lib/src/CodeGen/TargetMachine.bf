@@ -70,6 +70,10 @@ class TargetOptions
 	public bool mUseInitArray = true;
 	public bool mFunctionSections;
 	public bool mDataSections;
+	/// Whether jump tables, constants and variables go into different sections depending on how often the program uses them.
+	public bool mPartitionsStaticData;
+	/// Whether the object lists the symbols whose addresses matter.
+	public bool mEmitAddrsig;
 	/// Whether the section of a function or variable has a name of its own. If not, a number tells sections with the same name apart.
 	public bool mUniqueSectionNames = true;
 	/// Whether each symbol with a section attribute gets a section of its own.
@@ -119,6 +123,8 @@ abstract class TargetMachine
 	public String mCPU = new .() ~ delete _;
 
 	BasicBlockSectionsProfileReader mBlockSectionsProfile ~ delete _;
+	/// Null unless static data goes into sections by hotness.
+	public StaticDataProfile mStaticData ~ delete _;
 	Module mProfiledModule;
 
 	/// The profile with the sections for the blocks of a module.

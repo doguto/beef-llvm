@@ -75,6 +75,8 @@ static class X86MachinePasses
 	{
 		if (options.mSplitsFunctions)
 			manager.Add("machine-function-splitter");
+		if (options.mPartitionsStaticData)
+			manager.Add("static-data-splitter");
 		if (options.mBlockSections == .List)
 		{
 			manager.Add("bb-path-cloning");

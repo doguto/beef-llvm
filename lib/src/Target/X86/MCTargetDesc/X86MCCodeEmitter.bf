@@ -397,6 +397,16 @@ class X86MCCodeEmitter : MCCodeEmitter
 			bytes.Add(X86.GetSegmentOverridePrefixForReg(reg));
 	}
 
+	/// The bytes of inst before its opcode.
+	public void GetPrefixes(MCInst inst, List<uint8> bytes)
+	{
+		let desc = mInstrInfo.Get(inst.mOpcode);
+		if (X86II.IsPseudo(desc.mTSFlags))
+			return;
+		var op = X86II.GetOperandBias(desc);
+		EmitPrefix(ref op, inst, desc, bytes);
+	}
+
 	/// Emits everything before the opcode byte and moves op past operands that are only encoded there.
 	PrefixKind EmitPrefix(ref int op, MCInst inst, MCInstrDesc desc, List<uint8> bytes)
 	{

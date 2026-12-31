@@ -214,7 +214,7 @@ class MCContext
 		let entry = GetEntry(name);
 		if (entry.mSymbol == null)
 		{
-			let isTemporary = name.StartsWith(mAsmInfo.mPrivateGlobalPrefix);
+			let isTemporary = name.StartsWith(mAsmInfo.mPrivateGlobalPrefix) && !sSavesTempLabels;
 			if (entry.mUsed)
 				entry.mSymbol = CreateRenamableSymbol(name, false, isTemporary);
 			else
@@ -258,8 +258,10 @@ class MCContext
 		return new:mAlloc MCSymbol(entry.mName, isTemporary);
 	}
 
-	/// Whether temporary symbols get names, which only text needs.
-	public bool mUsesNamesOnTempLabels;
+	/// Whether temporary symbols get names, which only text and symbol tables with them need.
+	public bool mUsesNamesOnTempLabels = sSavesTempLabels;
+	/// Whether the symbols that are only for the assembler go into the symbol table. Holds for all contexts, for looking for errors.
+	public static bool sSavesTempLabels;
 
 	/// A new symbol .L<name><number>, which has no name when nobody can see it.
 	public MCSymbol CreateTempSymbol(StringView name = "tmp", bool alwaysAddSuffix = true) => mUsesNamesOnTempLabels ?
@@ -267,7 +269,7 @@ class MCContext
 
 	/// The same, always with a name.
 	public MCSymbol CreateNamedTempSymbol(StringView name = "tmp") =>
-		CreateRenamableSymbol(scope $"{mAsmInfo.mPrivateGlobalPrefix}{name}", true, true);
+		CreateRenamableSymbol(scope $"{mAsmInfo.mPrivateGlobalPrefix}{name}", true, !sSavesTempLabels);
 
 	/// The same, but it stays in the symbol table. (createLinkerPrivateTempSymbol)
 	public MCSymbol CreateLinkerPrivateTempSymbol(StringView name = "tmp") => CreateRenamableSymbol(scope $"{mAsmInfo.mPrivateGlobalPrefix}{name}", true, false);

@@ -81,6 +81,20 @@ class MachineJumpTableInfo
 		mKind = kind;
 	}
 
+	/// Shorter than the list of tables if nothing is known about the others.
+	List<DataHotness> mHotness = new .() ~ delete _;
+
+	public DataHotness GetHotness(int table) => (table < mHotness.Count) ? mHotness[table] : .Unknown;
+
+	/// Keeps the hottest one.
+	public void UpdateHotness(int table, DataHotness hotness)
+	{
+		while (mHotness.Count <= table)
+			mHotness.Add(.Unknown);
+		if (hotness > mHotness[table])
+			mHotness[table] = hotness;
+	}
+
 	public int GetEntrySize(DataLayout layout)
 	{
 		switch (mKind)

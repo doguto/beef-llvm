@@ -343,6 +343,16 @@ class MCAsmStreamer : MCStreamer
 		EmitEOL();
 	}
 
+	public override void EmitSymver(MCSymbol symbol, StringView name, bool keepsOriginal)
+	{
+		mOutput.Append(".symver ");
+		PrintSymbol(symbol);
+		mOutput.Append(", ", name);
+		if (!keepsOriginal && !name.Contains("@@@"))
+			mOutput.Append(", remove");
+		EmitEOL();
+	}
+
 	public override void EmitWeakReference(MCSymbol alias, MCSymbol target)
 	{
 		mOutput.Append(".weakref ");
@@ -536,6 +546,19 @@ class MCAsmStreamer : MCStreamer
 	{
 		mOutput.Append("\t.ident\t");
 		PrintQuotedString(.((.)text.Ptr, text.Length));
+		EmitEOL();
+	}
+
+	public override void EmitAddrsig()
+	{
+		mOutput.Append("\t.addrsig");
+		EmitEOL();
+	}
+
+	public override void EmitAddrsigSymbol(MCSymbol symbol)
+	{
+		mOutput.Append("\t.addrsig_sym ");
+		mContext.mAsmInfo.PrintName(mOutput, symbol.mName);
 		EmitEOL();
 	}
 

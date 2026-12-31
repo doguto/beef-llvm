@@ -367,6 +367,8 @@ extension DAGCombiner
 	bool IsSlicingProfitable(List<LoadedSlice> loadedSlices, APInt usedBits, bool forCodeSize)
 	{
 		let numberOfSlices = loadedSlices.Count;
+		if (CodeGenTuning.sStressesLoadSlicing)
+			return numberOfSlices > 1;
 		// Check (1).
 		if (numberOfSlices != 2)
 			return false;

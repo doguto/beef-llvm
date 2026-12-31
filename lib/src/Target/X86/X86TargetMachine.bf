@@ -101,6 +101,10 @@ static class X86TargetMachine
 				delete entry.mPasses;
 		}
 		bool runsOutliner = false;
+		// The sections of static data depend on all functions, so that no function can come out before the passes are done with all of them.
+		let partitions = machine.mOptions.mPartitionsStaticData;
+		let finished = scope List<MachineFunction>();
+		DeleteAndNullify!(machine.mStaticData);
 
 		void Complete(MachineFunction func, MachinePassManager passes)
 		{
@@ -110,7 +114,11 @@ static class X86TargetMachine
 				X86IndirectThunks.AddFunctions(func, added);
 			while (addedNumbers.Count < added.Count)
 				addedNumbers.Add(number++);
-			if (!context.HadError)
+			if (context.HadError)
+				return;
+			if (partitions)
+				finished.Add(func);
+			else
 				consume(func);
 		}
 
@@ -155,7 +163,7 @@ static class X86TargetMachine
 			else
 			{
 				X86SelectDAG.Run(source, context, machine, analyses, scope [&] (func) => { MachinePassPrinting.PrintSelected(func); Finish(func); }, null, sourceNumber,
-					outlines ? owner : null);
+					(outlines || partitions) ? owner : null);
 			}
 			analyses.Clear();
 		}
@@ -193,6 +201,14 @@ static class X86TargetMachine
 		}
 		for (int i = 0; (i < added.Count) && !context.HadError; i++)
 			Generate(added[i], addedNumbers[i], true);
+		machine.mStaticData?.Annotate(module);
+		for (let func in finished)
+		{
+			if (context.HadError)
+				break;
+			machine.ResetTargetOptions(func.mSource);
+			consume(func);
+		}
 		if (let missing = machine.mPassRange?.Missing)
 			CodeGenError.Fatal(scope $"the pass '{missing}' is not part of code generation");
 	}

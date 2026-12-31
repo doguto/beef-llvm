@@ -152,7 +152,7 @@ extension DAGCombiner
 			if (((offAlign0 + (int64)size0.Value) <= offAlign1) || ((offAlign1 + (int64)size1.Value) <= offAlign0))
 				return false;
 		}
-		if (mTLI.UseAA && (mAA != null) && (muc0.mMMO.Value != null) && (muc1.mMMO.Value != null) && size0.HasValue && size1.HasValue &&
+		if ((CodeGenTuning.sCombinerUsesAliasAnalysis ?? mTLI.UseAA) && (mAA != null) && (muc0.mMMO.Value != null) && (muc1.mMMO.Value != null) && size0.HasValue && size1.HasValue &&
 			(!size0.IsScalable || (srcValOffset0 == 0)) && (!size1.IsScalable || (srcValOffset1 == 0)))
 		{
 			// Use alias analysis information.

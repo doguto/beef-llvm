@@ -138,11 +138,12 @@ abstract class GlobalObject : GlobalValue
 		return null;
 	}
 
-	/// Takes the place of what there was of this kind.
+	/// Takes the place of what there was of this kind. Null only removes it.
 	public void SetMetadata(int kind, MDNode node)
 	{
 		mMetadata?.RemoveAll(scope (attachment) => attachment.mKind == kind);
-		AddMetadata(kind, node);
+		if (node != null)
+			AddMetadata(kind, node);
 	}
 }
 

@@ -31,8 +31,39 @@ class X86AsmBackend : MCAsmBackend
 	/// By opcode the longer form, or 0.
 	static uint16[] sRelaxedOpcodes ~ delete _;
 
+	/// Classes of branches that padding keeps from crossing or ending at a boundary.
+	public enum BranchKinds : uint8
+	{
+		case None = 0;
+		case Fused = 1;
+		case Jcc = 2;
+		case Jmp = 4;
+		case Call = 8;
+		case Ret = 16;
+		case Indirect = 32;
+	}
+
+	// What pads branches; null where nothing was asked for.
+	public static bool sAlignsWithin32Bytes;
+	public static uint64? sBranchBoundary;
+	public static BranchKinds? sBranchKinds;
+	public static int sMaxPrefixSize;
+	public static bool sPadsForAlign;
+	public static bool sPadsForBranchAlign = true;
+
 	MCContext mContext;
-	int mMaxNopSize;
+	readonly int mMaxNopSize;
+	public override int MaxNopSize => mMaxNopSize;
+
+	uint64 mBoundary = 1;
+	BranchKinds mBranchKinds;
+	/// Only up to date where branches are padded.
+	MCInst mPrevInst = new .() ~ delete _;
+	int mPrevOpcode;
+	MCFragment mPrevFragment;
+	int mPrevEnd;
+	/// Padding whose instructions are not complete yet.
+	MCFragment mPending;
 
 	/// Pads code with instructions of up to maxNopSize bytes.
 	public this(MCContext context, int maxNopSize = cDefaultMaxNopSize)
@@ -40,6 +71,15 @@ class X86AsmBackend : MCAsmBackend
 		Runtime.Assert((maxNopSize >= 1) && (maxNopSize <= 15));
 		mMaxNopSize = maxNopSize;
 		mContext = context;
+		if (sAlignsWithin32Bytes)
+		{
+			mBoundary = 32;
+			mBranchKinds = .Fused | .Jcc | .Jmp;
+		}
+		if (sBranchBoundary.HasValue)
+			mBoundary = Math.Max(sBranchBoundary.Value, 1);
+		if (sBranchKinds.HasValue)
+			mBranchKinds = sBranchKinds.Value;
 		if (sRelaxedOpcodes == null)
 		{
 			sRelaxedOpcodes = new uint16[X86MCTargetDesc.InstrInfo.NumOpcodes];
@@ -173,5 +213,253 @@ class X86AsmBackend : MCAsmBackend
 				bytes.Add(0x66);
 			bytes.AddRange(Span<uint8>(&nops[size - prefixes - 1], size - prefixes));
 		}
+	}
+
+	// Padding of branches
+
+	public static bool ParseBranchKinds(StringView text, out BranchKinds kinds)
+	{
+		kinds = .None;
+		for (let kind in text.Split('+'))
+		{
+			switch (kind)
+			{
+			case "":
+			case "fused": kinds |= .Fused;
+			case "jcc": kinds |= .Jcc;
+			case "jmp": kinds |= .Jmp;
+			case "call": kinds |= .Call;
+			case "ret": kinds |= .Ret;
+			case "indirect": kinds |= .Indirect;
+			default: return false;
+			}
+		}
+		return true;
+	}
+
+	public override bool AllowsAutoPadding => (mBoundary != 1) && (mBranchKinds != .None);
+	public override bool AllowsEnhancedRelaxation => AllowsAutoPadding && (sMaxPrefixSize != 0) && sPadsForBranchAlign;
+	public override bool WatchesInstructions => sPadsForAlign;
+
+	bool Pads(BranchKinds kind) => (mBranchKinds & kind) != .None;
+
+	static bool IsPrefix(int opcode) => X86II.IsPrefix(X86MCTargetDesc.InstrInfo.Get(opcode).mTSFlags);
+
+	static bool IsRIPRelative(MCInst inst)
+	{
+		let desc = X86MCTargetDesc.InstrInfo.Get(inst.mOpcode);
+		let memOperand = X86II.GetMemoryOperandNo(desc.mTSFlags);
+		return (memOperand >= 0) && (inst[memOperand + X86II.GetOperandBias(desc) + X86.AddrBaseReg].Reg == X86.RIP);
+	}
+
+	/// Instructions with addresses relative to RIP do not fuse.
+	static bool CanStartFusion(MCInst inst) => (X86MacroFusion.Classify(inst.mOpcode) != .Invalid) && !IsRIPRelative(inst);
+
+	static bool AreFused(MCInst first, MCInst branch)
+	{
+		if (!X86MCTargetDesc.InstrInfo.Get(branch.mOpcode).IsConditionalBranch || !CanStartFusion(first))
+			return false;
+		let condition = (branch.mOpcode == X86.JCC_1) ? (int)branch[branch.NumOperands - 1].Imm : X86.COND_INVALID;
+		return X86MacroFusion.AreFused(X86MacroFusion.Classify(first.mOpcode), condition);
+	}
+
+	/// The prefix without effect that padding puts before inst: the segment override it has, or that for CS.
+	static uint8 GetPaddingPrefix(MCInst inst)
+	{
+		let desc = X86MCTargetDesc.InstrInfo.Get(inst.mOpcode);
+		let memOperand = X86II.GetMemoryOperandNo(desc.mTSFlags);
+		MCRegister segment = 0;
+		if (memOperand >= 0)
+			segment = inst[memOperand + X86II.GetOperandBias(desc) + X86.AddrSegmentReg].Reg;
+		switch (desc.mTSFlags & X86II.FormMask)
+		{
+		case X86II.RawFrmDstSrc:
+			if (inst[2].Reg != X86.DS)
+				segment = inst[2].Reg;
+		case X86II.RawFrmSrc:
+			if (inst[1].Reg != X86.DS)
+				segment = inst[1].Reg;
+		case X86II.RawFrmMemOffs:
+			segment = inst[1].Reg;
+		}
+		return X86.GetSegmentOverridePrefixForReg((segment != 0) ? segment : X86.CS);
+	}
+
+	/// The linker may rewrite such instructions.
+	static bool HasSpecifier(MCInst inst)
+	{
+		for (int i < inst.NumOperands)
+		{
+			if (!inst[i].IsExpr)
+				continue;
+			if (let symbol = inst[i].Expr as MCSymbolRefExpr)
+			{
+				if (symbol.mSpecifier != 0)
+					return true;
+			}
+		}
+		return false;
+	}
+
+	/// Whether interrupts stay off for one more instruction behind it, at least for some operands.
+	static bool MayDelayInterrupts(int opcode)
+	{
+		switch (opcode)
+		{
+		case X86.POPSS16, X86.POPSS32, X86.STI, X86.MOV16sr, X86.MOV32sr, X86.MOV64sr, X86.MOV16sm: return true;
+		default: return false;
+		}
+	}
+
+	/// Whether prefixes and no-ops before inst change nothing.
+	bool CanPad(MCInst inst, MCObjectStreamer streamer)
+	{
+		if (HasSpecifier(inst) || MayDelayInterrupts(mPrevOpcode) || IsPrefix(mPrevOpcode) || IsPrefix(inst.mOpcode))
+			return false;
+		// Behind data it is not clear where an instruction starts.
+		let fragment = streamer.CurrentFragment;
+		return (fragment.mFixedSize == 0) || ((fragment == mPrevFragment) && (fragment.mFixedSize == mPrevEnd));
+	}
+
+	bool CanPadBranches(MCObjectStreamer streamer) => streamer.mAllowsAutoPadding && streamer.mCurrentSection.IsText;
+
+	bool NeedsAlignment(MCInst inst)
+	{
+		let desc = X86MCTargetDesc.InstrInfo.Get(inst.mOpcode);
+		return (desc.IsConditionalBranch && Pads(.Jcc)) || (desc.IsUnconditionalBranch && Pads(.Jmp)) ||
+			(desc.IsCall && Pads(.Call)) || (desc.IsReturn && Pads(.Ret)) ||
+			(desc.IsIndirectBranch && Pads(.Indirect));
+	}
+
+	public override void EmitInstructionBegin(MCObjectStreamer streamer, MCInst inst)
+	{
+		let canPad = CanPad(inst, streamer);
+		if (canPad)
+			streamer.CurrentFragment.mAllowsAutoPadding = true;
+		if (!CanPadBranches(streamer))
+			return;
+		if (!AreFused(mPrevInst, inst))
+			mPending = null;
+		// The padding before the first of two fused instructions is for both.
+		if (!canPad || (mPending != null))
+			return;
+		if (NeedsAlignment(inst) || (Pads(.Fused) && CanStartFusion(inst)))
+			mPending = streamer.AddBoundaryAlign(mBoundary);
+	}
+
+	public override void EmitInstructionEnd(MCObjectStreamer streamer, MCInst inst)
+	{
+		let fragment = streamer.CurrentFragment;
+		mPrevOpcode = inst.mOpcode;
+		mPrevFragment = fragment;
+		mPrevEnd = fragment.mFixedSize;
+		if (!CanPadBranches(streamer))
+			return;
+		mPrevInst.CopyFrom(inst);
+		if (!NeedsAlignment(inst) || (mPending == null))
+			return;
+		mPending.mLastAligned = fragment;
+		mPending = null;
+		// The size of the instructions must stay known.
+		streamer.NewFragment();
+		streamer.mCurrentSection.EnsureMinAlignment(mBoundary);
+	}
+
+	bool PadWithPrefixes(MCFragment fragment, X86MCCodeEmitter emitter, ref int rest)
+	{
+		// Moving an instruction that is not in its longest form could require a longer form.
+		if (!fragment.mAllowsAutoPadding || MayNeedRelaxation(fragment.mInst))
+			return false;
+		let prefixes = scope List<uint8>();
+		emitter.GetPrefixes(fragment.mInst, prefixes);
+		let count = Math.Min(Math.Min(15 - (int)fragment.mTailSize, rest), sMaxPrefixSize - prefixes.Count);
+		if (count <= 0)
+			return false;
+		fragment.PadTail(count, GetPaddingPrefix(fragment.mInst));
+		rest -= count;
+		return true;
+	}
+
+	bool PadWithRelaxation(MCFragment fragment, X86MCCodeEmitter emitter, ref int rest)
+	{
+		if (!MayNeedRelaxation(fragment.mInst))
+			return false;
+		let relaxed = scope MCInst()..CopyFrom(fragment.mInst);
+		RelaxInstruction(relaxed);
+		let bytes = scope List<uint8>();
+		let fixups = scope List<MCFixup>();
+		emitter.EncodeInstruction(relaxed, bytes, fixups);
+		let growth = bytes.Count - fragment.mTailSize;
+		if (growth > rest)
+			return false;
+		fragment.mInst.CopyFrom(relaxed);
+		fragment.SetTail(bytes, fixups);
+		rest -= growth;
+		return true;
+	}
+
+	/// Replaces no-ops by longer forms of the instructions before them.
+	public override bool FinishLayout(MCAssembler assembler)
+	{
+		if (!sPadsForAlign && (!sPadsForBranchAlign || !AllowsAutoPadding))
+			return false;
+		let emitter = (X86MCCodeEmitter)assembler.mEmitter;
+		// Code between two labels keeps its size if there is no padding in it.
+		let labelled = scope HashSet<MCFragment>();
+		for (let symbol in assembler.mSymbols)
+		{
+			if (symbol.Fragment != null)
+				labelled.Add(symbol.Fragment);
+		}
+		var changed = false;
+		let candidates = scope List<MCFragment>();
+		for (let section in assembler.mSections)
+		{
+			if (!section.IsText)
+				continue;
+			candidates.Clear();
+			for (var fragment = section.mFirst; fragment != null; fragment = fragment.mNext)
+			{
+				if (labelled.Contains(fragment))
+					candidates.Clear();
+				if (fragment.mKind == .Data)
+					continue;
+				if (fragment.mKind == .Relaxable)
+				{
+					candidates.Add(fragment);
+					continue;
+				}
+				if (!((fragment.mKind == .Align) && sPadsForAlign) && !((fragment.mKind == .BoundaryAlign) && sPadsForBranchAlign))
+				{
+					candidates.Clear();
+					continue;
+				}
+				var rest = (int)fragment.mPadding;
+				while (!candidates.IsEmpty && (rest != 0))
+				{
+					let candidate = candidates.PopBack();
+					if (PadWithRelaxation(candidate, emitter, ref rest))
+						changed = true;
+					if ((rest != 0) && PadWithPrefixes(candidate, emitter, ref rest))
+						changed = true;
+					// Its distance to what is before it must not grow.
+					if (MayNeedRelaxation(candidate.mInst))
+						break;
+				}
+				candidates.Clear();
+				if (fragment.mKind != .BoundaryAlign)
+					continue;
+				fragment.mPadding = (.)rest;
+				changed = true;
+				// Keep what is aligned now as it is.
+				if (fragment.mLastAligned != null)
+				{
+					let last = fragment.mLastAligned;
+					while (fragment != last)
+						fragment = fragment.mNext;
+				}
+			}
+		}
+		return changed;
 	}
 }

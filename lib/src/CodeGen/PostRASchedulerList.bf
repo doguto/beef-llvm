@@ -175,11 +175,7 @@ class PostRASchedulerList : ScheduleDAGInstrs
 	{
 		int count = 0;
 		for (var inst = block.mFirst; inst != null; inst = inst.mNext)
-		{
-			if (inst.IsBundled)
-				CodeGenError.Fatal("post-RA-sched: bundles are not supported yet");
 			count++;
-		}
 		mBreaker?.StartBlock(block, count);
 		MachineInstr end = null;
 		int endIndex = count;
@@ -195,6 +191,7 @@ class PostRASchedulerList : ScheduleDAGInstrs
 				endIndex = count;
 				mBreaker?.Observe(inst, count, observedEnd);
 			}
+			count -= inst.BundleSize;
 			inst = previous;
 		}
 		Schedule(block, block.mFirst, end, endIndex, endIndex);

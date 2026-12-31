@@ -169,12 +169,12 @@ extension SelectionDAGBuilder
 		case .MaskedCompressstore: VisitMaskedStore(call, true);
 
 		case .Powi: ExpandPowI(call);
-		case .Log: Unary(ISD.FLOG, flags);
-		case .Log2: Unary(ISD.FLOG2, flags);
-		case .Log10: Unary(ISD.FLOG10, flags);
-		case .Exp: Unary(ISD.FEXP, flags);
-		case .Exp2: Unary(ISD.FEXP2, flags);
-		case .Pow: Binary(ISD.FPOW, flags);
+		case .Log: SetValue(call, ExpandLog(loc, Arg(0), flags));
+		case .Log2: SetValue(call, ExpandLog2(loc, Arg(0), flags));
+		case .Log10: SetValue(call, ExpandLog10(loc, Arg(0), flags));
+		case .Exp: SetValue(call, ExpandExp(loc, Arg(0), flags));
+		case .Exp2: SetValue(call, ExpandExp2(loc, Arg(0), flags));
+		case .Pow: SetValue(call, ExpandPow(loc, Arg(0), Arg(1), flags));
 		case .Sqrt: Unary(ISD.FSQRT, flags);
 		case .Fabs: Unary(ISD.FABS, flags);
 		case .Sin: Unary(ISD.FSIN, flags);

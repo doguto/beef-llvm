@@ -123,7 +123,7 @@ extension X86DAGToDAGISel
 			let extType = ld.ExtensionType;
 			if (extType == LoadExtType.NonExtLoad)
 				return true;
-			if ((extType == LoadExtType.ExtLoad) && cEnablePromoteAnyextLoad)
+			if ((extType == LoadExtType.ExtLoad) && CodeGenTuning.sX86PromotesAnyextLoads)
 				return (ld.Align >= 4) && ld.IsSimple;
 			return false;
 		case 11:
@@ -145,7 +145,7 @@ extension X86DAGToDAGISel
 			let extType = ld.ExtensionType;
 			if (extType == LoadExtType.NonExtLoad)
 				return true;
-			if ((extType == LoadExtType.ExtLoad) && cEnablePromoteAnyextLoad)
+			if ((extType == LoadExtType.ExtLoad) && CodeGenTuning.sX86PromotesAnyextLoads)
 				return (ld.Align >= 2) && ld.IsSimple;
 			return false;
 		case 14:

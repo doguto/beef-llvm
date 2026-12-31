@@ -37,6 +37,14 @@ abstract class ELFObjectWriter
 	}
 
 	const int cHeaderSize = 64;
+
+	/// Names with versions, and whether the name without it stays.
+	public List<(MCSymbol mSymbol, StringView mName, bool mKeepsOriginal)> mSymvers = new .() ~ delete _;
+	/// Symbols that others with a version replace.
+	Dictionary<MCSymbol, MCSymbol> mRenames = new .() ~ delete _;
+	/// Whether the linker gets to know the symbols whose addresses matter.
+	public bool mEmitsAddrsig;
+	public List<MCSymbol> mAddrsigSymbols = new .() ~ delete _;
 	const int cSectionHeaderSize = 64;
 	const int cSymbolSize = 24;
 	const int cRelocationSize = 24;
@@ -93,6 +101,43 @@ abstract class ELFObjectWriter
 
 	public void ExecutePostLayoutBinding()
 	{
+		for (let symver in mSymvers)
+		{
+			let symbol = symver.mSymbol;
+			let at = symver.mName.IndexOf('@');
+			let version = symver.mName.Substring(at);
+			// Three signs stand for two if the symbol has a definition here, and for one otherwise.
+			let name = scope String()..Append(symver.mName.Substring(0, at));
+			name.Append(!version.StartsWith("@@@") ? version : version.Substring(symbol.IsUndefined ? 2 : 1));
+			let alias = mContext.GetOrCreateSymbol(name);
+			mAsm.RegisterSymbol(alias);
+			alias.SetVariableValue(MCSymbolRefExpr.Create(symbol, mContext));
+			// This is the first place where these are final.
+			alias.Binding = symbol.Binding;
+			alias.mVisibility = symbol.mVisibility;
+			if (!symbol.IsUndefined && symver.mKeepsOriginal)
+				continue;
+			if (symbol.IsUndefined && version.StartsWith("@@") && !version.StartsWith("@@@"))
+			{
+				mContext.ReportError(scope $"default version symbol {symver.mName} must be defined");
+				continue;
+			}
+			if (mRenames.TryGetValue(symbol, let other) && (other != alias))
+			{
+				mContext.ReportError(scope $"multiple versions for {symbol.mName}");
+				continue;
+			}
+			mRenames[symbol] = alias;
+		}
+		for (var symbol in ref mAddrsigSymbols)
+		{
+			if (mRenames.TryGetValue(symbol, let renamed))
+				symbol = renamed;
+			// Those without an entry in the symbol table make the whole section significant.
+			if (symbol.IsInSection && symbol.mName.StartsWith(".L"))
+				symbol = symbol.Section.mBegin;
+			symbol.mIsUsedInReloc = true;
+		}
 		for (let alias in mWeakrefs)
 		{
 			// Only targets that nothing else refers to become weak.
@@ -152,6 +197,8 @@ abstract class ELFObjectWriter
 			addend &+= mAsm.GetSymbolOffset(symbol);
 			symbol = symbol.IsInSection ? symbol.Section.mBegin : null;
 		}
+		else if ((symbol != null) && mRenames.TryGetValue(symbol, let renamed))
+			symbol = renamed;
 		if (symbol != null)
 			symbol.mIsUsedInReloc = true;
 		fixedValue = 0;
@@ -313,6 +360,8 @@ abstract class ELFObjectWriter
 	{
 		if (symbol.mIsUsedInReloc || symbol.mIsSignature)
 			return true;
+		if (mRenames.ContainsKey(symbol))
+			return false;
 		if (symbol.IsVariable)
 		{
 			if (symbol.mIsWeakref || (symbol.mValue.mKind == .Register))
@@ -466,7 +515,7 @@ abstract class ELFObjectWriter
 			case ELF.SHT_SYMTAB:
 				link = mStringTableIndex;
 				info = mFirstExternalSymbol;
-			case ELF.SHT_SYMTAB_SHNDX:
+			case ELF.SHT_SYMTAB_SHNDX, ELF.SHT_LLVM_ADDRSIG:
 				link = mSymbolTableIndex;
 			case ELF.SHT_GROUP:
 				link = mSymbolTableIndex;
@@ -524,12 +573,28 @@ abstract class ELFObjectWriter
 			group.mSection.mEndOffset = (.)mOut.Count;
 		}
 
+		MCSection addrsigSection = null;
+		if (mEmitsAddrsig)
+		{
+			addrsigSection = mContext.GetELFSection(".llvm_addrsig", ELF.SHT_LLVM_ADDRSIG, ELF.SHF_EXCLUDE);
+			AddToSectionTable(addrsigSection);
+		}
 		WriteSymbolTable();
 		for (let section in relocationSections)
 		{
 			section.mStartOffset = Align(section.mAlignment);
 			WriteRelocations(section.mLinkedToSym.Section);
 			section.mEndOffset = (.)mOut.Count;
+		}
+		if (addrsigSection != null)
+		{
+			addrsigSection.mStartOffset = (.)mOut.Count;
+			for (let symbol in mAddrsigSymbols)
+			{
+				if (symbol.mIndex != 0)
+					LEB128.EncodeULEB128(symbol.mIndex, mOut);
+			}
+			addrsigSection.mEndOffset = (.)mOut.Count;
 		}
 		stringSection.mStartOffset = (.)mOut.Count;
 		mOut.AddRange(mStrings.Data);

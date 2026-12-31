@@ -43,6 +43,7 @@ extension AsmParser
 		case ".ident": failed = ParseDirectiveIdent();
 		case ".cg_profile": failed = ParseDirectiveCGProfile();
 		case ".version": failed = ParseDirectiveVersion();
+		case ".symver": failed = ParseDirectiveSymver();
 		case ".weakref": failed = ParseDirectiveWeakref();
 		case ".weak": failed = ParseDirectiveSymbolAttribute(.Weak);
 		case ".local": failed = ParseDirectiveSymbolAttribute(.Local);
@@ -457,6 +458,34 @@ extension AsmParser
 		mStreamer.EmitInt8(0);
 		mStreamer.EmitValueToAlignment(4);
 		mStreamer.PopSection();
+		return false;
+	}
+
+	bool ParseDirectiveSymver()
+	{
+		MCSymbol symbol = null;
+		if (ParseSymbol(ref symbol))
+			return TokError("expected identifier");
+		if (!mLexer.Is(.Comma))
+			return TokError("expected a comma");
+		Lex();
+		StringView name = "";
+		if (ParseIdentifier(ref name))
+			return TokError("expected identifier");
+		if (!name.Contains('@'))
+			return TokError("expected a '@' in the name");
+		var keepsOriginal = !name.Contains("@@@");
+		if (mLexer.Is(.Comma))
+		{
+			Lex();
+			StringView action = "";
+			if (ParseIdentifier(ref action) || (action != "remove"))
+				return TokError("expected 'remove'");
+			keepsOriginal = false;
+		}
+		if (mLexer.Is(.EndOfStatement))
+			Lex();
+		mStreamer.EmitSymver(symbol, name, keepsOriginal);
 		return false;
 	}
 

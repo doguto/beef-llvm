@@ -140,6 +140,28 @@ class X86AsmParser : MCTargetAsmParser
 					mParser.Lex();
 			}
 			return .Success;
+		case ".nops":
+			let countLocation = Token.Loc;
+			int64 count = 0, size = 0;
+			if (mParser.CheckForValidSection() || mParser.ParseAbsoluteExpression(ref count))
+				return .Failure;
+			var sizeLocation = countLocation;
+			if (Lexer.Is(.Comma))
+			{
+				mParser.Lex();
+				sizeLocation = Token.Loc;
+				if (mParser.ParseAbsoluteExpression(ref size))
+					return .Failure;
+			}
+			if (mParser.ParseEOL())
+				return .Failure;
+			if (count <= 0)
+				mParser.Error(countLocation, "'.nops' directive with non-positive size");
+			else if (size < 0)
+				mParser.Error(sizeLocation, "'.nops' directive with negative NOP size");
+			else
+				mParser.mStreamer.EmitNops(count, size, directive.Loc);
+			return .Success;
 		case ".even":
 			if (mParser.ParseEOL())
 				return .Failure;

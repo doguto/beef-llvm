@@ -20,7 +20,7 @@ static class CodeGenTuning
 
 	/// Null for the choice of the target.
 	public static int? sMemcmpLoadsPerBlock, sMaxLoadsPerMemcmp, sMaxLoadsPerMemcmpForSize;
-	public static bool sDisablePrepareBranches, sDisablePrepareSelects, sDisablePreheaderProtection, sDisableDeletingPHIs, sForceSplitStore;
+	public static bool sDisablePrepareBranches, sDisablePrepareRelocates, sDisablePrepareSelects, sDisablePreheaderProtection, sDisableDeletingPHIs, sForceSplitStore;
 	public static bool sEnableEqualToLessThan;
 	public static int sFrequencyRatioToSkipMerge = 2;
 	/// Whether selection adds the checks of the stack protector.
@@ -41,6 +41,25 @@ static class CodeGenTuning
 	/// How often it runs again as long as it finds something, and how many bytes an outlined function has to save.
 	public static int sOutlinerReruns, sOutlinerThreshold = 1;
 
+	// Register allocation
+
+	/// Leaves only this many registers in each class if it is not 0, to test spilling.
+	public static int sMaxRegistersPerClass;
+	/// Whether parts of registers are live on their own. No CPU of this target does it by default.
+	public static bool sTracksSubRegLiveness;
+
+	// Selection and combination
+
+	/// Exponential functions and logarithms of floats become polynomials that are exact to this many bits, if it is from 1 to 18.
+	public static int sLimitFloatPrecision;
+	public static int sTokenFactorInlineLimit = 2048;
+	/// Null for the choice of the target.
+	public static bool? sCombinerUsesAliasAnalysis;
+	public static bool sStressesLoadSlicing;
+	public static bool sX86PromotesAnyextLoads = true;
+	/// Whether instructions sink into the least frequent block rather than into that in the fewest cycles.
+	public static bool sSinkUsesFrequencies = true;
+
 	// Block placement
 
 	/// Whether loops are rotated by comparing the costs of all rotations, with a profile or always.
@@ -51,6 +70,7 @@ static class CodeGenTuning
 
 	// Output
 
+	public static bool sEmitsJumpTableSizes;
 	/// Whether the assembler computes the lengths in exception tables.
 	public static bool sUsesLEB128Directives = true;
 
@@ -155,6 +175,7 @@ static class CodeGenTuning
 		case "max-loads-per-memcmp": sMaxLoadsPerMemcmp = Number();
 		case "max-loads-per-memcmp-opt-size": sMaxLoadsPerMemcmpForSize = Number();
 		case "disable-cgp-branch-opts": sDisablePrepareBranches = Flag();
+		case "disable-cgp-gc-opts": sDisablePrepareRelocates = Flag();
 		case "disable-cgp-select2branch": sDisablePrepareSelects = Flag();
 		case "disable-preheader-prot": sDisablePreheaderProtection = Flag();
 		case "disable-cgp-delete-phis": sDisableDeletingPHIs = Flag();
@@ -255,6 +276,15 @@ static class CodeGenTuning
 		case "x86-early-ifcvt": sX86EarlyIfConversion = Flag();
 		case "stress-early-ifcvt": sStressEarlyIfConversion = Flag();
 		case "early-ifcvt-limit": sEarlyIfConversionLimit = Number();
+		case "stress-regalloc": sMaxRegistersPerClass = Number();
+		case "enable-subreg-liveness": sTracksSubRegLiveness = Flag();
+		case "limit-float-precision": sLimitFloatPrecision = Number();
+		case "combiner-tokenfactor-inline-limit": sTokenFactorInlineLimit = Number();
+		case "combiner-global-alias-analysis": sCombinerUsesAliasAnalysis = Flag();
+		case "combiner-stress-load-slicing": sStressesLoadSlicing = Flag();
+		case "x86-promote-anyext-load": sX86PromotesAnyextLoads = Flag();
+		case "machine-sink-bfi": sSinkUsesFrequencies = Flag();
+		case "emit-jump-table-sizes-section": sEmitsJumpTableSizes = Flag();
 		case "misfetch-cost": sMisfetchCost = (uint32)Number();
 		case "jump-inst-cost": sJumpCost = (uint32)Number();
 		case "block-placement-exit-block-bias": sExitBlockBias = (uint32)Number();

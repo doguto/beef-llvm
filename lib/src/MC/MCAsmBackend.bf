@@ -29,6 +29,23 @@ abstract class MCAsmBackend
 	/// Changes instruction to the longer form.
 	public abstract void RelaxInstruction(MCInst instruction);
 
+	/// Whether the object has padding that keeps branches from crossing a boundary.
+	public virtual bool AllowsAutoPadding => false;
+	/// Whether every instruction may get longer.
+	public virtual bool AllowsEnhancedRelaxation => false;
+	/// Whether EmitInstructionBegin and EmitInstructionEnd are needed without automatic padding.
+	public virtual bool WatchesInstructions => false;
+	public virtual void EmitInstructionBegin(MCObjectStreamer streamer, MCInst inst)
+	{
+	}
+	public virtual void EmitInstructionEnd(MCObjectStreamer streamer, MCInst inst)
+	{
+	}
+	/// Changes sizes when all instructions fit. Returns whether it changed any.
+	public virtual bool FinishLayout(MCAssembler assembler) => false;
+
+	/// The longest instruction without effect that processors decode fast.
+	public abstract int MaxNopSize { get; }
 	/// Appends count bytes of instructions without effect.
 	public abstract void WriteNopData(List<uint8> bytes, uint64 count, int maxNopSize);
 }

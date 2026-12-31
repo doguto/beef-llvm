@@ -48,6 +48,7 @@ static class X86MCTargetDesc
 	{
 		let printer = CreateInstPrinter(((variant < 0) ? context.mAsmInfo.mAssemblerDialect : variant) == 1, context.mAsmInfo);
 		let streamer = new MCAsmStreamer(context, printer, output, isVerbose);
+		streamer.mAllowsAutoPadding = scope X86AsmBackend(context).AllowsAutoPadding;
 		if (showsEncoding)
 			streamer.ShowEncoding(CreateCodeEmitter(context), CreateAsmBackend(context));
 		return streamer;

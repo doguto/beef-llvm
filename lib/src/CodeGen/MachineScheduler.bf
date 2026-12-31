@@ -405,14 +405,6 @@ static class MachineScheduler
 	{
 		if (func.SkipsOptimizations || !(CodeGenTuning.sEnablePostMachineScheduler ?? func.mSubtarget.SchedModel.mPostRAScheduler))
 			return;
-		for (let block in func.Blocks)
-		{
-			for (let inst in block.AllInstructions)
-			{
-				if (inst.IsBundled)
-					CodeGenError.Fatal("postmisched: bundles are not supported yet");
-			}
-		}
 		let graph = scope ScheduleDAGMI(func, scope RegisterClassInfo(func), null, scope PostGenericScheduler());
 		if (CodeGenTuning.sUsesAliasesForScheduling)
 			graph.UseAliases(manager.Aliases);

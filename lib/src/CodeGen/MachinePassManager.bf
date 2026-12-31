@@ -100,6 +100,7 @@ class MachinePassManager
 		Register("fixup-statepoint-caller-saved", => FixupStatepointCallerSaved.Run, .CFG);
 		Register("gc-analysis", => GCMachineCodeAnalysis.Run, .All);
 		Register("stackmap-liveness", => StackMapLiveness.Run, .All);
+		Register("static-data-splitter", => StaticDataSplitter.Run, .All);
 		Register("machine-function-splitter", => MachineFunctionSplitter.Run, .None);
 		Register("bb-path-cloning", => BasicBlockPathCloning.Run, .None);
 		Register("insert-code-prefetch", => BasicBlockSections.RunInsertPrefetch, .All);

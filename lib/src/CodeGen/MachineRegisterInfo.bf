@@ -80,6 +80,7 @@ class MachineRegisterInfo
 		mRegisterInfo = func.mRegisterInfo;
 		mPhysicalHeads = new MachineOperand*[mRegisterInfo.NumRegisters];
 		mReserved.Resize(mRegisterInfo.NumRegisters);
+		mTracksSubRegLiveness = CodeGenTuning.sTracksSubRegLiveness;
 		mUsedPhysRegMask.Resize(mRegisterInfo.NumRegisters);
 	}
 

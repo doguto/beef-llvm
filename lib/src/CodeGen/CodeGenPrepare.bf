@@ -268,6 +268,8 @@ class CodeGenPrepare
 				madeChange |= EliminateFallThrough(f);
 			everMadeChange |= madeChange;
 		}
+		if (!CodeGenTuning.sDisablePrepareRelocates)
+			everMadeChange |= SimplifyRelocates(f);
 		// Do this last to clean up use-before-def scenarios introduced by other
 		// preparatory transforms.
 		everMadeChange |= PlaceDbgValues(f);

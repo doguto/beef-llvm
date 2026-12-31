@@ -76,9 +76,9 @@ class RegisterClassInfo
 		}
 		for (let register in saved)
 			Append(ref info, register, ref count, ref lastCost);
-		info.mCount = count;
+		info.mCount = ((CodeGenTuning.sMaxRegistersPerClass > 0) && (count > CodeGenTuning.sMaxRegistersPerClass)) ? (.)CodeGenTuning.sMaxRegistersPerClass : count;
 		let larger = mRegisterInfo.GetLargestLegalSuperClass(regClass, mFunc);
-		info.mIsProperSubClass = (larger != null) && (larger != regClass) && (GetNumAllocatable(larger) > count);
+		info.mIsProperSubClass = (larger != null) && (larger != regClass) && (GetNumAllocatable(larger) > info.mCount);
 	}
 
 	void Append(ref ClassInfo info, MCRegister register, ref int32 count, ref int32 lastCost)

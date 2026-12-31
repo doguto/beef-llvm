@@ -20,6 +20,10 @@ class MCFragment
 		case Relaxable;
 		/// Padding to mAlignment.
 		case Align;
+		/// Padding that keeps the fragments up to mLastAligned from crossing or ending at a multiple of mAlignment.
+		case BoundaryAlign;
+		/// mPadding bytes of instructions without effect, none longer than mMaxNopSize.
+		case Nops;
 		/// mExpr repetitions of the mValueSize bytes of mValue.
 		case Fill;
 		/// mExpr as LEB128.
@@ -62,15 +66,34 @@ class MCFragment
 	public bool mEmitNops;
 	/// The longest no-op that the processor decodes fast, or 0 for the default of the backend.
 	public uint8 mMaxNopSize;
+	/// Of Nops, where the source has it.
+	public char8* mLocation;
 	public uint64 mAlignment;
 	public uint64 mMaxBytesToEmit;
-	/// Size of the padding of Align.
+	/// Size of the padding of Align and BoundaryAlign.
 	public uint64 mPadding;
+	/// Of BoundaryAlign, null if there is nothing to align.
+	public MCFragment mLastAligned;
+	/// Prefixes may precede the instruction.
+	public bool mAllowsAutoPadding;
 
 	public Span<uint8> Contents => .(mParent.mContents.Ptr + mContentStart, mFixedSize);
 	public Span<MCFixup> Fixups => .(mParent.mFixups.Ptr + mFixupStart, mFixupCount);
 	public Span<uint8> Tail => .(&mTail, mTailSize);
 	public Span<MCFixup> TailFixups => .(&mTailFixups, mTailFixupCount);
+
+	/// Puts count bytes before the tail.
+	public void PadTail(int count, uint8 value)
+	{
+		Runtime.Assert(mTailSize + count <= cMaxTail);
+		for (int i = mTailSize - 1; i >= 0; i--)
+			mTail[i + count] = mTail[i];
+		for (int i < count)
+			mTail[i] = value;
+		mTailSize += (.)count;
+		for (int i < mTailFixupCount)
+			mTailFixups[i].mOffset += (.)count;
+	}
 
 	/// bytes and fixups replace the tail; the offsets of the fixups start at the tail.
 	public void SetTail(Span<uint8> bytes, Span<MCFixup> fixups = default)

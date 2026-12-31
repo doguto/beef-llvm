@@ -18,6 +18,8 @@ class MCAssembler
 	public ELFObjectWriter mWriter ~ delete _;
 	public List<MCSection> mSections = new .() ~ delete _;
 	public List<MCSymbol> mSymbols = new .() ~ delete _;
+	/// Every instruction gets its longest form at once.
+	public bool mRelaxesAll;
 	/// Fragments have offsets.
 	public bool HasLayout { get; private set; }
 	/// The offsets do not change any more.
@@ -161,7 +163,7 @@ class MCAssembler
 		{
 		case .Data, .Relaxable, .LEB, .DwarfFrame:
 			return (.)(fragment.mFixedSize + fragment.mTailSize);
-		case .Align:
+		case .Align, .BoundaryAlign, .Nops:
 			return (.)fragment.mFixedSize + fragment.mPadding;
 		case .Fill:
 			if (!fragment.mExpr.EvaluateKnownAbsolute(let count, this))
@@ -242,6 +244,24 @@ class MCAssembler
 		fragment.SetTail(bytes, fixups);
 	}
 
+	void RelaxBoundaryAlign(MCFragment fragment)
+	{
+		if (fragment.mLastAligned == null)
+			return;
+		let start = fragment.mOffset + (.)fragment.mFixedSize;
+		uint64 size = 0;
+		for (var aligned = fragment.mNext; true; aligned = aligned.mNext)
+		{
+			size += ComputeFragmentSize(aligned);
+			if (aligned == fragment.mLastAligned)
+				break;
+		}
+		let end = start + size;
+		let boundary = fragment.mAlignment;
+		let needsPadding = (start / boundary != (end - 1) / boundary) || (end % boundary == 0);
+		fragment.mPadding = needsPadding ? (MathExtras.AlignTo(start, boundary) - start) : 0;
+	}
+
 	void RelaxLEB(MCFragment fragment)
 	{
 		if (!fragment.mExpr.EvaluateAsAbsolute(let value, this))
@@ -278,10 +298,11 @@ class MCAssembler
 		switch (fragment.mKind)
 		{
 		case .Relaxable: RelaxInstruction(fragment);
+		case .BoundaryAlign: RelaxBoundaryAlign(fragment);
 		case .LEB: RelaxLEB(fragment);
 		case .DwarfFrame: RelaxDwarfFrame(fragment);
 		case .Fill, .Org: return fragment.mNext.mOffset - fragment.mOffset != size;
-		case .Data, .Align: return false;
+		case .Data, .Align, .Nops: return false;
 		}
 		return ComputeFragmentSize(fragment) != size;
 	}
@@ -331,6 +352,11 @@ class MCAssembler
 			if (mContext.HadError)
 				return;
 		}
+		if (mBackend.FinishLayout(this))
+		{
+			for (let section in mSections)
+				LayoutSection(section);
+		}
 		FlushPendingErrors();
 		mWriter.ExecutePostLayoutBinding();
 		HasFinalLayout = true;
@@ -371,6 +397,19 @@ class MCAssembler
 			if (fragment.mPadding % fragment.mValueSize != 0)
 				Runtime.FatalError(scope $"alignment padding of {fragment.mPadding} bytes is not a multiple of the fill value's size");
 			WriteRepeated(output, fragment, fragment.mPadding);
+		case .Nops:
+			// The size came from the source.
+			if (fragment.mMaxNopSize > mBackend.MaxNopSize)
+			{
+				mContext.mErrorLocation = fragment.mLocation;
+				mContext.ReportError(scope $"illegal NOP size {fragment.mMaxNopSize}. (expected within [0, {mBackend.MaxNopSize}])");
+				mContext.mErrorLocation = null;
+				break;
+			}
+			mBackend.WriteNopData(output, fragment.mPadding, fragment.mMaxNopSize);
+		case .BoundaryAlign:
+			if (fragment.mPadding != 0)
+				mBackend.WriteNopData(output, fragment.mPadding, fragment.mMaxNopSize);
 		case .Fill, .Org:
 			WriteRepeated(output, fragment, ComputeFragmentSize(fragment) - (.)fragment.mFixedSize);
 		}

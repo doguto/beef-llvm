@@ -216,6 +216,8 @@ class Program
 		let streamer = emitObject ? X86MCTargetDesc.CreateObjectStreamer(context, object) :
 			X86MCTargetDesc.CreateAsmStreamer(context, text, flags.mIsVerbose, flags.mShowsEncoding, flags.mOutputVariant);
 		defer delete streamer;
+		if (emitObject)
+			streamer.Assembler.mRelaxesAll = flags.mRelaxesAll;
 		let error = scope String();
 		let result = emit(streamer, error);
 		for (let warning in context.Warnings)

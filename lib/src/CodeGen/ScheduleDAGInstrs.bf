@@ -612,21 +612,46 @@ class ScheduleDAGInstrs : ScheduleDAG
 		{
 			if (inst.IsDebugOrPseudoInstr)
 				continue;
-			for (let operand in ref inst.mOperands)
+			for (let member in inst.Bundle)
 			{
-				if (operand.IsRegMask)
-					live.RemoveClobbered(operand.Mask);
-				else if (operand.IsReg && operand.IsDef && operand.Reg.IsValid)
-					live.Remove(operand.Reg.Physical);
+				for (let operand in ref member.mOperands)
+				{
+					if (operand.IsRegMask)
+						live.RemoveClobbered(operand.Mask);
+					else if (operand.IsReg && operand.IsDef && operand.Reg.IsValid)
+						live.Remove(operand.Reg.Physical);
+				}
 			}
-			for (var operand in ref inst.mOperands)
+			if (!inst.IsBundled)
 			{
-				if (!operand.IsReg || !operand.ReadsReg || !operand.Reg.IsValid)
-					continue;
-				let register = operand.Reg.Physical;
-				operand.IsKill = live.IsAvailable(register) && !mRegInfo.IsReserved(register);
+				MarkKills(inst, live, true);
+				continue;
+			}
+			if (inst.IsBundle)
+				MarkKills(inst, live, false);
+			// Only the last use in a bundle ends the life of a register.
+			var member = inst;
+			while (member.IsBundledWithSucc)
+				member = member.mNext;
+			for (; member != inst; member = member.mPrev)
+			{
+				if (!member.IsDebugOrPseudoInstr)
+					MarkKills(member, live, true);
+			}
+		}
+	}
+
+	/// live has the registers behind inst that something still reads. addsUses makes those that inst reads live.
+	void MarkKills(MachineInstr inst, LiveRegUnits live, bool addsUses)
+	{
+		for (var operand in ref inst.mOperands)
+		{
+			if (!operand.IsReg || !operand.ReadsReg || !operand.Reg.IsValid)
+				continue;
+			let register = operand.Reg.Physical;
+			operand.IsKill = live.IsAvailable(register) && !mRegInfo.IsReserved(register);
+			if (addsUses)
 				live.Add(register);
-			}
 		}
 	}
 }

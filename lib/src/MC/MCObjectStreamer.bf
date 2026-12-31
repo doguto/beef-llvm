@@ -20,12 +20,13 @@ class MCObjectStreamer : MCStreamer
 	public this(MCAssembler assembler) : base(assembler.mContext)
 	{
 		mAssembler = assembler;
+		mAllowsAutoPadding = assembler.mBackend.AllowsAutoPadding;
 	}
 
 	public override MCAssembler Assembler => mAssembler;
 
 	/// The last fragment of the current section, which never has a tail.
-	MCFragment CurrentFragment
+	public MCFragment CurrentFragment
 	{
 		get
 		{
@@ -35,7 +36,7 @@ class MCObjectStreamer : MCStreamer
 		}
 	}
 
-	void NewFragment()
+	public void NewFragment()
 	{
 		let last = mCurrentSection.mLast;
 		let fragment = new:(mContext.mAlloc) MCFragment();
@@ -45,6 +46,27 @@ class MCObjectStreamer : MCStreamer
 		fragment.mFixupStart = (.)mCurrentSection.mFixups.Count;
 		last.mNext = fragment;
 		mCurrentSection.mLast = fragment;
+	}
+
+	/// Padding for the instructions that follow, whose last fragment the caller has to set.
+	public MCFragment AddBoundaryAlign(uint64 boundary)
+	{
+		let fragment = CurrentFragment;
+		fragment.mKind = .BoundaryAlign;
+		fragment.mAlignment = boundary;
+		fragment.mMaxNopSize = mMaxNopSize;
+		NewFragment();
+		return fragment;
+	}
+
+	public override void EmitNops(int count, int size, char8* location)
+	{
+		let fragment = CurrentFragment;
+		fragment.mKind = .Nops;
+		fragment.mPadding = (.)count;
+		fragment.mMaxNopSize = (size != 0) ? (.)Math.Min(size, uint8.MaxValue) : mMaxNopSize;
+		fragment.mLocation = location;
+		NewFragment();
 	}
 
 	/// Adds a fixup at the end of the current fragment.
@@ -162,6 +184,9 @@ class MCObjectStreamer : MCStreamer
 		symbol.mSize = MCConstantExpr.Create((.)size, mContext);
 	}
 
+	public override void EmitSymver(MCSymbol symbol, StringView name, bool keepsOriginal) =>
+		mAssembler.mWriter.mSymvers.Add((symbol, new:(mContext.mAlloc) String(name), keepsOriginal));
+
 	public override void EmitWeakReference(MCSymbol alias, MCSymbol target)
 	{
 		if (alias.IsDefined)
@@ -241,7 +266,15 @@ class MCObjectStreamer : MCStreamer
 	{
 		if ((size < 1) || (size > 8))
 			Runtime.FatalError(scope $"cannot fill with values of {size} bytes");
-		EmitRepeated(.Fill, numValues, (size >= 4) ? (int64)(uint32)value : (value & ((1L << (size * 8)) - 1)), size);
+		let low = (size >= 4) ? (int64)(uint32)value : (value & ((1L << (size * 8)) - 1));
+		// A known count makes it data, which other instructions do not see as a boundary of fragments.
+		if (numValues.EvaluateAsAbsolute(let count, mAssembler))
+		{
+			for (int64 i = 0; i < count; i++)
+				EmitIntValue((.)low, size);
+			return;
+		}
+		EmitRepeated(.Fill, numValues, low, size);
 	}
 
 	public override void EmitValueToAlignment(uint64 alignment, int64 fill = 0, int fillLength = 1, uint64 maxBytesToEmit = 0)
@@ -281,6 +314,9 @@ class MCObjectStreamer : MCStreamer
 		PopSection();
 	}
 
+	public override void EmitAddrsig() => mAssembler.mWriter.mEmitsAddrsig = true;
+	public override void EmitAddrsigSymbol(MCSymbol symbol) => mAssembler.mWriter.mAddrsigSymbols.Add(symbol);
+
 	List<(MCSymbol mFrom, MCSymbol mTo, uint64 mCount)> mCGProfile = new .() ~ delete _;
 
 	public override void EmitCGProfileEntry(MCSymbol from, MCSymbol to, uint64 count) => mCGProfile.Add((from, to, count));
@@ -314,6 +350,20 @@ class MCObjectStreamer : MCStreamer
 
 	public override void EmitInstruction(MCInst instruction)
 	{
+		let backend = mAssembler.mBackend;
+		if (!mAllowsAutoPadding && !backend.WatchesInstructions)
+		{
+			AddInstruction(instruction);
+			return;
+		}
+		backend.EmitInstructionBegin(this, instruction);
+		AddInstruction(instruction);
+		backend.EmitInstructionEnd(this, instruction);
+	}
+
+	/// isRelaxed is for the longest form, which becomes data.
+	void AddInstruction(MCInst instruction, bool isRelaxed = false)
+	{
 		for (int i = instruction.NumOperands - 1; i >= 0; i--)
 		{
 			if (instruction[i].IsExpr)
@@ -322,11 +372,19 @@ class MCObjectStreamer : MCStreamer
 		let bytes = scope List<uint8>();
 		let fixups = scope List<MCFixup>();
 		mAssembler.mEmitter.EncodeInstruction(instruction, bytes, fixups);
-		if (!mAssembler.mBackend.MayNeedRelaxation(instruction))
+		if (isRelaxed || !mAssembler.mBackend.MayNeedRelaxation(instruction) && !mAssembler.mBackend.AllowsEnhancedRelaxation)
 		{
 			for (let fixup in fixups)
 				AddFixup(fixup);
 			EmitBytes((Span<uint8>)bytes);
+			return;
+		}
+		if (mAssembler.mRelaxesAll && !isRelaxed)
+		{
+			let relaxed = scope MCInst()..CopyFrom(instruction);
+			while (mAssembler.mBackend.MayNeedRelaxation(relaxed))
+				mAssembler.mBackend.RelaxInstruction(relaxed);
+			AddInstruction(relaxed, true);
 			return;
 		}
 		let fragment = CurrentFragment;

@@ -596,6 +596,7 @@ class MachineVerifier
 		switch (inst.Opcode)
 		{
 		case TargetOpcode.COPY: VerifyCopy(inst);
+		case TargetOpcode.STATEPOINT: VerifyStatepoint(inst);
 		case TargetOpcode.INSERT_SUBREG:
 			let inserted = (inst[2].SubReg != 0) ? mRegisterInfo.GetSubRegIndexInfo(inst[2].SubReg).mSize : mRegisterInfo.GetRegSizeInBits(inst[2].Reg, mRegInfo);
 			if (mRegisterInfo.GetSubRegIndexInfo((.)inst[3].Imm).mSize < inserted)
@@ -619,6 +620,49 @@ class MachineVerifier
 				Report("Invalid subreg result for REG_SEQUENCE", inst);
 		}
 		return true;
+	}
+
+	void VerifyStatepoint(MachineInstr inst)
+	{
+		let operands = StatepointOpers(inst);
+		if (!inst[operands.IDIndex].IsImm || !inst[operands.PatchBytesIndex].IsImm || !inst[operands.CallArgCountIndex].IsImm)
+		{
+			Report("meta operands to STATEPOINT not constant!", inst);
+			return;
+		}
+		// The place of each constant depends on those before it, so a wrong one ends the check.
+		bool IsConstant(int index)
+		{
+			if (index >= inst.NumOperands)
+			{
+				Report("stack map constant to STATEPOINT is out of range!", inst);
+				return false;
+			}
+			if (inst[index - 1].IsImm && (inst[index - 1].Imm == StackMaps.cConstantOp) && inst[index].IsImm)
+				return true;
+			Report("stack map constant to STATEPOINT not well formed!", inst);
+			return false;
+		}
+		if (!IsConstant(operands.CallConvIndex) || !IsConstant(operands.FlagsIndex) || !IsConstant(operands.DeoptCountIndex) ||
+			!IsConstant(operands.GCPointerCountIndex) || !IsConstant(operands.AllocaCountIndex) || !IsConstant(operands.GCMapCountIndex))
+			return;
+		// All results are relocated pointers.
+		let first = operands.FirstGCPointer;
+		let last = operands.AllocaCountIndex - 2;
+		for (int i < inst.NumExplicitDefs)
+		{
+			let use = inst.GetTiedUse(i);
+			if (use < 0)
+			{
+				Report("STATEPOINT defs expected to be tied", inst);
+				break;
+			}
+			if ((first < 0) || (use < first) || (use > last))
+			{
+				Report("STATEPOINT def tied to non-gc operand", inst);
+				break;
+			}
+		}
 	}
 
 	void VerifyCopy(MachineInstr inst)

@@ -2,7 +2,7 @@
 
 ## 現在地
 
-E2(SelectionDAG と x86 の機械パスが既定になった。デバッグ情報の出力、Intel 構文を移植中)、M7 と E3(IPO)
+E2(x86-64 ELF のコード生成は機械パスまでほぼ揃った。デバッグ情報の出力と GlobalISel を移植中)、M7 と E3(IPO とインライナを移植中)
 
 ## 記録
 
@@ -31,7 +31,7 @@ E2(SelectionDAG と x86 の機械パスが既定になった。デバッグ情�
   21,390命令について乱数で作った約128万件を、本家 `llvm-mc` の逆アセンブルとアセンブルの両方向で照合(`tests/x86-encode.sh`)。
   本家の逆アセンブラ側の制限などで照合できないものは、理由つきで `tests/x86-encode.exceptions` に載せてある。
   オブジェクト出力は402本が `llvm-mc -filetype=obj` とバイト単位で一致(`tests/elf-object.sh`)。
-  - 未対応: 16/32ビットモード、DWARF の行番号表、Mach-O / COFF、`.reloc`、`.symver`、サブセクション。
+  - 未対応: 16/32ビットモード、DWARF の行番号表(`.file`、`.loc`)、Mach-O / COFF、`.reloc`、サブセクション。
 - M5 / E2: 命令選択からオブジェクト出力まで(`lib/src/CodeGen`、`lib/src/CodeGen/SelectionDAG`、`lib/src/Target/X86`)。`bllc` は既定でアセンブリを、
   `-filetype=obj` で ELF を出す。M5 の素朴な命令選択と RegAllocBasic は捨て、本家の -O2 と同じ流れに置き換えた:
   選択前の IR パス(CodeGenPrepare、AtomicExpand、ExpandMemCmp ほか)、SelectionDAG(構築、型と演算の合法化、DAGCombiner、x86 のロワリング、
@@ -48,10 +48,18 @@ E2(SelectionDAG と x86 の機械パスが既定になった。デバッグ情�
   - 分割スタック、HiPE のプロローグ、2 GB 以上のスタックフレーム(RegScavenger)、暗黙の NULL チェック(`-enable-implicit-null-checks`)に対応。
   - AMX: タイルのレジスタ割り当てと構成の読み込み(最適化あり・なし)、タイルとベクトルの変換、タイルを使わないループへの展開(`-enable-x86-scalar-amx`)。
     本家 `CodeGen/X86/AMX` の全 RUN 行が `llc` と一致する(`tests/codegen/x86-amx.txt`。例外は未対応の `-enable-ipra` だけ)。
-  - 未対応(エラーで止まる): funclet 形式の例外処理、投機実行対策のうち SLH と LVI のロード、32ビット x86、Windows / Darwin、
+  - 未対応(エラーで止まる): funclet 形式の例外処理、投機実行対策のうち LVI のロード、32ビット x86、Windows / Darwin、
     medium コードモデルの一部、関数間のレジスタ割り当て(`-enable-ipra`)。
-  - デバッグ情報は警告を出して捨てる。`-O0` は本家と同じく FastISel、RegAllocFast を使う。GlobalISel、ReplaceWithVeclib(`-vector-library`)、両方向の命令スケジューリング、ExtTSP による配置もない。
-  - `pr40730.ll` で、定数をシャッフルした結果を畳まず、命令が2つ多くなる。原因は分かっていない
+  - デバッグ情報は警告を出して捨てる。`-O0` は本家と同じく FastISel、RegAllocFast を使う。GlobalISel、ReplaceWithVeclib(`-vector-library`)、ExtTSP による配置、VLIW スケジューラもない。
+  - `pr40730.ll` で、定数をシャッフルした結果を畳まず、命令が2つ多くなる。`half.ll` を AVX2 向けにすると、逆に本家が2つに分けるブレンドを1つにまとめる。
+    どちらも原因は分かっていない
+  - 本家の -O2 で既定では動かないパスとオプションも移植した: 全てのスケジューリング方針(`-misched=`、`-misched-postra`、`-post-RA-scheduler`、
+    `-break-anti-dependencies=`)、早期 if 変換(`-x86-early-ifcvt`)、関数の切り出し(`-enable-machine-outliner`)、投機ロードの保護(SLH)、`callbr`、
+    分岐の境界合わせ(`-x86-align-branch*`、`-x86-branches-within-32B-boundaries`)、
+    プロファイルによる静的データの分割(`-partition-static-data-sections`)、`-addrsig`、`-limit-float-precision`。切り出した関数の DISubprogram はデバッグ情報の後で足す。
+    対応するオプションと、まだ受け付けないものは `tests/codegen/x86-options.txt`(本家テストの全 RUN 行)に載っている
+  - `-print-after=<パス>`、`-print-after-all`、`-print-before*` は本家と同じ形で機械 IR を表示する。開発時に `CodeGen/X86` の .ll 全件で
+    パスごとの表示、約248万個を `llc` と比べ、違いはデバッグ情報を持つ62ファイルだけだった
 - アセンブリのコメント(シャッフルの内容、定数、ブロック、スピル、`-show-mc-encoding`)は `llc` と同じ形で既定で出る。`-asm-verbose=0` で消える。
   `tests/codegen/x86-intel.txt` は、本家 `test/CodeGen/X86` の12本に1本を Intel 構文とコメントつきで `llc` の出力と文字単位で比べる。
 - アセンブラ(`lib/src/MC/MCParser`、`lib/src/Target/X86/AsmParser`)。`bllc input.s` が AT&T 構文を読み、`-filetype=asm|obj` で出す。
@@ -62,7 +70,7 @@ E2(SelectionDAG と x86 の機械パスが既定になった。デバッグ情�
     インラインアセンブリ。`tests/assembler.sh` が、乱数の命令約64,000行と手書きの2本で、両構文の表示・コメント・符号・エラーの文面を `llvm-mc` と比べる。
     本家 `test/MC/X86` の Intel 構文のファイル(64ビット ELF 向け)は開発時に手元で照合し、違いは COFF 用の `@IMGREL` だけ。
     MASM(`llvm-ml`)と、フロントエンドが識別子を解決する Microsoft 形式のインラインアセンブリは未対応。
-  - 未対応: `.code16` / `.code32`、`.nops`、番号つきの `.file` / `.loc`、`.debug_frame`、`.symver`、サブセクション、`.cv_*`、`.seh_*`。
+  - 未対応: `.code16` / `.code32`、番号つきの `.file` / `.loc`、`.debug_frame`、`.symver`、サブセクション、`.cv_*`、`.seh_*`。
 - E1: Bitcode の読み書き(`lib/src/Bitstream`、`lib/src/Bitcode`)。`bllc` は入力の先頭を見て .bc と .ll を判別し、`-emit-bc` で書き出す。
   書いたバイト列を `llvm-as` / `opt` と、読んだ結果の表示を `llvm-dis` と比べる(`tests/bitcode*.sh`、一致しないものは `tests/bitcode/*.txt`)。
   SYMTAB ブロックは出力しない。モジュール要約、複数モジュールのファイル、型付きポインタなど古い形式のレコードはエラーにする。
