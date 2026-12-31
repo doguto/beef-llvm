@@ -120,11 +120,12 @@ static class X86TargetMachine
 				machine.ResetTargetOptions(source);
 				known.mNumber = sourceNumber;
 				machine.RunsPass("stack-protector");
-				machine.RunsPass("x86-isel");
+				if (machine.RunsPass("x86-isel"))
+					MachinePassPrinting.PrintSelected(known);
 				Finish(known);
 			}
 			else
-				X86SelectDAG.Run(source, context, machine, analyses, scope => Finish, null, sourceNumber);
+				X86SelectDAG.Run(source, context, machine, analyses, scope (func) => { MachinePassPrinting.PrintSelected(func); Finish(func); }, null, sourceNumber);
 			if (!isAdded)
 				number++;
 			while (addedNumbers.Count < added.Count)

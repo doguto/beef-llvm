@@ -280,6 +280,59 @@ extension SelectionDAGBuilder
 			mDAG.SetRoot(chain);
 	}
 
+	/// The register that a result of the assembly at the end of the last block is in, behind the copies out of it.
+	Register FollowCopies(Register copy)
+	{
+		let regInfo = MF.mRegInfo;
+		let source = regInfo.GetVirtualDef(copy)[1].Reg;
+		let def = regInfo.GetVirtualDef(source);
+		// There is a second copy if the assembly wrote a certain register. Otherwise it defines the virtual one itself.
+		if (!def.IsCopy)
+			return source;
+		Runtime.Assert(def[1].Reg.IsPhysical, "expected COPY of physical register");
+		return def[1].Reg;
+	}
+
+	/// Reads the results of a callbr where one of its labels is. The copies that the last block makes are only good for the way to the default destination.
+	void VisitCallBrLandingPad(CallBase inst)
+	{
+		let call = (CallBase)inst.mParent.UniquePredecessor.Terminator;
+		var copy = mFuncInfo.mValueMap[call];
+		var chain = GetRoot();
+		let infos = scope List<AsmLoweringInfo>();
+		defer { ClearAndDeleteItems!(infos); }
+		TLI.ParseConstraints(call, infos);
+		let types = scope List<EVT>();
+		let results = scope List<SDValue>();
+		for (let info in infos)
+		{
+			if (!info.IsOutput)
+				continue;
+			TLI.ComputeConstraintToUse(info, info.mCallOperand, mDAG);
+			switch (info.mConstraintType)
+			{
+			case .Register, .RegisterClass:
+				GetRegistersForValue(Loc, info, info);
+				for (var register in ref info.mAssignedRegs.mRegisters)
+				{
+					let original = FollowCopies(copy);
+					copy = .(copy.mID + 1);
+					if (original.IsPhysical)
+						mFuncInfo.mBlock.AddLiveIn(original.Physical);
+					register = original;
+				}
+				results.Add(info.mAssignedRegs.GetCopyFromRegs(mDAG, mFuncInfo, Loc, ref chain, null, call));
+			case .Other:
+				SDValue glue = .();
+				results.Add(TLI.LowerAsmOutputForConstraint(ref chain, ref glue, Loc, info, mDAG));
+				copy = .(copy.mID + 1);
+			default: continue;
+			}
+			types.Add(info.mType);
+		}
+		SetValue(inst, mDAG.GetNode(ISD.MERGE_VALUES, Loc, mDAG.GetVTList(types), results));
+	}
+
 	void PatchMatchingInput(CallBase call, AsmLoweringInfo output, AsmLoweringInfo input)
 	{
 		if (output.mType == input.mType)

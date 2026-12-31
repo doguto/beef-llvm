@@ -74,6 +74,10 @@ static class CodeGenTuning
 	public static bool sDisableCallFrameOptimization, sDisableStoreForwardingBlocks, sDisableLEAOptimization;
 	public static bool sUseBasePointer = true;
 	public static bool sEnableAPXForRelocation, sDisableNDDHints, sEnableIndirectBranchTracking, sVerifyCFI;
+	/// Speculative load hardening for all functions, with fences instead of conditional moves, with fences at calls and returns, through calls, of loads, of
+	/// their results and of indirect jumps.
+	public static bool sHardensSpeculativeLoads, sSLHUsesFences, sSLHFencesCalls;
+	public static bool sSLHIsInterprocedural = true, sSLHHardensLoads = true, sSLHHardensPostLoad = true, sSLHHardensIndirect = true;
 	public static bool sEnableSESES, sSESESOneFencePerBlock, sSESESOnlyNonConstant, sSESESOmitBranchFences;
 	public static bool sEnableBranchHint;
 	public static int sBranchHintThreshold = 50;
@@ -197,6 +201,13 @@ static class CodeGenTuning
 		case "x86-disable-avoid-SFB": sDisableStoreForwardingBlocks = Flag();
 		case "disable-x86-lea-opt": sDisableLEAOptimization = Flag();
 		case "x86-use-base-pointer": sUseBasePointer = Flag();
+		case "x86-speculative-load-hardening": sHardensSpeculativeLoads = Flag();
+		case "x86-slh-lfence": sSLHUsesFences = Flag();
+		case "x86-slh-post-load": sSLHHardensPostLoad = Flag();
+		case "x86-slh-fence-call-and-ret": sSLHFencesCalls = Flag();
+		case "x86-slh-ip": sSLHIsInterprocedural = Flag();
+		case "x86-slh-loads": sSLHHardensLoads = Flag();
+		case "x86-slh-indirect": sSLHHardensIndirect = Flag();
 		case "x86-seses-enable-without-lvi-cfi": sEnableSESES = Flag();
 		case "x86-seses-one-lfence-per-bb": sSESESOneFencePerBlock = Flag();
 		case "x86-seses-only-lfence-non-const": sSESESOnlyNonConstant = Flag();

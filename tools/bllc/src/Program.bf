@@ -30,7 +30,7 @@ class Program
 		switch (option.StartsWith("--") ? option.Substring(1) : option)
 		{
 		case "-run-pass", "-passes", "-x", "-exception-model", "-mtriple", "-mcpu", "-mattr", "-relocation-model", "-code-model", "-filetype", "-regalloc", "-frame-pointer",
-			"-start-before", "-start-after", "-stop-before", "-stop-after", "-tail-merge-threshold", "-align-loops", "-large-data-threshold", "-stack-alignment", "-fp-contract":
+			"-start-before", "-start-after", "-stop-before", "-stop-after", "-tail-merge-threshold", "-align-loops", "-large-data-threshold", "-stack-alignment", "-fp-contract", "-print-after", "-print-before", "-filter-print-funcs":
 			return true;
 		default: return false;
 		}
@@ -142,12 +142,12 @@ class Program
 		if (machine.mNeedsMIR)
 			return Fail("-run-pass and options for call sites need machine IR as input");
 
-		// opt merges types with the same identifier, and llc does not.
-		let context = scope Context() { mMergesDebugTypes = emitIR || emitBitcode || !passes.IsEmpty };
 		let error = scope String();
 		let name = (input == "-") ? "<stdin>" : input;
 		let layout = (emitIR || emitBitcode) ? "" : X86TargetMachine.cDataLayout;
 		let bytes = Span<uint8>((uint8*)source.Ptr, source.Length);
+		// opt merges types with the same identifier. llc does not, nor does llvm-dis.
+		let context = scope Context() { mMergesDebugTypes = !passes.IsEmpty || ((emitIR || emitBitcode) && !BitcodeReader.IsBitcode(bytes)) };
 		let parsed = BitcodeReader.IsBitcode(bytes) ? BitcodeReader.Parse(context, bytes, name, error, layout) : LLParser.Parse(context, source, name, error, layout);
 		if (!(parsed case .Ok(let module)))
 		{

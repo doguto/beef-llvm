@@ -25,7 +25,6 @@ read-unsupported Assembler/thinlto-vtable-summary.ll
 write-bytes+write-orders Assembler/auto_upgrade_nvvm_intrinsics.ll
 write-bytes+write-orders Transforms/InstCombine/X86/x86-vec_demanded_elts-inseltpoison.ll
 write-bytes+write-orders Transforms/InstCombine/X86/x86-vec_demanded_elts.ll
-write-bytes+write-orders Verifier/dbg-typerefs.ll
 write-orders Assembler/alias-use-list-order.ll
 write-orders Assembler/function-operand-uselistorder.ll
 write-orders Assembler/uselistorder_bb.ll

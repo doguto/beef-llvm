@@ -924,9 +924,8 @@ class AsmParser
 				return Error(location, "out of range literal value");
 			mStreamer.EmitIntValue((.)constant.mValue, size);
 		}
-		else if (value.mKind == .Register)
-			return Error(location, "a register is not a value");
 		else
+			// This can be a register, which no object can have but the text can.
 			mStreamer.EmitValue(value, size);
 		return false;
 	}

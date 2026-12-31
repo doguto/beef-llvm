@@ -2,8 +2,7 @@
 // under the Apache License v2.0 with LLVM Exceptions.
 // See LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-// Port of the conditions of machine passes that are not ported, from llvm/lib/CodeGen/GCRootLowering.cpp and
-// llvm/lib/Target/X86/{X86SpeculativeLoadHardening,X86LoadValueInjectionLoadHardening}.cpp
+// Port of the condition of a machine pass that is not ported, from llvm/lib/Target/X86/X86LoadValueInjectionLoadHardening.cpp
 using System;
 using BeefLLVM.CodeGen;
 
@@ -14,9 +13,6 @@ static class X86MissingPasses
 {
 	static StringView FindNeeded(MachineFunction func)
 	{
-		let source = func.mSource;
-		if (source.HasFnAttribute(.SpeculativeLoadHardening))
-			return "x86-slh";
 		let features = ((X86CodeGenSubtarget)func.mSubtarget).mFeatures;
 		// Without optimization, x86-seses does it.
 		if (features.UseLVILoadHardening && (func.OptLevel != .None))

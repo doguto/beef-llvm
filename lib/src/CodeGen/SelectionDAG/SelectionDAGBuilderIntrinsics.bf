@@ -458,7 +458,8 @@ extension SelectionDAGBuilder
 			MF.mGCInfo.mRoots.Add((((FrameIndexSDNode)GetValue(alloca).mNode).mIndex, 0));
 		case .Stackguard: VisitStackguard(call);
 		case .Stackprotector: VisitStackprotector(call);
-		case .CallbrLandingpad, .Objectsize, .IsConstant, .LoadRelative, .TypeCheckedLoad, .TypeCheckedLoadRelative, .MatrixMultiply, .MatrixTranspose, .MatrixColumnMajorLoad,
+		case .CallbrLandingpad: VisitCallBrLandingPad(call);
+		case .Objectsize, .IsConstant, .LoadRelative, .TypeCheckedLoad, .TypeCheckedLoadRelative, .MatrixMultiply, .MatrixTranspose, .MatrixColumnMajorLoad,
 			.MatrixColumnMajorStore, .CallPreallocatedSetup, .CallPreallocatedArg, .EhSjljCallsite, .EhSjljFunctioncontext,
 			.CodeviewAnnotation, .Gcread, .Gcwrite, .InstrprofCover, .InstrprofIncrement, .InstrprofTimestamp, .InstrprofValueProfile,
 			.InstrprofMcdcParameters, .InstrprofMcdcTvbitmapUpdate, .Localescape, .Localrecover, .EhExceptionpointer, .EhExceptioncode,

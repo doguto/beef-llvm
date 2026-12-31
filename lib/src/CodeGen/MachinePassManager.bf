@@ -199,10 +199,12 @@ class MachinePassManager
 		bool canVerify = !Contains("finalize-isel");
 		for (let (name, pass, preserved) in mPasses)
 		{
+			MachinePassPrinting.Print(func, name, true, mSlotIndexes);
 			pass(func, this);
 			Forget(~preserved);
 			if (!mError.IsEmpty)
 				return false;
+			MachinePassPrinting.Print(func, name, false, mSlotIndexes);
 			if (name == "finalize-isel")
 				canVerify = true;
 			if (mVerify && canVerify && !func.Has(.FailsVerification) && !MachineVerifier.Verify(func, mError, scope $"After {name}"))

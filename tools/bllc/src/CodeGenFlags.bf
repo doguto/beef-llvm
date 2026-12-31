@@ -115,6 +115,14 @@ class CodeGenFlags
 			let isBefore = arg.Contains("-before");
 			if (!mPassRange.Set(isStart ? (isBefore ? .StartBefore : .StartAfter) : (isBefore ? .StopBefore : .StopAfter), value))
 				return false;
+		case "-print-after": return MachinePassPrinting.Add(MachinePassPrinting.sAfter, value);
+		case "-print-before": return MachinePassPrinting.Add(MachinePassPrinting.sBefore, value);
+		case "-print-after-all": MachinePassPrinting.sAfterAll = Flag();
+		case "-print-before-all": MachinePassPrinting.sBeforeAll = Flag();
+		case "-print-after-isel": MachinePassPrinting.sAfterSelection = Flag();
+		case "-filter-print-funcs":
+			for (let name in value.Split(','))
+				MachinePassPrinting.sFunctions.Add(new .(name));
 		case "-function-sections": mFunctionSections = Flag();
 		case "-data-sections": mDataSections = Flag();
 		case "-unique-section-names": mUniqueSectionNames = Flag();

@@ -23,6 +23,8 @@ class MIRPrinter
 	String mOut;
 	/// Leave out what the parser can find out.
 	bool mSimplify;
+	/// The form for people, which the parser does not read. See MachineFunctionPrinter.bf.
+	bool mIsDump;
 
 	/// ir has to know the numbers of the function.
 	public this(MachineFunction func, AsmWriter ir, String out_, bool simplify = false)
@@ -533,7 +535,7 @@ class MIRPrinter
 	public void PrintInstr(MachineInstr inst)
 	{
 		uint8 printedTypes = 0;
-		let withTies = inst.HasComplexTies;
+		let withTies = mIsDump || inst.HasComplexTies;
 		int index = 0;
 		for (; index < inst.NumOperands; index++)
 		{
@@ -548,7 +550,7 @@ class MIRPrinter
 			mOut.Append(" = ");
 		for (let (flag, name) in sFlags)
 		{
-			if (inst.HasFlag(flag))
+			if (inst.HasFlag(flag) && (!mIsDump || ((flag != .Unpredictable) && (flag != .NoConvergent))))
 				mOut.Append(name);
 		}
 		mOut.Append(mInstrInfo.GetName(inst.Opcode));
@@ -558,8 +560,25 @@ class MIRPrinter
 			mOut.Append(isFirst ? " " : ", ", keyword);
 			isFirst = false;
 		}
+		int groupEnd = -1, groups = 0;
+		if (mIsDump && inst.IsInlineAsm && (inst.NumOperands >= InlineAsmFlag.cFirstOperand))
+		{
+			mOut.Append(' ');
+			PrintOperand(inst, 0);
+			DumpAsmExtraInfo(inst[InlineAsmFlag.cExtraInfo].Imm);
+			isFirst = false;
+			index = groupEnd = InlineAsmFlag.cFirstOperand;
+		}
 		for (; index < inst.NumOperands; index++)
 		{
+			if ((index == groupEnd) && inst[index].IsImm)
+			{
+				Separate();
+				groupEnd += 1 + DumpAsmFlag(inst[index].Imm, groups++);
+				continue;
+			}
+			if (mIsDump && DumpDebugName(inst, index, scope [&] () => { Separate(); }))
+				continue;
 			Separate();
 			PrintOperand(inst, index, true, withTies, GetTypeToPrint(inst, index, ref printedTypes));
 		}
@@ -613,6 +632,8 @@ class MIRPrinter
 			mOut.Append((@memory.Index == 0) ? " :: " : ", ");
 			PrintMemOperand(memory);
 		}
+		if (mIsDump)
+			DumpDebugLoc(inst);
 	}
 
 	/// The type of a generic register operand, unless an earlier operand shows it already.
@@ -710,7 +731,7 @@ class MIRPrinter
 			PrintRegister(register);
 			if (operand.SubReg != 0)
 				mOut.Append(".", mRegisterInfo.GetSubRegIndexName(operand.SubReg));
-			if (register.IsVirtual && (!withDef || mRegInfo.HasNoDefs(register)))
+			if (register.IsVirtual && (mIsDump || !withDef || mRegInfo.HasNoDefs(register)))
 			{
 				mOut.Append(':');
 				PrintClassOrBank(register);
@@ -806,6 +827,11 @@ class MIRPrinter
 
 	void PrintRegisterMask(uint8* mask)
 	{
+		if (mIsDump)
+		{
+			DumpRegisterMask(mask);
+			return;
+		}
 		for (int i < mRegisterInfo.NumMasks)
 		{
 			let (name, known) = mRegisterInfo.GetMask(i);
@@ -881,7 +907,7 @@ class MIRPrinter
 	/// Explains the numbers in inline assembly.
 	void PrintComment(MachineInstr inst, int index)
 	{
-		if (!inst.IsInlineAsm)
+		if (!inst.IsInlineAsm || mIsDump)
 			return;
 		if (index == InlineAsmFlag.cExtraInfo)
 		{

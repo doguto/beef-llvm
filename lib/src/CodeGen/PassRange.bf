@@ -102,7 +102,8 @@ class PassRange
 		{
 			for (int i < 4)
 			{
-				if ((mNames[i] != null) && !mFound[i])
+				// The verifier is one that upstream knows but does not count, so that everything runs.
+				if ((mNames[i] != null) && !mFound[i] && (mNames[i] != "machineverifier"))
 					return mNames[i];
 			}
 			return null;
