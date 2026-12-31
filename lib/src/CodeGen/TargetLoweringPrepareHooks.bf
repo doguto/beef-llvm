@@ -79,6 +79,13 @@ extension TargetLowering
 	/// Try to optimize extending or truncating conversion instructions (like zext, trunc, fptoui, uitofp) for the target.
 	public virtual bool OptimizeExtendOrTruncateConversion(Instruction inst, Loop loop, TargetTransformInfo target) => false;
 
+	/// Get the maximum supported factor for interleaved memory accesses.
+	public virtual int MaxSupportedInterleaveFactor => 2;
+	/// Replaces a load whose lanes the shuffles take apart. Lane i of shuffle s is lane i * factor + indices[s] of the load.
+	public virtual bool LowerInterleavedLoad(MemoryInst load, Span<ShuffleVectorInst> shuffles, Span<int32> indices, int factor) => false;
+	/// Replaces a store of what a shuffle puts together.
+	public virtual bool LowerInterleavedStore(MemoryInst store, ShuffleVectorInst shuffle, int factor) => false;
+
 	/// Return true if the target may be able emit the call instruction as a tail
 	/// call. This is used by optimization passes to determine if it's profitable
 	/// to duplicate return instructions to enable tailcall optimization.

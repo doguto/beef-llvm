@@ -125,6 +125,12 @@ class PassBuilder
 		case "lower-constant-intrinsics": return new LowerConstantIntrinsicsPass();
 		case "expand-reductions": return new ExpandReductionsPass();
 		case "partially-inline-libcalls": return new PartiallyInlineLibCallsPass();
+		case "interleaved-access": return new X86LoweringPass(=> X86LoweringPass.RunInterleavedAccess);
+		case "x86-partial-reduction": return new X86LoweringPass(=> X86LoweringPass.RunPartialReduction);
+		case "indirectbr-expand": return new X86LoweringPass(=> X86LoweringPass.RunIndirectBrExpand);
+		case "dwarf-eh-prepare": return new DwarfEHPreparePass();
+		case "callbr-prepare": return new CallBrPreparePass();
+		case "ee-instrument": return ((options == "") || (options == "post-inline")) ? new EntryExitInstrumenterPass(options != "") : null;
 		case "codegenprepare": return new X86CodeGenPreparePass();
 		case "scalarize-masked-mem-intrin": return new ScalarizeMaskedMemIntrinPass();
 		case "bdce": return new BDCEPass();

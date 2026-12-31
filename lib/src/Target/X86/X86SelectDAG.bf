@@ -52,6 +52,33 @@ class X86CodeGenPreparePass : FunctionPass
 	}
 }
 
+/// Runs a function that needs to know what the target can do as a pass.
+class X86LoweringPass : FunctionPass
+{
+	public function bool Body(IRFunction func, X86TargetLowering lowering, AnalysisManager analyses);
+
+	Body mBody;
+
+	public this(Body body)
+	{
+		mBody = body;
+	}
+
+	public override PreservedAnalyses Run(IRFunction func, AnalysisManager analyses)
+	{
+		let machine = scope X86ELFMachine(func.mModule);
+		let lowering = scope X86TargetLowering(scope X86Subtarget(func, analyses, machine));
+		return mBody(func, lowering, analyses) ? PreservedAnalyses.None() : PreservedAnalyses.All();
+	}
+
+	public static bool RunInterleavedAccess(IRFunction func, X86TargetLowering lowering, AnalysisManager analyses) =>
+		InterleavedAccess.Run(func, lowering, analyses.Get<DominatorTree>(func));
+	public static bool RunPartialReduction(IRFunction func, X86TargetLowering lowering, AnalysisManager analyses) =>
+		X86PartialReduction.Run(func, lowering.mSubtarget);
+	public static bool RunIndirectBrExpand(IRFunction func, X86TargetLowering lowering, AnalysisManager analyses) =>
+		lowering.mSubtarget.UseIndirectThunkBranches && IndirectBrExpand.Run(func);
+}
+
 /// Selects instructions through a SelectionDAG.
 static class X86SelectDAG
 {
@@ -88,9 +115,15 @@ static class X86SelectDAG
 			analyses.Clear(source);
 		Optimize(scope ConstantHoistingPass());
 		Optimize(scope PartiallyInlineLibCallsPass());
+		Require(scope EntryExitInstrumenterPass(true));
 		Require(scope ScalarizeMaskedMemIntrinPass());
 		Require(scope ExpandReductionsPass());
+		Optimize(scope X86LoweringPass(=> X86LoweringPass.RunInterleavedAccess));
+		Optimize(scope X86LoweringPass(=> X86LoweringPass.RunPartialReduction));
+		Require(scope X86LoweringPass(=> X86LoweringPass.RunIndirectBrExpand));
 		Optimize(scope X86CodeGenPreparePass());
+		Require(scope DwarfEHPreparePass(source.HasFnAttribute(.OptimizeNone) ? .None : level));
+		Require(scope CallBrPreparePass());
 	}
 
 	/// Turns a function into machine instructions with virtual registers and hands them to use.

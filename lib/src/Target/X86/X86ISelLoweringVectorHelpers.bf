@@ -967,7 +967,7 @@ extension X86TargetLowering
 		return dag.GetNode(ISD.OR, loc, type, lhs, rhs);
 	}
 
-	static void CreateUnpackShuffleMask(EVT type, List<int32> mask, bool lo, bool unary)
+	public static void CreateUnpackShuffleMask(EVT type, List<int32> mask, bool lo, bool unary)
 	{
 		let numElts = type.Count;
 		int numEltsInLane = 128 / type.ScalarBits;

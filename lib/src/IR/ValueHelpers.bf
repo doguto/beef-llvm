@@ -1039,6 +1039,19 @@ extension CallBase
 
 extension IRFunction
 {
+	public void RemoveFnAttr(StringView key)
+	{
+		if (mAttributes.mFn == null)
+			return;
+		let builder = scope AttrBuilder();
+		for (let attribute in mAttributes.mFn.mAttrs)
+		{
+			if ((attribute.mKind != .String) || (attribute.mKey != key))
+				builder.AddCopy(attribute);
+		}
+		mAttributes.mFn = builder.IsEmpty ? null : builder.Build(mModule.mContext);
+	}
+
 	public bool HasFnAttribute(AttrKind kind) => mAttributes.HasFn(kind);
 	public bool HasFnAttribute(StringView key) => GetFnAttribute(key) != null;
 	public IRAttribute GetFnAttribute(AttrKind kind) => mAttributes.mFn?.Get(kind);

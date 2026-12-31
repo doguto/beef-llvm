@@ -57,6 +57,12 @@ static class CriticalEdges
 	{
 		if (!IsCritical(terminator, index, options.mMergeIdenticalEdges))
 			return null;
+		return SplitKnown(terminator, index, options);
+	}
+
+	/// The same for an edge that is known to be critical, or that needs a block anyway.
+	public static BasicBlock SplitKnown(Instruction terminator, int index, CriticalEdgeOptions options)
+	{
 		let source = terminator.mParent, dest = terminator.GetSuccessor(index);
 		if (dest.FirstNonPhi.IsEHPad || (terminator.mOpcode == .IndirectBr))
 			return null;
