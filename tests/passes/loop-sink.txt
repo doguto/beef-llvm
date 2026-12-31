@@ -1,0 +1,3 @@
+glob Transforms/LICM/**/*.ll
+passes loop-sink
+diff Transforms/LICM/loopsink.ll

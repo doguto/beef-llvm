@@ -21,6 +21,7 @@ class IndVarSimplifyPass : LoopPass
 	bool mWiden;
 
 	Loop mLoop;
+	LoopPassContext mContext;
 	LoopInfo mLoops;
 	ScalarEvolution mSE;
 	DominatorTree mTree;
@@ -44,6 +45,7 @@ class IndVarSimplifyPass : LoopPass
 		if (!loop.IsSimplifyForm)
 			return false;
 		mLoop = loop;
+		mContext = context;
 		mLoops = context.mLoops;
 		mSE = context.mEvolution;
 		mTree = context.mTree;
@@ -314,6 +316,7 @@ class IndVarSimplifyPass : LoopPass
 				simplifier.mVisitCast = scope (cast) => { VisitCast(cast, info); };
 				simplifier.SimplifyUsers(info.mNarrow);
 				changed |= simplifier.mChanged;
+				mContext.mMakesUnswitchable |= simplifier.mMakesUnswitchable;
 				if (info.mWideType != null)
 					wide.Add(info);
 				else
@@ -742,6 +745,7 @@ class IndVarSimplifyPass : LoopPass
 				condition = builder.CreateICmp(goesOnIfTrue ? CmpPredicate.INE : CmpPredicate.IEQ, a, b);
 			}
 			ReplaceCondition(branch, condition);
+			mContext.mMakesUnswitchable = true;
 			changed = true;
 		}
 		return changed;

@@ -1,0 +1,6 @@
+glob Analysis/GlobalsModRef/**/*.ll
+glob Transforms/GVN/**/*.ll
+glob Transforms/LICM/**/*.ll
+glob Transforms/GlobalOpt/**/*.ll
+glob Transforms/DeadStoreElimination/**/*.ll
+pipeline require<globals-aa>,function(gvn,loop-mssa(licm),dse),recompute-globalsaa,function(gvn)

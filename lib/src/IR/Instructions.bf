@@ -184,6 +184,8 @@ class Instruction : User
 	public void EraseFromParent()
 	{
 		Debug.Assert(!HasUses);
+		if (mIsWatched)
+			Context.NotifyWatchers(this);
 		DropAllReferences();
 		if (mHasMetadata)
 			Context.ReplaceValueMetadata(this, null);

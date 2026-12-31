@@ -1,0 +1,6 @@
+glob Analysis/CallGraph/**/*.ll
+glob Analysis/LazyCallGraph/**/*.ll
+glob Transforms/Inline/**/*.ll
+glob Transforms/FunctionAttrs/**/*.ll
+pipeline print-callgraph-sccs
+output stderr

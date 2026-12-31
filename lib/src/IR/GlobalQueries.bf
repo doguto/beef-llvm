@@ -38,6 +38,13 @@ extension GlobalObject
 		return null;
 	}
 
+	public void SetMetadata(int kind, MDNode node)
+	{
+		EraseMetadata(kind);
+		if (node != null)
+			AddMetadata(kind, node);
+	}
+
 	public void EraseMetadata(int kind) => mMetadata?.RemoveAll(scope (attachment) => attachment.mKind == kind);
 }
 

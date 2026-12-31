@@ -367,7 +367,7 @@ static class Local
 	// Alignment
 
 	/// Raises the alignment of an object that belongs to this module. The result is what is known afterwards.
-	static uint64 TryEnforceAlignment(Value pointer, uint64 preferred, DataLayout layout)
+	public static uint64 TryEnforceAlignment(Value pointer, uint64 preferred, DataLayout layout)
 	{
 		let object = pointer.StripPointerCasts();
 		if (let alloca = object as AllocaInst)

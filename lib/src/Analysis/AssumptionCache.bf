@@ -84,6 +84,20 @@ class AssumptionCache : IAnalysis<AssumptionCache>, IValueHandle
 		}
 	}
 
+	/// Including calls that were removed since.
+	public int Count
+	{
+		get
+		{
+			if (!mScanned)
+				Scan();
+			return mAssumptions.Count;
+		}
+	}
+
+	/// Null if it was removed.
+	public CallBase GetCall(int index) => mAssumptions[index].mCall;
+
 	void Scan()
 	{
 		mScanned = true;

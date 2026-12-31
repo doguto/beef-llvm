@@ -59,6 +59,15 @@ enum MDKind
 /// Owns types, constants, metadata and modules, and keeps the uniqued ones unique. Not thread safe.
 class Context
 {
+	/// Hear about values with mIsWatched set.
+	public List<IValueWatcher> mWatchers = new .() ~ delete _;
+
+	public void NotifyWatchers(Value value)
+	{
+		for (let watcher in mWatchers)
+			watcher.Forget(value);
+	}
+
 	enum Tag
 	{
 		Function,

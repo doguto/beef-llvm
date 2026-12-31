@@ -534,6 +534,13 @@ static class BasicBlockUtils
 	/// Erases blocks that only branch to each other. Phi nodes left with one entry are folded if foldPhis is set.
 	public static void DeleteDeadBlocks(Span<BasicBlock> blocks, bool foldPhis = true)
 	{
+		DetachDeadBlocks(blocks, foldPhis);
+		EraseDetachedBlocks(blocks);
+	}
+
+	/// Leaves nothing but unreachable in the blocks.
+	public static void DetachDeadBlocks(Span<BasicBlock> blocks, bool foldPhis = true)
+	{
 		for (let block in blocks)
 		{
 			let pad = block.FirstNonPhi;
@@ -552,6 +559,10 @@ static class BasicBlockUtils
 			}
 			ReplaceByUnreachable(block, foldPhis);
 		}
+	}
+
+	public static void EraseDetachedBlocks(Span<BasicBlock> blocks)
+	{
 		for (let block in blocks)
 		{
 			ForgetAddress(block);

@@ -179,7 +179,7 @@ class LoopUnroller
 
 	public void Canonicalize(Loop loop) => scope LoopSimplify(mTree, mLoops, mAssumptions, true) { mEvolution = mEvolution }.Run(loop);
 
-	static bool IsSafeToClone(Loop loop)
+	public static bool IsSafeToClone(Loop loop)
 	{
 		for (let block in loop.mBlocks)
 		{

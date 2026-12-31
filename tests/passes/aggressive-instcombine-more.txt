@@ -1,0 +1,6 @@
+glob Transforms/InstCombine/**/*.ll
+glob Transforms/PhaseOrdering/**/*.ll
+glob Transforms/SimplifyCFG/**/*.ll
+glob Transforms/LoopVectorize/**/*.ll
+every 3
+pipeline function(aggressive-instcombine)

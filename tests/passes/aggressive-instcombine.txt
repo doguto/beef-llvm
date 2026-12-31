@@ -1,0 +1,2 @@
+glob Transforms/AggressiveInstCombine/**/*.ll
+passes aggressive-instcombine

@@ -66,10 +66,16 @@ extension Loop
 	/// Replaces the options about unrolling by one that turns it off.
 	public void SetAlreadyUnrolled()
 	{
+		ReplaceOptions("llvm.loop.unroll.", "llvm.loop.unroll.disable");
+	}
+
+	/// Replaces all options whose names start with prefix by one without a value. (makePostTransformationMetadata)
+	public void ReplaceOptions(StringView prefix, StringView name)
+	{
 		let context = Header.Context;
 		let options = scope List<Metadata>();
-		GetOptions(options, scope (option) => !GetOptionName(option).StartsWith("llvm.loop.unroll."));
-		options.Add(context.GetTuple(context.GetMDString("llvm.loop.unroll.disable")));
+		GetOptions(options, scope (option) => !GetOptionName(option).StartsWith(prefix));
+		options.Add(context.GetTuple(context.GetMDString(name)));
 		SetLoopID(CreateLoopID(context, options));
 	}
 

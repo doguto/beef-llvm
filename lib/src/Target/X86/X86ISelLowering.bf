@@ -59,7 +59,7 @@ class X86TargetLowering : TargetLowering
 		mSchedPreference = (mSubtarget.IsAtom || mSubtarget.Is64Bit) ? .ILP : .RegPressure;
 		mStackPointerRegister = .(mSubtarget.IsTarget64BitLP64 ? X86.RSP : X86.ESP);
 		// Bypass expensive divides and use cheaper ones.
-		if (mTM.mOptLevel >= .Default)
+		if ((mTM == null) || (mTM.mOptLevel >= .Default))
 		{
 			if (mSubtarget.HasSlowDivide32)
 				mBypassSlowDivWidths[32] = 8;

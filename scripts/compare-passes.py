@@ -60,7 +60,7 @@ SHARED = re.compile("-(aa-pipeline=.*|print-all-alias-modref-info|evaluate-aa-me
                     "disable-loop-idiom-[a-z]+|use-lir-code-size-heurs=.*|loop-idiom-force-memset-pattern-intrinsic|"
                     "((pragma-)?unroll-[a-z-]+|flat-loop-tripcount-threshold|enable-peeling-for-iv|disable-advanced-peeling)(=.*)?|"
                     "(enable-lsr-phielim|lsr-[a-z-]+|stress-ivchain)(=.*)?|"
-                    "force-(remove-)?attribute=.*|internalize-public-api-list=.*|"
+                    "force-(remove-)?attribute=.*|internalize-public-api-list=.*|(aggressive-instcombine-max-scan-instrs|(strncmp|memchr)-inline-threshold|vectorize-(loops|slp))=.*|"
                     # The command line options of simplifycfg.
                     "(bonus-inst-threshold|forward-switch-cond|switch-range-to-icmp|switch-to-lookup|keep-loops|hoist-common-insts|"
                     "hoist-loads-stores-with-cond-faulting|sink-common-insts|speculate-unpredictables|phi-node-folding-threshold|"

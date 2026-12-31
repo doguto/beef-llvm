@@ -86,6 +86,9 @@ class AnalysisManager
 	/// What code is generated for, which decides how globals are addressed. Null in the optimizer.
 	public BeefLLVM.CodeGen.TargetMachine mMachine;
 	LazyCallGraph mCallGraph ~ delete _;
+	ProfileSummaryInfo mProfileSummary ~ delete _;
+	/// Null unless a pipeline asked for it.
+	public GlobalsAA mGlobalsAA ~ delete _;
 	/// Analyses being computed right now.
 	List<Entry> mActive = new .() ~ delete _;
 
@@ -172,6 +175,14 @@ class AnalysisManager
 		return mCallGraph;
 	}
 
+	/// Null if none was computed yet and the caller does not insist on it. Passes never change it.
+	public ProfileSummaryInfo GetProfileSummary(Module module, bool compute = false)
+	{
+		if ((mProfileSummary == null) && compute)
+			mProfileSummary = new .(module);
+		return mProfileSummary;
+	}
+
 	/// Drops analyses of the whole module after a pass.
 	public void InvalidateModule(PreservedAnalyses preserved)
 	{
@@ -200,10 +211,27 @@ class AnalysisManager
 			delete dropped.PopBack();
 	}
 
+	/// Drops one result of a function, which must not be in use by others.
+	public void Abandon<T>(IRFunction func) where T : class
+	{
+		if (!mResults.TryGetValue(func, let entries))
+			return;
+		for (let entry in entries)
+		{
+			if (entry.mType != typeof(T))
+				continue;
+			@entry.Remove();
+			delete entry;
+			return;
+		}
+	}
+
 	/// Drops everything. Has to happen while the functions exist, as results may refer to their values.
 	public void Clear()
 	{
 		DeleteAndNullify!(mCallGraph);
+		DeleteAndNullify!(mProfileSummary);
+		DeleteAndNullify!(mGlobalsAA);
 		for (let entries in mResults.Values)
 			DeleteEntries(entries);
 		mResults.Clear();

@@ -25,6 +25,8 @@ class LoopPassContext
 	List<Loop> mWork = new .() ~ delete _;
 	HashSet<Loop> mQueued = new .() ~ delete _;
 	public Loop mCurrent;
+	/// indvars computed conditions in front of the loop, so unswitching may help now.
+	public bool mMakesUnswitchable;
 	/// The current loop is gone or will be visited again.
 	public bool mSkipCurrent;
 
@@ -42,6 +44,7 @@ class LoopPassContext
 		mCurrent = mWork.PopBack();
 		mQueued.Remove(mCurrent);
 		mSkipCurrent = false;
+		mMakesUnswitchable = false;
 		return mCurrent;
 	}
 
@@ -183,4 +186,23 @@ class FunctionToLoopAdaptor : FunctionPass
 class NoOpLoopPass : LoopPass
 {
 	public override bool Run(Loop loop, LoopPassContext context) => false;
+}
+
+/// extra-simple-loop-unswitch-passes: runs passes if indvars sees use in it.
+class ExtraUnswitchPass : LoopPass
+{
+	LoopPassManager mPasses ~ delete _;
+	public override bool IsRequired => true;
+	public override bool NeedsMemorySSA => mPasses.NeedsMemorySSA;
+
+	/// Takes ownership.
+	public this(LoopPassManager passes) { mPasses = passes; }
+
+	public override bool Run(Loop loop, LoopPassContext context)
+	{
+		if (!context.mMakesUnswitchable)
+			return false;
+		context.mMakesUnswitchable = false;
+		return mPasses.Run(loop, context);
+	}
 }

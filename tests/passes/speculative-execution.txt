@@ -1,0 +1,2 @@
+glob Transforms/SpeculativeExecution/**/*.ll
+passes speculative-execution

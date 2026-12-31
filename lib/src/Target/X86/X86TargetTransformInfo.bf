@@ -19,6 +19,8 @@ namespace BeefLLVM.Target;
 class X86TTIImpl : TargetTransformInfo
 {
 	X86Subtarget mSubtarget ~ delete _;
+	/// Created when a query needs it.
+	X86TargetLowering mLowering ~ delete _;
 
 	public this(DataLayout layout, AnalysisManager analyses, X86Subtarget subtarget) : base(layout, analyses)
 	{
@@ -43,6 +45,56 @@ class X86TTIImpl : TargetTransformInfo
 	{
 		if ((found == null) && condition)
 			found = Find(table, op, type, kind);
+	}
+
+	X86TargetLowering Lowering => mLowering ?? (mLowering = new .(mSubtarget));
+
+	public override bool HasDivRemOp(IRType type, bool isSigned) => Lowering.IsOperationLegal(isSigned ? ISD.SDIVREM : ISD.UDIVREM, TypeOf(type));
+	public override bool IsFPOpExpensive(IRType type) => !Lowering.IsOperationLegalOrCustomOrPromote(ISD.FADD, TypeOf(type));
+
+	public override int EstimateCaseClusters(Instruction switchInst, out uint64 jumpTableSize, ProfileSummaryInfo summary, BlockFrequencyInfo frequencies)
+	{
+		jumpTableSize = 0;
+		let count = switchInst.NumCases;
+		let allowsTables = Lowering.AreJTsAllowed(switchInst.Func);
+		let wordBits = mLayout.IndexBits();
+		if ((count < 1) || (!allowsTables && (wordBits < count)))
+			return count;
+		var low = switchInst.GetCaseValue(0).mValue;
+		var high = low;
+		for (int i < count)
+		{
+			let value = switchInst.GetCaseValue(i).mValue;
+			if (value.SGt(high))
+				high = value;
+			if (value.SLt(low))
+				low = value;
+		}
+		if (count <= wordBits)
+		{
+			let comparisons = scope Dictionary<BasicBlock, int>();
+			int most = 0;
+			for (int i < count)
+			{
+				let dest = switchInst.GetCaseBlock(i);
+				let total = comparisons.GetValueOrDefault(dest) + 1;
+				comparisons[dest] = total;
+				most = Math.Max(most, total);
+			}
+			if (Lowering.IsSuitableForBitTests(comparisons.Count, count, most, low, high, mLayout))
+				return 1;
+		}
+		if (allowsTables && (count >= 2) && (count >= Lowering.MinimumJumpTableEntries))
+		{
+			let range = (high - low).LimitedValue(uint64.MaxValue - 1) + 1;
+			let optSize = (summary != null) ? summary.ShouldOptimizeForSize(switchInst.mParent, frequencies) : switchInst.Func.HasOptSize;
+			if (Lowering.IsSuitableForJumpTable(optSize, (uint64)count, range))
+			{
+				jumpTableSize = range;
+				return 1;
+			}
+		}
+		return count;
 	}
 
 	// Queries that are not costs.

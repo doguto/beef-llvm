@@ -1,0 +1,2 @@
+glob Transforms/Inline/**/*.ll
+passes always-inline

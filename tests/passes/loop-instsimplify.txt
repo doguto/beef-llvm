@@ -1,0 +1,2 @@
+glob Transforms/LoopInstSimplify/**/*.ll
+passes loop-instsimplify

@@ -113,6 +113,21 @@ class TargetTransformInfo : IAnalysis<TargetTransformInfo>
 
 	/// Added to the threshold of the inliner when the callee has many vector instructions, in percent.
 	public virtual int InlinerVectorBonusPercent => 150;
+	/// What a call costs less to inline when the callee goes away with it.
+	public virtual int LastCallToStaticBonus => 15000;
+	/// How much the cycles saved by inlining count: where they decide for it, and where they decide against it if there are too few.
+	public virtual int InlineSavingsMultiplier => 8;
+	public virtual int InlineSavingsProfitableMultiplier => 8;
+
+	/// Whether operations on a floating point type take a library call.
+	public virtual bool IsFPOpExpensive(IRType type) => false;
+
+	/// How many comparisons a switch takes about, or 1 and the size of the table for a jump table.
+	public virtual int EstimateCaseClusters(Instruction switchInst, out uint64 jumpTableSize, ProfileSummaryInfo summary, BlockFrequencyInfo frequencies)
+	{
+		jumpTableSize = 0;
+		return switchInst.NumSuccessors - 1;
+	}
 
 	public static TargetTransformInfo Run(IRFunction func, AnalysisManager analyses)
 	{
@@ -172,6 +187,9 @@ class TargetTransformInfo : IAnalysis<TargetTransformInfo>
 	/// For the address global + offset + base register + scale * index register.
 	public virtual bool IsLegalAddressingMode(IRType accessType, GlobalValue global, int offset, bool hasBase, int scale, int addressSpace) =>
 		(global == null) && (offset == 0) && ((scale == 0) || (scale == 1));
+
+	/// The target has an instruction that gives quotient and remainder.
+	public virtual bool HasDivRemOp(IRType type, bool isSigned) => false;
 
 	/// Whether a call of the function becomes a call, not a few instructions.
 	public virtual bool IsLoweredToCall(IRFunction func)

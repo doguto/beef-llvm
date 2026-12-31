@@ -1,0 +1,2 @@
+glob Transforms/SimpleLoopUnswitch/**/*.ll
+passes simple-loop-unswitch

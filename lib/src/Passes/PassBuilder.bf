@@ -11,6 +11,7 @@ using BeefLLVM.IR;
 using BeefLLVM.Target;
 using BeefLLVM.Transforms.IPO;
 using BeefLLVM.Transforms.InstCombine;
+using BeefLLVM.Transforms.AggressiveInstCombine;
 using BeefLLVM.Transforms.Scalar;
 using BeefLLVM.Transforms.Utils;
 
@@ -28,7 +29,10 @@ class PassBuilder
 		"loop-deletion-enable-symbolic-execution", "rotation-max-header-size", "rotation-prepare-for-lto",
 		"scev-cheap-expansion-budget", "disable-lftr", "indvars-predicate-loops", "indvars-predicate-loop-traps", "indvars-widen-indvars",
 		"indvars-post-increment-ranges", "unroll-count", "unroll-threshold", "unroll-threshold-default", "unroll-threshold-aggressive",
-		"force-attribute", "force-remove-attribute", "internalize-public-api-list", "unroll-optsize-threshold", "unroll-partial-threshold", "unroll-max-percent-threshold-boost", "unroll-max-iteration-count-to-analyze",
+		"lvi-per-pred-ranges", "vectorize-loops", "aggressive-instcombine-max-scan-instrs", "strncmp-inline-threshold", "memchr-inline-threshold", "vectorize-slp", "constraint-elimination-max-rows", "callsite-splitting-duplication-threshold", "enable-nontrivial-unswitch", "unswitch-threshold", "enable-unswitch-cost-multiplier",
+		"unswitch-siblings-toplevel-div", "unswitch-parent-blocks-div", "unswitch-num-initial-unscaled-candidates", "simple-loop-unswitch-guards",
+		"simple-loop-unswitch-memoryssa-threshold", "simple-loop-unswitch-inject-invariant-conditions", "simple-loop-unswitch-estimate-profile",
+		"freeze-loop-unswitch-cond", "jump-threading-threshold", "jump-threading-implication-search-threshold", "jump-threading-phi-threshold", "jump-threading-across-loop-headers", "force-attribute", "force-remove-attribute", "internalize-public-api-list", "unroll-optsize-threshold", "unroll-partial-threshold", "unroll-max-percent-threshold-boost", "unroll-max-iteration-count-to-analyze",
 		"unroll-max-count", "unroll-full-max-count", "unroll-allow-partial", "unroll-allow-remainder", "unroll-runtime", "unroll-max-upperbound",
 		"unroll-remainder", "unroll-revisit-child-loops", "unroll-runtime-epilog", "unroll-runtime-multi-exit",
 		"unroll-runtime-other-exit-predictable", "unroll-add-parallel-reductions", "unroll-verify-domtree", "unroll-peel-count",
@@ -88,6 +92,8 @@ class PassBuilder
 			case "block-freq": return new PrintAnalysisPass<BlockFrequencyInfo>("Printing analysis results of BFI for function '", "':");
 			case "cost-model": return new CostModelPrinterPass();
 			case "scalar-evolution": return new PrintAnalysisPass<ScalarEvolution>("Printing analysis 'Scalar Evolution Analysis' for function '", "':");
+			case "inline-cost": return new InlineCostPrinterPass();
+			case "lazy-value-info": return new LazyValueInfoPrinterPass();
 			case "memoryssa": return new MemorySSAPrinterPass(false, true);
 			case "memoryssa><no-ensure-optimized-uses": return new MemorySSAPrinterPass(false, false);
 			case "memoryssa-walker": return new MemorySSAPrinterPass(true, false);
@@ -129,9 +135,74 @@ class PassBuilder
 			default: return null;
 			}
 		case "gvn": return GVNOptions.Parse(options, let gvnOptions) ? new GVNPass(gvnOptions) : null;
+		case "aggressive-instcombine": return options.IsEmpty ? new AggressiveInstCombinePass() : null;
 		case "adce": return new ADCEPass();
 		case "atomic-expand": return new X86AtomicExpandPass();
 		case "consthoist": return new ConstantHoistingPass();
+		case "correlated-propagation": return options.IsEmpty ? new CorrelatedValuePropagationPass() : null;
+		case "drop-unnecessary-assumes":
+			switch (options)
+			{
+			case "", "drop-deref": return new DropUnnecessaryAssumesPass(!options.IsEmpty);
+			default: return null;
+			}
+		case "infer-alignment": return options.IsEmpty ? new InferAlignmentPass() : null;
+		case "alignment-from-assumptions": return options.IsEmpty ? new AlignmentFromAssumptionsPass() : null;
+		case "coro-elide", "chr": return options.IsEmpty ? new UnportedFunctionPass(name) : null;
+		case "loop-distribute": return options.IsEmpty ? new UnportedLoopTransformPass(.Distribute) : null;
+		case "loop-load-elim": return options.IsEmpty ? new UnportedLoopTransformPass(.LoadElim) : null;
+		case "slp-vectorizer": return options.IsEmpty ? new UnportedSLPVectorizerPass() : null;
+		case "vector-combine": return (options.IsEmpty || (options == "early")) ? new UnportedVectorCombinePass() : null;
+		case "loop-vectorize":
+			bool onlyForced = false, isInDefault = false;
+			for (let option in options.Split(';', .RemoveEmptyEntries))
+			{
+				switch (option)
+				{
+				// Of our own: -vectorize-loops=false counts for the default pipelines only.
+				case "in-default-pipeline": isInDefault = true;
+				case "vectorize-forced-only": onlyForced = true;
+				case "no-vectorize-forced-only", "no-interleave-forced-only": break;
+				default: return null;
+				}
+			}
+			return new UnportedLoopTransformPass(.Vectorize, onlyForced, isInDefault);
+		case "invalidate":
+			switch (options)
+			{
+			case "aa": return new InvalidateAAPass();
+			case "should-not-run-function-passes": return new AllowFunctionPassesPass();
+			default: return null;
+			}
+		// These only print. There is no option for a library with vector functions, which is what inject-tli-mappings looks for.
+		case "transform-warning", "annotation-remarks", "inject-tli-mappings": return options.IsEmpty ? new NoOpFunctionPass() : null;
+		case "constraint-elimination": return options.IsEmpty ? new ConstraintEliminationPass() : null;
+		case "callsite-splitting": return options.IsEmpty ? new CallSiteSplittingPass() : null;
+		case "jump-threading":
+			if (options.IsEmpty)
+				return new JumpThreadingPass();
+			if (options.StartsWith("threshold="))
+			{
+				if (int.Parse(options.Substring(10)) case .Ok(let threshold))
+					return new JumpThreadingPass(threshold);
+			}
+			return null;
+		case "div-rem-pairs": return options.IsEmpty ? new DivRemPairsPass() : null;
+		case "float2int": return options.IsEmpty ? new Float2IntPass() : null;
+		case "libcalls-shrinkwrap": return options.IsEmpty ? new LibCallsShrinkWrapPass() : null;
+		case "loop-sink": return options.IsEmpty ? new LoopSinkPass() : null;
+		case "lower-expect": return options.IsEmpty ? new LowerExpectPass() : null;
+		case "mldst-motion":
+			switch (options)
+			{
+			case "", "no-split-footer-bb": return new MergedLoadStoreMotionPass(false);
+			case "split-footer-bb": return new MergedLoadStoreMotionPass(true);
+			default: return null;
+			}
+		case "move-auto-init": return options.IsEmpty ? new MoveAutoInitPass() : null;
+		case "speculative-execution":
+			return (options.IsEmpty || (options == "only-if-divergent-target")) ? new SpeculativeExecutionPass(!options.IsEmpty) : null;
+		case "tailcallelim": return options.IsEmpty ? new TailCallElimPass() : null;
 		case "mergeicmps": return new MergeICmpsPass();
 		case "expand-memcmp": return new ExpandMemCmpPass();
 		case "lower-constant-intrinsics": return new LowerConstantIntrinsicsPass();
@@ -200,10 +271,39 @@ class PassBuilder
 			case "no-widen-indvars": return new IndVarSimplifyPass(false);
 			default: return null;
 			}
+		case "simple-loop-unswitch":
+			bool nonTrivial = false, trivial = true;
+			for (let option in options.Split(';', .RemoveEmptyEntries))
+			{
+				switch (option)
+				{
+				case "nontrivial": nonTrivial = true;
+				case "no-nontrivial": nonTrivial = false;
+				case "trivial": trivial = true;
+				case "no-trivial": trivial = false;
+				default: return null;
+				}
+			}
+			return new SimpleLoopUnswitchPass(nonTrivial, trivial);
 		case "loop-deletion": return options.IsEmpty ? new LoopDeletionPass() : null;
+		case "loop-instsimplify": return options.IsEmpty ? new LoopInstSimplifyPass() : null;
+		case "loop-simplifycfg": return options.IsEmpty ? new LoopSimplifyCFGPass() : null;
 		case "loop-idiom": return options.IsEmpty ? new LoopIdiomRecognizePass() : null;
 		case "print": return (options == "hash-recognize") ? new HashRecognizePrinterPass() : null;
-		case "loop-unroll-full": return options.IsEmpty ? new LoopFullUnrollPass() : null;
+		case "loop-unroll-full":
+			switch (options)
+			{
+			case "", "O2": return new LoopFullUnrollPass();
+			case "O1": return new LoopFullUnrollPass(1);
+			case "O3": return new LoopFullUnrollPass(3);
+			default: return null;
+			}
+		case "extra-simple-loop-unswitch-passes":
+			if (!options.IsEmpty && (options != "nontrivial"))
+				return null;
+			let extra = new LoopPassManager();
+			extra.mPasses.Add(new SimpleLoopUnswitchPass(!options.IsEmpty, true));
+			return new ExtraUnswitchPass(extra);
 		case "loop-rotate":
 			bool duplicateHeader = true, prepareForLTO = false;
 			for (let option in options.Split(';', .RemoveEmptyEntries))
@@ -223,14 +323,28 @@ class PassBuilder
 		}
 	}
 
-	static ModulePass CreateModulePass(StringView name, StringView options)
+	ModulePass CreateModulePass(StringView name, StringView options)
 	{
 		if ((name == "verify") && options.IsEmpty)
 			return new VerifierPass();
 		if ((name == "pre-isel-intrinsic-lowering") && options.IsEmpty)
 			return new PreISelIntrinsicLoweringPass();
 		// Passes that need the summary compute it.
-		if ((name == "require") && ((options == "profile-summary") || (options == "libcall-lowering-info")))
+		if ((name == "require") && (options == "profile-summary"))
+			return new RequireProfileSummaryPass();
+		if ((name == "require") && (options == "globals-aa"))
+			return new GlobalsAAPass(false);
+		if (name == "default")
+		{
+			// Upstream turns a level into passes at once.
+			let text = scope String();
+			if (!DefaultPipeline.Write(options, text))
+				return null;
+			if (Parse(text, mError) case .Ok(let passes))
+				return passes;
+			return null;
+		}
+		if ((name == "require") && (options == "libcall-lowering-info"))
 			return new NoOpModulePass();
 		if (name == "print-lcg")
 			return new LazyCallGraphPrinterPass();
@@ -260,12 +374,20 @@ class PassBuilder
 		case "no-op-module": return new NoOpModulePass();
 		case "rpo-function-attrs": return new ReversePostOrderFunctionAttrsPass();
 		case "norecurse-lto-inference": return new NoRecurseLTOInferencePass();
+		case "recompute-globalsaa": return new GlobalsAAPass(true);
+		case "print-callgraph-sccs": return new CallGraphSCCsPrinterPass();
+		case "memprof-remove-attributes": return new MemProfRemoveInfoPass();
+		case "cg-profile": return new CGProfilePass();
+		case "coro-early", "coro-cleanup", "openmp-opt", "alloc-token", "rel-lookup-table-converter": return new UnportedModulePass(name);
 		case "called-value-propagation": return new CalledValuePropagationPass();
 		case "constmerge": return new ConstantMergePass();
 		case "deadargelim": return new DeadArgumentEliminationPass();
 		case "elim-avail-extern": return new EliminateAvailableExternallyPass();
 		case "forceattrs": return new ForceFunctionAttrsPass();
 		case "globalopt": return new GlobalOptPass();
+		case "always-inline": return new AlwaysInlinerPass();
+		case "inliner-wrapper": return CreateInliner(true);
+		case "inliner-wrapper-no-mandatory-first": return CreateInliner(false);
 		case "inferattrs": return new InferFunctionAttrsPass();
 		case "strip": return new StripSymbolsPass(false);
 		case "strip-nondebug": return new StripSymbolsPass(true);
@@ -275,6 +397,16 @@ class PassBuilder
 		case "strip-debug-declare", "annotation2metadata": return new NoOpModulePass();
 		default: return null;
 		}
+	}
+
+	/// The inliner as part of a module pipeline. Repeats after devirtualization do nothing without other passes.
+	static ModulePass CreateInliner(bool mandatoryFirst)
+	{
+		let passes = new CGSCCPassManager();
+		if (mandatoryFirst)
+			passes.mPasses.Add(new InlinerPass(true));
+		passes.mPasses.Add(new InlinerPass());
+		return new PostOrderCGSCCAdaptor(passes);
 	}
 
 	/// On failure, error describes the problem.
@@ -407,10 +539,25 @@ class PassBuilder
 	{
 		if ((name == "function-attrs") && (options.IsEmpty || (options == "skip-non-recursive-function-attrs")))
 			return new PostOrderFunctionAttrsPass(!options.IsEmpty);
+		if ((name == "inline") && (options.IsEmpty || (options == "only-mandatory")))
+			return new InlinerPass(!options.IsEmpty);
+		if (name == "inline")
+		{
+			switch (options)
+			{
+			case "O1": return new InlinerPass(1, 0);
+			case "O2": return new InlinerPass(2, 0);
+			case "O3": return new InlinerPass(3, 0);
+			case "Os": return new InlinerPass(2, 1);
+			case "Oz": return new InlinerPass(2, 2);
+			default: return null;
+			}
+		}
 		if (!options.IsEmpty)
 			return null;
 		switch (name)
 		{
+		case "openmp-opt-cgscc", "coro-split", "coro-annotation-elide": return new UnportedCGSCCPass(name);
 		case "argpromotion": return new ArgumentPromotionPass();
 		case "no-op-cgscc": return new NoOpCGSCCPass();
 		default: return null;

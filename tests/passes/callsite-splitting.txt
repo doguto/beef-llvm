@@ -1,0 +1,2 @@
+glob Transforms/CallSiteSplitting/**/*.ll
+passes callsite-splitting

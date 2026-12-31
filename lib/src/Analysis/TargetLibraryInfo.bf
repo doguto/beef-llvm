@@ -59,6 +59,8 @@ class TargetLibraryInfo : IAnalysis<TargetLibraryInfo>
 	}
 
 	bool[] mAvailable ~ delete _;
+	/// Those that attributes of the function rule out.
+	bool[] mOverridden ~ delete _;
 	/// Names that differ from the usual ones.
 	Dictionary<LibFunc, StringView> mCustomNames = new .() ~ delete _;
 	Triple mTriple;
@@ -70,6 +72,7 @@ class TargetLibraryInfo : IAnalysis<TargetLibraryInfo>
 		mAvailable = new .[Functions.mNames.Count];
 		for (var available in ref mAvailable)
 			available = true;
+		mOverridden = new .[Functions.mNames.Count];
 		mSizeOfInt = ((mTriple.mArch == "avr") || (mTriple.mArch == "msp430")) ? 16 : 32;
 		Initialize(mTriple);
 		SetNoBuiltins(func);
@@ -87,6 +90,8 @@ class TargetLibraryInfo : IAnalysis<TargetLibraryInfo>
 		if (attributes.Get("no-builtins") != null)
 		{
 			DisableAll();
+			for (var overridden in ref mOverridden)
+				overridden = true;
 			return;
 		}
 		// Single functions have an attribute no-builtin-<name>.
@@ -95,8 +100,22 @@ class TargetLibraryInfo : IAnalysis<TargetLibraryInfo>
 			if ((attr.mKey == null) || !attr.mKey.StartsWith("no-builtin-"))
 				continue;
 			if (GetLibFunc(attr.mKey.Substring("no-builtin-".Length), let known))
+			{
 				mAvailable[(int)known] = false;
+				mOverridden[(int)known] = true;
+			}
 		}
+	}
+
+	/// The attributes of the callee rule out no more functions than those of this one.
+	public bool AreInlineCompatible(TargetLibraryInfo callee)
+	{
+		for (int i < mOverridden.Count)
+		{
+			if (callee.mOverridden[i] && !mOverridden[i])
+				return false;
+		}
+		return true;
 	}
 
 	void Disable(params Span<LibFunc> funcs)

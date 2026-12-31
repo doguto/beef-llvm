@@ -17,6 +17,8 @@ class PriorityWorklist<T> where T : class, IHashable
 
 	public bool IsEmpty => mIndices.Count == 0;
 
+	public bool Contains(T item) => mIndices.ContainsKey(item);
+
 	public void Add(T item)
 	{
 		if (mIndices.TryGetValue(item, let index))

@@ -44,6 +44,8 @@ class LICMPass : LoopPass
 	LoopSafetyInfo mSafety;
 	BasicBlock mPreheader;
 	bool mIsSink;
+	/// Moved instructions may be executed several times per loop.
+	bool mMayDuplicate;
 	bool mTooManyAccesses;
 	int mNumClobberQueries;
 
@@ -52,6 +54,26 @@ class LICMPass : LoopPass
 	public this(bool allowSpeculation)
 	{
 		mAllowSpeculation = allowSpeculation;
+	}
+
+	/// Makes CanSinkOrHoist answer for instructions that move into the loop, for LoopSink.
+	public void StartSinking(Loop loop, IRFunction func, AnalysisManager analyses, MemorySSA memory)
+	{
+		mLoop = loop;
+		mTree = analyses.Get<DominatorTree>(func);
+		mAA = analyses.Get<AAResults>(func);
+		mLayout = func.DataLayout;
+		mMemory = memory;
+		mNumClobberQueries = 0;
+		mIsSink = true;
+		mMayDuplicate = true;
+		int numAccesses = 0;
+		for (let block in loop.mBlocks)
+		{
+			for (var access = memory.GetBlock(block)?.mFirst; access != null; access = access.mNext)
+				numAccesses++;
+		}
+		mTooManyAccesses = numAccesses > cMaxAccesses;
 	}
 
 	public override bool Run(Loop loop, LoopPassContext context)
@@ -223,6 +245,15 @@ class LICMPass : LoopPass
 					return true;
 			}
 		}
+		// The instruction may be in front of the loop.
+		if (!mLoop.Contains(use.mBlock))
+		{
+			for (var def = mMemory.GetFirstDef(use.mBlock); def != null; def = def.mNextDef)
+			{
+				if ((def is MemoryDef) && !mMemory.LocallyDominates(def, use))
+					return true;
+			}
+		}
 		return false;
 	}
 
@@ -263,7 +294,7 @@ class LICMPass : LoopPass
 		return true;
 	}
 
-	bool CanSinkOrHoist(Instruction inst)
+	public bool CanSinkOrHoist(Instruction inst)
 	{
 		if (!IsHoistableOrSinkable(inst))
 			return false;
@@ -273,7 +304,11 @@ class LICMPass : LoopPass
 			let load = (MemoryInst)inst;
 			if (!load.IsUnordered)
 				return false;
-			if (!mAA.GetModRefInfoMask(.GetBeforeOrAfter(load.Pointer)).IsMod || (load.GetMetadata((.)MDKind.InvariantLoad) != null) || IsInvariantLoad(load))
+			if (!mAA.GetModRefInfoMask(.GetBeforeOrAfter(load.Pointer)).IsMod || (load.GetMetadata((.)MDKind.InvariantLoad) != null))
+				return true;
+			if (mMayDuplicate && (load.mOrdering != .NotAtomic))
+				return false;
+			if (IsInvariantLoad(load))
 				return true;
 			return !IsInvalidated((MemoryUse)mMemory.GetAccess(load), load.GetMetadata((.)MDKind.InvariantGroup) != null);
 		case .Call:

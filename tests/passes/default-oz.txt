@@ -1,0 +1,6 @@
+glob Transforms/PhaseOrdering/**/*.ll
+glob Transforms/InstCombine/**/*.ll
+glob Transforms/SimplifyCFG/**/*.ll
+glob Transforms/Inline/**/*.ll
+every 4
+pipeline default<Oz>

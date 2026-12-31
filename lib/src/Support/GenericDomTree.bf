@@ -568,7 +568,8 @@ class GenericDomTree<T> where T : class, IHashable, IGraphNode<T>
 				for (let successor in successors)
 				{
 					let next = GetNode(successor);
-					if ((next.mLevel <= commonLevel + 1) || !visited.Add(next))
+					// Other new edges may lead to blocks that are not in the tree yet.
+					if ((next == null) || (next.mLevel <= commonLevel + 1) || !visited.Add(next))
 						continue;
 					((next.mLevel > level) ? unaffected : bucket).Add(next);
 				}

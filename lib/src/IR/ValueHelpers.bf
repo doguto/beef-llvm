@@ -1014,6 +1014,13 @@ extension CallBase
 	public void AddRetAttr(AttrKind kind, uint64 value = 0) { mAttributes.mRet = Change(mAttributes.mRet, kind, new .(kind, value)); }
 	public void AddRangeRetAttr(ConstantRange range) { mAttributes.mRet = Change(mAttributes.mRet, .Range, .MakeRange(mType.ScalarType, range)); }
 	public void AddFnAttr(AttrKind kind, uint64 value = 0) { mAttributes.mFn = Change(mAttributes.mFn, kind, new .(kind, value)); }
+	public void AddFnAttr(StringView key, StringView value)
+	{
+		let builder = scope AttrBuilder();
+		builder.AddAll(mAttributes.mFn);
+		builder.Add(new .(key, value));
+		mAttributes.mFn = builder.Build(Context);
+	}
 
 	public void RemoveParamAttr(int index, AttrKind kind)
 	{
@@ -1025,6 +1032,17 @@ extension CallBase
 	{
 		if (mAttributes.HasFn(kind))
 			mAttributes.mFn = Change(mAttributes.mFn, kind, null);
+	}
+
+	public void RemoveFnAttr(StringView key)
+	{
+		let builder = scope AttrBuilder();
+		for (let attribute in mAttributes.mFn.mAttrs)
+		{
+			if ((attribute.mKind != .String) || (attribute.mKey != key))
+				builder.AddCopy(attribute);
+		}
+		mAttributes.mFn = builder.IsEmpty ? null : builder.Build(Context);
 	}
 
 	public void RemoveRetAttrs(params Span<AttrKind> kinds)

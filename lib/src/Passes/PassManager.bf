@@ -100,6 +100,16 @@ class FunctionToModuleAdaptor : ModulePass
 	}
 }
 
+/// require<profile-summary>
+class RequireProfileSummaryPass : ModulePass
+{
+	public override PreservedAnalyses Run(Module module, AnalysisManager analyses)
+	{
+		analyses.GetProfileSummary(module, true);
+		return .All();
+	}
+}
+
 class NoOpModulePass : ModulePass
 {
 	public override PreservedAnalyses Run(Module module, AnalysisManager analyses) => .All();

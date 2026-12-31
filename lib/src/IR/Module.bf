@@ -74,6 +74,8 @@ class Module
 	/// Removes and frees a global that has no users left.
 	public void Erase(GlobalValue global)
 	{
+		if (global.mIsWatched)
+			mContext.NotifyWatchers(global);
 		if (let func = global as IRFunction)
 		{
 			if (!func.IsDeclaration)

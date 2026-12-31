@@ -355,6 +355,8 @@ class BasicBlock : Value, IGraphNode<BasicBlock>
 	/// Unlinks and frees the block with its instructions. Values defined here must have no users elsewhere.
 	public void EraseFromParent()
 	{
+		if (mIsWatched)
+			Context.NotifyWatchers(this);
 		for (var inst = mFirst; inst != null; inst = inst.mNext)
 		{
 			inst.DropAllReferences();
