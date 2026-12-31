@@ -47,8 +47,6 @@ class PrologEpilogInserter
 	void Insert()
 	{
 		let isNaked = mFunc.mSource.HasFnAttribute(.Naked);
-		if (mFunc.mSource.HasFnAttribute("split-stack"))
-			CodeGenError.Fatal("segmented stacks are not supported yet");
 		mLowering.SpillFramePointers(mFunc);
 		CalculateCallFrameInfo();
 		CalculateSaveRestoreBlocks();
@@ -228,6 +226,13 @@ class PrologEpilogInserter
 			if (mFrame[i].mIsCalleeSaved && (mFrame[i].mStackID == 0))
 				PlaceObject(i, ref offset, ref maxAlign);
 		}
+		// Slots for scavenged registers must be near the register that addresses them.
+		let slotsFirst = mLowering.HasFP(mFunc) && !mRegisterInfo.HasStackRealignment(mFunc);
+		if (slotsFirst)
+		{
+			for (let slot in mFrame.mScavengingSlots)
+				PlaceObject(slot, ref offset, ref maxAlign);
+		}
 		let isLocalBlockUsed = mFrame.mUseLocalStackAllocationBlock;
 		if (isLocalBlockUsed)
 		{
@@ -241,7 +246,8 @@ class PrologEpilogInserter
 		bool IsPlaced(int index)
 		{
 			let object = ref mFrame[index];
-			return (object.mIsPreAllocated && isLocalBlockUsed) || object.mIsCalleeSaved || object.IsDead || (index == protector) || (object.mStackID != 0);
+			return (object.mIsPreAllocated && isLocalBlockUsed) || object.mIsCalleeSaved || object.IsDead || (index == protector) || (object.mStackID != 0) ||
+				mFrame.mScavengingSlots.Contains((.)index);
 		}
 		let hasProtector = protector >= 0;
 		if (hasProtector)
@@ -269,13 +275,24 @@ class PrologEpilogInserter
 		for (let index in objects)
 			PlaceObject(index, ref offset, ref maxAlign);
 
+		if (!slotsFirst)
+		{
+			for (let slot in mFrame.mScavengingSlots)
+				PlaceObject(slot, ref offset, ref maxAlign);
+		}
 		// Room for the arguments of calls, unless every call makes its own.
 		if (mFrame.mAdjustsStack && mLowering.HasReservedCallFrame(mFunc))
 			offset += (.)mFrame.MaxCallFrameSize;
 		// Leaf functions only need the alignment of their objects.
 		let align = (mFrame.mAdjustsStack || mFrame.mHasVariableSizedObjects || (mRegisterInfo.HasStackRealignment(mFunc) && (mFrame.IndexEnd != 0))) ?
 			mLowering.mStackAlign : mLowering.TransientStackAlign;
+		let unaligned = offset;
 		offset = (.)MathExtras.AlignTo((.)offset, Math.Max(align, maxAlign));
+		if (!slotsFirst)
+		{
+			for (let slot in mFrame.mScavengingSlots)
+				mFrame[slot].mOffset -= offset - unaligned;
+		}
 		mFrame.mStackSize = (.)(offset - localAreaOffset);
 	}
 
@@ -290,9 +307,19 @@ class PrologEpilogInserter
 		InsertZeroCallUsedRegs();
 		for (let block in mSaveBlocks)
 			mLowering.InlineStackProbe(mFunc, block);
-		// hipecc
-		if (mFunc.mSource.mCallingConv == 11)
-			CodeGenError.Fatal("prologues for hipecc are not supported yet");
+		// This, when linked with a runtime with support for segmented stacks (libgcc is one), will result in allocating stack space in small chunks instead of one large
+		// contiguous block.
+		if (mFunc.ShouldSplitStack)
+		{
+			for (let block in mSaveBlocks)
+				mLowering.AdjustForSegmentedStacks(mFunc, block);
+		}
+		// The approach is rather similar to that of segmented stacks, but it uses a different conditional check and another function for allocating more stack space.
+		if (mFunc.mSource.mCallingConv == CallingConv.cHiPE)
+		{
+			for (let block in mSaveBlocks)
+				mLowering.AdjustForHiPEPrologue(mFunc, block);
+		}
 	}
 
 	/// Clears registers before the function returns if an attribute asks for that.

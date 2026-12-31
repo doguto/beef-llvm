@@ -225,6 +225,8 @@ class MachineFunction
 
 	// Blocks
 
+	/// Whether the function gets its stack in small chunks.
+	public bool ShouldSplitStack => mSource.HasFnAttribute("split-stack");
 	public MachineBasicBlock FirstBlock => mFirst;
 	public MachineBasicBlock LastBlock => mLast;
 	/// In the order they are emitted. The current one may be erased.

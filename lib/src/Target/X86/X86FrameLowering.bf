@@ -181,9 +181,9 @@ class X86FrameLowering : TargetFrameLowering
 	public override void ProcessBeforeFrameFinalized(MachineFunction func)
 	{
 		func.mHasWinCFI = false;
-		// Larger offsets need a register, which has to be freed.
+		// Larger offsets need a register, which may have to be freed.
 		if (func.mFrame.EstimateStackSize(func) > int32.MaxValue)
-			CodeGenError.Fatal("stack frames of 2 GB or more are not supported yet");
+			func.mFrame.mScavengingSlots.Add((.)func.mFrame.CreateObject(8, 8));
 	}
 
 	public override void ProcessBeforeFrameIndicesReplaced(MachineFunction func)

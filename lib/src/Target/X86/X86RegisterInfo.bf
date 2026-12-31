@@ -353,7 +353,15 @@ class X86RegisterInfo : TargetRegisterInfo
 		}
 		offset += displacement.Imm;
 		if (offset != (int32)offset)
-			CodeGenError.Fatal("frame offsets of more than 32 bits are not supported yet");
+		{
+			let scavenger = scope RegScavenger(inst.mParent);
+			scavenger.Backward(inst.NextBundle);
+			let scratch = scavenger.ScavengeRegisterBackwards(GetRegClass(X86RegClass.GR64), inst, false, 0);
+			func.Build(inst.mParent, inst, X86.MOV64ri, inst.mDebugLoc).Def(scratch).Imm(offset);
+			displacement.Imm = 0;
+			inst[index + 2].ChangeToRegister(scratch, .None);
+			return;
+		}
 		if ((offset != 0) || !OptimizeLEAToCopy(inst))
 			displacement.ChangeToImmediate(offset);
 	}

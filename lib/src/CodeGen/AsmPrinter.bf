@@ -33,6 +33,8 @@ abstract class AsmPrinter
 	// The current function
 
 	protected MachineFunction mFunc;
+	/// Whether there are functions with and without split stacks. The linker has to know.
+	bool mHasSplitStack, mHasNoSplitStack;
 	protected MCSymbol mFunctionSymbol;
 	public MachineFunction CurrentFunction => mFunc;
 	public MCSymbol CurrentFunctionSymbol => mFunctionSymbol;
@@ -263,6 +265,12 @@ abstract class AsmPrinter
 				mStreamer.EmitZeros(1);
 			}
 			mStreamer.PopSection();
+		}
+		if (mHasSplitStack)
+		{
+			mStreamer.SwitchSection(mContext.GetELFSection(".note.GNU-split-stack", ELF.SHT_PROGBITS, 0));
+			if (mHasNoSplitStack)
+				mStreamer.SwitchSection(mContext.GetELFSection(".note.GNU-no-split-stack", ELF.SHT_PROGBITS, 0));
 		}
 		// If we don't have any trampolines, then we don't require stack memory to be executable. Some targets have a directive to declare this.
 		let trampoline = mModule.GetNamed("llvm.init.trampoline");

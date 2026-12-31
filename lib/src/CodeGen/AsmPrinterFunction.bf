@@ -44,6 +44,8 @@ extension AsmPrinter
 	{
 		CheckFunction(func);
 		mFunc = func;
+		mHasSplitStack |= func.ShouldSplitStack;
+		mHasNoSplitStack |= !func.ShouldSplitStack || !func.mFrame.NeedsSplitStackPrologue;
 		mFunctionSymbol = GetSymbol(func.mSource);
 		mStreamer.mMaxNopSize = (.)MaxNopSize;
 		mFunctionBegin = NeedsFunctionLabels(func) ? mContext.CreateTempSymbol("func_begin") : null;

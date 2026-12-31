@@ -87,6 +87,14 @@ abstract class TargetFrameLowering
 
 	public abstract void EmitPrologue(MachineFunction func, MachineBasicBlock block);
 	public abstract void EmitEpilogue(MachineFunction func, MachineBasicBlock block);
+	/// Adds code that gets more stack if there is not enough for the function.
+	public virtual void AdjustForSegmentedStacks(MachineFunction func, MachineBasicBlock prologue)
+	{
+	}
+	/// The same for the runtime system of Erlang.
+	public virtual void AdjustForHiPEPrologue(MachineFunction func, MachineBasicBlock prologue)
+	{
+	}
 	/// Touches the pages of a large frame in the prologue if the function wants that.
 	public virtual void InlineStackProbe(MachineFunction func, MachineBasicBlock prologue)
 	{

@@ -111,9 +111,13 @@ class MachineFrameInfo
 	public bool mHasVAStart;
 	public bool mHasMustTailInVarArgFunc;
 	public bool mHasTailCall;
+	/// Whether a function with split stacks has to check whether there is enough. Calls can be of functions without split stacks.
+	public bool NeedsSplitStackPrologue => (mStackSize != 0) || mHasTailCall;
 	/// Index of the slot with the stack protector's value, or -1.
 	public int mStackProtectorIndex = -1;
 	public int mFunctionContextIndex = -1;
+	/// Slots in which a RegScavenger can save registers.
+	public List<int32> mScavengingSlots = new .() ~ delete _;
 	/// Of the final layout.
 	public uint64 mStackSize;
 	public int64 mOffsetAdjustment;
