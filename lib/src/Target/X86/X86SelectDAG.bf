@@ -39,7 +39,10 @@ static class X86SelectDAG
 		used.mTransformInfo = analyses.Get<TargetTransformInfo>(source);
 		used.mAssumptions = analyses.Get<AssumptionCache>(source);
 		if (level != .None)
+		{
 			used.mAliases = analyses.Get<AAResults>(source);
+			used.mProbabilities = analyses.Get<BranchProbabilityInfo>(source);
+		}
 		selector.mInspector = inspector;
 		selector.RunOnMachineFunction(func, dag, used);
 		consume(func);
