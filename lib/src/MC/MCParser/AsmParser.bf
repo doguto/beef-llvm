@@ -5,6 +5,7 @@
 // Port of llvm/lib/MC/MCParser/AsmParser.cpp
 using System;
 using System.Collections;
+using System.IO;
 using BeefLLVM.ADT;
 using BeefLLVM.Support;
 
@@ -41,11 +42,9 @@ class MCAsmMacro
 /// Reads assembly source and sends it to a streamer. The methods that parse something return true after an error, so that they can be chained with ||.
 class AsmParser
 {
-	const int cMaxMacroNesting = 20;
-
 	enum AssignmentKind
 	{
-		case Set, Equiv, Equal;
+		case Set, Equiv, Equal, LTOSetConditional;
 	}
 
 	enum Condition : uint8
@@ -93,6 +92,10 @@ class AsmParser
 	bool mMacrosEnabled = true;
 	bool mAltMacroMode;
 	int mNumInstantiations;
+	/// Symbols whose definitions are left out because another part of the program has them.
+	HashSet<String> mDiscardedSymbols = new .() ~ DeleteContainerAndItems!(_);
+	/// The text of each included file, and where to go on after it.
+	List<(StringView text, StringView parent, char8* location)> mIncludes = new .() ~ delete _;
 
 	/// target is not owned.
 	public this(StringView sourceName, StringView source, MCStreamer streamer, MCTargetAsmParser target)
@@ -105,16 +108,17 @@ class AsmParser
 		mLexer.SetBuffer(mSource, mSource.Ptr);
 	}
 
-	/// Whether comments and empty lines are for the output.
-	bool mKeepsComments;
 
 	/// Parses everything. Errors go to the MCContext; returns true if there were any.
 	/// isInline is for source that is a part of a larger output, which the caller starts and finishes.
 	public bool Run(bool isInline = false)
 	{
-		mKeepsComments = isInline;
 		if (!isInline)
+		{
+			for (let (name, value) in mContext.mDefinedSymbols)
+				mStreamer.EmitAssignment(mContext.ParseSymbol(name), MCConstantExpr.Create(value, mContext));
 			mStreamer.InitSections();
+		}
 		Lex();
 		while (!mLexer.Is(.Eof))
 		{
@@ -138,7 +142,10 @@ class AsmParser
 					PrintError(location, "directional label undefined");
 			}
 			if (!mHadError)
+			{
+				mStreamer.mEndLocation = mLexer.Loc;
 				mStreamer.Finish();
+			}
 		}
 		return mHadError || mContext.HadError;
 	}
@@ -165,13 +172,13 @@ class AsmParser
 	public AsmToken Token => mLexer.Token;
 	public bool HasPendingError => !mPendingErrors.IsEmpty;
 
-	/// Moves on to the next token that is not a comment.
 	void AddExplicitComment(StringView text)
 	{
-		if (mKeepsComments)
+		if (mContext.mPreservesAsmComments)
 			mStreamer.AddExplicitComment(text);
 	}
 
+	/// Moves on to the next token that is not a comment.
 	public AsmToken Lex()
 	{
 		if (mLexer.Is(.Error))
@@ -185,6 +192,16 @@ class AsmParser
 		{
 			AddExplicitComment(token.mText);
 			token = mLexer.Lex();
+		}
+		if (token.mKind == .Eof)
+		{
+			for (let (text, parent, location) in mIncludes)
+			{
+				if (text.Ptr != mSource.Ptr)
+					continue;
+				JumpTo(parent, location);
+				return Lex();
+			}
 		}
 		return token;
 	}
@@ -333,6 +350,7 @@ class AsmParser
 			if (mTarget.ParsePrimaryExpr(ref expr))
 				return true;
 			expr = MCUnaryExpr.Create(opcode, expr, mContext);
+			expr.mLocation = firstToken.Loc;
 			return false;
 		}
 
@@ -386,6 +404,7 @@ class AsmParser
 				return false;
 			}
 			expr = MCSymbolRefExpr.Create(symbol, mContext, specifier);
+			expr.mLocation = firstToken.Loc;
 			return false;
 		case .BigNum:
 			return TokError("literal value out of range for directive");
@@ -540,6 +559,7 @@ class AsmParser
 	/// Parses the operators that bind at least as tightly as precedence and their right operands. expr is the first left operand.
 	bool ParseBinOpRHS(int precedence, ref MCExpr expr)
 	{
+		let location = mLexer.Loc;
 		while (true)
 		{
 			MCBinaryExpr.Opcode opcode = .Add;
@@ -554,6 +574,7 @@ class AsmParser
 			if ((tokenPrecedence < GetBinOpPrecedence(mLexer.Kind, ref next)) && ParseBinOpRHS(tokenPrecedence + 1, ref rhs))
 				return true;
 			expr = MCBinaryExpr.Create(opcode, expr, rhs, mContext);
+			expr.mLocation = location;
 		}
 	}
 
@@ -565,7 +586,7 @@ class AsmParser
 		if (mLexer.Is(.EndOfStatement))
 		{
 			// if this is a line comment we can drop it safely
-			if (mKeepsComments && (Token.mText.IsEmpty || (Token.mText[0] == '\r') || (Token.mText[0] == '\n')))
+			if (Token.mText.IsEmpty || (Token.mText[0] == '\r') || (Token.mText[0] == '\n'))
 				mStreamer.AddBlankLine();
 			Lex();
 			return false;
@@ -573,9 +594,11 @@ class AsmParser
 		let id = Token;
 		if (id.mKind == .HashDirective)
 		{
-			// The line and file only matter for debug information.
 			Lex();
+			let line = (int)Token.mValue;
 			Lex();
+			if (mActiveMacros.IsEmpty)
+				mContext.SetLineMarker(Token.StringContents, line, id.Loc);
 			Lex();
 			return false;
 		}
@@ -638,8 +661,11 @@ class AsmParser
 			let symbol = (localLabel == -1) ? mContext.ParseSymbol(name) : mContext.CreateDirectionalLocalSymbol(localLabel);
 			// Consume any end of statement token, if present, to avoid spurious blank lines.
 			ParseOptionalToken(.EndOfStatement);
+			symbol.RedefineIfPossible();
 			if (symbol.IsDefined || symbol.IsVariable)
 				return Error(id.Loc, scope $"symbol '{symbol.mName}' is already defined");
+			if (IsDiscarded(name))
+				return false;
 			mStreamer.EmitLabel(symbol);
 			return false;
 		}
@@ -688,6 +714,21 @@ class AsmParser
 		{
 		case ".set", ".equ": return ParseDirectiveSet(.Set);
 		case ".equiv": return ParseDirectiveSet(.Equiv);
+		case ".lto_set_conditional": return ParseDirectiveSet(.LTOSetConditional);
+		case ".lto_discard": return ParseDirectiveLTODiscard();
+		case ".reloc": return ParseDirectiveReloc();
+		case ".include": return ParseDirectiveInclude();
+		case ".incbin": return ParseDirectiveIncbin();
+		case ".print": return ParseDirectivePrint(location);
+		case ".base64": return ParseDirectiveBase64();
+		case ".abort":
+			let text = ParseStringToEndOfStatement();
+			if (ParseEOL())
+				return true;
+			return Error(location, text.IsEmpty ? ".abort detected. Assembly stopping" : scope:: $".abort '{text}' detected. Assembly stopping");
+		case ".dcb.s": return ParseDirectiveRealDCB(name, .Single);
+		case ".dcb.d": return ParseDirectiveRealDCB(name, .Double);
+		case ".dc.x", ".dcb.x": return TokError(scope $"{name} not currently supported for this target");
 		case ".ascii": return ParseDirectiveAscii(false);
 		case ".asciz", ".string": return ParseDirectiveAscii(true);
 		case ".byte", ".dc.b": return ParseDirectiveValue(1);
@@ -797,6 +838,183 @@ class AsmParser
 		}
 	}
 
+	/// Whether definitions and attributes of the symbol have no effect.
+	public bool IsDiscarded(StringView name) => mDiscardedSymbols.ContainsAlt(name);
+
+	bool ParseDirectiveReloc()
+	{
+		MCExpr offset = null;
+		MCExpr expr = null;
+		if (ParseExpression(ref offset) || ParseComma() || Check(!mLexer.Is(.Identifier), "expected relocation name"))
+			return true;
+		let location = mLexer.Loc;
+		let name = Token.Identifier;
+		Lex();
+		if (ParseOptionalToken(.Comma))
+		{
+			let exprLocation = mLexer.Loc;
+			if (ParseExpression(ref expr))
+				return true;
+			if (!expr.EvaluateAsRelocatable(?, null))
+				return Error(exprLocation, "expression must be relocatable");
+		}
+		if (ParseEOL())
+			return true;
+		mStreamer.EmitRelocDirective(offset, name, expr, location);
+		return false;
+	}
+
+	bool ParseDirectiveInclude()
+	{
+		let location = mLexer.Loc;
+		let name = scope String();
+		if (Check(!mLexer.Is(.String), "expected string in '.include' directive") || ParseEscapedString(name) ||
+			Check(!mLexer.Is(.EndOfStatement), "unexpected token in '.include' directive"))
+			return true;
+		let path = scope String();
+		let text = scope String();
+		if (!mContext.FindInclude(name, path) || (File.ReadAllText(path, text, true) case .Err))
+			return Error(location, scope $"Could not find include file '{name}'");
+		// The end of this statement comes after the file.
+		let source = mContext.AddSource(path, text);
+		mIncludes.Add((source, mSource, mLexer.Loc));
+		JumpTo(source, source.Ptr);
+		Lex();
+		return false;
+	}
+
+	bool ParseDirectiveIncbin()
+	{
+		let location = mLexer.Loc;
+		let name = scope String();
+		if (Check(!mLexer.Is(.String), "expected string in '.incbin' directive") || ParseEscapedString(name))
+			return true;
+		int64 skip = 0;
+		MCExpr count = null;
+		var skipLocation = location;
+		var countLocation = location;
+		if (ParseOptionalToken(.Comma))
+		{
+			// The offset can be missing before a size.
+			if (!mLexer.Is(.Comma))
+			{
+				skipLocation = mLexer.Loc;
+				if (ParseAbsoluteExpression(ref skip))
+					return true;
+			}
+			if (ParseOptionalToken(.Comma))
+			{
+				countLocation = mLexer.Loc;
+				if (ParseExpression(ref count))
+					return true;
+			}
+		}
+		if (ParseEOL())
+			return true;
+		if (skip < 0)
+			return Error(skipLocation, "skip is negative");
+		let path = scope String();
+		let data = scope List<uint8>();
+		if (!mContext.FindInclude(name, path) || (File.ReadAll(path, data) case .Err))
+			return Error(location, scope $"Could not find incbin file '{name}'");
+		var bytes = Span<uint8>(data.Ptr, data.Count);
+		bytes.RemoveFromStart((.)Math.Min(skip, bytes.Length));
+		if (count != null)
+		{
+			if (!count.EvaluateAsAbsolute(let size, mStreamer.Assembler))
+				return Error(countLocation, "expected absolute expression");
+			if (size < 0)
+				return Warning(countLocation, "negative count has no effect");
+			bytes.Length = (.)Math.Min(size, bytes.Length);
+		}
+		mStreamer.EmitBytes(bytes);
+		return false;
+	}
+
+	bool ParseDirectivePrint(char8* location)
+	{
+		let token = Token;
+		Lex();
+		if ((token.mKind != .String) || (token.mText[0] != '"'))
+			return Error(location, "expected double quoted string after .print");
+		if (ParseEOL())
+			return true;
+		Console.WriteLine(token.StringContents);
+		return false;
+	}
+
+	bool ParseDirectiveBase64() => ParseMany(scope () =>
+		{
+			if (CheckForValidSection())
+				return true;
+			if (!mLexer.Is(.String))
+				return TokError("expected string");
+			let text = Token.StringContents;
+			if (text.IsEmpty)
+				return TokError("expected nonempty string");
+			let bytes = scope List<uint8>();
+			if (!DecodeBase64(text, bytes))
+				return TokError("failed to base64 decode string data");
+			mStreamer.EmitBytes((Span<uint8>)bytes);
+			Lex();
+			return false;
+		});
+
+	/// Returns false if text is not valid.
+	static bool DecodeBase64(StringView text, List<uint8> bytes)
+	{
+		if (text.Length % 4 != 0)
+			return false;
+		for (int i = 0; i < text.Length; i += 4)
+		{
+			uint32 value = 0;
+			var padding = 0;
+			for (int j < 4)
+			{
+				let c = text[i + j];
+				uint32 digit;
+				if ((c >= 'A') && (c <= 'Z'))
+					digit = (.)(c - 'A');
+				else if ((c >= 'a') && (c <= 'z'))
+					digit = (.)(c - 'a') + 26;
+				else if ((c >= '0') && (c <= '9'))
+					digit = (.)(c - '0') + 52;
+				else if (c == '+')
+					digit = 62;
+				else if (c == '/')
+					digit = 63;
+				else if ((c == '=') && (i + 4 == text.Length) && (j >= 2))
+				{
+					digit = 0;
+					padding++;
+				}
+				else
+					return false;
+				if ((padding > 0) && (c != '='))
+					return false;
+				value = (value << 6) | digit;
+			}
+			for (int j < 3 - padding)
+				bytes.Add((uint8)(value >> (16 - 8 * j)));
+		}
+		return true;
+	}
+
+	bool ParseDirectiveLTODiscard()
+	{
+		ClearAndDeleteItems!(mDiscardedSymbols);
+		return ParseMany(scope () =>
+			{
+				let location = mLexer.Loc;
+				StringView name = default;
+				if (ParseIdentifier(ref name))
+					return Error(location, "expected identifier");
+				if (!mDiscardedSymbols.ContainsAlt(name))
+					mDiscardedSymbols.Add(new String(name));
+				return false;
+			});
+	}
+
 	bool ParseDirectiveSet(AssignmentKind kind)
 	{
 		StringView name = default;
@@ -837,7 +1055,16 @@ class AsmParser
 		symbol.mIsRedefinable = allowRedefinition;
 		if (symbol.IsCommon)
 			return Error(location, scope $"redefinition of '{name}'");
-		mStreamer.EmitAssignment(symbol, value);
+		if (IsDiscarded(name))
+			return false;
+		if (kind != .LTOSetConditional)
+		{
+			mStreamer.EmitAssignment(symbol, value);
+			return false;
+		}
+		if (value.mKind != .SymbolRef)
+			return Error(location, "expected identifier");
+		mStreamer.EmitConditionalAssignment(symbol, (MCSymbolRefExpr)value);
 		return false;
 	}
 
@@ -965,48 +1192,57 @@ class AsmParser
 
 	bool ParseDirectiveRealValue(FloatKind kind) => ParseMany(scope () =>
 		{
-			if (CheckForValidSection())
+			APInt bits = default;
+			if (CheckForValidSection() || ParseRealValue(kind, ref bits))
 				return true;
-			let isNegative = mLexer.Is(.Minus);
-			if (isNegative || mLexer.Is(.Plus))
-				mLexer.Lex();
-			if (mLexer.Is(.Error))
-				return TokError(scope String(mLexer.mError));
-			let text = Token.mText;
-			APFloat value;
-			if (mLexer.Is(.Identifier))
-			{
-				if (text.Equals("infinity", true) || text.Equals("inf", true))
-					value = APFloat.Infinity(kind);
-				else if (text.Equals("nan", true))
-					value = APFloat(kind, APInt.SignedMax(kind.SizeInBits));
-				else
-					return TokError("invalid floating point literal");
-			}
-			else if (mLexer.Is(.Integer) || mLexer.Is(.Real))
-			{
-				if (!(APFloat.Parse(kind, text) case .Ok(out value)))
-					return TokError("invalid or unsupported floating point literal");
-			}
-			else
-				return TokError("unexpected token in directive");
-			if (isNegative)
-				value = -value;
-			Lex();
-			mStreamer.EmitIntValue(value.mBits.ZExtValue, value.mBits.Width / 8);
+			mStreamer.EmitIntValue(bits.ZExtValue, bits.Width / 8);
 			return false;
 		});
+
+	bool ParseRealValue(FloatKind kind, ref APInt bits)
+	{
+		let isNegative = mLexer.Is(.Minus);
+		if (isNegative || mLexer.Is(.Plus))
+			mLexer.Lex();
+		if (mLexer.Is(.Error))
+			return TokError(scope String(mLexer.mError));
+		let text = Token.mText;
+		APFloat value;
+		if (mLexer.Is(.Identifier))
+		{
+			if (text.Equals("infinity", true) || text.Equals("inf", true))
+				value = APFloat.Infinity(kind);
+			else if (text.Equals("nan", true))
+				value = APFloat(kind, APInt.SignedMax(kind.SizeInBits));
+			else
+				return TokError("invalid floating point literal");
+		}
+		else if (mLexer.Is(.Integer) || mLexer.Is(.Real))
+		{
+			if (!(APFloat.Parse(kind, text) case .Ok(out value)))
+				return TokError("invalid or unsupported floating point literal");
+		}
+		else
+			return TokError("unexpected token in directive");
+		if (isNegative)
+			value = -value;
+		Lex();
+		bits = value.mBits;
+		return false;
+	}
 
 	bool ParseDirectiveSpace()
 	{
 		MCExpr numBytes = null;
 		int64 fill = 0;
+		let start = mLexer.Loc;
 		if (CheckForValidSection() || ParseExpression(ref numBytes))
 			return true;
 		if (ParseOptionalToken(.Comma) && ParseAbsoluteExpression(ref fill))
 			return true;
 		if (ParseEOL())
 			return true;
+		mContext.mErrorLocation = start;
 		mStreamer.EmitFill(numBytes, (.)fill);
 		return false;
 	}
@@ -1017,6 +1253,7 @@ class AsmParser
 		MCExpr numValues = null;
 		int64 size = 1;
 		int64 fill = 0;
+		let start = mLexer.Loc;
 		if (CheckForValidSection() || ParseExpression(ref numValues))
 			return true;
 		if (ParseOptionalToken(.Comma))
@@ -1042,6 +1279,7 @@ class AsmParser
 			if (count.mValue < 0)
 				return Warning(location, "'.fill' directive with negative repeat count has no effect");
 		}
+		mContext.mErrorLocation = start;
 		if (size != 0)
 			mStreamer.EmitFill(numValues, (int)size, fill);
 		return false;
@@ -1076,6 +1314,7 @@ class AsmParser
 		int64 maxBytes = 0;
 		var hasFill = false;
 		var hasMaxBytes = false;
+		char8* fillLocation = null;
 		if (ParseAbsoluteExpression(ref alignment))
 			return true;
 		if (ParseOptionalToken(.Comma))
@@ -1083,6 +1322,7 @@ class AsmParser
 			if (!mLexer.Is(.Comma))
 			{
 				hasFill = true;
+				fillLocation = mLexer.Loc;
 				if (ParseAbsoluteExpression(ref fill))
 					return true;
 			}
@@ -1124,7 +1364,7 @@ class AsmParser
 		let section = mStreamer.mCurrentSection;
 		if (hasFill && (fill != 0) && section.IsBss)
 		{
-			Warning(location, scope $"ignoring non-zero fill value in BSS section '{section.mName}'");
+			Warning(fillLocation, scope $"ignoring non-zero fill value in BSS section '{section.mName}'");
 			fill = 0;
 		}
 		if (section.IsText && !hasFill)
@@ -1159,6 +1399,25 @@ class AsmParser
 		return ParseEOL();
 	}
 
+	bool ParseDirectiveRealDCB(StringView name, FloatKind kind)
+	{
+		let location = mLexer.Loc;
+		int64 count = 0;
+		if (CheckForValidSection() || ParseAbsoluteExpression(ref count))
+			return true;
+		if (count < 0)
+		{
+			EatToEndOfStatement();
+			return Warning(location, scope $"'{name}' directive with negative repeat count has no effect");
+		}
+		APInt bits = default;
+		if (ParseComma() || ParseRealValue(kind, ref bits) || ParseEOL())
+			return true;
+		for (int64 i < count)
+			mStreamer.EmitIntValue(bits.ZExtValue, bits.Width / 8);
+		return false;
+	}
+
 	bool ParseDirectiveDS(StringView name, int size)
 	{
 		let location = mLexer.Loc;
@@ -1191,9 +1450,12 @@ class AsmParser
 	bool ParseDirectiveGlobal() => ParseMany(scope () =>
 		{
 			let location = mLexer.Loc;
-			MCSymbol symbol = null;
-			if (ParseSymbol(ref symbol))
+			StringView name = default;
+			if (ParseIdentifier(ref name))
 				return Error(location, "expected identifier");
+			if (IsDiscarded(name))
+				return false;
+			let symbol = mContext.ParseSymbol(name);
 			if (symbol.mIsTemporary)
 				return Error(location, "non-local symbol required");
 			mStreamer.EmitSymbolAttribute(symbol, .Global);
@@ -1289,6 +1551,8 @@ class AsmParser
 				return true;
 			if (ParseEOL() || CheckForValidSection())
 				return true;
+			// Upstream reports problems with it at the next token.
+			mContext.mErrorLocation = mLexer.Loc;
 			mStreamer.EmitCFIStartProc(!simple.IsEmpty);
 		case ".cfi_endproc":
 			if (ParseEOL())
@@ -1315,6 +1579,23 @@ class AsmParser
 		case ".cfi_val_offset":
 			RegisterAndOffset!();
 			mStreamer.EmitCFIValOffset((.)register, offset);
+		case ".cfi_window_save":
+			if (ParseEOL())
+				return true;
+			mStreamer.EmitCFIWindowSave();
+		case ".cfi_llvm_def_aspace_cfa":
+			int64 addressSpace = 0;
+			if (ParseDwarfRegister(ref register) || ParseComma() || ParseAbsoluteExpression(ref offset) || ParseComma() ||
+				ParseAbsoluteExpression(ref addressSpace) || ParseEOL())
+				return true;
+			mStreamer.EmitCFIDefAspaceCfa((.)register, offset, addressSpace);
+		case ".cfi_label":
+			StringView label = default;
+			if (ParseIdentifier(ref label))
+				return TokError("expected identifier");
+			if (ParseEOL())
+				return true;
+			mStreamer.EmitCFILabelDirective(mContext.ParseSymbol(label));
 		case ".cfi_personality", ".cfi_lsda":
 			if (ParseAbsoluteExpression(ref offset))
 				return true;
@@ -1323,7 +1604,7 @@ class AsmParser
 			let format = offset & 15;
 			if (((offset & ~0xFF) != 0) || ((format != MCDwarf.DW_EH_PE_absptr) && (format != MCDwarf.DW_EH_PE_udata2) && (format != MCDwarf.DW_EH_PE_udata4) &&
 				(format != MCDwarf.DW_EH_PE_udata8) && (format != MCDwarf.DW_EH_PE_sdata2) && (format != MCDwarf.DW_EH_PE_sdata4) &&
-				(format != MCDwarf.DW_EH_PE_sdata8)) || (((offset & 0x70) != MCDwarf.DW_EH_PE_absptr) && ((offset & 0x70) != MCDwarf.DW_EH_PE_pcrel)))
+				(format != MCDwarf.DW_EH_PE_sdata8) && (format != MCDwarf.DW_EH_PE_signed)) || (((offset & 0x70) != MCDwarf.DW_EH_PE_absptr) && ((offset & 0x70) != MCDwarf.DW_EH_PE_pcrel)))
 				return Error(location, "unsupported encoding.");
 			MCSymbol symbol = null;
 			if (ParseComma() || Check(ParseSymbol(ref symbol), "expected identifier in directive") || ParseEOL())
@@ -1369,8 +1650,6 @@ class AsmParser
 				bytes.Add((.)offset);
 			}
 			while (ParseOptionalToken(.Comma));
-			if (ParseEOL())
-				return true;
 			mStreamer.EmitCFIEscape(.(bytes.Ptr, bytes.Count));
 		default:
 			return Error(location, scope $"unknown or unsupported directive '{name}'");
@@ -1789,8 +2068,8 @@ class AsmParser
 
 	bool HandleMacroEntry(MCAsmMacro macro)
 	{
-		if (mActiveMacros.Count == cMaxMacroNesting)
-			return TokError(scope $"macros cannot be nested more than {cMaxMacroNesting} levels deep.");
+		if (mActiveMacros.Count == mContext.mMaxMacroNesting)
+			return TokError(scope $"macros cannot be nested more than {mContext.mMaxMacroNesting} levels deep.");
 		let arguments = scope List<MCAsmMacro.Argument>();
 		defer { ClearAndDeleteItems!(arguments); }
 		if (ParseMacroArguments(macro, arguments))

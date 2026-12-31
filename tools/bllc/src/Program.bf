@@ -11,6 +11,7 @@ using BeefLLVM.IR;
 using BeefLLVM.MC;
 using BeefLLVM.Passes;
 using BeefLLVM.Target;
+using BeefLLVM.TargetParser;
 
 namespace bllc;
 
@@ -29,7 +30,7 @@ class Program
 			return false;
 		switch (option.StartsWith("--") ? option.Substring(1) : option)
 		{
-		case "-run-pass", "-passes", "-x", "-exception-model", "-mtriple", "-mcpu", "-mattr", "-relocation-model", "-code-model", "-filetype", "-regalloc", "-frame-pointer",
+		case "-defsym", "-I", "-asm-macro-max-nesting-depth", "-run-pass", "-passes", "-x", "-exception-model", "-mtriple", "-mcpu", "-mattr", "-relocation-model", "-code-model", "-filetype", "-regalloc", "-frame-pointer",
 			"-start-before", "-start-after", "-stop-before", "-stop-after", "-tail-merge-threshold", "-align-loops", "-large-data-threshold", "-stack-alignment", "-fp-contract", "-print-after", "-print-before", "-filter-print-funcs":
 			return true;
 		default: return false;
@@ -135,7 +136,16 @@ class Program
 			// The option for the syntax is only that of the source here, as in llvm-mc.
 			if (flags.mOutputVariant < 0)
 				flags.mOutputVariant = 0;
-			return EmitCode(emitObject, output, scope (streamer, error) => X86MCTargetDesc.ParseAssembly(input, source, streamer) ? Result<void>.Err : Result<void>.Ok, flags);
+			let triple = scope String();
+			TripleNormalizer.Normalize(flags.mTriple.IsEmpty ? "x86_64-unknown-linux-gnu" : flags.mTriple, triple);
+			if (!X86TargetMachine.IsSupported(triple))
+				return Fail(scope $"the target '{triple}' is not supported");
+			return EmitCode(emitObject, output, scope (streamer, error) =>
+				{
+					streamer.mContext.SetTarget(.(triple), flags.mIsLargeCodeModel);
+					flags.SetAssemblerOptions(streamer.mContext);
+					return X86MCTargetDesc.ParseAssembly(input, source, streamer) ? Result<void>.Err : Result<void>.Ok;
+				}, flags, X86Subtarget.GetMaxNopSize(flags.mCPU, flags.mFeatures));
 		}
 
 		if (input.EndsWith(".mir") || machine.mIsMIR)
@@ -207,13 +217,14 @@ class Program
 	}
 
 	/// Writes what emit sends to the streamer.
-	public static int EmitCode(bool emitObject, StringView output, delegate Result<void>(MCStreamer streamer, String error) emit, CodeGenFlags flags)
+	public static int EmitCode(bool emitObject, StringView output, delegate Result<void>(MCStreamer streamer, String error) emit, CodeGenFlags flags,
+		int maxNopSize = X86AsmBackend.cDefaultMaxNopSize)
 	{
 		let context = X86MCTargetDesc.CreateContext(flags.mIsIntel);
 		defer delete context;
 		let text = scope String();
 		let object = scope System.Collections.List<uint8>();
-		let streamer = emitObject ? X86MCTargetDesc.CreateObjectStreamer(context, object) :
+		let streamer = emitObject ? X86MCTargetDesc.CreateObjectStreamer(context, object, maxNopSize) :
 			X86MCTargetDesc.CreateAsmStreamer(context, text, flags.mIsVerbose, flags.mShowsEncoding, flags.mOutputVariant);
 		defer delete streamer;
 		if (emitObject)

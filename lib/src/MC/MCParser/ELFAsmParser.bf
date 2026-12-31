@@ -36,8 +36,8 @@ extension AsmParser
 		case ".previous":
 			failed = Check(mStreamer.mPreviousSection == null, ".previous without corresponding .section");
 			if (!failed)
-				mStreamer.SwitchSection(mStreamer.mPreviousSection);
-		case ".subsection": failed = CheckForValidSection() || ParseSubsection() || ParseEOL();
+				mStreamer.SwitchSection(mStreamer.mPreviousSection, mStreamer.mPreviousSubsection);
+		case ".subsection": failed = ParseDirectiveSubsection();
 		case ".size": failed = ParseDirectiveSize();
 		case ".type": failed = ParseDirectiveType();
 		case ".ident": failed = ParseDirectiveIdent();
@@ -57,28 +57,42 @@ extension AsmParser
 
 	bool ParseDirectiveSymbolAttribute(MCSymbolAttr attribute) => ParseMany(scope () =>
 		{
-			MCSymbol symbol = null;
-			if (ParseSymbol(ref symbol))
+			StringView name = default;
+			if (ParseIdentifier(ref name))
 				return TokError("expected identifier");
-			mStreamer.EmitSymbolAttribute(symbol, attribute);
+			if (!IsDiscarded(name))
+				mStreamer.EmitSymbolAttribute(mContext.ParseSymbol(name), attribute);
 			return false;
 		});
 
-	/// Only subsection 0 is supported.
-	bool ParseSubsection()
+	/// Parses the number of a subsection. value stays null if there is none.
+	bool ParseSubsection(ref MCExpr value) => !mLexer.Is(.EndOfStatement) && !mLexer.Is(.Comma) && ParseExpression(ref value);
+
+	/// subsection is null for the first one.
+	bool SwitchSection(MCSection section, MCExpr subsection)
 	{
-		int64 subsection = 0;
-		if (!mLexer.Is(.EndOfStatement) && !mLexer.Is(.Comma) && ParseAbsoluteExpression(ref subsection))
-			return true;
-		return (subsection != 0) && TokError(scope $"subsection {subsection} is not supported");
+		int64 number = 0;
+		if (subsection != null)
+		{
+			if (!subsection.EvaluateAsAbsolute(out number, mStreamer.Assembler))
+				return Error(subsection.mLocation, "cannot evaluate subsection number");
+			if ((number < 0) || (number > int32.MaxValue))
+				return Error(subsection.mLocation, scope $"subsection number {number} is not within [0,2147483647]");
+		}
+		mStreamer.SwitchSection(section, (.)number);
+		return false;
+	}
+
+	bool ParseDirectiveSubsection()
+	{
+		MCExpr subsection = null;
+		return CheckForValidSection() || ParseSubsection(ref subsection) || ParseEOL() || SwitchSection(mStreamer.mCurrentSection, subsection);
 	}
 
 	bool ParseSectionSwitch(StringView name, uint32 type, uint32 flags)
 	{
-		if (ParseSubsection() || ParseEOL())
-			return true;
-		mStreamer.SwitchSection(mContext.GetELFSection(name, type, flags));
-		return false;
+		MCExpr subsection = null;
+		return ParseSubsection(ref subsection) || ParseEOL() || SwitchSection(mContext.GetELFSection(name, type, flags), subsection);
 	}
 
 	/// Parses a name that may consist of several tokens without space between them.
@@ -127,7 +141,7 @@ extension AsmParser
 			case 'T': flags |= ELF.SHF_TLS;
 			case 'G': flags |= ELF.SHF_GROUP;
 			case 'l': flags |= ELF.SHF_X86_64_LARGE;
-			case 'R': flags |= ELF.SHF_GNU_RETAIN;
+			case 'R': flags |= mContext.IsSolaris ? ELF.SHF_SUNW_NODISCARD : ELF.SHF_GNU_RETAIN;
 			case '?': useLastGroup = true;
 			default: return TokError("unknown flag");
 			}
@@ -262,10 +276,11 @@ extension AsmParser
 		var isComdat = false;
 		MCSymbol linkedTo = null;
 		uint32 uniqueID = MCSection.cNonUniqueID;
+		MCExpr subsection = null;
 		var hasFlags = ParseOptionalToken(.Comma);
 		if (hasFlags && isPush && !mLexer.Is(.String))
 		{
-			if (ParseSubsection())
+			if (ParseSubsection(ref subsection))
 				return true;
 			hasFlags = ParseOptionalToken(.Comma);
 		}
@@ -345,7 +360,8 @@ extension AsmParser
 			flags |= ELF.SHF_GROUP;
 		}
 		let section = mContext.GetELFSection(name, type, flags, (.)entrySize, group, isComdat, uniqueID, linkedTo);
-		mStreamer.SwitchSection(section);
+		if (SwitchSection(section, subsection))
+			return true;
 		if (!typeName.IsEmpty && (section.mType != type) && !((name == ".eh_frame") && (type == ELF.SHT_PROGBITS)))
 			Error(location, scope $"changed section type for {name}, expected: 0x{section.mType:x}");
 		if ((extraFlags != 0) || (entrySize != 0) || !typeName.IsEmpty)

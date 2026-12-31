@@ -162,6 +162,24 @@ class CodeGenFlags
 				ImplicitNullChecks.sMaxInstructions = limit;
 		case "-enable-patchpoint-liveness": mEnablePatchPointLiveness = Flag();
 		case "-asm-verbose": mIsVerbose = Flag();
+		// Options of llvm-mc
+		case "-large-code-model": mIsLargeCodeModel = Flag();
+		case "-no-exec-stack": mHasNoExecStack = Flag();
+		case "-preserve-comments": mPreservesAsmComments = Flag();
+		case "-masm-integers": mHasMasmIntegers = Flag();
+		case "-crel": mUsesCrel = Flag();
+		case "-I": mIncludeDirectories.Add(new .(value));
+		case "-asm-macro-max-nesting-depth":
+			if (!(int.Parse(value) case .Ok(out mMaxMacroNesting)))
+				return false;
+		case "-defsym":
+			// 0x10 and 020 are hexadecimal and octal.
+			let assign = value.IndexOf('=');
+			if (assign <= 0)
+				return false;
+			if (!(ParseInteger(value.Substring(assign + 1)) case .Ok(let number)))
+				return false;
+			mDefinedSymbols.Add((new .(value.Substring(0, assign)), number));
 		case "-disable-lsr", "-disable-select-optimize": mPassOptions.Add(new .(arg.Substring(1)));
 		case "-x86-asm-syntax":
 			switch (value)
@@ -323,6 +341,70 @@ class CodeGenFlags
 
 	/// Whether CreateMachine chose the target, which the output of a module does not mention.
 	public bool mIsDefaultTriple;
+
+	public bool mIsLargeCodeModel;
+	bool mHasNoExecStack;
+	bool mPreservesAsmComments;
+	bool mHasMasmIntegers;
+	bool mUsesCrel;
+	int mMaxMacroNesting = 20;
+	List<String> mIncludeDirectories = new .() ~ DeleteContainerAndItems!(_);
+	List<(String name, int64 value)> mDefinedSymbols = new .() ~ {
+		for (let entry in _)
+			delete entry.name;
+		delete _;
+	};
+
+	/// 0x, 0b and 0 start numbers with other bases.
+	static Result<int64> ParseInteger(StringView text)
+	{
+		var digits = text;
+		let isNegative = digits.StartsWith('-');
+		if (isNegative)
+			digits.RemoveFromStart(1);
+		int numberBase = 10;
+		if (digits.StartsWith("0x", .OrdinalIgnoreCase))
+		{
+			numberBase = 16;
+			digits.RemoveFromStart(2);
+		}
+		else if (digits.StartsWith("0b", .OrdinalIgnoreCase))
+		{
+			numberBase = 2;
+			digits.RemoveFromStart(2);
+		}
+		else if ((digits.Length > 1) && (digits[0] == '0'))
+		{
+			numberBase = 8;
+			digits.RemoveFromStart(1);
+		}
+		if (digits.IsEmpty)
+			return .Err;
+		int64 result = 0;
+		for (let c in digits.RawChars)
+		{
+			let digit = StringExtras.DigitValue(c);
+			if ((digit < 0) || (digit >= numberBase))
+				return .Err;
+			result = result &* numberBase &+ digit;
+		}
+		return isNegative ? -result : result;
+	}
+
+	/// Passes on what only matters to assembly source.
+	public void SetAssemblerOptions(MCContext context)
+	{
+		context.mHasNoExecStack = mHasNoExecStack;
+		context.mPreservesAsmComments = mPreservesAsmComments;
+		context.mHasMasmIntegers = mHasMasmIntegers;
+		context.mUsesCrel = mUsesCrel;
+		context.mRelaxesRelocations = mRelaxRelocations;
+		context.mMaxMacroNesting = mMaxMacroNesting;
+		for (let directory in mIncludeDirectories)
+			context.mIncludeDirectories.Add(new .(directory));
+		for (let (name, value) in mDefinedSymbols)
+			context.mDefinedSymbols.Add((new .(name), value));
+	}
 
 	/// Prepares a module for these options, and returns the description of the target.
 	public X86ELFMachine CreateMachine(Module module)

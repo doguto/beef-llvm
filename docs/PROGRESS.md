@@ -31,7 +31,7 @@ E2(x86-64 ELF のコード生成は機械パスまでほぼ揃った。デバッ
   21,390命令について乱数で作った約128万件を、本家 `llvm-mc` の逆アセンブルとアセンブルの両方向で照合(`tests/x86-encode.sh`)。
   本家の逆アセンブラ側の制限などで照合できないものは、理由つきで `tests/x86-encode.exceptions` に載せてある。
   オブジェクト出力は402本が `llvm-mc -filetype=obj` とバイト単位で一致(`tests/elf-object.sh`)。
-  - 未対応: 16/32ビットモード、DWARF の行番号表(`.file`、`.loc`)、Mach-O / COFF、`.reloc`、サブセクション。
+  - 未対応: 16/32ビットモード、DWARF の行番号表(`.file`、`.loc`)、Mach-O / COFF。
 - M5 / E2: 命令選択からオブジェクト出力まで(`lib/src/CodeGen`、`lib/src/CodeGen/SelectionDAG`、`lib/src/Target/X86`)。`bllc` は既定でアセンブリを、
   `-filetype=obj` で ELF を出す。M5 の素朴な命令選択と RegAllocBasic は捨て、本家の -O2 と同じ流れに置き換えた:
   選択前の IR パス(CodeGenPrepare、AtomicExpand、ExpandMemCmp ほか)、SelectionDAG(構築、型と演算の合法化、DAGCombiner、x86 のロワリング、
@@ -39,8 +39,8 @@ E2(x86-64 ELF のコード生成は機械パスまでほぼ揃った。デバッ
   - `tests/codegen.sh`: C / C++(例外処理を含む)から作ったプログラムと乱数プログラム(`scripts/random-ir.py`)の実行結果が `llc` と一致する。
     乱数プログラムは呼び出し側と呼ばれる側を `llc` / `bllc` で別々にコンパイルして全4通りを結合する。
   - `tests/assembly.sh`: 本家 `test/CodeGen/X86` のアセンブリを `llc` と比べる(`scripts/compare-assembly.py`、6本に1本)。開発時に全件を通し、
-    x86-64 ELF の対象2,910本のうち2,769本が、コメントを除いて `llc` と1文字も違わない。
-    不一致の多くはデバッグ情報(未対応)と、`optnone` の関数(本家は別の命令選択器を使う)による。`-O0` は5本に1本を `llc -O0 -fast-isel=0` と比べる。
+    x86-64 ELF の対象2,998本のうち2,943本が、コメントを除いて `llc` と1文字も違わない。
+    不一致の多くはデバッグ情報(未対応)と、`optnone` の関数(本家は別の命令選択器を使う)による。`-O0` の全件では2,995本のうち2,935本が一致。
   - `tests/objects.sh`: 同じファイルから作ったオブジェクトを `llc` とバイト単位で比べる(5本に1本)。開発時の全件では2,908本のうち2,760本が一致。
   - `tests/selection*.sh`、`tests/mir-passes*.sh` は、選択直後の機械命令と、機械パスごとの結果を本家と比べる。
   - SafeStack、スタックマップ / patchpoint / statepoint、GC のルート(shadow-stack、ocaml、erlang)、`!pcsections`、エミュレーション TLS も
@@ -70,7 +70,7 @@ E2(x86-64 ELF のコード生成は機械パスまでほぼ揃った。デバッ
     インラインアセンブリ。`tests/assembler.sh` が、乱数の命令約64,000行と手書きの2本で、両構文の表示・コメント・符号・エラーの文面を `llvm-mc` と比べる。
     本家 `test/MC/X86` の Intel 構文のファイル(64ビット ELF 向け)は開発時に手元で照合し、違いは COFF 用の `@IMGREL` だけ。
     MASM(`llvm-ml`)と、フロントエンドが識別子を解決する Microsoft 形式のインラインアセンブリは未対応。
-  - 未対応: `.code16` / `.code32`、番号つきの `.file` / `.loc`、`.debug_frame`、`.symver`、サブセクション、`.cv_*`、`.seh_*`。
+  - 未対応: `.code16` / `.code32`、番号つきの `.file` / `.loc`、`.debug_frame`、`.cv_*`、`.seh_*`。
 - E1: Bitcode の読み書き(`lib/src/Bitstream`、`lib/src/Bitcode`)。`bllc` は入力の先頭を見て .bc と .ll を判別し、`-emit-bc` で書き出す。
   書いたバイト列を `llvm-as` / `opt` と、読んだ結果の表示を `llvm-dis` と比べる(`tests/bitcode*.sh`、一致しないものは `tests/bitcode/*.txt`)。
   SYMTAB ブロックは出力しない。モジュール要約、複数モジュールのファイル、型付きポインタなど古い形式のレコードはエラーにする。

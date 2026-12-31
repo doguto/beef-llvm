@@ -46,7 +46,7 @@ def split(text):
 def upstream(path, options, extra=(), last="x86-isel"):
     """The LLVM IR before selection and the machine functions after it, or None."""
     try:
-        result = subprocess.run([graphs.LLC, "-stop-after=" + last, "-simplify-mir", *options, *extra, path, "-o", "-"], capture_output=True, timeout=120)
+        result = subprocess.run([graphs.LLC, "-stop-after=" + last, "-simplify-mir", *options, *extra, path, "-o", "-"], capture_output=True, timeout=300)
     except subprocess.TimeoutExpired:
         return None
     text = result.stdout.decode("latin1")
@@ -83,7 +83,7 @@ def compare(path, options, show, whole=None, passes=None):
         names = list(functions)
         while first < len(names):
             try:
-                result = subprocess.run([graphs.BLLC, "-isel-mir", *([] if whole is not None else ["-isel-prepared"]), *(["-isel-passes=" + passes[1]] if passes else []), "-isel-first=%d" % first, *options, *(whole or ()), file.name], capture_output=True, timeout=120)
+                result = subprocess.run([graphs.BLLC, "-isel-mir", *([] if whole is not None else ["-isel-prepared"]), *(["-isel-passes=" + passes[1]] if passes else []), "-isel-first=%d" % first, *options, *(whole or ()), file.name], capture_output=True, timeout=300)
             except subprocess.TimeoutExpired:
                 reasons["timeout"] += 1
                 break

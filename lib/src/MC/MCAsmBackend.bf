@@ -14,6 +14,9 @@ abstract class MCAsmBackend
 	/// Adjusts target for what the instruction counts offsets from. May change the kind of fixup.
 	public abstract void EvaluateFixup(ref MCFixup fixup, ref MCValue target);
 
+	/// The kind of the relocation with that name. Returns false if there is none.
+	public abstract bool GetFixupKind(StringView name, out MCFixupKind kind);
+
 	/// How many bytes such a fixup changes.
 	public abstract int GetFixupSize(MCFixupKind kind);
 	/// What comments on encodings call the kind of fixup.

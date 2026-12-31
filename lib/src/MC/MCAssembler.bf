@@ -25,7 +25,10 @@ class MCAssembler
 	/// The offsets do not change any more.
 	public bool HasFinalLayout { get; private set; }
 	/// Errors of the current relaxation step, which the next one may resolve.
-	List<String> mPendingErrors = new .() ~ DeleteContainerAndItems!(_);
+	List<(String message, char8* location)> mPendingErrors = new .() ~ {
+		ClearPendingErrors();
+		delete _;
+	};
 
 	/// Takes ownership of all but context.
 	public this(MCContext context, MCAsmBackend backend, MCCodeEmitter emitter, ELFObjectWriter writer)
@@ -57,21 +60,50 @@ class MCAssembler
 		return true;
 	}
 
-	void RecordError(StringView message, MCExpr expr)
+	/// Relocations that the source asks for, and where they are.
+	public List<(MCExpr offset, MCFixup fixup)> mRelocDirectives = new .() ~ delete _;
+
+	void AddRelocDirectives()
+	{
+		for (let (offset, fixup) in mRelocDirectives)
+		{
+			if (!offset.EvaluateAsValue(let value, this))
+			{
+				mContext.ReportError(".reloc offset is not relocatable", offset.mLocation);
+				continue;
+			}
+			let fragment = (value.mAddSym != null) ? value.mAddSym.mFragment : null;
+			if ((value.mSubSym != null) || (fragment == null))
+			{
+				mContext.ReportError(".reloc offset is not relative to a section", offset.mLocation);
+				continue;
+			}
+			var added = fixup;
+			added.mOffset = (.)((int64)value.mAddSym.mOffset + value.mConstant);
+			fragment.mParent.InsertFixup(fragment, added);
+		}
+	}
+
+	void RecordError(StringView message, MCExpr expr, char8* location = null)
 	{
 		let error = new String(message)..Append(": ");
 		expr.Print(error, mContext.mAsmInfo);
-		mPendingErrors.Add(error);
+		mPendingErrors.Add((error, (location != null) ? location : expr.mLocation));
 	}
 
 	void FlushPendingErrors()
 	{
-		for (let error in mPendingErrors)
-			mContext.ReportError(error);
+		for (let (message, location) in mPendingErrors)
+			mContext.ReportError(message, location);
 		ClearPendingErrors();
 	}
 
-	void ClearPendingErrors() => ClearAndDeleteItems!(mPendingErrors);
+	void ClearPendingErrors()
+	{
+		for (let error in mPendingErrors)
+			delete error.message;
+		mPendingErrors.Clear();
+	}
 
 	/// The offset of a symbol in its section, or false if it is undefined.
 	public bool TryGetSymbolOffset(MCSymbol symbol, out uint64 offset)
@@ -116,17 +148,17 @@ class MCAssembler
 			return symbol;
 		if (!symbol.mValue.EvaluateAsValue(let value, this))
 		{
-			mContext.ReportError(scope $"the value of symbol '{symbol.mName}' could not be evaluated");
+			mContext.ReportError(scope $"expression could not be evaluated (the value of symbol '{symbol.mName}')", symbol.mValue.mLocation);
 			return null;
 		}
 		if (value.mSubSym != null)
 		{
-			mContext.ReportError(scope $"symbol '{value.mSubSym.mName}' could not be evaluated in a subtraction expression");
+			mContext.ReportError(scope $"symbol '{value.mSubSym.mName}' could not be evaluated in a subtraction expression", symbol.mValue.mLocation);
 			return null;
 		}
 		if ((value.mAddSym != null) && value.mAddSym.IsCommon)
 		{
-			mContext.ReportError(scope $"Common symbol '{value.mAddSym.mName}' cannot be used in assignment expr");
+			mContext.ReportError(scope $"Common symbol '{value.mAddSym.mName}' cannot be used in assignment expr", symbol.mValue.mLocation);
 			return null;
 		}
 		return value.mAddSym;
@@ -168,12 +200,12 @@ class MCAssembler
 		case .Fill:
 			if (!fragment.mExpr.EvaluateKnownAbsolute(let count, this))
 			{
-				RecordError("expected assembly-time absolute expression", fragment.mExpr);
+				RecordError("expected assembly-time absolute expression", fragment.mExpr, fragment.mLocation);
 				return (.)fragment.mFixedSize;
 			}
 			if (count < 0)
 			{
-				RecordError("invalid number of bytes", fragment.mExpr);
+				RecordError("invalid number of bytes", fragment.mExpr, fragment.mLocation);
 				return (.)fragment.mFixedSize;
 			}
 			return (.)(fragment.mFixedSize + count * fragment.mValueSize);
@@ -340,6 +372,8 @@ class MCAssembler
 
 	void Layout()
 	{
+		for (let section in mSections)
+			section.JoinSubsections();
 		HasLayout = true;
 		for (let section in mSections)
 			LayoutSection(section);
@@ -360,6 +394,7 @@ class MCAssembler
 		FlushPendingErrors();
 		mWriter.ExecutePostLayoutBinding();
 		HasFinalLayout = true;
+		AddRelocDirectives();
 
 		for (let section in mSections)
 		{
@@ -368,7 +403,8 @@ class MCAssembler
 				for (var fixup in ref fragment.Fixups)
 				{
 					let isResolved = EvaluateFixup(fragment, ref fixup, let target, let value);
-					mBackend.ApplyFixup(this, fragment, fixup, target, fragment.Contents.Ptr + fixup.mOffset, value, isResolved);
+					// Relocations that the source asks for are always there.
+					mBackend.ApplyFixup(this, fragment, fixup, target, fragment.Contents.Ptr + fixup.mOffset, value, isResolved && !FixupKind.IsRelocation(fixup.mKind));
 				}
 				for (var fixup in ref fragment.TailFixups)
 				{

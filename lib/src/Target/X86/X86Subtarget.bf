@@ -221,6 +221,22 @@ class X86Subtarget
 			mRequiredVectorWidth = required;
 	}
 
+	/// The features of a processor for assembly source, where all of its tuning counts.
+	this(StringView cpu, StringView features)
+	{
+		mTriple = "x86_64";
+		mIs64Bit = true;
+		mTuneCPU = cpu.IsEmpty ? "generic" : cpu;
+		let processor = FindProcessor(mTuneCPU, null);
+		mFeatures = processor.mBits;
+		Merge(ref mFeatures, processor.mTuneBits);
+		for (let item in features.Split(','))
+			ApplyFeature(item);
+	}
+	/// How long an instruction without effect may be. (X86AsmBackend::getMaximumNopSize)
+	public int MaxNopSize => Has(.Fast7ByteNOP) ? 7 : (Has(.Fast15ByteNOP) ? 15 : (Has(.Fast11ByteNOP) ? 11 : 10));
+	public static int GetMaxNopSize(StringView cpu, StringView features) => scope X86Subtarget(cpu, features).MaxNopSize;
+
 	static Entry FindProcessor(StringView name, AnalysisManager analyses)
 	{
 		if (sProcessors.TryGetValue(name, let entry))

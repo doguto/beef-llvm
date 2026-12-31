@@ -391,14 +391,7 @@ class X86AsmPrinter : AsmPrinter
 			Emit(lowered);
 	}
 
-	protected override int MaxNopSize
-	{
-		get
-		{
-			let features = Features;
-			return features.Has(.Fast7ByteNOP) ? 7 : (features.Has(.Fast15ByteNOP) ? 15 : (features.Has(.Fast11ByteNOP) ? 11 : 10));
-		}
-	}
+	protected override int MaxNopSize => Features.MaxNopSize;
 
 	/// Writes a no-op of at most count bytes that the processor decodes fast, and returns its size.
 	int EmitNop(int count)

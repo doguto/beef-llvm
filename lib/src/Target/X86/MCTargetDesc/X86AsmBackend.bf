@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/Target/X86/MCTargetDesc/X86AsmBackend.cpp
 using System;
+using BeefLLVM.BinaryFormat;
 using System.Collections;
 using BeefLLVM.MC;
 using BeefLLVM.Support;
@@ -147,6 +148,28 @@ class X86AsmBackend : MCAsmBackend
 		}
 	}
 
+	public override bool GetFixupKind(StringView name, out MCFixupKind kind)
+	{
+		var name;
+		kind = 0;
+		switch (name)
+		{
+		case "BFD_RELOC_NONE": name = "R_X86_64_NONE";
+		case "BFD_RELOC_8": name = "R_X86_64_8";
+		case "BFD_RELOC_16": name = "R_X86_64_16";
+		case "BFD_RELOC_32": name = "R_X86_64_32";
+		case "BFD_RELOC_64": name = "R_X86_64_64";
+		}
+		for (let (relocation, type) in ELFNames.cRelocsx86_64)
+		{
+			if (relocation != name)
+				continue;
+			kind = FixupKind.FirstLiteralRelocationKind + (.)type;
+			return true;
+		}
+		return false;
+	}
+
 	public override void ApplyFixup(MCAssembler assembler, MCFragment fragment, MCFixup fixup, MCValue target, uint8* data, uint64 value, bool isResolved)
 	{
 		var value;
@@ -162,10 +185,10 @@ class X86AsmBackend : MCAsmBackend
 		if (isFinal && fixup.mPCRel)
 		{
 			if (!MathExtras.IsIntN(size * 8, (.)value))
-				mContext.ReportError(scope $"value of {(int64)value} is too large for field of {size} {(size == 1) ? "byte." : "bytes."}");
+				mContext.ReportError(scope $"value of {(int64)value} is too large for field of {size} {(size == 1) ? "byte." : "bytes."}", fixup.mValue.mLocation);
 		}
 		else if ((size < 8) && !MathExtras.IsIntN(size * 8 + 1, (.)value))
-			mContext.ReportError(scope $"value of {(int64)value} is too large for field of {size} {(size == 1) ? "byte." : "bytes."}");
+			mContext.ReportError(scope $"value of {(int64)value} is too large for field of {size} {(size == 1) ? "byte." : "bytes."}", fixup.mValue.mLocation);
 		for (int i < size)
 			data[i] = (uint8)(value >> (i * 8));
 	}

@@ -141,8 +141,77 @@ class MCSection
 	/// The fixed bytes of all fragments, in order.
 	public List<uint8> mContents = new .() ~ delete _;
 	public List<MCFixup> mFixups = new .() ~ delete _;
+	/// Those of the current subsection until the layout joins them.
 	public MCFragment mFirst;
 	public MCFragment mLast;
+	/// All subsections by number if there are several. The entry of the current one is out of date.
+	List<(uint32 number, MCFragment first, MCFragment last)> mSubsections ~ delete _;
+	uint32 mCurrentSubsection;
+
+	/// Makes a subsection the current one. createFragment makes the first fragment of a new one.
+	public void SelectSubsection(uint32 number, delegate MCFragment() createFragment)
+	{
+		if (number == mCurrentSubsection)
+			return;
+		if (mSubsections == null)
+			mSubsections = new .();
+		int i = 0;
+		while ((i < mSubsections.Count) && (mSubsections[i].number < mCurrentSubsection))
+			i++;
+		if ((i < mSubsections.Count) && (mSubsections[i].number == mCurrentSubsection))
+			mSubsections[i] = (mCurrentSubsection, mFirst, mLast);
+		else
+			mSubsections.Insert(i, (mCurrentSubsection, mFirst, mLast));
+
+		mCurrentSubsection = number;
+		i = 0;
+		while ((i < mSubsections.Count) && (mSubsections[i].number < number))
+			i++;
+		if ((i == mSubsections.Count) || (mSubsections[i].number != number))
+		{
+			let fragment = createFragment();
+			mSubsections.Insert(i, (number, fragment, fragment));
+		}
+		mFirst = mSubsections[i].first;
+		mLast = mSubsections[i].last;
+	}
+
+	/// Puts the subsections behind each other.
+	public void JoinSubsections()
+	{
+		if (mSubsections == null)
+			return;
+		for (var entry in ref mSubsections)
+		{
+			if (entry.number == mCurrentSubsection)
+				entry = (mCurrentSubsection, mFirst, mLast);
+		}
+		mFirst = mSubsections[0].first;
+		mLast = mSubsections[0].last;
+		for (int i = 1; i < mSubsections.Count; i++)
+		{
+			mLast.mNext = mSubsections[i].first;
+			mLast = mSubsections[i].last;
+		}
+		mCurrentSubsection = 0;
+		DeleteAndNullify!(mSubsections);
+		uint32 order = 0;
+		for (var fragment = mFirst; fragment != null; fragment = fragment.mNext)
+			fragment.mLayoutOrder = order++;
+	}
+
+	/// Adds a fixup to the fixed part of fragment after the contents are complete.
+	public void InsertFixup(MCFragment fragment, MCFixup fixup)
+	{
+		let index = fragment.mFixupStart + fragment.mFixupCount;
+		mFixups.Insert(index, fixup);
+		fragment.mFixupCount++;
+		for (var other = mFirst; other != null; other = other.mNext)
+		{
+			if ((other != fragment) && (other.mFixupStart >= index))
+				other.mFixupStart++;
+		}
+	}
 
 	public bool IsText => (mFlags & ELF.SHF_EXECINSTR) != 0;
 	public bool IsBss => mType == ELF.SHT_NOBITS;

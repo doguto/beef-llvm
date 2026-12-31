@@ -59,8 +59,12 @@ static class X86MCTargetDesc
 		new MCObjectStreamer(new MCAssembler(context, CreateAsmBackend(context, maxNopSize), CreateCodeEmitter(context), new X86ELFObjectWriter(context, output)));
 
 	/// Assembles source in the syntax of the context. Errors go to the context of streamer; returns true if there were any.
-	public static bool ParseAssembly(StringView sourceName, StringView source, MCStreamer streamer) =>
-		scope AsmParser(sourceName, source, streamer, scope X86AsmParser(streamer.mContext.mAsmInfo.mAssemblerDialect == 1)).Run();
+	public static bool ParseAssembly(StringView sourceName, StringView source, MCStreamer streamer)
+	{
+		let parser = scope AsmParser(sourceName, source, streamer, scope X86AsmParser(streamer.mContext.mAsmInfo.mAssemblerDialect == 1));
+		parser.mLexer.mLexMasmIntegers = streamer.mContext.mHasMasmIntegers;
+		return parser.Run();
+	}
 
 	/// Assembles source that is a part of a larger output.
 	public static bool ParseInlineAssembly(StringView source, MCStreamer streamer, bool isIntel)

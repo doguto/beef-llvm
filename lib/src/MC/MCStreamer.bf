@@ -30,10 +30,12 @@ abstract class MCStreamer
 	public bool mAllowsAutoPadding;
 	/// The one before the last SwitchSection.
 	public MCSection mPreviousSection;
-	List<(MCSection current, MCSection previous)> mSectionStack = new .() ~ delete _;
+	public uint32 mCurrentSubsection;
+	public uint32 mPreviousSubsection;
+	List<(MCSection current, uint32 currentSub, MCSection previous, uint32 previousSub)> mSectionStack = new .() ~ delete _;
 	protected List<MCDwarfFrameInfo> mFrames = new .() ~ DeleteContainerAndItems!(_);
-	/// The frame between .cfi_startproc and .cfi_endproc.
-	MCDwarfFrameInfo mCurrentFrame;
+	/// The frames between .cfi_startproc and .cfi_endproc, which nest if they are in different sections.
+	List<(MCDwarfFrameInfo frame, MCSection section)> mOpenFrames = new .() ~ delete _;
 
 	protected this(MCContext context)
 	{
@@ -45,9 +47,11 @@ abstract class MCStreamer
 	/// Emits what is left. Call this last.
 	public virtual void Finish()
 	{
-		if (mCurrentFrame != null)
-			mContext.ReportError("Unfinished frame!");
+		if (!mOpenFrames.IsEmpty)
+			mContext.ReportError("Unfinished frame!", mEndLocation);
 	}
+	/// Where the assembly source ends
+	public char8* mEndLocation;
 
 	/// Whether the output has comments that explain it.
 	public virtual bool IsVerboseAsm => false;
@@ -74,6 +78,9 @@ abstract class MCStreamer
 	{
 	}
 
+	/// Asks for a relocation with that name at offset. expr is what it refers to, or null.
+	public abstract void EmitRelocDirective(MCExpr offset, StringView name, MCExpr expr, char8* location);
+
 	/// Adds count bytes of instructions without effect, none longer than size, or as long as they may be if it is 0.
 	public virtual void EmitNops(int count, int size, char8* location)
 	{
@@ -90,37 +97,41 @@ abstract class MCStreamer
 	/// Where the values of symbols come from, null if the output is text.
 	public virtual MCAssembler Assembler => null;
 
-	public virtual void SwitchSection(MCSection section)
+	public virtual void SwitchSection(MCSection section, uint32 subsection = 0)
 	{
 		mPreviousSection = mCurrentSection;
-		if (section == mCurrentSection)
+		mPreviousSubsection = mCurrentSubsection;
+		if ((section == mCurrentSection) && (subsection == mCurrentSubsection))
 			return;
-		ChangeSection(section);
+		ChangeSection(section, subsection);
 		mCurrentSection = section;
+		mCurrentSubsection = subsection;
 	}
 
-	protected virtual void ChangeSection(MCSection section)
+	protected virtual void ChangeSection(MCSection section, uint32 subsection)
 	{
 	}
 
 	/// Remembers the current section for PopSection.
-	public void PushSection() => mSectionStack.Add((mCurrentSection, mPreviousSection));
+	public void PushSection() => mSectionStack.Add((mCurrentSection, mCurrentSubsection, mPreviousSection, mPreviousSubsection));
 	/// Returns false if there is no such section.
 	public virtual bool PopSection() => PopSectionStack().hasSection;
 
 	/// Goes back to the remembered section and returns it.
-	protected (bool hasSection, MCSection section) PopSectionStack()
+	protected (bool hasSection, MCSection section, uint32 subsection) PopSectionStack()
 	{
 		if (mSectionStack.IsEmpty)
-			return (false, null);
-		let (current, previous) = mSectionStack.PopBack();
-		if ((current != null) && (current != mCurrentSection))
+			return (false, null, 0);
+		let (current, currentSub, previous, previousSub) = mSectionStack.PopBack();
+		if ((current != null) && ((current != mCurrentSection) || (currentSub != mCurrentSubsection)))
 		{
-			ChangeSection(current);
+			ChangeSection(current, currentSub);
 			mCurrentSection = current;
+			mCurrentSubsection = currentSub;
 		}
 		mPreviousSection = previous;
-		return (true, current);
+		mPreviousSubsection = previousSub;
+		return (true, current, currentSub);
 	}
 
 	protected virtual void VisitUsedSymbol(MCSymbol symbol)
@@ -163,6 +174,9 @@ abstract class MCStreamer
 		VisitUsedExpr(value);
 		symbol.SetVariableValue(value);
 	}
+
+	/// Makes symbol a name for target if the output has target.
+	public abstract void EmitConditionalAssignment(MCSymbol symbol, MCSymbolRefExpr target);
 
 	public abstract void EmitSymbolAttribute(MCSymbol symbol, MCSymbolAttr attribute);
 	/// Sets the size in the symbol table.
@@ -268,7 +282,7 @@ abstract class MCStreamer
 	/// Starts the unwind information of a function. isSimple leaves out the initial instructions of the target.
 	public void EmitCFIStartProc(bool isSimple = false)
 	{
-		if (mCurrentFrame != null)
+		if (!mOpenFrames.IsEmpty && (mOpenFrames.Back.section == mCurrentSection))
 		{
 			mContext.ReportError("starting new .cfi frame before finishing the previous one");
 			return;
@@ -276,7 +290,7 @@ abstract class MCStreamer
 		let frame = new MCDwarfFrameInfo();
 		frame.mIsSimple = isSimple;
 		mFrames.Add(frame);
-		mCurrentFrame = frame;
+		mOpenFrames.Add((frame, mCurrentSection));
 		EmitCFIStartProcImpl(frame);
 	}
 
@@ -285,15 +299,16 @@ abstract class MCStreamer
 		if (let frame = GetCurrentFrame())
 		{
 			EmitCFIEndProcImpl(frame);
-			mCurrentFrame = null;
+			mOpenFrames.PopBack();
 		}
 	}
 
 	MCDwarfFrameInfo GetCurrentFrame()
 	{
-		if (mCurrentFrame == null)
-			mContext.ReportError("this directive must appear between .cfi_startproc and .cfi_endproc directives");
-		return mCurrentFrame;
+		if (!mOpenFrames.IsEmpty)
+			return mOpenFrames.Back.frame;
+		mContext.ReportError("this directive must appear between .cfi_startproc and .cfi_endproc directives");
+		return null;
 	}
 
 	protected virtual void EmitCFIInstruction(MCCFIInstruction instruction)
@@ -312,6 +327,7 @@ abstract class MCStreamer
 		copy.mRegister = instruction.mRegister;
 		copy.mRegister2 = instruction.mRegister2;
 		copy.mOffset = instruction.mOffset;
+		copy.mCFILabel = instruction.mCFILabel;
 		if (instruction.mBytes != null)
 			copy.mBytes = new List<uint8>(instruction.mBytes.GetEnumerator());
 		EmitCFIInstruction(copy);
@@ -331,6 +347,11 @@ abstract class MCStreamer
 	public void EmitCFIUndefined(int register) => EmitCFIInstruction(new .(.Undefined) { mRegister = register });
 	public void EmitCFIRegister(int register1, int register2) =>
 		EmitCFIInstruction(new .(.Register) { mRegister = register1, mRegister2 = register2 });
+	public void EmitCFIWindowSave() => EmitCFIInstruction(new .(.WindowSave));
+	public void EmitCFIDefAspaceCfa(int register, int64 offset, int64 addressSpace) =>
+		EmitCFIInstruction(new .(.DefAspaceCfa) { mRegister = register, mOffset = offset, mRegister2 = (.)addressSpace });
+	/// Defines symbol in the unwind information, at the instruction that comes next.
+	public void EmitCFILabelDirective(MCSymbol symbol) => EmitCFIInstruction(new .(.Label) { mCFILabel = symbol });
 	public void EmitCFIGnuArgsSize(int64 size) => EmitCFIInstruction(new .(.GnuArgsSize) { mOffset = size });
 
 	/// Emits the bytes of a CFI instruction as they are.

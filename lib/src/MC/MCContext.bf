@@ -33,6 +33,7 @@ class MCContext
 	public int mFDEEncoding = MCDwarf.DW_EH_PE_pcrel | MCDwarf.DW_EH_PE_sdata4;
 	/// What ELF objects say about the operating system.
 	public uint8 mOSABI = ELF.ELFOSABI_NONE;
+	public bool IsSolaris => mOSABI == ELF.ELFOSABI_SOLARIS;
 	/// Everything here lives as long as the context.
 	public BumpAllocator mAlloc = new .() ~ delete _;
 	Dictionary<StringView, NameEntry> mSymbols = new .() ~ delete _;
@@ -81,6 +82,8 @@ class MCContext
 	/// Messages about input that cannot be assembled. The output is only valid if there are none.
 	public Span<String> Errors => mErrors;
 	public bool HadError => !mErrors.IsEmpty;
+	/// Whether comments in assembly source are for the output, too.
+	public bool mPreservesAsmComments = true;
 	/// Where in assembly source errors happen, null if there is none.
 	public char8* mErrorLocation;
 	public void ReportError(StringView message)
@@ -95,12 +98,55 @@ class MCContext
 	{
 		let error = scope String(message)..Append(": ");
 		expr.Print(error, mAsmInfo);
-		ReportError(error);
+		ReportError(error, expr.mLocation);
+	}
+
+	/// Reports a problem at location, or without a place if that is null.
+	public void ReportError(StringView message, char8* location)
+	{
+		let previous = mErrorLocation;
+		mErrorLocation = location;
+		ReportError(message);
+		mErrorLocation = previous;
 	}
 
 	/// Messages about input that is assembled in a way that may not be intended.
 	public Span<String> Warnings => mWarnings;
 	public void ReportWarning(StringView message) => mWarnings.Add(new .(message));
+
+	/// How deep expansions of macros may nest.
+	public int mMaxMacroNesting = 20;
+	/// Whether numbers in assembly source may end in h, o, t or y for their base.
+	public bool mHasMasmIntegers;
+	/// Whether relocations are written in the compact format CREL.
+	public bool mUsesCrel;
+	/// Whether every object says that its stack needs no code.
+	public bool mHasNoExecStack;
+	/// Constants that exist before the source.
+	public List<(String name, int64 value)> mDefinedSymbols = new .() ~ {
+		for (let entry in _)
+			delete entry.name;
+		delete _;
+	};
+	/// Where to look for files that assembly source includes, besides the current directory.
+	public List<String> mIncludeDirectories = new .() ~ DeleteContainerAndItems!(_);
+
+	/// Finds a file that source refers to and appends the path. Returns false if there is none.
+	public bool FindInclude(StringView name, String path)
+	{
+		if (System.IO.File.Exists(name))
+		{
+			path.Append(name);
+			return true;
+		}
+		for (let directory in mIncludeDirectories)
+		{
+			path.Set(scope $"{directory}/{name}");
+			if (System.IO.File.Exists(path))
+				return true;
+		}
+		return false;
+	}
 
 	/// Keeps a copy of assembly source, which macros and messages refer to.
 	public StringView AddSource(StringView name, StringView text)
@@ -109,6 +155,17 @@ class MCContext
 		copy.EnsureNullTerminator();
 		mSources.Add((new .(name), copy));
 		return copy;
+	}
+
+	/// The last line marker of a preprocessor ("# 1 "file""): the following line has this number in this file.
+	StringView mMarkerFile;
+	int mMarkerLine;
+	char8* mMarkerLocation;
+	public void SetLineMarker(StringView file, int line, char8* location)
+	{
+		mMarkerFile = file;
+		mMarkerLine = line;
+		mMarkerLocation = location;
 	}
 
 	/// Appends "name:line:column: " for a location in one of the sources.
@@ -128,6 +185,16 @@ class MCContext
 					line++;
 					column = 1;
 				}
+			}
+			if ((mMarkerLine != 0) && (mMarkerLocation >= text.Ptr) && (mMarkerLocation < text.Ptr + text.Length))
+			{
+				for (var c = text.Ptr; c != mMarkerLocation; c++)
+				{
+					if (*c == '\n')
+						line--;
+				}
+				strBuffer.AppendF("{}:{}:{}: ", mMarkerFile, mMarkerLine + line - 2, column);
+				return;
 			}
 			strBuffer.AppendF("{}:{}:{}: ", name, line, column);
 			return;
@@ -294,6 +361,11 @@ class MCContext
 		if (mSections.TryGetValue(key, let found))
 			return found;
 
+		var type;
+		if (key == ".eh_frame")
+			type = ELF.SHT_X86_64_UNWIND;
+		else if ((key == ".bss") || (key == ".tbss"))
+			type = ELF.SHT_NOBITS;
 		let section = CreateSection(name, type, group.IsEmpty ? flags : (flags | ELF.SHF_GROUP), entrySize,
 			group.IsEmpty ? null : GetOrCreateSymbol(group), isComdat, uniqueID, linkedTo);
 		mSections.Add(new:mAlloc String(key), section);
@@ -311,7 +383,9 @@ class MCContext
 		{
 			for (let name in names.Split(' '))
 			{
-				mGenericMergeableNames.Add(new:mAlloc String(name));
+				let owned = new:mAlloc String(name);
+				mGenericMergeableNames.Add(owned);
+				mStandardNames.Add(owned);
 				let key = scope $"{name}\0{flags}\0{entrySize}";
 				if (mEntrySizeIDs.ContainsKey(key))
 					mEntrySizeIDs[key] = MCSection.cNonUniqueID;
@@ -335,6 +409,12 @@ class MCContext
 	}
 
 	bool mHasStandardSections;
+	HashSet<String> mStandardNames = new .() ~ delete _;
+	bool IsStandardName(StringView name)
+	{
+		RecordStandardSections();
+		return mStandardNames.ContainsAlt(name);
+	}
 
 	void RecordMergeable(MCSection section)
 	{
@@ -373,10 +453,12 @@ class MCContext
 		var symbol = entry.mSymbol;
 		if ((symbol != null) && symbol.IsDefined && !(symbol.IsInSection && (symbol.Section.mBegin == symbol)))
 			ReportError(scope $"invalid symbol redefinition: {name}");
-		if ((symbol == null) || symbol.IsDefined)
+		// Upstream has the plain sections with these names already. References by name mean them.
+		let isAdditional = ((group != null) || (linkedTo != null) || (uniqueID != MCSection.cNonUniqueID)) && IsStandardName(name);
+		if ((symbol == null) || symbol.IsDefined || isAdditional)
 		{
 			symbol = new:mAlloc MCSymbol(entry.mName, false);
-			if (entry.mSymbol == null)
+			if ((entry.mSymbol == null) && !isAdditional)
 			{
 				entry.mSymbol = symbol;
 				entry.mUsed = true;

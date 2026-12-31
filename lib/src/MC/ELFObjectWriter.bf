@@ -39,7 +39,7 @@ abstract class ELFObjectWriter
 	const int cHeaderSize = 64;
 
 	/// Names with versions, and whether the name without it stays.
-	public List<(MCSymbol mSymbol, StringView mName, bool mKeepsOriginal)> mSymvers = new .() ~ delete _;
+	public List<(MCSymbol mSymbol, StringView mName, bool mKeepsOriginal, char8* mLocation)> mSymvers = new .() ~ delete _;
 	/// Symbols that others with a version replace.
 	Dictionary<MCSymbol, MCSymbol> mRenames = new .() ~ delete _;
 	/// Whether the linker gets to know the symbols whose addresses matter.
@@ -48,6 +48,7 @@ abstract class ELFObjectWriter
 	const int cSectionHeaderSize = 64;
 	const int cSymbolSize = 24;
 	const int cRelocationSize = 24;
+	const int cRelocationSizeWithoutAddend = 16;
 
 	protected MCContext mContext;
 	public MCAssembler mAsm;
@@ -119,12 +120,12 @@ abstract class ELFObjectWriter
 				continue;
 			if (symbol.IsUndefined && version.StartsWith("@@") && !version.StartsWith("@@@"))
 			{
-				mContext.ReportError(scope $"default version symbol {symver.mName} must be defined");
+				mContext.ReportError(scope $"default version symbol {symver.mName} must be defined", symver.mLocation);
 				continue;
 			}
 			if (mRenames.TryGetValue(symbol, let other) && (other != alias))
 			{
-				mContext.ReportError(scope $"multiple versions for {symbol.mName}");
+				mContext.ReportError(scope $"multiple versions for {symbol.mName}", symver.mLocation);
 				continue;
 			}
 			mRenames[symbol] = alias;
@@ -173,7 +174,7 @@ abstract class ELFObjectWriter
 		{
 			if (subtrahend.IsUndefined)
 			{
-				mContext.ReportError(scope $"symbol '{subtrahend.mName}' can not be undefined in a subtraction expression");
+				mContext.ReportError(scope $"symbol '{subtrahend.mName}' can not be undefined in a subtraction expression", fixup.mValue.mLocation);
 				return;
 			}
 			if (subtrahend.IsAbsolute || (subtrahend.Section != section))
@@ -462,25 +463,78 @@ abstract class ELFObjectWriter
 		}
 	}
 
+	static bool HasAddends(MCSection section) => section.mType != ELF.SHT_LLVM_CALL_GRAPH_PROFILE;
+
 	MCSection CreateRelocationSection(MCSection section)
 	{
 		if (!mRelocations.ContainsKey(section))
 			return null;
-		let result = mContext.CreateSection(scope $".rela{section.mName}", ELF.SHT_RELA,
-			((section.mFlags & ELF.SHF_GROUP) != 0) ? ELF.SHF_GROUP : ELF.SHF_INFO_LINK, cRelocationSize, section.mGroup, false,
+		if (mContext.mUsesCrel)
+			return mContext.CreateSection(scope $".crel{section.mName}", ELF.SHT_CREL,
+				((section.mFlags & ELF.SHF_GROUP) != 0) ? ELF.SHF_GROUP : ELF.SHF_INFO_LINK, 1, section.mGroup, false, MCSection.cNonUniqueID, section.mBegin);
+		let hasAddends = HasAddends(section);
+		let result = mContext.CreateSection(scope $"{hasAddends ? ".rela" : ".rel"}{section.mName}", hasAddends ? ELF.SHT_RELA : ELF.SHT_REL,
+			((section.mFlags & ELF.SHF_GROUP) != 0) ? ELF.SHF_GROUP : ELF.SHF_INFO_LINK, hasAddends ? (uint32)cRelocationSize : (uint32)cRelocationSizeWithoutAddend, section.mGroup, false,
 			MCSection.cNonUniqueID, section.mBegin);
 		result.mAlignment = 8;
 		return result;
 	}
 
+	/// Writes relocations as differences to the one before, in bytes that only have as many as they need.
+	void EncodeCrel(List<Relocation> relocations)
+	{
+		uint64 offsets = 8;
+		for (let relocation in relocations)
+			offsets |= relocation.mOffset;
+		var shift = 0;
+		while (((offsets >> shift) & 1) == 0)
+			shift++;
+		let bytes = scope List<uint8>();
+		LEB128.EncodeULEB128((uint64)relocations.Count * 8 + ELF.CREL_HDR_ADDEND + (uint64)shift, bytes);
+		uint64 offset = 0;
+		int64 addend = 0;
+		uint32 symbol = 0, type = 0;
+		for (let relocation in relocations)
+		{
+			let newSymbol = (relocation.mSymbol != null) ? (uint32)relocation.mSymbol.mIndex : 0;
+			let delta = (relocation.mOffset &- offset) >> shift;
+			offset = relocation.mOffset;
+			let head = (uint8)((delta << 3) & 0xFF) | (uint8)((newSymbol != symbol) ? 1 : 0) | (uint8)((relocation.mType != type) ? 2 : 0) |
+				(uint8)(((int64)relocation.mAddend != addend) ? 4 : 0);
+			if (delta < 0x10)
+				bytes.Add(head);
+			else
+			{
+				bytes.Add(head | 0x80);
+				LEB128.EncodeULEB128(delta >> 4, bytes);
+			}
+			if ((head & 1) != 0)
+				LEB128.EncodeSLEB128((int32)(newSymbol &- symbol), bytes);
+			if ((head & 2) != 0)
+				LEB128.EncodeSLEB128((int32)(relocation.mType &- type), bytes);
+			if ((head & 4) != 0)
+				LEB128.EncodeSLEB128((int64)relocation.mAddend &- addend, bytes);
+			symbol = newSymbol;
+			type = relocation.mType;
+			addend = (int64)relocation.mAddend;
+		}
+		mOut.AddRange(bytes);
+	}
+
 	void WriteRelocations(MCSection section)
 	{
 		let relocations = mRelocations[section];
+		if (mContext.mUsesCrel)
+		{
+			EncodeCrel(relocations);
+			return;
+		}
 		for (let relocation in relocations)
 		{
 			Write(relocation.mOffset);
 			Write(((uint64)((relocation.mSymbol != null) ? relocation.mSymbol.mIndex : 0) << 32) | relocation.mType);
-			Write(relocation.mAddend);
+			if (HasAddends(section))
+				Write(relocation.mAddend);
 		}
 	}
 
@@ -509,13 +563,13 @@ abstract class ELFObjectWriter
 			uint32 info = 0;
 			switch (section.mType)
 			{
-			case ELF.SHT_RELA:
+			case ELF.SHT_RELA, ELF.SHT_REL, ELF.SHT_CREL:
 				link = mSymbolTableIndex;
 				info = section.mLinkedToSym.Section.mOrdinal;
 			case ELF.SHT_SYMTAB:
 				link = mStringTableIndex;
 				info = mFirstExternalSymbol;
-			case ELF.SHT_SYMTAB_SHNDX, ELF.SHT_LLVM_ADDRSIG:
+			case ELF.SHT_SYMTAB_SHNDX, ELF.SHT_LLVM_ADDRSIG, ELF.SHT_LLVM_CALL_GRAPH_PROFILE:
 				link = mSymbolTableIndex;
 			case ELF.SHT_GROUP:
 				link = mSymbolTableIndex;

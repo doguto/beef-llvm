@@ -41,6 +41,8 @@ abstract class MCExpr
 	}
 
 	public readonly Kind mKind;
+	/// Where it is in the source, if that is known.
+	public char8* mLocation;
 
 	protected this(Kind kind)
 	{
@@ -216,7 +218,7 @@ abstract class MCExpr
 			{
 				if ((assembler != null) && assembler.HasFinalLayout)
 				{
-					assembler.mContext.ReportError(scope $"cyclic dependency detected for symbol '{symbol.mName}'");
+					assembler.mContext.ReportError(scope $"cyclic dependency detected for symbol '{symbol.mName}'", symbol.mValue.mLocation);
 					symbol.SetVariableValue(MCConstantExpr.Create(0, assembler.mContext));
 				}
 				return false;
@@ -273,6 +275,12 @@ abstract class MCExpr
 			return true;
 		case .Binary:
 			let binary = (MCBinaryExpr)this;
+			if ((binary.mLHS.mKind == .Register) && (binary.mRHS.mKind == .Register) && ((binary.mOpcode == .EQ) || (binary.mOpcode == .NE)))
+			{
+				let isEqual = ((MCRegisterExpr)binary.mLHS).mRegister == ((MCRegisterExpr)binary.mRHS).mRegister;
+				result = .((isEqual == (binary.mOpcode == .EQ)) ? -1 : 0);
+				return true;
+			}
 			if (!binary.mLHS.Evaluate(var lhs, assembler, inSet))
 				return false;
 			if (!binary.mRHS.Evaluate(var rhs, assembler, inSet))
