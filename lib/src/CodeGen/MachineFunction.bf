@@ -197,10 +197,25 @@ class MachineFunction
 		{
 			if (mSource.HasFnAttribute(.UWTable) || !mSource.HasFnAttribute(.NoUnwind) || (mSource.Personality != null))
 				return true;
+			return HasDebugInfo;
+		}
+	}
+
+	/// Whether a compile unit of the module wants debug information.
+	public bool HasDebugInfo
+	{
+		get
+		{
 			for (let node in mSource.mModule.mNamedMetadata)
 			{
-				if (node.mName == "llvm.dbg.cu")
-					return !node.mOperands.IsEmpty;
+				if (node.mName != "llvm.dbg.cu")
+					continue;
+				for (let unit in node.mOperands)
+				{
+					let kind = unit?.GetField("emissionKind");
+					if ((kind != null) && (kind.mText != "NoDebug"))
+						return true;
+				}
 			}
 			return false;
 		}

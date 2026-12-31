@@ -590,7 +590,7 @@ extension X86FrameLowering
 		var amount = instrInfo.GetFrameSize(inst);
 		let internalAmount = (isDestroy || (amount != 0)) ? instrInfo.GetFrameAdjustment(inst) : 0;
 		let debugLoc = inst.mDebugLoc;
-		let next = inst.NextBundle;
+		var next = inst.NextBundle;
 		inst.Erase();
 		var builder = X86FrameBuilder(this, block, MachineBasicBlock.SkipDebugForward(next), debugLoc);
 		if (isDestroy && IsEndUnreachable(block, next))
@@ -627,7 +627,11 @@ extension X86FrameLowering
 		if (adjustment != 0)
 		{
 			adjustment = builder.Merge(adjustment, 1, true, ref cfaAdjustment);
+			let isNextPlace = builder.mPlace == next;
 			adjustment = builder.Merge(adjustment, 1, false, ref cfaAdjustment);
+			// The merged instruction is gone.
+			if (isNextPlace)
+				next = builder.mPlace;
 			if ((adjustment != 0) && !(func.mSource.HasMinSize && AdjustWithPops(builder, adjustment)))
 				builder.Adjust(adjustment, false);
 		}

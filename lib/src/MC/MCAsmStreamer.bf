@@ -73,8 +73,47 @@ class MCAsmStreamer : MCStreamer
 	}
 
 	/// Ends the line, after the comments for it.
+	String mExplicitComments = new .() ~ delete _;
+
+	public override void AddExplicitComment(StringView text)
+	{
+		if (text == ";")
+			return;
+		if (text.StartsWith("//"))
+			mExplicitComments.Append("\t#", text.Substring(2));
+		else if (text.StartsWith("/*"))
+		{
+			int position = 2, length = text.Length - 2;
+			// emit each line in comment as separate newline.
+			repeat
+			{
+				var next = position;
+				while ((next < length) && (text[next] != '\r') && (text[next] != '\n'))
+					next++;
+				mExplicitComments.Append("\t#", text.Substring(position, next - position));
+				// If we have another line in this comment add line
+				if (next < length)
+					mExplicitComments.Append('\n');
+				position = next + 1;
+			}
+			while (position < length);
+		}
+		else
+			mExplicitComments.Append("\t", text);
+		// full line comments immediately output
+		if (text.EndsWith('\n'))
+			EmitExplicitComments();
+	}
+
+	void EmitExplicitComments()
+	{
+		mOutput.Append(mExplicitComments);
+		mExplicitComments.Clear();
+	}
+
 	void EmitEOL()
 	{
+		EmitExplicitComments();
 		if (mComments.IsEmpty)
 		{
 			mOutput.Append('\n');
@@ -146,6 +185,17 @@ class MCAsmStreamer : MCStreamer
 		case ELF.SHT_NOTE: mOutput.Append("note");
 		case ELF.SHT_PROGBITS: mOutput.Append("progbits");
 		case ELF.SHT_X86_64_UNWIND: mOutput.Append("unwind");
+		case ELF.SHT_LLVM_ODRTAB: mOutput.Append("llvm_odrtab");
+		case ELF.SHT_LLVM_LINKER_OPTIONS: mOutput.Append("llvm_linker_options");
+		case ELF.SHT_LLVM_CALL_GRAPH_PROFILE: mOutput.Append("llvm_call_graph_profile");
+		case ELF.SHT_LLVM_DEPENDENT_LIBRARIES: mOutput.Append("llvm_dependent_libraries");
+		case ELF.SHT_LLVM_SYMPART: mOutput.Append("llvm_sympart");
+		case ELF.SHT_LLVM_BB_ADDR_MAP: mOutput.Append("llvm_bb_addr_map");
+		case ELF.SHT_LLVM_OFFLOADING: mOutput.Append("llvm_offloading");
+		case ELF.SHT_LLVM_LTO: mOutput.Append("llvm_lto");
+		case ELF.SHT_LLVM_JT_SIZES: mOutput.Append("llvm_jt_sizes");
+		case ELF.SHT_LLVM_CFI_JUMP_TABLE: mOutput.Append("llvm_cfi_jump_table");
+		case ELF.SHT_LLVM_CALL_GRAPH: mOutput.Append("llvm_call_graph");
 		default: mOutput.AppendF("0x{:X}", section.mType);
 		}
 		if (section.mEntrySize != 0)
@@ -221,7 +271,10 @@ class MCAsmStreamer : MCStreamer
 
 	public override void EmitAssignment(MCSymbol symbol, MCExpr value)
 	{
-		PrintLine(".set ", symbol, value);
+		PrintSymbol(symbol);
+		mOutput.Append(" = ");
+		value.Print(mOutput, mAsmInfo);
+		EmitEOL();
 		base.EmitAssignment(symbol, value);
 	}
 

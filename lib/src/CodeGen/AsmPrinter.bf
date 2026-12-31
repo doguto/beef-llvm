@@ -122,7 +122,6 @@ abstract class AsmPrinter
 
 	StringView PrivatePrefix => mContext.mAsmInfo.mPrivateGlobalPrefix;
 	public MCSymbol GetConstantSymbol(int index) => mContext.GetOrCreateSymbol(scope $"{PrivatePrefix}CPI{mFunc.mNumber}_{index}");
-	MCSymbol GetJumpTableSetSymbol(int table, int block) => mContext.GetOrCreateSymbol(scope $"{PrivatePrefix}{mFunc.mNumber}_{table}_set_{block}");
 
 	static bool IsAddressTaken(BasicBlock block)
 	{
@@ -172,6 +171,8 @@ abstract class AsmPrinter
 	public void Begin()
 	{
 		mStreamer.InitSections();
+		// The type of a section is that of its first use, and upstream starts with this one.
+		mContext.GetELFSection(".eh_frame", ELF.SHT_X86_64_UNWIND, ELF.SHF_ALLOC);
 		EmitStartOfFile();
 		let name = mModule.mSourceFileName;
 		let slash = name.LastIndexOf('/');
@@ -251,8 +252,10 @@ abstract class AsmPrinter
 		// If we don't have any trampolines, then we don't require stack memory to be executable. Some targets have a directive to declare this.
 		let trampoline = mModule.GetNamed("llvm.init.trampoline");
 		let isExecutable = (trampoline != null) && trampoline.HasUses;
-		mStreamer.SwitchSection(isExecutable ? mContext.GetELFSection(".note.GNU-stack", ELF.SHT_PROGBITS, ELF.SHF_EXECINSTR) :
-			mContext.ObjectFileInfo.StackSection);
+		// Solaris doesn't know/doesn't care about .note.GNU-stack sections, so don't emit them.
+		if (!mModule.mTargetTriple.Contains("solaris"))
+			mStreamer.SwitchSection(isExecutable ? mContext.GetELFSection(".note.GNU-stack", ELF.SHT_PROGBITS, ELF.SHF_EXECINSTR) :
+				mContext.ObjectFileInfo.StackSection);
 		EmitPartitions();
 		EmitEndOfFile();
 		mStreamer.Finish();
@@ -263,6 +266,8 @@ abstract class AsmPrinter
 	{
 		void EmitPartition(GlobalValue global)
 		{
+			if (global.IsDeclaration || (global.mLinkage == .AvailableExternally))
+				return;
 			if ((global.mPartition == null) || global.mPartition.IsEmpty || (global.mVisibility != .Default))
 				return;
 			mStreamer.SwitchSection(mContext.GetELFSection(".llvm_sympart", ELF.SHT_LLVM_SYMPART, 0, 0, "", false, ++mNumPartitions));

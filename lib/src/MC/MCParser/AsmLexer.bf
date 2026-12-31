@@ -242,14 +242,18 @@ class AsmLexer
 	{
 		while ((mPos != mEnd) && (*mPos != '\n') && (*mPos != '\r'))
 			mPos++;
-		if (mPos != mEnd)
+		let isTerminated = mPos != mEnd;
+		if (isTerminated)
 		{
 			if ((*(mPos++) == '\r') && (*mPos == '\n'))
 				mPos++;
 		}
 		mIsAtStartOfLine = true;
+		// Only a comment that has the line for itself keeps the line end.
+		let hasLineEnd = mIsAtStartOfStatement;
 		mIsAtStartOfStatement = true;
-		return .(.EndOfStatement, TokenText);
+		let text = TokenText;
+		return .(.EndOfStatement, (hasLineEnd || !isTerminated) ? text : text.Substring(0, text.Length - 1));
 	}
 
 	void SkipIgnoredIntegerSuffix()

@@ -52,6 +52,10 @@ abstract class MCStreamer
 	{
 	}
 	/// Ends a line that consists of the comments so far.
+	/// Repeats a comment of the source behind the next statement.
+	public virtual void AddExplicitComment(StringView text)
+	{
+	}
 	public virtual void AddBlankLine()
 	{
 	}

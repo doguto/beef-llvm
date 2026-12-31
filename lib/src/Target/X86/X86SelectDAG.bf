@@ -113,6 +113,8 @@ static class X86SelectDAG
 				pass.RunAndInvalidate(source, analyses);
 		}
 
+		if (source.HasFnAttribute(.SafeStack))
+			CodeGenError.Fatal("the attribute 'safestack'");
 		Require(scope X86LoweringPass(=> X86LoweringPass.RunExpandIRInsts));
 		Require(scope X86AtomicExpandPass());
 		// CanonicalizeFreezeInLoops only runs together with LoopStrengthReduce.

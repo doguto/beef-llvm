@@ -126,7 +126,9 @@ class MCContext
 		if (!mDirectionalSymbols.TryGetValue(label, var symbols))
 			mDirectionalSymbols.Add(label, symbols = new .());
 		while (symbols.Count <= instance)
-			symbols.Add(CreateTempSymbol());
+			symbols.Add(null);
+		if (symbols[instance] == null)
+			symbols[instance] = CreateTempSymbol();
 		return symbols[instance];
 	}
 

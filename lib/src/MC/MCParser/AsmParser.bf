@@ -105,10 +105,14 @@ class AsmParser
 		mLexer.SetBuffer(mSource, mSource.Ptr);
 	}
 
+	/// Whether comments and empty lines are for the output.
+	bool mKeepsComments;
+
 	/// Parses everything. Errors go to the MCContext; returns true if there were any.
 	/// isInline is for source that is a part of a larger output, which the caller starts and finishes.
 	public bool Run(bool isInline = false)
 	{
+		mKeepsComments = isInline;
 		if (!isInline)
 			mStreamer.InitSections();
 		Lex();
@@ -162,13 +166,26 @@ class AsmParser
 	public bool HasPendingError => !mPendingErrors.IsEmpty;
 
 	/// Moves on to the next token that is not a comment.
+	void AddExplicitComment(StringView text)
+	{
+		if (mKeepsComments)
+			mStreamer.AddExplicitComment(text);
+	}
+
 	public AsmToken Lex()
 	{
 		if (mLexer.Is(.Error))
 			Error(mLexer.mErrorLoc, mLexer.mError);
+		// if it's a end of statement with a comment in it, output it.
+		if (mLexer.Is(.EndOfStatement) && !Token.mText.IsEmpty && (Token.mText[0] != '\n') && (Token.mText[0] != '\r'))
+			AddExplicitComment(Token.mText);
 		var token = mLexer.Lex();
+		// Parse comments here to be deferred until end of next statement.
 		while (token.mKind == .Comment)
+		{
+			AddExplicitComment(token.mText);
 			token = mLexer.Lex();
+		}
 		return token;
 	}
 
@@ -545,8 +562,14 @@ class AsmParser
 	{
 		while (mLexer.Is(.Space))
 			Lex();
-		if (ParseOptionalToken(.EndOfStatement))
+		if (mLexer.Is(.EndOfStatement))
+		{
+			// if this is a line comment we can drop it safely
+			if (mKeepsComments && (Token.mText.IsEmpty || (Token.mText[0] == '\r') || (Token.mText[0] == '\n')))
+				mStreamer.AddBlankLine();
+			Lex();
 			return false;
+		}
 		let id = Token;
 		if (id.mKind == .HashDirective)
 		{
@@ -613,6 +636,7 @@ class AsmParser
 			if (name.IsEmpty)
 				return Error(id.Loc, "expected a symbol reference");
 			let symbol = (localLabel == -1) ? mContext.ParseSymbol(name) : mContext.CreateDirectionalLocalSymbol(localLabel);
+			// Consume any end of statement token, if present, to avoid spurious blank lines.
 			ParseOptionalToken(.EndOfStatement);
 			if (symbol.IsDefined || symbol.IsVariable)
 				return Error(id.Loc, scope $"symbol '{symbol.mName}' is already defined");

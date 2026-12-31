@@ -888,6 +888,7 @@ extension SelectionDAGBuilder
 		{
 			let target = mFuncInfo.GetBlock(inst.GetSuccessor(i));
 			target.mIsInlineAsmBrIndirectTarget = true;
+			target.mIsLabelMustBeEmitted = true;
 			if (done.Add(inst.GetSuccessor(i)))
 				AddSuccessorWithProb(block, target, .Zero);
 		}

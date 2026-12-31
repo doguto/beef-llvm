@@ -57,6 +57,19 @@ class X86AsmPrinter : AsmPrinter
 		mStreamer.SwitchSection(current);
 	}
 
+	protected override void EmitEndOfFile()
+	{
+		// Emit __morestack address if needed for indirect calls.
+		if (mMachine.mCodeModel != .Large)
+			return;
+		let symbol = mContext.LookupSymbol("__morestack_addr");
+		if (symbol == null)
+			return;
+		mStreamer.SwitchSection(mContext.ObjectFileInfo.ReadOnlySection);
+		mStreamer.EmitLabel(symbol);
+		mStreamer.EmitSymbolValue(mContext.GetOrCreateSymbol("__morestack"), 8);
+	}
+
 	protected override void EmitBlockEnd(MachineBasicBlock block)
 	{
 		let features = Features;

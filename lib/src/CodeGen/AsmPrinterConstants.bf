@@ -115,7 +115,7 @@ extension AsmPrinter
 			EmitData(constant, size);
 			return;
 		}
-		if (type.IsVector)
+		if (type.IsVector && !(constant is ConstantExpr))
 		{
 			EmitVector(constant, size);
 			return;

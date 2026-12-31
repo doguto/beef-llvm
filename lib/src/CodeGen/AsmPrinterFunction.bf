@@ -18,7 +18,7 @@ extension AsmPrinter
 	/// Whether something refers to the start and the end of a function.
 	static bool NeedsFunctionLabels(MachineFunction func)
 	{
-		if (!func.mLandingPads.IsEmpty || func.mHasEHFunclets)
+		if (func.HasDebugInfo || !func.mLandingPads.IsEmpty || func.mHasEHFunclets)
 			return true;
 		// We might emit an EH table that uses function begin and end labels even if we don't have any landingpads.
 		let personality = func.mSource.Personality;
@@ -215,25 +215,14 @@ extension AsmPrinter
 			let index = @table.Index;
 			// The offsets are relative to the table itself.
 			let baseExpr = MCSymbolRefExpr.Create(mFunc.GetJTISymbol(index), mContext);
-			// For the EK_LabelDifference32 entry, if using .set avoids a relocation, emit a .set directive for each unique entry.
-			if (tables.mKind == .LabelDifference32)
-			{
-				let emitted = scope HashSet<MachineBasicBlock>();
-				for (let block in table)
-				{
-					if (emitted.Add(block))
-						mStreamer.EmitAssignment(GetJumpTableSetSymbol(index, block.mNumber),
-							MCBinaryExpr.CreateSub(MCSymbolRefExpr.Create(block.Symbol, mContext), baseExpr, mContext));
-				}
-			}
 			mStreamer.EmitLabel(mFunc.GetJTISymbol(index));
 			for (let block in table)
 			{
 				switch (tables.mKind)
 				{
 				case .BlockAddress: mStreamer.EmitSymbolValue(block.Symbol, entrySize);
-				case .LabelDifference32: mStreamer.EmitSymbolValue(GetJumpTableSetSymbol(index, block.mNumber), entrySize);
-				case .LabelDifference64: mStreamer.EmitValue(MCBinaryExpr.CreateSub(MCSymbolRefExpr.Create(block.Symbol, mContext), baseExpr, mContext), entrySize);
+				case .LabelDifference32, .LabelDifference64:
+					mStreamer.EmitValue(MCBinaryExpr.CreateSub(MCSymbolRefExpr.Create(block.Symbol, mContext), baseExpr, mContext), entrySize);
 				default: CodeGenError.Fatal(scope $"'{mFunc.mSource.Name}': this kind of jump table is not supported yet");
 				}
 			}
