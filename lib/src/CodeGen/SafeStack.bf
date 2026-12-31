@@ -466,7 +466,15 @@ class SafeStack
 		// Calls must always have a debug location, or else inlining breaks.
 		if (let program = mFunc.Subprogram)
 			builder.mLocation = DebugInfo.GetLocation(mContext, DebugInfo.GetNumber(program, "scopeLine"), 0, program, null);
-		mUnsafeStackPtr = mTLI.GetSafeStackPointerLocation(builder);
+		if (CodeGenTuning.sSafeStackUsesPointerAddress)
+		{
+			let module = mFunc.mModule;
+			let name = mTLI.GetLibcallName(.SAFESTACK_POINTER_ADDRESS);
+			let callee = (module.GetNamed(name) as IRFunction) ?? module.AddFunction(name, mContext.GetFunction(mContext.GetPointer(0), default));
+			mUnsafeStackPtr = builder.CreateCall(callee, default);
+		}
+		else
+			mUnsafeStackPtr = mTLI.GetSafeStackPointerLocation(builder);
 
 		// Load the current stack pointer (we'll also use it as a base pointer).
 		let basePointer = builder.CreateLoad(mStackPtrType, mUnsafeStackPtr, "unsafe_stack_ptr");

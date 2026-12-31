@@ -28,10 +28,22 @@ class CodeGenFlags
 	bool? mEmulatedTLS;
 	bool? mFastISel;
 	bool mFunctionSections, mDataSections, mUniqueSectionNames = true, mSeparateNamedSections, mNoZerosInBSS, mUseConstructors, mTrapUnreachable,
-		mNoTrapAfterNoreturn, mGuaranteedTailCallOpt, mDisableTailCalls, mKeepSymbolOrder;
+		mNoTrapAfterNoreturn, mGuaranteedTailCallOpt, mKeepSymbolOrder;
 	bool mUseRegistersForDeoptValues, mUseRegistersForGCPointersInLandingPad, mPassGCPointersInCSR, mRestrictStatepointRemat, mEnablePatchPointLiveness = true, mEnableImplicitNullChecks;
 	int mMaxRegistersForGCPointers;
 	int? mMaxCSRStatepoints;
+	enum Allocator { case Default, Greedy, Fast; }
+
+	Allocator mAllocator;
+	bool? mDisableTailCalls, mOptimizeRegisterAllocation, mNoNaNs, mNoSignedZeros;
+	bool mUsesIntegratedAssembler = true, mRealignsStack;
+	int mBinutilsVersion = 226;
+	FPOpFusion mFusion = .Standard;
+	/// The names are constants.
+	List<StringView> mDisabledPasses = new .() ~ delete _;
+	/// Null if all passes run.
+	PassRange mPassRange ~ delete _;
+	public bool WritesMachineIR => (mPassRange != null) && !mPassRange.IsComplete;
 	/// Options that say which passes run before selection.
 	List<String> mPassOptions = new .() ~ DeleteContainerAndItems!(_);
 	/// Whether assembly explains itself in comments.
@@ -91,6 +103,13 @@ class CodeGenFlags
 		case "-O2": mOptLevel = .Default;
 		case "-O3": mOptLevel = .Aggressive;
 		case "-frame-pointer": mFramePointer.Set(value);
+		case "-start-before", "-start-after", "-stop-before", "-stop-after":
+			if (mPassRange == null)
+				mPassRange = new .();
+			let isStart = arg.StartsWith("-start");
+			let isBefore = arg.Contains("-before");
+			if (!mPassRange.Set(isStart ? (isBefore ? .StartBefore : .StartAfter) : (isBefore ? .StopBefore : .StopAfter), value))
+				return false;
 		case "-function-sections": mFunctionSections = Flag();
 		case "-data-sections": mDataSections = Flag();
 		case "-unique-section-names": mUniqueSectionNames = Flag();
@@ -141,9 +160,91 @@ class CodeGenFlags
 			}
 		// The second name is that of llvm-mc.
 		case "-show-mc-encoding", "-show-encoding": mShowsEncoding = Flag();
-		default: return false;
+		case "-optimize-regalloc": mOptimizeRegisterAllocation = Flag();
+		case "-regalloc":
+			switch (value)
+			{
+			case "default": mAllocator = .Default;
+			case "greedy": mAllocator = .Greedy;
+			case "fast": mAllocator = .Fast;
+			default: return false;
+			}
+		case "-no-integrated-as": mUsesIntegratedAssembler = !Flag();
+		case "-binutils-version":
+			if (value == "none")
+				mBinutilsVersion = int.MaxValue;
+			else
+			{
+				let dot = value.IndexOf('.');
+				if (!(int.Parse((dot < 0) ? value : value.Substring(0, dot)) case .Ok(let major)))
+					return false;
+				int minor = 0;
+				if ((dot >= 0) && !(int.Parse(value.Substring(dot + 1)) case .Ok(out minor)))
+					return false;
+				mBinutilsVersion = major * 100 + minor;
+			}
+		case "-stackrealign": mRealignsStack = Flag();
+		case "-enable-no-nans-fp-math": mNoNaNs = Flag();
+		case "-enable-no-signed-zeros-fp-math": mNoSignedZeros = Flag();
+		case "-enable-misched":
+			if (!Flag())
+				mDisabledPasses.Add("machine-scheduler");
+		case "-fp-contract":
+			switch (value)
+			{
+			case "fast": mFusion = .Fast;
+			case "on": mFusion = .Standard;
+			case "off": mFusion = .Strict;
+			default: return false;
+			}
+		// Programs for Linux have nothing else anyway.
+		case "-exception-model": return value == "dwarf";
+		case "-global-isel": return !Flag() && isValid;
+		// These say what to do when something fails that does not fail here, or check more of what happens.
+		case "-fast-isel-abort", "-global-isel-abort", "-verify-coalescing", "-verify-regalloc", "-verify-dom-info", "-verify-loop-info", "-verify-misched", "-enable-legalize-types-checking",
+			"-machine-combiner-verify-pattern-order":
+		default:
+			if ((arg.Length > 1) && (value.IsEmpty || !value.StartsWith('=')))
+			{
+				let name = arg.Substring(1, ((equals < 0) ? arg.Length : equals) - 1);
+				if (let pass = GetDisabledPass(name))
+				{
+					if (Flag())
+						mDisabledPasses.Add(pass);
+					break;
+				}
+				return CodeGenTuning.Set(name, value);
+			}
+			return false;
 		}
 		return isValid;
+	}
+
+	/// The pass that an option turns off, or an empty text.
+	static StringView? GetDisabledPass(StringView option)
+	{
+		switch (option)
+		{
+		case "disable-block-placement": return "block-placement";
+		case "disable-branch-fold": return "branch-folder";
+		case "disable-cgp": return "codegenprepare";
+		case "disable-constant-hoisting": return "consthoist";
+		case "disable-copyprop": return "machine-cp";
+		case "disable-early-taildup": return "early-tailduplication";
+		case "disable-expand-reductions": return "expand-reductions";
+		case "disable-machine-cse": return "machine-cse";
+		case "disable-machine-dce": return "dead-mi-elimination";
+		case "disable-machine-licm": return "early-machinelicm";
+		case "disable-machine-sink": return "machine-sink";
+		case "disable-mergeicmps": return "mergeicmps";
+		case "disable-partial-libcall-inlining": return "partially-inline-libcalls";
+		case "disable-post-ra": return "post-RA-sched";
+		case "disable-postra-machine-licm": return "machinelicm";
+		case "disable-postra-machine-sink": return "postra-machine-sink";
+		case "disable-ssc": return "stack-slot-coloring";
+		case "disable-tail-duplicate": return "tailduplication";
+		default: return null;
+		}
 	}
 
 	public void SetPassOptions(AnalysisManager analyses)
@@ -172,6 +273,7 @@ class CodeGenFlags
 		machine.mRelocModel = mRelocModel;
 		machine.mCodeModel = mCodeModel;
 		machine.mOptLevel = mOptLevel;
+		machine.mPassRange = mPassRange;
 		machine.mLargeDataThreshold = mLargeDataThreshold;
 		let options = machine.mOptions;
 		options.mFunctionSections = mFunctionSections;
@@ -192,6 +294,21 @@ class CodeGenFlags
 		options.mEnablePatchPointLiveness = mEnablePatchPointLiveness;
 		options.mMaxRegistersForGCPointers = mMaxRegistersForGCPointers;
 		options.mMaxCSRStatepoints = mMaxCSRStatepoints;
+		options.mOptimizeRegisterAllocation = mOptimizeRegisterAllocation;
+		let optimizesAllocation = mOptimizeRegisterAllocation ?? (mOptLevel != .None);
+		if ((mAllocator == .Greedy) && !optimizesAllocation)
+			CodeGenError.Fatal("must use fast (default) register allocator for unoptimized regalloc");
+		if ((mAllocator == .Fast) && optimizesAllocation)
+			CodeGenError.Fatal("the fast register allocator behind the passes for the other one is not supported yet");
+		options.mUsesIntegratedAssembler = mUsesIntegratedAssembler;
+		options.mBinutilsVersion = mBinutilsVersion;
+		options.mAllowFPOpFusion = mFusion;
+		for (let pass in mDisabledPasses)
+		{
+			let name = new String(pass);
+			if (!machine.mDisabledPasses.Add(name))
+				delete name;
+		}
 		if (mTrapUnreachable)
 			options.mTrapUnreachable = true;
 		if (mEmulatedTLS != null)
@@ -223,7 +340,13 @@ class CodeGenFlags
 		}
 		if (!mFramePointer.IsEmpty && !func.HasFnAttribute("frame-pointer"))
 			func.AddFnAttr("frame-pointer", mFramePointer);
-		if (mDisableTailCalls && !func.HasFnAttribute("disable-tail-calls"))
-			func.AddFnAttr("disable-tail-calls", "true");
+		if (mDisableTailCalls != null)
+			func.AddFnAttr("disable-tail-calls", mDisableTailCalls.Value ? "true" : "false");
+		if (mRealignsStack)
+			func.AddFnAttr("stackrealign", "");
+		if ((mNoNaNs != null) && !func.HasFnAttribute("no-nans-fp-math"))
+			func.AddFnAttr("no-nans-fp-math", mNoNaNs.Value ? "true" : "false");
+		if ((mNoSignedZeros != null) && !func.HasFnAttribute("no-signed-zeros-fp-math"))
+			func.AddFnAttr("no-signed-zeros-fp-math", mNoSignedZeros.Value ? "true" : "false");
 	}
 }

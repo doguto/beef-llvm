@@ -42,10 +42,39 @@ class X86RegisterInfo : TargetRegisterInfo
 		let regClass = func.mRegInfo.GetClass(register);
 		if (regClass == GetRegClass(X86RegClass.TILE))
 			return GetTileHints(register, order, result, func, map, matrix);
-		// Instructions with a separate destination are shorter if it is the same as a source.
-		if (Subtarget(func).HasNDD && IsGeneralPurposeClass(regClass))
-			CodeGenError.Fatal("allocating registers with the NDD feature is not supported yet");
-		return base.GetAllocationHints(register, order, result, func, map, matrix);
+		let isComplete = base.GetAllocationHints(register, order, result, func, map, matrix);
+		if ((map == null) || CodeGenTuning.sDisableNDDHints || !Subtarget(func).HasNDD || !IsGeneralPurposeClass(regClass))
+			return isComplete;
+		// Instructions with a new data destination can be compressed if it is the same as the first source, or as the second if they can be exchanged.
+		let regInfo = func.mRegInfo;
+		let hints = scope HashSet<MCRegister>();
+		void AddHint(MachineOperand operand)
+		{
+			let physical = operand.Reg.IsPhysical ? operand.Reg : map.GetPhysical(operand.Reg);
+			if (physical.IsPhysical && !regInfo.IsReserved(physical) && !result.Contains(physical.Physical))
+				hints.Add(physical.Physical);
+		}
+		for (let operand in regInfo.OperandsNoDebug(register))
+		{
+			let inst = operand.mParent;
+			if (X86InstrMapping.GetWithoutNewDest(inst.Opcode) == 0)
+				continue;
+			let index = inst.IndexOf(operand);
+			if (index == 0)
+			{
+				AddHint(inst[1]);
+				if (inst.IsCommutable)
+					AddHint(inst[2]);
+			}
+			else if ((index == 1) || ((index == 2) && inst.IsCommutable))
+				AddHint(inst[0]);
+		}
+		for (let physical in order)
+		{
+			if (hints.Contains(physical))
+				result.Add(physical);
+		}
+		return isComplete;
 	}
 
 	static TileShape GetTileShape(Register register, VirtRegMap map, MachineRegisterInfo regInfo)
@@ -225,6 +254,10 @@ class X86RegisterInfo : TargetRegisterInfo
 		return GetSaveList(name);
 	}
 
+	/// The registers that copies save if IsSplitCSR is set.
+	public Span<MCRegister> GetCalleeSavedRegsViaCopy(MachineFunction func) =>
+		((func.mSource.mCallingConv == CallingConv.cCXXFastTLS) && Info(func).mIsSplitCSR) ? GetSaveList("CSR_64_CXX_TLS_Darwin_ViaCopy") : default;
+
 	public override uint8* GetCallPreservedMask(MachineFunction func, uint32 callingConv)
 	{
 		let name = scope String("CSR_");
@@ -330,7 +363,7 @@ class X86RegisterInfo : TargetRegisterInfo
 	public override bool HasBasePointer(MachineFunction func)
 	{
 		let info = Info(func);
-		if (info.mStackPointerSave != null)
+		if ((info.mStackPointerSave != null) || !CodeGenTuning.sUseBasePointer)
 			return false;
 		// The frame pointer cannot be used if the frame is aligned more than the arguments, and the stack pointer moves.
 		return info.mHasPreallocatedCall || (HasStackRealignment(func) && CannotUseSP(func));

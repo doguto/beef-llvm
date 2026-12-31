@@ -291,6 +291,14 @@ class X86AsmPrinter : AsmPrinter
 			X86.TAILJMPr64_REX:
 			Comment("TAILCALL");
 		case X86.CALL64pcrel32: EmitIndirectPrefix(inst);
+		case X86.JCC_1:
+			// The prefix 3EH tells the processor that the branch will probably be taken.
+			if (CodeGenTuning.sEnableBranchHint && ((X86CodeGenSubtarget)mFunc.mSubtarget).mFeatures.HasBranchHint)
+			{
+				let index = inst.mParent.mSuccessors.IndexOf(inst[0].Block);
+				if ((index >= 0) && (inst.mParent.GetSuccessorProbability(index) > .Get((uint32)CodeGenTuning.sBranchHintThreshold, 100)))
+					Emit(X86.DS_PREFIX);
+			}
 		case X86.ENDBR64:
 			// The place to patch is behind this one.
 			if ((mPatchableEntry == null) || (mPatchableEntry != mFunctionBegin) || (inst != mFunc.FirstBlock.mFirst))

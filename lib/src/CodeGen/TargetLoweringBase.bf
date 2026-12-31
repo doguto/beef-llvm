@@ -92,7 +92,7 @@ abstract class TargetLoweringBase
 	protected int mMaxGluedStoresPerMemcpy;
 	public int mGatherAllAliasesMaxDepth = 18;
 	public bool mHasExtractBitsInsn;
-	public bool mJumpIsExpensive;
+	public bool mJumpIsExpensive = CodeGenTuning.sIsJumpExpensive == true;
 	public bool mPredictableSelectIsExpensive;
 	public bool mEnableExtLdPromotion;
 	public bool mIsStrictFPEnabled;
@@ -111,8 +111,6 @@ abstract class TargetLoweringBase
 	public int mMaxDivRemBitWidth = 128;
 	public int mMaxLargeFPConvertBitWidth = 1 << 23;
 	public int mMinCmpXchgSizeInBits;
-	protected int mMinimumJumpTableEntries = 4;
-	protected int mMaximumJumpTableSize = uint32.MaxValue;
 	protected int mMinimumBitTestCmps = 2;
 	/// Narrower divisions to try first at run time, by width.
 	public Dictionary<int, int> mBypassSlowDivWidths = new .() ~ delete _;
@@ -960,9 +958,9 @@ abstract class TargetLoweringBase
 
 	// Switches
 
-	public virtual int MinimumJumpTableEntries => mMinimumJumpTableEntries;
-	public int GetMinimumJumpTableDensity(bool optSize) => optSize ? 40 : 10;
-	public int MaximumJumpTableSize => mMaximumJumpTableSize;
+	public virtual int MinimumJumpTableEntries => CodeGenTuning.sMinJumpTableEntries;
+	public int GetMinimumJumpTableDensity(bool optSize) => optSize ? CodeGenTuning.sJumpTableDensityForSize : CodeGenTuning.sJumpTableDensity;
+	public int MaximumJumpTableSize => CodeGenTuning.sMaxJumpTableSize;
 	public int MinimumBitTestCmps => mMinimumBitTestCmps;
 	public virtual bool IsJumpTableRelative => mTM.IsPositionIndependent;
 	public virtual bool AreJTsAllowed(IRFunction func) => !IsTrue(func.GetFnAttribute("no-jump-tables")) &&
@@ -979,7 +977,7 @@ abstract class TargetLoweringBase
 		return ((destinations == 1) && (comparisons >= 3)) || ((destinations == 2) && (comparisons >= 5)) || ((destinations == 3) && (comparisons >= 6));
 	}
 	public virtual MVT GetPreferredSwitchConditionType(EVT type) => GetRegisterType(type);
-	public virtual uint64 PrefLoopAlignment => (mTM.mOptions.mLoopAlignment != 0) ? mTM.mOptions.mLoopAlignment : mPrefLoopAlignment;
+	public virtual uint64 PrefLoopAlignment => CodeGenTuning.sLoopAlignment ?? mPrefLoopAlignment;
 
 	/// Whether an operation can have effects that forbid to do it when it is not needed.
 	public virtual bool CanOpTrap(int32 opcode, EVT type) => (opcode == ISD.SDIV) || (opcode == ISD.UDIV) || (opcode == ISD.SREM) || (opcode == ISD.UREM);

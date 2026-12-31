@@ -478,8 +478,15 @@ class TargetLoweringObjectFile
 		}
 		if (isRetained)
 		{
-			flags |= ELF.SHF_GNU_RETAIN;
+			if (mMachine.mOptions.HasAssembler(236))
+				flags |= ELF.SHF_GNU_RETAIN;
 			return mNextUniqueID++;
+		}
+		// Numbers for sections are not available until binutils version 2.35.
+		if (!mMachine.mOptions.HasAssembler(235))
+		{
+			flags &= ~ELF.SHF_MERGE;
+			return MCSection.cNonUniqueID;
 		}
 		let isMergeable = (flags & ELF.SHF_MERGE) != 0;
 		let isSeparate = mMachine.mOptions.mSeparateNamedSections;
@@ -507,8 +514,12 @@ class TargetLoweringObjectFile
 			let kind = GetKindForName(explicitName, objectKind);
 			var flags = kind.Flags | extraFlags;
 			let uniqueID = GetUniqueID(object, explicitName, kind, ref flags, isRetained);
-			return mContext.GetELFSection(explicitName, GetType(explicitName, kind), flags, kind.EntrySize, group, isComdat, uniqueID,
+			let entrySize = mMachine.mOptions.HasAssembler(235) ? kind.EntrySize : 0;
+			let section = mContext.GetELFSection(explicitName, GetType(explicitName, kind), flags, entrySize, group, isComdat, uniqueID,
 				GetLinkedToSymbol(object));
+			if (!mMachine.mOptions.HasAssembler(235) && ((section.mFlags & ELF.SHF_MERGE) != 0) && (section.mEntrySize != kind.EntrySize))
+				CodeGenError.Fatal(scope $"Symbol '{object.Name}' from module '{object.mModule.mIdentifier}' required a section with entry-size={kind.EntrySize} but was placed in section '{explicitName}' with entry-size={section.mEntrySize}: Explicit assignment by pragma or attribute of an incompatible symbol to this section?");
+			return section;
 		}
 
 		var flags = objectKind.Flags | extraFlags;
@@ -522,7 +533,7 @@ class TargetLoweringObjectFile
 			isUnique = true;
 			flags |= ELF.SHF_LINK_ORDER;
 		}
-		if (isRetained)
+		if (isRetained && mMachine.mOptions.HasAssembler(236))
 		{
 			isUnique = true;
 			flags |= ELF.SHF_GNU_RETAIN;
@@ -612,9 +623,14 @@ class TargetLoweringObjectFile
 		var flags = section.mFlags;
 		if (func.mComdat != null)
 			flags |= ELF.SHF_GROUP;
+		// The linker can remove the table with the function, if it accepts sections of both kinds in the same output section.
+		let isLinked = options.mFunctionSections && options.mUsesIntegratedAssembler && (options.mBinutilsVersion >= 236);
+		if (isLinked)
+			flags |= ELF.SHF_LINK_ORDER;
 		// Append the function name as the suffix like GCC.
 		return mContext.GetELFSection(options.mUniqueSectionNames ? scope:: $"{section.mName}.{func.Name}" : section.mName, section.mType, flags, 0,
-			(func.mComdat != null) ? func.mComdat.mName : "", (func.mComdat != null) && (func.mComdat.mSelection == "any"));
+			(func.mComdat != null) ? func.mComdat.mName : "", (func.mComdat != null) && (func.mComdat.mSelection == "any"),
+			MCSection.cNonUniqueID, isLinked ? GetSymbol(func) : null);
 	}
 
 	public MCSection CommandLineSection => mContext.GetELFSection(".GCC.command.line", ELF.SHT_PROGBITS, ELF.SHF_MERGE | ELF.SHF_STRINGS, 1);

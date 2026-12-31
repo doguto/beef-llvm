@@ -64,7 +64,7 @@ class PeepholeOptimizer
 
 	public static void Run(MachineFunction func, MachinePassManager manager)
 	{
-		if (func.SkipsOptimizations)
+		if (func.SkipsOptimizations || CodeGenTuning.sDisablePeephole)
 			return;
 		let pass = scope Self();
 		pass.mFunc = func;

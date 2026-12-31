@@ -207,7 +207,7 @@ class MIRPrinter
 		result.mHasStackMap = frame.mHasStackMap;
 		result.mHasPatchPoint = frame.mHasPatchPoint;
 		result.mStackSize = frame.mStackSize;
-		result.mOffsetAdjustment = frame.mOffsetAdjustment;
+		result.mOffsetAdjustment = (int32)frame.mOffsetAdjustment;
 		result.mMaxAlign = frame.mMaxAlign;
 		result.mAdjustsStack = frame.mAdjustsStack;
 		result.mHasCalls = frame.mHasCalls;

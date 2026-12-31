@@ -44,9 +44,11 @@ class ShrinkWrap
 	public static void Run(MachineFunction func, MachinePassManager manager)
 	{
 		let source = func.mSource;
-		if (func.SkipsOptimizations || (func.FirstBlock == null) || !func.mFrameLowering.EnablesShrinkWrapping(func) ||
-			source.HasFnAttribute(.SanitizeAddress) || source.HasFnAttribute(.SanitizeThread) || source.HasFnAttribute(.SanitizeMemory) ||
-			source.HasFnAttribute(.SanitizeType) || source.HasFnAttribute(.SanitizeHWAddress))
+		// The frame has to be there wherever a sanitizer may look at the stack.
+		let isWanted = CodeGenTuning.sEnableShrinkWrap ?? (func.mFrameLowering.EnablesShrinkWrapping(func) &&
+			!source.HasFnAttribute(.SanitizeAddress) && !source.HasFnAttribute(.SanitizeThread) && !source.HasFnAttribute(.SanitizeMemory) &&
+			!source.HasFnAttribute(.SanitizeType) && !source.HasFnAttribute(.SanitizeHWAddress));
+		if (func.SkipsOptimizations || (func.FirstBlock == null) || !isWanted)
 			return;
 		let wrapper = scope ShrinkWrap(func, manager);
 		if (!wrapper.Run())

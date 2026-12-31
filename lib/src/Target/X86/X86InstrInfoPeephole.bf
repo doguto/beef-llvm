@@ -504,6 +504,7 @@ extension X86InstrInfo
 		let block = compare.mParent;
 		var current = block;
 		var inst = compare.PrevBundle;
+		let conversions = scope List<(MachineInstr inst, int opcode)>();
 		search: while (true)
 		{
 			for (; inst != null; inst = inst.PrevBundle)
@@ -546,9 +547,14 @@ extension X86InstrInfo
 					zero = inst;
 					continue;
 				}
-				if (mSubtarget.HasNF && (inst.FindDef(X86.EFLAGS, mRegisterInfo, true) >= 0))
-					CodeGenError.Fatal("removing comparisons with the NF feature is not supported yet");
-				return false;
+				// Try to replace it with one that does not change the flags, but not if the linker would not know it.
+				if (!mSubtarget.HasNF || !inst.RegisterDefIsDead(X86.EFLAGS, mRegisterInfo) ||
+					(!CodeGenTuning.sEnableAPXForRelocation && IsAddMemInstrWithRelocation(inst)))
+					return false;
+				let withoutFlags = X86InstrMapping.GetWithoutFlags(inst.Opcode);
+				if (withoutFlags == 0)
+					return false;
+				conversions.Add((inst, withoutFlags));
 			}
 			if (current.mPredecessors.Count != 1)
 				return false;
@@ -636,6 +642,11 @@ extension X86InstrInfo
 			if (place == null)
 				return false;
 			block.Splice(place, block, zero, zero.NextBundle);
+		}
+		for (let (converted, opcode) in conversions)
+		{
+			converted.mDesc = Get(opcode);
+			converted.RemoveOperand(converted.FindDef(X86.EFLAGS, null));
 		}
 		source[source.FindDef(X86.EFLAGS, null)].IsDead = false;
 		compare.Erase();

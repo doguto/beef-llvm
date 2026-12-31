@@ -12,7 +12,7 @@ namespace BeefLLVM.Target;
 
 extension X86AsmPrinter
 {
-	protected override void EmitAssembly(StringView source, bool isIntel) => X86MCTargetDesc.ParseInlineAssembly(source, mStreamer, isIntel);
+	protected override void ParseAssembly(StringView source, bool isIntel) => X86MCTargetDesc.ParseInlineAssembly(source, mStreamer, isIntel);
 
 	void PrintRegister(MCRegister register, bool hasPercent, String text)
 	{

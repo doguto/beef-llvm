@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/include/llvm/Target/TargetMachine.h, llvm/include/llvm/Target/TargetOptions.h and llvm/include/llvm/Support/CodeGen.h
 using System;
+using System.Collections;
 using BeefLLVM.IR;
 using BeefLLVM.TargetParser;
 
@@ -55,8 +56,6 @@ class TargetOptions
 	public bool mIsSoftFloat;
 	public bool mEmitCallSiteInfo;
 	public FPOpFusion mAllowFPOpFusion = .Standard;
-	/// In bytes, 0 for the choice of the target.
-	public uint64 mLoopAlignment;
 
 	// Statepoints and patch points
 
@@ -76,6 +75,15 @@ class TargetOptions
 	public bool mEnablePatchPointLiveness = true;
 	/// Whether memory operations take the place of null checks, with tables of where to go on.
 	public bool mEnableImplicitNullChecks;
+
+	/// Whether registers are allocated for whole functions. Null for the choice of the optimization level.
+	public bool? mOptimizeRegisterAllocation;
+	/// Whether inline assembly is parsed here. Otherwise it goes into the output as it is, for another assembler.
+	public bool mUsesIntegratedAssembler = true;
+	/// The version of the assembler and the linker times 100, so that 2.26 is 226.
+	public int mBinutilsVersion = 226;
+	/// Whether the assembler knows what is new in this version.
+	public bool HasAssembler(int version) => mUsesIntegratedAssembler || (mBinutilsVersion >= version);
 }
 
 /// The machine that code is generated for.
@@ -88,6 +96,11 @@ abstract class TargetMachine
 	public CodeModel mCodeModel = .Small;
 	public uint64 mLargeDataThreshold = 0;
 	public CodeGenOptLevel mOptLevel = .Default;
+	/// Null if all passes run. It belongs to the driver.
+	public PassRange mPassRange;
+	/// Passes that never run, as if they were not part of code generation.
+	public HashSet<String> mDisabledPasses = new .() ~ DeleteContainerAndItems!(_);
+	public bool RunsPass(StringView name) => !mDisabledPasses.ContainsAlt(name) && ((mPassRange == null) || mPassRange.Takes(name));
 
 	public bool EnablesFastISel => mOptions.mFastISel ?? (mOptLevel == .None);
 

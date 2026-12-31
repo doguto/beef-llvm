@@ -757,11 +757,10 @@ extension SelectionDAGBuilder
 	/// Tests a very likely case first. Returns the block for the rest.
 	MachineBasicBlock PeelDominantCaseCluster(Instruction inst, List<CaseCluster> clusters, ref BranchProbability peeled)
 	{
-		const uint32 cThreshold = 66;
 		let switchBlock = mFuncInfo.mBlock;
-		if ((mFuncInfo.mBPI == null) || (clusters.Count < 2) || !Optimizes || MF.mSource.HasMinSize)
+		if ((CodeGenTuning.sSwitchPeelThreshold > 100) || (mFuncInfo.mBPI == null) || (clusters.Count < 2) || !Optimizes || MF.mSource.HasMinSize)
 			return switchBlock;
-		var top = BranchProbability.Get(cThreshold, 100);
+		var top = BranchProbability.Get((uint32)CodeGenTuning.sSwitchPeelThreshold, 100);
 		int index = -1;
 		for (int i < clusters.Count)
 		{

@@ -76,6 +76,12 @@ class MCAsmStreamer : MCStreamer
 		EmitEOL();
 	}
 
+	public override void EmitRawText(StringView text)
+	{
+		mOutput.Append(text.EndsWith('\n') ? text.Substring(0, text.Length - 1) : text);
+		EmitEOL();
+	}
+
 	/// How many columns the current line takes so far.
 	int Column
 	{

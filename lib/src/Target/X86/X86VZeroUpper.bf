@@ -66,7 +66,7 @@ static class X86VZeroUpper
 	public static void Run(MachineFunction func, MachinePassManager manager)
 	{
 		let features = ((X86CodeGenSubtarget)func.mSubtarget).mFeatures;
-		if (!features.HasAVX || !features.InsertVZEROUPPER)
+		if (!CodeGenTuning.sUseVZEROUPPER || !features.HasAVX || !features.InsertVZEROUPPER)
 			return;
 		bool hasWideArguments = false;
 		for (let liveIn in func.mRegInfo.mLiveIns)

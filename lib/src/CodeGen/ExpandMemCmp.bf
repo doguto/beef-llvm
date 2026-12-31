@@ -94,6 +94,10 @@ class ExpandMemCmpPass : FunctionPass
 		target.EnableMemCmpExpansion(summary.ShouldOptimizeForSize(call.mParent, frequencies), isUsedForZeroCmp, options);
 		if (!options.IsEnabled)
 			return false;
+		if (CodeGenTuning.sMemcmpLoadsPerBlock != null)
+			options.mNumLoadsPerBlock = CodeGenTuning.sMemcmpLoadsPerBlock.Value;
+		options.mMaxNumLoads = (summary.ShouldOptimizeForSize(call.mParent, frequencies) ? CodeGenTuning.sMaxLoadsPerMemcmpForSize : CodeGenTuning.sMaxLoadsPerMemcmp) ??
+			options.mMaxNumLoads;
 
 		let expansion = scope MemCmpExpansion(call, size.mValue.ZExtValue, options, isUsedForZeroCmp);
 		// Don't expand if this will require more loads than desired by the target.

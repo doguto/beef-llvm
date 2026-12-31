@@ -134,6 +134,9 @@ class X86SelectionDAGInfo : SelectionDAGTargetInfo
 	{
 		if ((destInfo.mAddressSpace >= 256) || (sourceInfo.mAddressSpace >= 256) || IsBaseRegConflictPossible(dag, true))
 			return default;
+		// If enabled and available, use fast short rep mov.
+		if (CodeGenTuning.sUseFSRMForMemcpy && mSubtarget.HasFSRM)
+			return EmitRepMovs(dag, loc, chain, dest, source, size, .i8);
 		let constantSize = size.mNode as ConstantSDNode;
 		if (constantSize == null)
 			return default;

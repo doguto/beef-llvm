@@ -22,6 +22,20 @@ class Program
 		return 1;
 	}
 
+	/// Whether it is an option without the value that it needs.
+	static bool TakesValue(StringView option)
+	{
+		if (!option.StartsWith('-'))
+			return false;
+		switch (option.StartsWith("--") ? option.Substring(1) : option)
+		{
+		case "-run-pass", "-passes", "-x", "-exception-model", "-mtriple", "-mcpu", "-mattr", "-relocation-model", "-code-model", "-filetype", "-regalloc", "-frame-pointer",
+			"-start-before", "-start-after", "-stop-before", "-stop-after", "-tail-merge-threshold", "-align-loops", "-large-data-threshold", "-stack-alignment", "-fp-contract":
+			return true;
+		default: return false;
+		}
+	}
+
 	public static int Main(String[] args)
 	{
 		if (args.Count == 0)
@@ -34,7 +48,14 @@ class Program
 		let machine = scope MIRTool(flags);
 		for (int i < args.Count)
 		{
-			let arg = args[i];
+			var arg = args[i];
+			// The value of an option can be an argument of its own.
+			let joined = scope:: String();
+			if (TakesValue(arg) && (i + 1 < args.Count))
+			{
+				joined.AppendF("{}={}", arg, args[++i]);
+				arg = joined;
+			}
 			switch (arg)
 			{
 			case "--version":
@@ -117,11 +138,12 @@ class Program
 		}
 
 		if (input.EndsWith(".mir") || machine.mIsMIR)
-			return machine.Run(source, input, output);
-		if (machine.mHasOptions)
-			return Fail("options for machine passes need machine IR as input");
+			return machine.Run(source, input, output, emitObject, analyses, passes);
+		if (machine.mNeedsMIR)
+			return Fail("-run-pass and options for call sites need machine IR as input");
 
-		let context = scope Context() { mMergesDebugTypes = !passes.IsEmpty };
+		// opt merges types with the same identifier, and llc does not.
+		let context = scope Context() { mMergesDebugTypes = emitIR || emitBitcode || !passes.IsEmpty };
 		let error = scope String();
 		let name = (input == "-") ? "<stdin>" : input;
 		let layout = (emitIR || emitBitcode) ? "" : X86TargetMachine.cDataLayout;
@@ -173,12 +195,7 @@ class Program
 			return 0;
 		}
 		if (!emitIR)
-		{
-			let target = flags.CreateMachine(module);
-			defer delete target;
-			flags.SetPassOptions(analyses);
-			return EmitCode(emitObject, output, scope (streamer, error) => X86TargetMachine.EmitModule(module, target, analyses, streamer, error), flags);
-		}
+			return machine.Compile(module, output, emitObject, analyses);
 		let text = scope String();
 		module.ToString(text);
 		if (output == "-")
@@ -189,7 +206,7 @@ class Program
 	}
 
 	/// Writes what emit sends to the streamer.
-	static int EmitCode(bool emitObject, StringView output, delegate Result<void>(MCStreamer streamer, String error) emit, CodeGenFlags flags)
+	public static int EmitCode(bool emitObject, StringView output, delegate Result<void>(MCStreamer streamer, String error) emit, CodeGenFlags flags)
 	{
 		let context = X86MCTargetDesc.CreateContext(flags.mIsIntel);
 		defer delete context;

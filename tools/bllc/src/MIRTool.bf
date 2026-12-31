@@ -9,6 +9,7 @@ using System.IO;
 using BeefLLVM.Analysis;
 using BeefLLVM.CodeGen;
 using BeefLLVM.IR;
+using BeefLLVM.MC;
 using BeefLLVM.Target;
 using BeefLLVM.TargetParser;
 
@@ -19,7 +20,8 @@ class MIRTool
 {
 	/// Reads machine IR whatever the name of the input is.
 	public bool mIsMIR;
-	public bool mHasOptions;
+	/// Whether there are options that only make sense if the input is machine IR.
+	public bool mNeedsMIR;
 	bool mSimplify;
 	bool mWithCallSites;
 	bool mHasPasses;
@@ -40,10 +42,20 @@ class MIRTool
 		case "-x=mir":
 			mIsMIR = true;
 			return true;
-		case "-simplify-mir": mSimplify = true;
-		case "-verify-machineinstrs": mPasses.mVerify = true;
+		case "-x=ir": return true;
+		case "-verify-machineinstrs=0", "-verify-machineinstrs=false":
+			mPasses.mVerify = false;
+			return true;
+		case "-simplify-mir":
+			mSimplify = true;
+			return true;
+		case "-verify-machineinstrs":
+			mPasses.mVerify = true;
+			return true;
 		case "-emit-call-site-info", "-emit-callgraph-section": mWithCallSites = true;
 		default:
+			if (arg.StartsWith("--"))
+				return ParseOption(arg.Substring(1));
 			if (arg.StartsWith("-run-pass="))
 			{
 				mHasPasses = true;
@@ -52,14 +64,70 @@ class MIRTool
 			else
 				return false;
 		}
-		mHasOptions = true;
+		mNeedsMIR = true;
 		return true;
 	}
 
-	public int Run(StringView source, StringView name, StringView output)
+	/// Turns a module into assembly or an object, or into machine IR if the passes stop earlier. The parser has the functions that are machine code already, or it is null.
+	public int Compile(Module module, StringView output, bool emitObject, AnalysisManager analyses, MIRParser parser = null)
 	{
+		let machine = mFlags.CreateMachine(module);
+		defer delete machine;
+		mFlags.SetPassOptions(analyses);
+		Result<void> Generate(MCContext context, String error, delegate Result<void>(MachineModuleInfo) generate)
+		{
+			if (parser == null)
+				return generate(null);
+			if (!X86TargetMachine.IsSupported(module.mTargetTriple))
+			{
+				error.AppendF($"target '{module.mTargetTriple}' is not supported yet");
+				return .Err;
+			}
+			let functions = scope MachineModuleInfo(module, context, new (func) => new X86CodeGenSubtarget(func, machine));
+			return parser.ParseFunctions(functions) ? generate(functions) : .Err;
+		}
+		if (!mFlags.WritesMachineIR)
+			return Program.EmitCode(emitObject, output, scope [&] (streamer, error) => Generate(streamer.mContext, error, scope [&] (functions) =>
+				X86TargetMachine.EmitModule(module, machine, analyses, streamer, error, functions, mPasses.mVerify)), mFlags);
+		let context = X86MCTargetDesc.CreateContext();
+		defer delete context;
+		let text = scope String(), error = scope String();
+		let result = Generate(context, error, scope [&] (functions) =>
+			X86TargetMachine.PrintMIR(module, machine, analyses, context, text, error, functions, mSimplify, mFlags.mIsDefaultTriple, mPasses.mVerify));
+		return (result case .Ok) ? Write(text, output) : Program.Fail(error);
+	}
+
+	static int Write(StringView text, StringView output)
+	{
+		if (output == "-")
+			Console.Write(text);
+		else if (File.WriteAllText(output, text) case .Err)
+			return Program.Fail(scope $"cannot write '{output}'");
+		return 0;
+	}
+
+	public int Run(StringView source, StringView name, StringView output, bool emitObject, AnalysisManager sourceAnalyses, StringView pipeline)
+	{
+		if (!pipeline.IsEmpty)
+		{
+			// The new pass manager has the same names. Pipelines with levels are not for single passes.
+			if (pipeline.Contains('('))
+				return Program.Fail(scope $"the pipeline '{pipeline}' for machine IR is not supported yet");
+			mHasPasses = true;
+			mPassNames.Append(mPassNames.IsEmpty ? "" : ",", pipeline);
+		}
 		if (!mHasPasses)
-			return Program.Fail("machine IR as input needs -run-pass");
+		{
+			let context = scope Context() { mMergesDebugTypes = false };
+			let error = scope String();
+			let parser = scope MIRParser(context, source, (name == "-") ? "<stdin>" : name, error) { mWithCallSites = mWithCallSites, mOnCreateFunction = new => mFlags.SetAttributes };
+			if (!(parser.ParseModule(X86TargetMachine.cDataLayout) case .Ok(let module)))
+				return Program.Fail(error);
+			let result = Compile(module, output, emitObject, sourceAnalyses, parser);
+			if (!error.IsEmpty)
+				Console.Error.WriteLine(error);
+			return result;
+		}
 		X86MachinePasses.Register();
 		for (let pass in mPassNames.Split(','))
 		{
@@ -109,10 +177,6 @@ class MIRTool
 			for (let func in finished)
 				MIRPrinter.PrintFunction(func, writer, text, mSimplify);
 		}
-		if (output == "-")
-			Console.Write(text);
-		else if (File.WriteAllText(output, text) case .Err)
-			return Program.Fail(scope $"cannot write '{output}'");
-		return 0;
+		return Write(text, output);
 	}
 }

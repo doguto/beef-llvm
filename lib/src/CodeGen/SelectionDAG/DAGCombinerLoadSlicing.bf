@@ -628,7 +628,7 @@ extension DAGCombiner
 		// Y is known to provide just those bytes.  If so, we try to replace the
 		// load + replace + store sequence with a single (narrower) store, which makes
 		// the load dead.
-		if (opc == ISD.OR)
+		if ((opc == ISD.OR) && CodeGenTuning.sEnableShrinkLoadStore)
 		{
 			(int, int) maskedLoad = default;
 			maskedLoad = CheckForMaskedLoad(value[0], ptr, chain);
@@ -647,7 +647,7 @@ extension DAGCombiner
 					return newST;
 			}
 		}
-		if (value[1].Opcode != ISD.Constant)
+		if (!CodeGenTuning.sEnableReduceLoadStoreWidth || (value[1].Opcode != ISD.Constant))
 			return default;
 		var n0 = value[0];
 		if (SDPattern.IsNormalLoad(n0.mNode) && n0.HasOneUse && (chain == SDValue(n0.mNode, 1)))

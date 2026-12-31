@@ -103,7 +103,7 @@ class MachineBlockPlacement
 				highest = Math.Max(highest, mFrequencies[block]);
 			mDuplicationThreshold = highest * DuplicationPenalty;
 		}
-		let duplicateSize = mFunc.ShouldOptimizeForSize(mFrequencies) ? 1 : (mFunc.OptLevel >= .Aggressive) ? 4 : 2;
+		let duplicateSize = mFunc.ShouldOptimizeForSize(mFrequencies) ? 1 : CodeGenTuning.sTailDuplicatePlacementSize ?? ((mFunc.OptLevel >= .Aggressive) ? 4 : 2);
 		mDuplicator = new .(mFunc, mFrequencies, false, true, duplicateSize);
 		FindTriangleChains();
 		BuildAllChains();
@@ -188,7 +188,7 @@ class MachineBlockPlacement
 	}
 
 	/// Blocks with a single successor are left to the merging of blocks.
-	bool ShouldDuplicate(MachineBasicBlock block) => (block.mSuccessors.Count != 1) && mDuplicator.ShouldDuplicate(TailDuplicator.IsSimple(block), block);
+	bool ShouldDuplicate(MachineBasicBlock block) => CodeGenTuning.sEnableTailDuplicatePlacement && (block.mSuccessors.Count != 1) && mDuplicator.ShouldDuplicate(TailDuplicator.IsSimple(block), block);
 
 	/// Whether the cost a is higher than b by enough.
 	bool IsClearlyMore(BlockFrequency a, BlockFrequency b) => (a - b) / DuplicationPenalty >= mFrequencies.Entry;
@@ -937,6 +937,12 @@ class MachineBlockPlacement
 
 	void AlignBlocks()
 	{
+		if (CodeGenTuning.sAlignAllBlocks != 0)
+		{
+			for (let block in mFunc.Blocks)
+				block.mAlign = 1UL << CodeGenTuning.sAlignAllBlocks;
+			return;
+		}
 		if (mFunc.mSource.HasOptSize)
 			return;
 		let cold = BranchProbability.Get(1, 5);
@@ -948,7 +954,7 @@ class MachineBlockPlacement
 			let loop = mLoops.GetLoop(block);
 			if (loop == null)
 				continue;
-			let align = Math.Max(mFunc.mSubtarget.PrefLoopAlign, GetWantedAlign(loop));
+			let align = Math.Max(mFunc.mSubtarget.GetPrefLoopAlign(loop), GetWantedAlign(loop));
 			let frequency = mFrequencies[block];
 			// Not worth it for blocks that hardly ever run, in the function or in the loop.
 			if ((align == 1) || (frequency < coldEntry) || (frequency < mFrequencies[loop.Header] * cold) || block.ShouldOptimizeForSize(mFrequencies))

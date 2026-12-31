@@ -79,7 +79,7 @@ class StackColoring
 		uint32 size = 0;
 		for (int i < mNumSlots)
 			size &+= (uint32)mFrame[i].mSize;
-		if ((mMarkers.Count < 2) || (size < 16))
+		if ((mMarkers.Count < 2) || (size < 16) || CodeGenTuning.sDisableStackColoring)
 			return;
 		SummarizeBlocks();
 		ComputeLiveness();
@@ -170,12 +170,12 @@ class StackColoring
 		{
 			let slot = inst[0].Index;
 			isStart = inst.Opcode == TargetOpcode.LIFETIME_START;
-			if ((slot < 0) || !mInteresting[slot] || (isStart && !mConservative[slot]))
+			if ((slot < 0) || !mInteresting[slot] || (isStart && CodeGenTuning.sStartLifetimeOnFirstUse && !mConservative[slot]))
 				return false;
 			slots.Add(slot);
 			return true;
 		}
-		if (inst.IsDebugInstr)
+		if (inst.IsDebugInstr || !CodeGenTuning.sStartLifetimeOnFirstUse)
 			return false;
 		for (let operand in ref inst.mOperands)
 		{

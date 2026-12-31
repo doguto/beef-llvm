@@ -28,7 +28,7 @@ class X86FixupBWInsts
 
 	public static void Run(MachineFunction func, MachinePassManager manager)
 	{
-		if (func.SkipsOptimizations)
+		if (func.SkipsOptimizations || !CodeGenTuning.sFixupBWInstructions)
 			return;
 		let pass = scope X86FixupBWInsts(func);
 		for (let block in func.Blocks)

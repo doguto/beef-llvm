@@ -283,5 +283,9 @@ class X86CallFrameOptimization
 		}
 	}
 
-	public static void Run(MachineFunction func, MachinePassManager manager) => scope X86CallFrameOptimization(func).Run();
+	public static void Run(MachineFunction func, MachinePassManager manager)
+	{
+		if (!CodeGenTuning.sDisableCallFrameOptimization)
+			scope X86CallFrameOptimization(func).Run();
+	}
 }

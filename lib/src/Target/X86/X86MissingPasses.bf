@@ -3,7 +3,7 @@
 // See LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of the conditions of machine passes that are not ported, from llvm/lib/CodeGen/GCRootLowering.cpp and
-// llvm/lib/Target/X86/{X86SpeculativeLoadHardening,X86LoadValueInjectionLoadHardening,X86SuppressAPXForReloc}.cpp
+// llvm/lib/Target/X86/{X86SpeculativeLoadHardening,X86LoadValueInjectionLoadHardening}.cpp
 using System;
 using BeefLLVM.CodeGen;
 
@@ -21,21 +21,6 @@ static class X86MissingPasses
 		// Without optimization, x86-seses does it.
 		if (features.UseLVILoadHardening && (func.OptLevel != .None))
 			return "x86-lvi-load";
-		if (!features.HasEGPR && !features.HasNDD && !features.HasNF)
-			return "";
-		for (let block in func.Blocks)
-		{
-			for (let inst in block.Instructions)
-			{
-				if (inst.IsCall)
-					continue;
-				for (let operand in inst.mOperands)
-				{
-					if (!operand.IsReg && ((operand.TargetFlags == X86II.MO_GOTTPOFF) || (operand.TargetFlags == X86II.MO_GOTPCREL)))
-						return "x86-suppress-apx-for-relocation";
-				}
-			}
-		}
 		return "";
 	}
 

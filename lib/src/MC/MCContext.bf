@@ -297,6 +297,41 @@ class MCContext
 		return section;
 	}
 
+	/// Upstream makes the sections of MCObjectFileInfo at the start, so their names are taken.
+	void RecordStandardSections()
+	{
+		if (mHasStandardSections)
+			return;
+		mHasStandardSections = true;
+		void Add(StringView names, uint32 flags, uint32 entrySize = 0)
+		{
+			for (let name in names.Split(' '))
+			{
+				mGenericMergeableNames.Add(new:mAlloc String(name));
+				let key = scope $"{name}\0{flags}\0{entrySize}";
+				if (mEntrySizeIDs.ContainsKey(key))
+					mEntrySizeIDs[key] = MCSection.cNonUniqueID;
+				else
+					mEntrySizeIDs[new:mAlloc String(key)] = MCSection.cNonUniqueID;
+			}
+		}
+		Add(".bss .data .data.rel.ro", ELF.SHF_WRITE | ELF.SHF_ALLOC);
+		Add(".text", ELF.SHF_EXECINSTR | ELF.SHF_ALLOC);
+		Add(".rodata .gcc_except_table .llvm_stackmaps .llvm_faultmaps .eh_frame .sframe", ELF.SHF_ALLOC);
+		Add(".tdata .tbss", ELF.SHF_ALLOC | ELF.SHF_TLS | ELF.SHF_WRITE);
+		for (let size in uint32[?](4, 8, 16, 32))
+			Add(scope $".rodata.cst{size}", ELF.SHF_ALLOC | ELF.SHF_MERGE, size);
+		Add(".debug_line_str .debug_str", ELF.SHF_MERGE | ELF.SHF_STRINGS, 1);
+		Add(".debug_abbrev .debug_info .debug_line .debug_frame .debug_pubnames .debug_pubtypes .debug_gnu_pubnames .debug_gnu_pubtypes .debug_loc .debug_aranges" +
+			" .debug_ranges .debug_macinfo .debug_macro .debug_names .apple_names .apple_objc .apple_namespaces .apple_types .debug_str_offsets .debug_addr" +
+			" .debug_rnglists .debug_loclists .debug_cu_index .debug_tu_index .llvm.callgraph .stack_sizes .pseudo_probe .pseudo_probe_desc .llvm_stats", 0);
+		Add(".debug_info.dwo .debug_types.dwo .debug_abbrev.dwo .debug_line.dwo .debug_loc.dwo .debug_str_offsets.dwo .debug_rnglists.dwo .debug_macinfo.dwo" +
+			" .debug_macro.dwo .debug_loclists.dwo", ELF.SHF_EXCLUDE);
+		Add(".debug_str.dwo", ELF.SHF_MERGE | ELF.SHF_STRINGS | ELF.SHF_EXCLUDE, 1);
+	}
+
+	bool mHasStandardSections;
+
 	void RecordMergeable(MCSection section)
 	{
 		var isMergeable = (section.mFlags & ELF.SHF_MERGE) != 0;
@@ -316,7 +351,11 @@ class MCContext
 
 	/// Whether the name is one that the compiler chooses for mergeable constants.
 	public static bool IsImplicitMergeableName(StringView name) => name.StartsWith(".rodata.str") || name.StartsWith(".rodata.cst");
-	public bool IsGenericMergeableName(StringView name) => IsImplicitMergeableName(name) || mGenericMergeableNames.Contains(name);
+	public bool IsGenericMergeableName(StringView name)
+	{
+		RecordStandardSections();
+		return IsImplicitMergeableName(name) || mGenericMergeableNames.Contains(name);
+	}
 	/// The ID of the section with that name for entries like these, if there is one.
 	public uint32? GetUniqueIDForEntrySize(StringView name, uint32 flags, uint32 entrySize) =>
 		mEntrySizeIDs.TryGetValue(scope $"{name}\0{flags}\0{entrySize}", let uniqueID) ? uniqueID : null;

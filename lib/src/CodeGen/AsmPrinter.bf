@@ -62,7 +62,15 @@ abstract class AsmPrinter
 
 	protected abstract void EmitInstruction(MachineInstr inst);
 	/// Assembles source in the current section.
-	protected abstract void EmitAssembly(StringView source, bool isIntel);
+	protected abstract void ParseAssembly(StringView source, bool isIntel);
+	/// Sends assembly to the streamer, as it is if another assembler reads the output.
+	protected void EmitAssembly(StringView source, bool isIntel)
+	{
+		if (mMachine.mOptions.mUsesIntegratedAssembler || (mStreamer.Assembler != null))
+			ParseAssembly(source, isIntel);
+		else
+			mStreamer.EmitRawText(source);
+	}
 	/// Prints a register or an immediate the way modifier asks for, 0 if there is none. Fails if they do not fit.
 	protected abstract Result<void> PrintAsmOperand(MachineInstr inst, int operand, char8 modifier, String text);
 	protected abstract Result<void> PrintAsmMemoryOperand(MachineInstr inst, int operand, char8 modifier, String text);

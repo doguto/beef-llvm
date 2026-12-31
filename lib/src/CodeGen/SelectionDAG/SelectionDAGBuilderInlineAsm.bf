@@ -105,7 +105,14 @@ extension SelectionDAGBuilder
 	/// Chain, text, !srcloc and flags come first.
 	const int cAsmFirstOperand = 4;
 
-	static bool IsFunctionAddress(SDValue value) => value.IsValid && (value.Opcode == ISD.GlobalAddress) && (((GlobalAddressSDNode)value.mNode).mGlobal is IRFunction);
+	/// Functions of another module are left out, which are only reached through a pointer.
+	static bool IsFunctionAddress(SDValue value)
+	{
+		if (!value.IsValid || (value.Opcode != ISD.GlobalAddress))
+			return false;
+		let func = ((GlobalAddressSDNode)value.mNode).mGlobal as IRFunction;
+		return (func != null) && (func.mDLLStorage != .Import);
+	}
 
 	void FailForAsm(CallBase call, StringView message) => CodeGenError.Fatal(scope $"{message} in inline assembly of '{call.Func.Name}'");
 

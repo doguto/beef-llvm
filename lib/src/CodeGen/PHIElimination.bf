@@ -111,10 +111,11 @@ class PHIElimination
 					if (isHeader && (predLoop == loop))
 						continue;
 					// The copy can end the register unless it is live after it.
-					if (!mLiveVariables.IsLiveOut(register, pred))
+					let isLiveOut = mLiveVariables.IsLiveOut(register, pred);
+					if (!isLiveOut && !CodeGenTuning.sSplitsLiveOutPHIEdges)
 						continue;
 					// If the register comes into this block, it and the destination interfere anyway. A copy may still move out of a loop.
-					var splits = !mLiveVariables.IsLiveIn(register, block);
+					var splits = isLiveOut && !mLiveVariables.IsLiveIn(register, block);
 					if (!splits && (loop != predLoop))
 						splits = (predLoop != null) && !predLoop.Contains(loop);
 					if (splits)

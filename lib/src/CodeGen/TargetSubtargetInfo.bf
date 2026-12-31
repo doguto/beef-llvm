@@ -21,7 +21,7 @@ abstract class TargetSubtargetInfo
 	/// Of functions, unless the attributes ask for more.
 	public virtual uint64 MinFunctionAlign => 1;
 	public virtual uint64 PrefFunctionAlign => 1;
-	public virtual uint64 PrefLoopAlign => 1;
+	public virtual uint64 GetPrefLoopAlign(MachineLoop loop) => 1;
 	/// The information of the target about a function, which the function deletes.
 	public virtual MachineFunctionInfo CreateFunctionInfo(MachineFunction func) => null;
 	public virtual bool EnableSubRegLiveness => false;

@@ -148,7 +148,7 @@ class SelectionTool
 			if ((func.mFirst == null) || (func.mLinkage == .AvailableExternally) || (mFirstFunction-- > 0))
 				continue;
 			if (!mIsPrepared)
-				X86SelectDAG.PrepareIR(func, analyses, mFlags.mOptLevel);
+				X86SelectDAG.PrepareIR(func, analyses, machine);
 			if (!mIsPrepared && (writer != null))
 			{
 				// The passes change what gets which number.

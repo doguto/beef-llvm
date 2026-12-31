@@ -39,7 +39,12 @@ class X86CodeGenSubtarget : TargetSubtargetInfo
 	public override TargetRegisterInfo RegisterInfo => X86MCTargetDesc.RegisterInfo;
 	public override TargetFrameLowering FrameLowering => mFrameLowering;
 	public override uint64 PrefFunctionAlign => 16;
-	public override uint64 PrefLoopAlign => 16;
+	public override uint64 GetPrefLoopAlign(MachineLoop loop)
+	{
+		if ((CodeGenTuning.sInnermostLoopAlignment != null) && loop.IsInnermost)
+			return 1UL << CodeGenTuning.sInnermostLoopAlignment.Value;
+		return CodeGenTuning.sLoopAlignment ?? 16;
+	}
 	public override MCSchedModel SchedModel => X86SchedModels.Get(mFeatures.mSchedModel);
 	public override bool HoldsSchedPredicate(int condition, MachineInstr inst) => X86SchedPredicates.Holds(condition, inst);
 	public override bool CanFuse(MachineInstr first, MachineInstr branch) => X86MacroFusion.CanFuse(mFeatures, first, branch);

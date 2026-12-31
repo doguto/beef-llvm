@@ -304,6 +304,8 @@ static class StackProtector
 		let last = block.Terminator;
 		if (last.mOpcode == .Ret)
 			return last;
+		if (CodeGenTuning.sDisableNoReturnCheck)
+			return null;
 		for (var inst = block.mFirst; inst != null; inst = inst.mNext)
 		{
 			let call = inst as CallBase;
@@ -322,7 +324,7 @@ static class StackProtector
 		if (lowering.GetLibcallName(.STACKPROTECTOR_CHECK_FAIL).IsEmpty || Triple(module.mTargetTriple).mOS.StartsWith("openbsd"))
 			CodeGenError.Fatal(scope $"stack protector in the function '{func.Name}' for the target '{module.mTargetTriple}'");
 		// Selection without a graph cannot add checks.
-		bool isSelected = !lowering.mTM.EnablesFastISel;
+		bool isSelected = CodeGenTuning.sEnableSelectionDAGStackProtector && !lowering.mTM.EnablesFastISel;
 		AllocaInst slot = null;
 		BasicBlock failure = null;
 		BasicBlock next;

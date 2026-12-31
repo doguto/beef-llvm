@@ -152,18 +152,44 @@ class MachinePassManager
 		return true;
 	}
 
+	/// Removes passes that do not run.
+	public void Limit(TargetMachine machine)
+	{
+		for (int i = 0; i < mPasses.Count;)
+		{
+			if (machine.RunsPass(mPasses[i].mName))
+				i++;
+			else
+				mPasses.RemoveAt(i);
+		}
+	}
+
+	public bool Contains(StringView name)
+	{
+		for (let pass in mPasses)
+		{
+			if (pass.mName == name)
+				return true;
+		}
+		return false;
+	}
+
 	/// Runs all passes on a function before the next function starts.
 	public bool Run(MachineFunction func)
 	{
 		mFunc = func;
 		defer Forget(.All);
+		// Don't run the verifier before the pseudo instructions emitted by ISel are expanded.
+		bool canVerify = !Contains("finalize-isel");
 		for (let (name, pass, preserved) in mPasses)
 		{
 			pass(func, this);
 			Forget(~preserved);
 			if (!mError.IsEmpty)
 				return false;
-			if (mVerify && !func.Has(.FailsVerification) && !MachineVerifier.Verify(func, mError, scope $"After {name}"))
+			if (name == "finalize-isel")
+				canVerify = true;
+			if (mVerify && canVerify && !func.Has(.FailsVerification) && !MachineVerifier.Verify(func, mError, scope $"After {name}"))
 				return false;
 		}
 		return true;

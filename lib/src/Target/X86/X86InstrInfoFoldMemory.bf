@@ -14,8 +14,6 @@ namespace BeefLLVM.Target;
 extension X86InstrInfo
 {
 	/// Instructions to be away from the last write of a register whose old value an instruction keeps for no reason.
-	const int cPartialRegUpdateClearance = 64;
-	const int cUndefRegClearance = 128;
 
 	/// Whether an instruction changes only the lower part of its result, which makes it wait for the former value. A separate load breaks the
 	/// dependency: movss (%rdi), %xmm0; cvtss2sd %xmm0, %xmm0 is faster than cvtss2sd (%rdi), %xmm0.
@@ -420,10 +418,10 @@ extension X86InstrInfo
 		let custom = FoldCustom(inst, index, address, size, align);
 		if (custom != null)
 			return custom;
-		if (mSubtarget.HasNDD)
-			CodeGenError.Fatal("memory operands of instructions with a new data destination are not supported yet");
 		X86FoldTableEntry entry = default;
-		let isFoldable = isTwoAddress ? X86FoldTables.FindTwoAddress(opcode, out entry) : X86FoldTables.FindOperand(opcode, index, out entry);
+		// The form with one register for both changes memory.
+		let withoutNewDest = mSubtarget.HasNDD ? X86InstrMapping.GetWithoutNewDest(opcode) : 0;
+		let isFoldable = isTwoAddress ? X86FoldTables.FindTwoAddress((withoutNewDest != 0) ? withoutNewDest : opcode, out entry) : X86FoldTables.FindOperand(opcode, index, out entry);
 		if (isFoldable)
 		{
 			opcode = entry.mOpcode;
@@ -523,7 +521,8 @@ extension X86InstrInfo
 			align = Math.Min(align, func.mFrameLowering.mStackAlign);
 		if ((operands.Length == 2) && (operands[0] == 0) && (operands[1] == 1))
 		{
-			if (!ChangeTestToCompare(inst, size))
+			// A new data destination can be folded although it is not tied to the source.
+			if ((!mSubtarget.HasNDD || (X86InstrMapping.GetWithoutNewDest(inst.Opcode) == 0)) && !ChangeTestToCompare(inst, size))
 				return null;
 		}
 		else if (operands.Length != 1)
@@ -531,6 +530,22 @@ extension X86InstrInfo
 		MachineOperand[1] address = .(.Frame(slot));
 		return Fold(inst, operands[0], address, size, align, true);
 	}
+
+	/// Whether a linker can relax the instruction if its address is in the global offset table.
+	public static bool IsRelaxableMemInstr(MachineInstr inst)
+	{
+		switch (inst.Opcode)
+		{
+		case X86.TEST32mr, X86.TEST64mr, X86.CMP32rm, X86.CMP64rm, X86.MOV32rm, X86.MOV64rm, X86.ADC32rm, X86.ADD32rm, X86.AND32rm, X86.OR32rm, X86.SBB32rm, X86.SUB32rm,
+			X86.XOR32rm, X86.ADC64rm, X86.ADD64rm, X86.AND64rm, X86.OR64rm, X86.SBB64rm, X86.SUB64rm, X86.XOR64rm:
+			return true;
+		default: return false;
+		}
+	}
+
+	/// Whether the linker may change the instruction for thread-local storage. (isAddMemInstrWithRelocation)
+	public static bool IsAddMemInstrWithRelocation(MachineInstr inst) => ((inst.Opcode == X86.ADD64rm) || (inst.Opcode == X86.ADD64mr_ND) ||
+		(inst.Opcode == X86.ADD64rm_ND)) && (inst[X86II.GetMemoryOperandNo(inst.mDesc.mTSFlags) + X86II.GetOperandBias(inst.mDesc) + X86.AddrDisp].TargetFlags == X86II.MO_GOTTPOFF);
 
 	/// The mask register of a load, or none.
 	Register GetLoadMask(MachineInstr load)
@@ -615,6 +630,10 @@ extension X86InstrInfo
 		if (IsLoadFromStackSlot(load, let slot).IsValid)
 			return IsNonFoldablePartialRegisterLoad(load, inst) ? null : FoldMemoryOperandImpl(inst, operands, slot);
 		if (PreventsPartialUpdateFold(inst))
+			return null;
+		// Do not make a relocation of APX.
+		if (!CodeGenTuning.sEnableAPXForRelocation && X86II.HasNewDataDest(inst.mDesc.mTSFlags) && IsRelaxableMemInstr(load) &&
+			(load[X86II.GetMemoryOperandNo(load.mDesc.mTSFlags) + X86II.GetOperandBias(load.mDesc) + X86.AddrDisp].TargetFlags == X86II.MO_GOTPCREL))
 			return null;
 		let func = inst.Func;
 		let constantType = GetMadeConstant(load.Opcode, func.mSource.mModule.mContext, var align, let isAllOnes);

@@ -1245,6 +1245,8 @@ extension X86TargetLowering
 			return dag.GetNegative(n[0], loc, type);
 		if (MathExtras.IsPowerOf2(c.ZExtValue))
 			return default;
+		if (!CodeGenTuning.sOptimizeConstantMultiplication)
+			return default;
 		// Optimize a single multiply with constant into two operations in order to
 		// implement it with two cheaper instructions, e.g. LEA + SHL, LEA + LEA.
 		// An imul is usually smaller than the alternative sequence.

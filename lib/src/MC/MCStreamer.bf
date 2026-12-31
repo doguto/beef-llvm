@@ -72,6 +72,11 @@ abstract class MCStreamer
 	{
 	}
 
+	/// Writes text into the output that nobody has looked at.
+	public virtual void EmitRawText(StringView text)
+	{
+	}
+
 	/// Where the values of symbols come from, null if the output is text.
 	public virtual MCAssembler Assembler => null;
 

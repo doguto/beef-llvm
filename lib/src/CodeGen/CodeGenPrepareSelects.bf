@@ -172,7 +172,7 @@ extension CodeGenPrepare
 	/// turn it into a branch.
 	bool OptimizeSelectInst(Instruction si)
 	{
-		if (mAreSelectsDone)
+		if (mAreSelectsDone || CodeGenTuning.sDisablePrepareSelects)
 			return false;
 		// Find all consecutive select instructions that share the same condition.
 		let asi = scope List<Instruction>();
@@ -597,7 +597,7 @@ extension CodeGenPrepare
 		let hbc = AsBitCastInst(hValue);
 		let lowTy = (lbc != null) ? EVT.Of(lbc.GetOperand(0).mType) : EVT.Of(lValue.mType);
 		let highTy = (hbc != null) ? EVT.Of(hbc.GetOperand(0).mType) : EVT.Of(hValue.mType);
-		if (!mTLI.IsMultiStoresCheaperThanBitsMerge(lowTy, highTy))
+		if (!CodeGenTuning.sForceSplitStore && !mTLI.IsMultiStoresCheaperThanBitsMerge(lowTy, highTy))
 			return false;
 		// Start to split store.
 		let builder = scope FoldingBuilder(si);

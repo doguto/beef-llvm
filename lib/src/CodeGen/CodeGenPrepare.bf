@@ -34,7 +34,6 @@ enum ModifyDT
 /// multiplications with overflow from halves, store(extractelement), instructions that extract bits.
 class CodeGenPrepare
 {
-	const uint64 cFreqRatioToSkipMerge = 2;
 	const int cHugeFuncThreshold = 10000;
 
 	public TargetLowering mTLI;
@@ -226,6 +225,7 @@ class CodeGenPrepare
 			mRemovedInsts.Clear();
 		}
 		mSunkAddrs.Clear();
+		if (!CodeGenTuning.sDisablePrepareBranches)
 		{
 			madeChange = false;
 			// Use a set vector to get deterministic iteration order. The order the
@@ -401,7 +401,8 @@ class CodeGenPrepare
 		for (var block = f.mFirst.mNext; block != null; block = block.mNext)
 		{
 			// Delete phi nodes that could block deleting other empty blocks.
-			madeChange |= BasicBlockUtils.DeleteDeadPHIs(block, mTLInfo);
+			if (!CodeGenTuning.sDisableDeletingPHIs)
+				madeChange |= BasicBlockUtils.DeleteDeadPHIs(block, mTLInfo);
 			blocks.Add(new WeakValue(block));
 		}
 		for (let block in blocks)
@@ -424,7 +425,7 @@ class CodeGenPrepare
 		// Loop preheaders can be good locations to spill registers. If the
 		// preheader is deleted and we create a critical edge, registers may be
 		// spilled in the loop body instead.
-		if (isPreheader && !((bb.SinglePredecessor != null) && (bb.SinglePredecessor.SingleSuccessor != null)))
+		if (!CodeGenTuning.sDisablePreheaderProtection && isPreheader && !((bb.SinglePredecessor != null) && (bb.SinglePredecessor.SingleSuccessor != null)))
 			return false;
 		// Skip merging if the block's successor is also a successor to any callbr
 		// that leads to this block.
@@ -484,9 +485,9 @@ class CodeGenPrepare
 			if ((sameValueBB.UniquePredecessor == pred) && (destBB == FindDestBlockOfMergeableEmptyBlock(sameValueBB)))
 				bbFreq += mBFI[sameValueBB];
 		}
-		if (bbFreq.mValue > uint64.MaxValue / cFreqRatioToSkipMerge)
+		if (bbFreq.mValue > uint64.MaxValue / (uint64)CodeGenTuning.sFrequencyRatioToSkipMerge)
 			return true;
-		return predFreq.mValue <= bbFreq.mValue * cFreqRatioToSkipMerge;
+		return predFreq.mValue <= bbFreq.mValue * (uint64)CodeGenTuning.sFrequencyRatioToSkipMerge;
 	}
 
 	/// Return true if we can merge BB into DestBB if there is a single

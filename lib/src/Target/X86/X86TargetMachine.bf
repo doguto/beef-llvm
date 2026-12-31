@@ -20,8 +20,9 @@ static class X86TargetMachine
 	public static bool IsSupported(StringView triple) => triple.IsEmpty || (triple.StartsWith("x86_64") && !triple.Contains("windows") && !triple.Contains("win32") &&
 		!triple.Contains("darwin") && !triple.Contains("macos") && !triple.EndsWith("x32"));
 
-	/// Compiles a module and sends the result to a streamer.
-	public static Result<void> EmitModule(Module module, TargetMachine machine, AnalysisManager analyses, MCStreamer streamer, String error)
+	/// Compiles a module and sends the result to a streamer. machineInfo has functions that are machine code already, or it is null.
+	public static Result<void> EmitModule(Module module, TargetMachine machine, AnalysisManager analyses, MCStreamer streamer, String error,
+		MachineModuleInfo machineInfo = null, bool verify = false)
 	{
 		let triple = module.mTargetTriple;
 		if (!IsSupported(triple))
@@ -34,11 +35,55 @@ static class X86TargetMachine
 			error.AppendF($"data layout '{module.mDataLayout.mText}' does not fit the target");
 			return .Err;
 		}
-		X86MachinePasses.Register();
 		let context = streamer.mContext;
 		X86SelectDAG.PrepareModule(module, analyses, machine);
 		let printer = scope X86AsmPrinter(module, machine, streamer);
 		printer.Begin();
+		GenerateFunctions(module, machine, analyses, context, machineInfo, verify, scope [&] (func) => printer.EmitFunction(func));
+		if (!context.HadError)
+			printer.Finish();
+		for (let message in context.Errors)
+		{
+			if (!error.IsEmpty)
+				error.Append('\n');
+			error.Append(message);
+		}
+		return error.IsEmpty ? .Ok : .Err;
+	}
+	/// Runs the passes that machine.mPassRange chooses, which does not contain all, and prints the module and its functions as machine IR.
+	public static Result<void> PrintMIR(Module module, TargetMachine machine, AnalysisManager analyses, MCContext context, String output, String error,
+		MachineModuleInfo machineInfo, bool simplify, bool isDefaultTriple, bool verify)
+	{
+		if (!IsSupported(module.mTargetTriple))
+		{
+			error.AppendF($"target '{module.mTargetTriple}' is not supported yet");
+			return .Err;
+		}
+		X86SelectDAG.PrepareModule(module, analyses, machine);
+		let functions = scope String();
+		GenerateFunctions(module, machine, analyses, context, machineInfo, verify, scope [&] (func) =>
+			{
+				let writer = AsmWriter.ForModule(module);
+				defer delete writer;
+				MIRPrinter.PrintFunction(func, writer, functions, simplify);
+			});
+		for (let message in context.Errors)
+			error.Append(error.IsEmpty ? "" : "\n", message);
+		if (!error.IsEmpty)
+			return .Err;
+		// Passes can change the module until the last function is finished.
+		if (isDefaultTriple)
+			module.mTargetTriple.Clear();
+		MIRPrinter.PrintModule(module, output);
+		output.Append(functions);
+		return .Ok;
+	}
+
+	/// Turns IR into machine code, function by function. machineInfo has functions that are machine code already, or it is null.
+	static void GenerateFunctions(Module module, TargetMachine machine, AnalysisManager analyses, MCContext context, MachineModuleInfo machineInfo, bool verify,
+		delegate void(MachineFunction func) consume)
+	{
+		X86MachinePasses.Register();
 		int number = 0;
 		// Selection may declare functions of the library.
 		let functions = scope List<IRFunction>(module.mFunctions.GetEnumerator());
@@ -52,16 +97,31 @@ static class X86TargetMachine
 			let sourceNumber = isAdded ? addedNumbers[index - functions.Count] : number;
 			if ((source.mFirst == null) || (source.mLinkage == .AvailableExternally))
 				continue;
-			X86SelectDAG.PrepareIR(source, analyses, machine.mOptLevel);
-			X86SelectDAG.Run(source, context, machine, analyses, scope [&] (func) =>
-				{
-					let passes = scope MachinePassManager() { mSourceAnalyses = analyses };
-					if (!passes.Add((machine.mOptLevel == .None) ? X86MachinePasses.cFastPipelineName : X86MachinePasses.cPipelineName) || !passes.Run(func))
-						CodeGenError.Fatal(passes.mError);
+			machine.mPassRange?.Begin();
+			X86SelectDAG.PrepareIR(source, analyses, machine);
+			void Finish(MachineFunction func)
+			{
+				let passes = scope MachinePassManager() { mSourceAnalyses = analyses, mVerify = verify };
+				if (!X86MachinePasses.AddPipeline(passes, machine))
+					CodeGenError.Fatal(passes.mError);
+				passes.Limit(machine);
+				if (!passes.Run(func))
+					CodeGenError.Fatal(passes.mError);
+				if (passes.Contains("x86-indirect-thunks"))
 					X86IndirectThunks.AddFunctions(func, added);
-					if (!context.HadError)
-						printer.EmitFunction(func);
-				}, null, sourceNumber);
+				if (!context.HadError)
+					consume(func);
+			}
+			if (let known = machineInfo?.Get(source))
+			{
+				machine.ResetTargetOptions(source);
+				known.mNumber = sourceNumber;
+				machine.RunsPass("stack-protector");
+				machine.RunsPass("x86-isel");
+				Finish(known);
+			}
+			else
+				X86SelectDAG.Run(source, context, machine, analyses, scope => Finish, null, sourceNumber);
 			if (!isAdded)
 				number++;
 			while (addedNumbers.Count < added.Count)
@@ -70,14 +130,8 @@ static class X86TargetMachine
 			if (context.HadError)
 				break;
 		}
-		if (!context.HadError)
-			printer.Finish();
-		for (let message in context.Errors)
-		{
-			if (!error.IsEmpty)
-				error.Append('\n');
-			error.Append(message);
-		}
-		return error.IsEmpty ? .Ok : .Err;
+		if (let missing = machine.mPassRange?.Missing)
+			CodeGenError.Fatal(scope $"the pass '{missing}' is not part of code generation");
 	}
+
 }

@@ -223,7 +223,7 @@ class PostRASchedulerList : ScheduleDAGInstrs
 
 	public static void Run(MachineFunction func, MachinePassManager manager)
 	{
-		if (func.SkipsOptimizations || !func.mSubtarget.SchedModel.mPostRAScheduler)
+		if (func.SkipsOptimizations || !(CodeGenTuning.sEnablePostRAScheduler ?? func.mSubtarget.SchedModel.mPostRAScheduler))
 			return;
 		let graph = scope PostRASchedulerList(func, scope:: RegisterClassInfo(func));
 		let live = scope LiveRegUnits(func.mRegisterInfo);

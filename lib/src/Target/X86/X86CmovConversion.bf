@@ -366,12 +366,15 @@ class X86CmovConversion
 		{
 			for (let inst in group)
 			{
-				if (!inst.MayLoad)
+				if (!inst.MayLoad && !CodeGenTuning.sConvertAllCMOV)
 					continue;
 				Convert(group);
 				break;
 			}
 		}
+
+		if (CodeGenTuning.sConvertAllCMOV)
+			return;
 
 		let loops = scope List<MachineLoop>();
 		for (let loop in mLoops.mTopLevel)
@@ -394,7 +397,7 @@ class X86CmovConversion
 
 	public static void Run(MachineFunction func, MachinePassManager manager)
 	{
-		if (!func.SkipsOptimizations)
+		if (!func.SkipsOptimizations && CodeGenTuning.sConvertCMOV)
 			scope X86CmovConversion(func, manager.Loops).Run();
 	}
 }

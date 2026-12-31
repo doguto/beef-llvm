@@ -325,7 +325,7 @@ extension X86InstrInfo
 	// False dependencies
 
 	public override int GetUndefRegClearance(MachineInstr inst, int operand) =>
-		(inst[operand].Reg.IsPhysical && HasUndefRegUpdate(inst.Opcode, operand)) ? cUndefRegClearance : 0;
+		(inst[operand].Reg.IsPhysical && HasUndefRegUpdate(inst.Opcode, operand)) ? CodeGenTuning.sUndefRegisterClearance : 0;
 
 	public override int GetPartialRegUpdateClearance(MachineInstr inst, int operand)
 	{
@@ -338,7 +338,7 @@ extension X86InstrInfo
 		if (!isPartialNDD && !HasPartialRegUpdate(inst.Opcode, mSubtarget))
 			return 0;
 		let isRead = register.IsVirtual ? inst[0].ReadsReg || inst.ReadsVirtual(register) : inst.ReadsRegister(register, mRegisterInfo);
-		return (isRead == isPartialNDD) ? cPartialRegUpdateClearance : 0;
+		return (isRead == isPartialNDD) ? CodeGenTuning.sPartialRegisterUpdateClearance : 0;
 	}
 
 	public override void BreakPartialRegDependency(MachineInstr inst, int operand)

@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/include/llvm/CodeGen/TargetLowering.h (TargetLowering) and llvm/lib/CodeGen/SelectionDAG/TargetLowering.cpp
 using System;
+using System.Collections;
 using BeefLLVM.ADT;
 using BeefLLVM.Support;
 using BeefLLVM.IR;
@@ -14,6 +15,14 @@ namespace BeefLLVM.CodeGen;
 /// How a target lowers IR to a SelectionDAG and makes the graph legal.
 abstract class TargetLowering : TargetLoweringBase
 {
+	/// Return true if the target supports that a subset of CSRs for the given machine function is handled explicitly via copies.
+	public virtual bool SupportsSplitCSR(MachineFunction func) => false;
+	/// Perform necessary initialization to handle a subset of CSRs explicitly via copies. This function is called at the beginning of instruction selection.
+	public virtual void InitializeSplitCSR(MachineBasicBlock entry) => CodeGenError.Fatal("this target does not save registers with copies");
+	/// Insert explicit copies in entry and exit blocks. We copy a subset of CSRs to virtual registers in the entry block, and copy them back to physical registers
+	/// in the exit blocks. This function is called at the end of instruction selection.
+	public virtual void InsertCopiesSplitCSR(MachineBasicBlock entry, List<MachineBasicBlock> exits) => CodeGenError.Fatal("this target does not save registers with copies");
+
 	public this(TargetMachine machine, MCRegisterInfo registerInfo) : base(machine, registerInfo)
 	{
 	}

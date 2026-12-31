@@ -16,7 +16,6 @@ namespace BeefLLVM.CodeGen;
 /// start with into that block.
 class BranchFolder
 {
-	const int cTailMergeThreshold = 150;
 	const int cMinTailLength = 3;
 
 	/// A block whose end may be the same as that of others.
@@ -59,7 +58,7 @@ class BranchFolder
 		mRegisterInfo = func.mRegisterInfo;
 		mRegInfo = func.mRegInfo;
 		mFrequencies = frequencies;
-		mMergesTails = mergesTails;
+		mMergesTails = CodeGenTuning.sEnableTailMerge ?? mergesTails;
 		mHoists = hoists;
 		mMinTailLength = (minTailLength != 0) ? minTailLength : cMinTailLength;
 		mLiveRegs = new .(mRegisterInfo);
@@ -544,7 +543,7 @@ class BranchFolder
 
 	void LimitCandidates()
 	{
-		if (mCandidates.Count < cTailMergeThreshold)
+		if (mCandidates.Count < CodeGenTuning.sTailMergeThreshold)
 			return;
 		for (let candidate in mCandidates)
 			mTried.Add(candidate.mBlock);
@@ -557,7 +556,7 @@ class BranchFolder
 		mCandidates.Clear();
 		for (let block in mFunc.Blocks)
 		{
-			if (mCandidates.Count == cTailMergeThreshold)
+			if (mCandidates.Count == CodeGenTuning.sTailMergeThreshold)
 				break;
 			if (block.mSuccessors.IsEmpty && !mTried.Contains(block))
 				mCandidates.Add(.() { mHash = GetHash(block), mBlock = block, mBranchLocation = block.FindBranchDebugLoc() });
@@ -583,7 +582,7 @@ class BranchFolder
 			seen.Clear();
 			for (let pred in block.mPredecessors)
 			{
-				if (mCandidates.Count == cTailMergeThreshold)
+				if (mCandidates.Count == CodeGenTuning.sTailMergeThreshold)
 					break;
 				if (mTried.Contains(pred) || (pred == block) || !seen.Add(pred) || pred.HasEHPadSuccessor || pred.MayHaveInlineAsmBr ||
 					(mIsAfterPlacement && (mLoops != null) && (mLoops.GetLoop(pred) != loop)))

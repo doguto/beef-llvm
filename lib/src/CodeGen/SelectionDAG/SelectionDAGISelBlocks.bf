@@ -67,6 +67,11 @@ extension SelectionDAGISel
 		mSDB.mTTI = analyses.mTransformInfo;
 		func.mHasInlineAsm = false;
 
+		mFuncInfo.mSplitCSR = SplitsCalleeSavedRegisters(func);
+		if (mFuncInfo.mSplitCSR)
+			// This performs initialization so lowering for SplitCSR will be correct.
+			mFuncInfo.mTLI.InitializeSplitCSR(func.FirstBlock);
+
 		SelectAllBasicBlocks();
 
 		let registers = func.mRegInfo;
@@ -84,6 +89,19 @@ extension SelectionDAGISel
 		}
 		registers.EmitLiveInCopies(func.FirstBlock);
 
+		// Insert copies in the entry block and the return blocks.
+		if (mFuncInfo.mSplitCSR)
+		{
+			let returns = scope List<MachineBasicBlock>();
+			for (let block in func.Blocks)
+			{
+				let last = block.FirstTerminator;
+				if (block.mSuccessors.IsEmpty && (last != null) && last.IsReturn)
+					returns.Add(block);
+			}
+			mFuncInfo.mTLI.InsertCopiesSplitCSR(func.FirstBlock, returns);
+		}
+
 		for (var block = func.FirstBlock; block != null; block = block.mNext)
 		{
 			for (let inst in block.Instructions)
@@ -94,6 +112,20 @@ extension SelectionDAGISel
 					func.mHasInlineAsm = true;
 			}
 		}
+	}
+
+	/// Whether copies in virtual registers save the registers of the caller. The function can only have returns as exits then.
+	bool SplitsCalleeSavedRegisters(MachineFunction func)
+	{
+		if ((mOptLevel == .None) || !mFuncInfo.mTLI.SupportsSplitCSR(func))
+			return false;
+		for (let block in func.mSource.Blocks)
+		{
+			let last = block.Terminator;
+			if (block.GetSuccessors(.. scope .()).IsEmpty && (last.mOpcode != .Unreachable) && (last.mOpcode != .Ret))
+				return false;
+		}
+		return true;
 	}
 
 	/// A tail call has to be the last thing, so moves uses that only keep values alive before it if they can go there.

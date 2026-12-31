@@ -47,6 +47,8 @@ class MachineModuleInfo
 		mSubtargets.Add(subtarget);
 		let result = new MachineFunction(func, mContext, subtarget);
 		result.mNumber = mFunctions.Count;
+		if (func.mGC != null)
+			result.mGCInfo = new .();
 		mFunctions.Add(result);
 		mBySource[func] = result;
 		return result;

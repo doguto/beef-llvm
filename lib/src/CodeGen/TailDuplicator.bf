@@ -13,11 +13,8 @@ namespace BeefLLVM.CodeGen;
 class TailDuplicator
 {
 	/// The most instructions in a block that is copied.
-	const int cSize = 2;
 	const int cIndirectBranchSize = 20;
 	/// Blocks with more predecessors and at the same time more successors would lead to too many PHI operands.
-	const int cMaxPredecessors = 16;
-	const int cMaxSuccessors = 16;
 
 	typealias ValueCopy = (Register mDest, Register mSource, int mSubReg);
 
@@ -336,7 +333,7 @@ class TailDuplicator
 		// Other passes should have joined it with the next block.
 		if ((!mIsLayout && tail.CanFallThrough) || tail.IsSuccessor(tail))
 			return false;
-		var maxCount = (mMaxSize == 0) ? cSize : mMaxSize;
+		var maxCount = (mMaxSize == 0) ? CodeGenTuning.sTailDuplicateSize : mMaxSize;
 		if (tail.ShouldOptimizeForSize(mFrequencies))
 			maxCount = 1;
 		// A branch that cannot be analyzed must not fall through.
@@ -370,7 +367,7 @@ class TailDuplicator
 			if (count > maxCount)
 				return false;
 		}
-		if (mIsPreRegAlloc && (tail.mPredecessors.Count > cMaxPredecessors) && (tail.mSuccessors.Count > cMaxSuccessors))
+		if (mIsPreRegAlloc && (tail.mPredecessors.Count > CodeGenTuning.sTailDuplicatePredecessors) && (tail.mSuccessors.Count > CodeGenTuning.sTailDuplicateSuccessors))
 		{
 			if (numPHIs != 0)
 				return false;

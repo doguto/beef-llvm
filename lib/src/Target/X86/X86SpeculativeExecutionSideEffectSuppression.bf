@@ -11,11 +11,21 @@ namespace BeefLLVM.Target;
 /// Puts an LFENCE before memory accesses and groups of branches, so that nothing leaks from what the processor runs on a guess.
 static class X86SpeculativeExecutionSideEffectSuppression
 {
+	static bool HasConstantAddressingMode(MachineInstr inst)
+	{
+		for (int i = inst.mDesc.mNumDefs; i < inst.mOperands.Count; i++)
+		{
+			if (inst[i].IsReg && (inst[i].Reg != X86.RIP))
+				return false;
+		}
+		return true;
+	}
+
 	public static void Run(MachineFunction func, MachinePassManager manager)
 	{
 		let features = ((X86CodeGenSubtarget)func.mSubtarget).mFeatures;
 		// It is also the fallback for load value injection without optimization.
-		if (!features.UseSpeculativeExecutionSideEffectSuppression && !(features.UseLVILoadHardening && (func.OptLevel == .None)))
+		if (!CodeGenTuning.sEnableSESES && !features.UseSpeculativeExecutionSideEffectSuppression && !(features.UseLVILoadHardening && (func.OptLevel == .None)))
 			return;
 		for (let block in func.Blocks)
 		{
@@ -29,12 +39,17 @@ static class X86SpeculativeExecutionSideEffectSuppression
 					continue;
 				}
 				// Terminators that load or store are treated separately.
-				if (inst.MayLoadOrStore && !inst.IsTerminator && !followsFence)
-					func.Build(block, inst, X86.LFENCE, null);
+				if (inst.MayLoadOrStore && !inst.IsTerminator)
+				{
+					if (!followsFence)
+						func.Build(block, inst, X86.LFENCE, null);
+					if (CodeGenTuning.sSESESOneFencePerBlock)
+						break;
+				}
 				// The fence for a branch has to go before all terminators, as they have to stay together.
 				if (inst.IsTerminator && (firstTerminator == null))
 					firstTerminator = inst;
-				if (!inst.IsBranch)
+				if (!inst.IsBranch || CodeGenTuning.sSESESOmitBranchFences || (CodeGenTuning.sSESESOnlyNonConstant && HasConstantAddressingMode(inst)))
 				{
 					followsFence = false;
 					continue;

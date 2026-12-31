@@ -507,7 +507,7 @@ extension CodeGenPrepare
 	/// Return true if any changes are made.
 	bool FoldICmpWithDominatingICmp(CmpInst cmp)
 	{
-		if (mTLI.IsEqualityCmpFoldedWithSignedCmp())
+		if (!CodeGenTuning.sEnableEqualToLessThan && mTLI.IsEqualityCmpFoldedWithSignedCmp())
 			return false;
 		let pred = cmp.mPredicate;
 		if (pred != .IEQ)

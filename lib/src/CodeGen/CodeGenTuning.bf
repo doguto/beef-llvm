@@ -1,0 +1,151 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+// Port of the options of passes in llvm/lib/CodeGen and llvm/lib/Target/X86, which are variables in the files of the passes there
+using System;
+
+namespace BeefLLVM.CodeGen;
+
+/// Settings of code generation that the driver can change to try something. They hold for the whole process, as in upstream.
+static class CodeGenTuning
+{
+	// Passes before instruction selection
+
+	/// Null for the choice of the target.
+	public static int? sMemcmpLoadsPerBlock, sMaxLoadsPerMemcmp, sMaxLoadsPerMemcmpForSize;
+	public static bool sDisablePrepareBranches, sDisablePrepareSelects, sDisablePreheaderProtection, sDisableDeletingPHIs, sForceSplitStore;
+	public static bool sEnableEqualToLessThan;
+	public static int sFrequencyRatioToSkipMerge = 2;
+	/// Whether selection adds the checks of the stack protector.
+	public static bool sEnableSelectionDAGStackProtector = true;
+	public static bool sDisableNoReturnCheck;
+	public static bool sSafeStackUsesPointerAddress;
+
+	// Selection
+
+	public static bool? sIsJumpExpensive;
+	public static int sMinJumpTableEntries = 4;
+	public static int sJumpTableDensity = 10, sJumpTableDensityForSize = 40;
+	public static int sMaxJumpTableSize = uint32.MaxValue;
+	/// How probable a case has to be to come first, in percent. Above 100, none does.
+	public static int sSwitchPeelThreshold = 66;
+	public static bool sEnableReduceLoadStoreWidth = true, sEnableShrinkLoadStore = true;
+	public static bool sOptimizeConstantMultiplication = true;
+	public static bool sUseFSRMForMemcpy;
+	/// In bytes, or null for the choice of the target.
+	public static uint64? sLoopAlignment;
+	/// Power of two, or null for the choice of the target.
+	public static int? sInnermostLoopAlignment;
+
+	// Machine passes
+
+	public static bool sDisablePeephole;
+	public static bool? sEnableShrinkWrap;
+	public static bool sDisableStackColoring, sStartLifetimeOnFirstUse = true;
+	public static bool? sEnableTailMerge;
+	public static int sTailMergeThreshold = 150;
+	public static int sTailDuplicateSize = 2, sTailDuplicatePredecessors = 16, sTailDuplicateSuccessors = 16;
+	public static bool sEnableTailDuplicatePlacement = true;
+	public static int? sTailDuplicatePlacementSize;
+	/// Power of two.
+	public static int sAlignAllBlocks;
+	public static bool? sEnablePostRAScheduler;
+	public static int sCombinerIncrementalThreshold = 500;
+	public static bool sSplitsLiveOutPHIEdges;
+	public static bool sFixupBWInstructions = true, sUseVZEROUPPER = true, sConvertCMOV = true, sConvertAllCMOV;
+	public static bool sDisableCallFrameOptimization, sDisableStoreForwardingBlocks, sDisableLEAOptimization;
+	public static bool sUseBasePointer = true;
+	public static bool sEnableAPXForRelocation, sDisableNDDHints;
+	public static bool sEnableSESES, sSESESOneFencePerBlock, sSESESOnlyNonConstant, sSESESOmitBranchFences;
+	public static bool sEnableBranchHint;
+	public static int sBranchHintThreshold = 50;
+	public static int sPartialRegisterUpdateClearance = 64, sUndefRegisterClearance = 128;
+
+	/// Sets what an option stands for. The value is empty if there is none. Returns false if there is no such option or its value is wrong.
+	public static bool Set(StringView option, StringView value)
+	{
+		bool isValid = true;
+		bool Flag()
+		{
+			switch (value)
+			{
+			case "", "true", "TRUE", "True", "1": return true;
+			case "false", "FALSE", "False", "0": return false;
+			default:
+				isValid = false;
+				return false;
+			}
+		}
+		int Number()
+		{
+			if (int.Parse(value) case .Ok(let number))
+				return number;
+			isValid = false;
+			return 0;
+		}
+		switch (option)
+		{
+		case "memcmp-num-loads-per-block": sMemcmpLoadsPerBlock = Number();
+		case "max-loads-per-memcmp": sMaxLoadsPerMemcmp = Number();
+		case "max-loads-per-memcmp-opt-size": sMaxLoadsPerMemcmpForSize = Number();
+		case "disable-cgp-branch-opts": sDisablePrepareBranches = Flag();
+		case "disable-cgp-select2branch": sDisablePrepareSelects = Flag();
+		case "disable-preheader-prot": sDisablePreheaderProtection = Flag();
+		case "disable-cgp-delete-phis": sDisableDeletingPHIs = Flag();
+		case "force-split-store": sForceSplitStore = Flag();
+		case "cgp-icmp-eq2icmp-st": sEnableEqualToLessThan = Flag();
+		case "cgp-freq-ratio-to-skip-merge": sFrequencyRatioToSkipMerge = Number();
+		case "enable-selectiondag-sp": sEnableSelectionDAGStackProtector = Flag();
+		case "disable-check-noreturn-call": sDisableNoReturnCheck = Flag();
+		case "safestack-use-pointer-address": sSafeStackUsesPointerAddress = Flag();
+		case "jump-is-expensive": sIsJumpExpensive = Flag();
+		case "min-jump-table-entries": sMinJumpTableEntries = Number();
+		case "jump-table-density": sJumpTableDensity = Number();
+		case "optsize-jump-table-density": sJumpTableDensityForSize = Number();
+		case "max-jump-table-size": sMaxJumpTableSize = Number();
+		case "switch-peel-threshold": sSwitchPeelThreshold = Number();
+		case "combiner-reduce-load-op-store-width": sEnableReduceLoadStoreWidth = Flag();
+		case "combiner-shrink-load-replace-store-with-store": sEnableShrinkLoadStore = Flag();
+		case "mul-constant-optimization": sOptimizeConstantMultiplication = Flag();
+		case "x86-use-fsrm-for-memcpy": sUseFSRMForMemcpy = Flag();
+		case "align-loops": sLoopAlignment = (uint64)Number();
+		case "x86-experimental-pref-innermost-loop-alignment": sInnermostLoopAlignment = Number();
+		case "disable-peephole": sDisablePeephole = Flag();
+		case "enable-shrink-wrap": sEnableShrinkWrap = Flag();
+		case "no-stack-coloring": sDisableStackColoring = Flag();
+		case "stackcoloring-lifetime-start-on-first-use": sStartLifetimeOnFirstUse = Flag();
+		case "enable-tail-merge": sEnableTailMerge = Flag();
+		case "tail-merge-threshold": sTailMergeThreshold = Number();
+		case "tail-dup-size": sTailDuplicateSize = Number();
+		case "tail-dup-pred-size": sTailDuplicatePredecessors = Number();
+		case "tail-dup-succ-size": sTailDuplicateSuccessors = Number();
+		case "tail-dup-placement": sEnableTailDuplicatePlacement = Flag();
+		case "tail-dup-placement-threshold": sTailDuplicatePlacementSize = Number();
+		case "align-all-blocks": sAlignAllBlocks = Number();
+		case "post-RA-scheduler": sEnablePostRAScheduler = Flag();
+		case "machine-combiner-inc-threshold": sCombinerIncrementalThreshold = Number();
+		case "no-phi-elim-live-out-early-exit": sSplitsLiveOutPHIEdges = Flag();
+		case "fixup-byte-word-insts": sFixupBWInstructions = Flag();
+		case "x86-use-vzeroupper": sUseVZEROUPPER = Flag();
+		case "x86-enable-apx-for-relocation": sEnableAPXForRelocation = Flag();
+		case "x86-disable-regalloc-hints-for-ndd": sDisableNDDHints = Flag();
+		case "x86-cmov-converter": sConvertCMOV = Flag();
+		case "x86-cmov-converter-force-all": sConvertAllCMOV = Flag();
+		case "no-x86-call-frame-opt": sDisableCallFrameOptimization = Flag();
+		case "x86-disable-avoid-SFB": sDisableStoreForwardingBlocks = Flag();
+		case "disable-x86-lea-opt": sDisableLEAOptimization = Flag();
+		case "x86-use-base-pointer": sUseBasePointer = Flag();
+		case "x86-seses-enable-without-lvi-cfi": sEnableSESES = Flag();
+		case "x86-seses-one-lfence-per-bb": sSESESOneFencePerBlock = Flag();
+		case "x86-seses-only-lfence-non-const": sSESESOnlyNonConstant = Flag();
+		case "x86-seses-omit-branch-lfences": sSESESOmitBranchFences = Flag();
+		case "enable-branch-hint": sEnableBranchHint = Flag();
+		case "branch-hint-probability-threshold": sBranchHintThreshold = Number();
+		case "partial-reg-update-clearance": sPartialRegisterUpdateClearance = Number();
+		case "undef-reg-clearance": sUndefRegisterClearance = Number();
+		default: return false;
+		}
+		return isValid;
+	}
+}

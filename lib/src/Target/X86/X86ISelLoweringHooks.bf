@@ -83,8 +83,13 @@ extension X86TargetLowering
 				index = line.IndexOf(withModifier);
 			if (index < 0)
 				continue;
-			// Only the mnemonic can come before.
-			let name = line.Substring(0, index)..Trim();
+			// Remove the operand and the label. The mnemonic can have the size of an operand behind it.
+			var name = line.Substring(0, index);
+			name = name.Substring(name.LastIndexOf(':') + 1);
+			int length = 0;
+			while ((length < name.Length) && name[length].IsLetter)
+				length++;
+			name = name.Substring(0, length);
 			return name.Equals("call", true) || name.Equals("jmp", true);
 		}
 		return false;

@@ -236,7 +236,7 @@ class X86OptimizeLEAs
 
 	public static void Run(MachineFunction func, MachinePassManager manager)
 	{
-		if (func.SkipsOptimizations)
+		if (func.SkipsOptimizations || CodeGenTuning.sDisableLEAOptimization)
 			return;
 		let pass = scope X86OptimizeLEAs(func);
 		for (let block in func.Blocks)

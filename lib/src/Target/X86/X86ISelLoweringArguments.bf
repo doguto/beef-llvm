@@ -233,8 +233,8 @@ extension X86TargetLowering
 			if (keepsCallersRegisters && (convention != CallingConv.cPreserveAll) && (convention != CallingConv.cPreserveMost))
 				func.mRegInfo.DisableCalleeSavedReg(register);
 		}
-		if (info.mIsSplitCSR)
-			CodeGenError.Fatal("callee-saved registers that are saved by copies are not supported");
+		for (let register in ((X86RegisterInfo)func.mRegisterInfo).GetCalleeSavedRegsViaCopy(func))
+			operands.Add(dag.GetRegister(register, .i64));
 
 		operands[0] = chain;
 		if (glue.IsValid)

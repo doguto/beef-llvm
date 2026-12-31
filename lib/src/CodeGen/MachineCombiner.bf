@@ -14,7 +14,6 @@ namespace BeefLLVM.CodeGen;
 class MachineCombiner
 {
 	/// Blocks with more instructions than this only get the depths updated that are below a change.
-	const int cIncrementalLimit = 500;
 
 	readonly MachinePassManager mManager;
 	readonly TargetInstrInfo mInstrInfo;
@@ -115,7 +114,7 @@ class MachineCombiner
 		int count = 0;
 		for (var inst = block.mFirst; inst != null; inst = inst.mNext)
 		{
-			if (++count > cIncrementalLimit)
+			if (++count > CodeGenTuning.sCombinerIncrementalThreshold)
 				return true;
 		}
 		return false;

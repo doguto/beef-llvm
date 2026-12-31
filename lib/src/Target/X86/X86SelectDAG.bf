@@ -109,70 +109,75 @@ static class X86SelectDAG
 	{
 		if (machine.mOptions.mEmulatedTLS)
 			LowerEmuTLS.Run(module);
-		let preserved = scope PreISelIntrinsicLoweringPass().Run(module, analyses);
-		delete preserved;
+		machine.mPassRange?.Begin();
+		if (machine.RunsPass("pre-isel-intrinsic-lowering"))
+			delete scope PreISelIntrinsicLoweringPass().Run(module, analyses);
+		machine.mPassRange?.EndModule();
 		scope ShadowStackGCLoweringPass().Initialize(module);
 		analyses.Clear();
 	}
 
 	/// The passes between the optimizer and the selection. (TargetPassConfig::addISelPasses)
-	public static void PrepareIR(IRFunction source, AnalysisManager analyses, CodeGenOptLevel level)
+	public static void PrepareIR(IRFunction source, AnalysisManager analyses, TargetMachine machine)
 	{
+		let level = machine.mOptLevel;
 		// These also expand what functions with optnone cannot keep.
-		void Require(FunctionPass pass)
+		void Require(StringView name, FunctionPass pass)
 		{
+			if (!machine.RunsPass(name))
+				return;
 			let preserved = pass.Run(source, analyses);
 			analyses.Invalidate(source, preserved);
 			delete preserved;
 		}
-		void Optimize(FunctionPass pass)
+		void Optimize(StringView name, FunctionPass pass)
 		{
-			if (level != .None)
+			if ((level != .None) && machine.RunsPass(name))
 				pass.RunAndInvalidate(source, analyses);
 		}
 
-		Require(scope X86LoweringPass(=> X86LoweringPass.RunExpandIRInsts));
-		Require(scope X86AtomicExpandPass());
+		Require("expand-ir-insts", scope X86LoweringPass(=> X86LoweringPass.RunExpandIRInsts));
+		Require("atomic-expand", scope X86AtomicExpandPass());
 		if (level == .None)
 		{
-			Require(scope X86LoweringPass(=> X86LoweringPass.RunLowerAMXIntrinsicsFast));
-			Require(scope X86LoweringPass(=> X86LoweringPass.RunLowerAMXTypeFast));
+			Require("x86-lower-amx-intrinsics", scope X86LoweringPass(=> X86LoweringPass.RunLowerAMXIntrinsicsFast));
+			Require("x86-lower-amx-type", scope X86LoweringPass(=> X86LoweringPass.RunLowerAMXTypeFast));
 		}
 		else
 		{
-			Require(scope X86LoweringPass(=> X86LoweringPass.RunLowerAMXIntrinsics));
-			Require(scope X86LoweringPass(=> X86LoweringPass.RunLowerAMXType));
+			Require("x86-lower-amx-intrinsics", scope X86LoweringPass(=> X86LoweringPass.RunLowerAMXIntrinsics));
+			Require("x86-lower-amx-type", scope X86LoweringPass(=> X86LoweringPass.RunLowerAMXType));
 		}
 		if (!source.HasFnAttribute(.OptimizeNone) && !analyses.HasFlag("disable-lsr"))
 		{
 			let loopPasses = new LoopPassManager();
 			loopPasses.mPasses.Add(new CanonicalizeFreezeInLoopsPass());
 			loopPasses.mPasses.Add(new LoopStrengthReducePass());
-			Optimize(scope FunctionToLoopAdaptor(loopPasses, false, false));
+			Optimize("loop-reduce", scope FunctionToLoopAdaptor(loopPasses, false, false));
 		}
-		Optimize(scope MergeICmpsPass());
-		Optimize(scope ExpandMemCmpPass());
+		Optimize("mergeicmps", scope MergeICmpsPass());
+		Optimize("expand-memcmp", scope ExpandMemCmpPass());
 		// Run GC lowering passes for builtin collectors
-		Require(scope GCLoweringPass());
-		if (ShadowStackGCLoweringPass.RunOnFunction(source))
+		Require("gc-lowering", scope GCLoweringPass());
+		if (machine.RunsPass("shadow-stack-gc-lowering") && ShadowStackGCLoweringPass.RunOnFunction(source))
 			analyses.Clear(source);
-		if (BasicBlockUtils.EliminateUnreachableBlocks(source))
+		if (machine.RunsPass("unreachableblockelim") && BasicBlockUtils.EliminateUnreachableBlocks(source))
 			analyses.Clear(source);
-		Optimize(scope ConstantHoistingPass());
-		Optimize(scope PartiallyInlineLibCallsPass());
-		Require(scope EntryExitInstrumenterPass(true));
-		Require(scope ScalarizeMaskedMemIntrinPass());
-		Require(scope ExpandReductionsPass());
+		Optimize("consthoist", scope ConstantHoistingPass());
+		Optimize("partially-inline-libcalls", scope PartiallyInlineLibCallsPass());
+		Require("post-inline-ee-instrument", scope EntryExitInstrumenterPass(true));
+		Require("scalarize-masked-mem-intrin", scope ScalarizeMaskedMemIntrinPass());
+		Require("expand-reductions", scope ExpandReductionsPass());
 		if (SelectOptimize.IsEnabled(analyses))
-			Optimize(scope X86SelectOptimizePass());
-		Optimize(scope X86LoweringPass(=> X86LoweringPass.RunInterleavedAccess));
-		Optimize(scope X86LoweringPass(=> X86LoweringPass.RunPartialReduction));
-		Require(scope X86LoweringPass(=> X86LoweringPass.RunIndirectBrExpand));
-		Optimize(scope X86CodeGenPreparePass());
-		Require(scope DwarfEHPreparePass(level));
-		Require(scope CallBrPreparePass());
-		if (source.HasFnAttribute(.SafeStack))
-			Require(scope X86LoweringPass(=> X86LoweringPass.RunSafeStack));
+			Optimize("select-optimize", scope X86SelectOptimizePass());
+		Optimize("interleaved-access", scope X86LoweringPass(=> X86LoweringPass.RunInterleavedAccess));
+		Optimize("x86-partial-reduction", scope X86LoweringPass(=> X86LoweringPass.RunPartialReduction));
+		Require("indirectbr-expand", scope X86LoweringPass(=> X86LoweringPass.RunIndirectBrExpand));
+		Optimize("codegenprepare", scope X86CodeGenPreparePass());
+		Require("dwarf-eh-prepare", scope DwarfEHPreparePass(level));
+		Require("callbrprepare", scope CallBrPreparePass());
+		// It does nothing for other functions.
+		Require("safe-stack", scope X86LoweringPass(=> X86LoweringPass.RunSafeStack));
 	}
 
 	/// Turns a function into machine instructions with virtual registers and hands them to consume. number tells the symbols of functions apart.
@@ -187,9 +192,17 @@ static class X86SelectDAG
 		let lowering = scope X86TargetLowering(features);
 		// This may add blocks, so it comes before the analyses.
 		let protector = scope SSPLayoutInfo();
-		StackProtector.Run(source, lowering, protector);
+		if (machine.RunsPass("stack-protector"))
+			StackProtector.Run(source, lowering, protector);
 		if (protector.mHasPrologue)
 			analyses.Clear(source);
+		if (!machine.RunsPass("x86-isel"))
+		{
+			if (!machine.mPassRange.IsStopped)
+				CodeGenError.Fatal("starting behind instruction selection needs machine IR as input");
+			consume(func);
+			return;
+		}
 		let level = source.HasFnAttribute(.OptimizeNone) ? CodeGenOptLevel.None : machine.mOptLevel;
 		let dag = scope SelectionDAG(func, lowering, scope X86SelectionDAGInfo(features), level);
 		let selector = scope X86DAGToDAGISel(machine, level);

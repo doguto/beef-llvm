@@ -206,6 +206,10 @@ class X86Subtarget
 				ApplyFeature(name);
 		}
 
+		// Without a machine, this only describes costs.
+		if (mIs64Bit && !HasX86_64 && (mTM != null))
+			CodeGenError.Fatal("64-bit code requested on a subtarget that doesn't support it!");
+
 		if (Has(.SSE42) || Has(.SSE4A))
 			ApplyFeature("-slow-unaligned-mem-16");
 

@@ -94,12 +94,16 @@ extension AsmPrinter
 		StringView name = mFunc.mSource.GetFnAttribute("patchable-function-entry-section")?.mString ?? "";
 		if (name.IsEmpty)
 			name = "__patchable_function_entries";
-		uint32 flags = ELF.SHF_WRITE | ELF.SHF_ALLOC | ELF.SHF_LINK_ORDER;
-		let comdat = mFunc.mSource.mComdat;
+		uint32 flags = ELF.SHF_WRITE | ELF.SHF_ALLOC;
+		// Older linkers cannot mix sections that belong to another one with others.
+		let isLinked = mMachine.mOptions.HasAssembler(236);
+		if (isLinked)
+			flags |= ELF.SHF_LINK_ORDER;
+		let comdat = isLinked ? mFunc.mSource.mComdat : null;
 		if (comdat != null)
 			flags |= ELF.SHF_GROUP;
 		mStreamer.SwitchSection(mContext.GetELFSection(name, ELF.SHT_PROGBITS, flags, 0, (comdat != null) ? StringView(comdat.mName) : "", comdat != null,
-			MCSection.cNonUniqueID, mFunctionSymbol));
+			MCSection.cNonUniqueID, isLinked ? mFunctionSymbol : null));
 		EmitAlignment(8);
 		mStreamer.EmitSymbolValue(mPatchableEntry, 8);
 	}

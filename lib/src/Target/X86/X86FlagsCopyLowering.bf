@@ -60,8 +60,7 @@ class X86FlagsCopyLowering
 	static bool DefinesFlags(MachineInstr inst) => inst.FindDef(cFlags, null) >= 0;
 
 	/// Whether the linker may change the instruction for thread-local storage.
-	static bool HasRelocation(MachineInstr inst) => ((inst.Opcode == X86.ADD64rm) || (inst.Opcode == X86.ADD64mr_ND) ||
-		(inst.Opcode == X86.ADD64rm_ND)) && (inst[X86II.GetMemoryOperandNo(inst.mDesc.mTSFlags) + X86II.GetOperandBias(inst.mDesc) + X86.AddrDisp].TargetFlags == X86II.MO_GOTTPOFF);
+	static bool HasRelocation(MachineInstr inst) => !CodeGenTuning.sEnableAPXForRelocation && X86InstrInfo.IsAddMemInstrWithRelocation(inst);
 
 	// Blocks
 

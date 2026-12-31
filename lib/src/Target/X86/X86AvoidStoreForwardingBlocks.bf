@@ -305,7 +305,7 @@ class X86AvoidStoreForwardingBlocks
 
 	public static void Run(MachineFunction func, MachinePassManager manager)
 	{
-		if (!func.SkipsOptimizations)
+		if (!func.SkipsOptimizations && !CodeGenTuning.sDisableStoreForwardingBlocks)
 			scope X86AvoidStoreForwardingBlocks(func, manager).Run();
 	}
 }

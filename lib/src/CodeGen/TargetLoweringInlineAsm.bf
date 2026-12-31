@@ -199,7 +199,7 @@ extension TargetLowering
 				continue;
 			for (let register in regClass.mRegisters)
 			{
-				if (!name.Equals(mRegisterInfo.GetAsmName(register), true))
+				if (!name.Equals(mRegisterInfo.GetName(register), true))
 					continue;
 				// Prefer a class with the requested type.
 				if (IsTypeLegalForClass(regClass, type))
@@ -317,7 +317,11 @@ extension TargetLowering
 				if ((info.mType != input.mType) && ((EVT(info.mType).IsInteger != EVT(input.mType).IsInteger) || (EVT(info.mType).Bits != EVT(input.mType).Bits)))
 					return -1;
 			}
-			let codes = (alternative < info.mConstraint.mAlternatives.Count) ? info.mConstraint.mAlternatives[alternative] : info.mConstraint.Codes;
+			// One that has several, but fewer than others, has no codes for the rest.
+			let count = info.mConstraint.mAlternatives.Count;
+			if ((alternative >= count) && (count > 1))
+				return -1;
+			let codes = (alternative < count) ? info.mConstraint.mAlternatives[alternative] : info.mConstraint.Codes;
 			int best = cWeightInvalid;
 			for (let code in codes)
 				best = Math.Max(best, GetSingleConstraintMatchWeight(info, code));
