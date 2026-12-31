@@ -447,13 +447,21 @@ extension SelectionDAGBuilder
 		case .ExperimentalConvergenceAnchor: SetValue(call, mDAG.GetNode(ISD.CONVERGENCECTRL_ANCHOR, loc, MVT.Untyped));
 		case .ExperimentalConvergenceEntry: SetValue(call, mDAG.GetNode(ISD.CONVERGENCECTRL_ENTRY, loc, MVT.Untyped));
 
+		case .ExperimentalStackmap: VisitStackmap(call);
+		case .ExperimentalPatchpoint, .ExperimentalPatchpointVoid: VisitPatchpoint(call);
+		case .ExperimentalGcStatepoint: LowerStatepoint(call);
+		case .ExperimentalGcResult: VisitGCResult(call);
+		case .ExperimentalGcRelocate: VisitGCRelocate(call);
+		case .ExperimentalDeoptimize: LowerDeoptimizeCall(call);
+		case .Gcroot:
+			let alloca = ((Value)call.GetOperand(0)).StripPointerCasts();
+			MF.mGCInfo.mRoots.Add((((FrameIndexSDNode)GetValue(alloca).mNode).mIndex, 0));
 		case .Stackguard: VisitStackguard(call);
 		case .Stackprotector: VisitStackprotector(call);
 		case .CallbrLandingpad, .Objectsize, .IsConstant, .LoadRelative, .TypeCheckedLoad, .TypeCheckedLoadRelative, .MatrixMultiply, .MatrixTranspose, .MatrixColumnMajorLoad,
 			.MatrixColumnMajorStore, .CallPreallocatedSetup, .CallPreallocatedArg, .EhSjljCallsite, .EhSjljFunctioncontext,
-			.CodeviewAnnotation, .Gcroot, .Gcread, .Gcwrite, .ExperimentalStackmap, .ExperimentalPatchpoint, .ExperimentalPatchpointVoid, .ExperimentalGcStatepoint,
-			.ExperimentalGcResult, .ExperimentalGcRelocate, .InstrprofCover, .InstrprofIncrement, .InstrprofTimestamp, .InstrprofValueProfile,
-			.InstrprofMcdcParameters, .InstrprofMcdcTvbitmapUpdate, .Localescape, .Localrecover, .EhExceptionpointer, .EhExceptioncode, .ExperimentalDeoptimize,
+			.CodeviewAnnotation, .Gcread, .Gcwrite, .InstrprofCover, .InstrprofIncrement, .InstrprofTimestamp, .InstrprofValueProfile,
+			.InstrprofMcdcParameters, .InstrprofMcdcTvbitmapUpdate, .Localescape, .Localrecover, .EhExceptionpointer, .EhExceptioncode,
 			.IcallBranchFunnel, .SehTryBegin, .SehTryEnd, .SehScopeBegin, .SehScopeEnd, .ExperimentalConvergenceLoop, .None:
 			// Other passes lower some of these before. The rest is not there yet.
 			CodeGenError.Fatal(scope $"intrinsic '{call.IntrinsicName}' in the code generator");

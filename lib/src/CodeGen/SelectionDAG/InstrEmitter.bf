@@ -198,7 +198,7 @@ class InstrEmitter
 	{
 		let numResults = CountResults(node);
 		let hasVariadicDefs = desc.IsVariadic && desc.Has(.VariadicOpsAreDefs);
-		let count = hasVariadicDefs ? numResults : desc.mNumDefs;
+		let count = (hasVariadicDefs || (node.MachineOpcode == TargetOpcode.STATEPOINT)) ? numResults : desc.mNumDefs;
 		for (int i < count)
 		{
 			// If the specific node value is only used by a CopyToReg and the dest reg
@@ -609,14 +609,28 @@ class InstrEmitter
 		case TargetOpcode.IMPLICIT_DEF:
 			// We want a unique VR for each IMPLICIT_DEF use.
 			return;
-		case TargetOpcode.STACKMAP, TargetOpcode.PATCHPOINT, TargetOpcode.STATEPOINT:
-			CodeGenError.Fatal(scope $"stack maps ({mTII.GetName(opcode)}) are not supported");
 		default:
 		}
 
 		let desc = mTII.Get(opcode);
 		let numResults = CountResults(node);
-		let numDefs = (int)desc.mNumDefs;
+		var numDefs = (int)desc.mNumDefs;
+		Span<MCRegister> scratchRegisters = .();
+		// Handle STACKMAP and PATCHPOINT specially and then use the generic code.
+		if ((opcode == TargetOpcode.STACKMAP) || (opcode == TargetOpcode.PATCHPOINT))
+		{
+			// Stackmaps do not have arguments and do not preserve their calling convention. However, to simplify runtime support, they clobber the same scratch
+			// registers as AnyRegCC.
+			var convention = CallingConv.cAnyReg;
+			if (opcode == TargetOpcode.PATCHPOINT)
+			{
+				convention = (.)node[PatchPointOpers.cCallConv].mNode.AsZExtValue;
+				numDefs = numResults;
+			}
+			scratchRegisters = mTLI.GetScratchRegisters(convention);
+		}
+		else if (opcode == TargetOpcode.STATEPOINT)
+			numDefs = numResults;
 		let nodeOperands = CountOperands(node, desc.NumOperands - numDefs, let implicitUses);
 		let hasVariadicDefs = desc.IsVariadic && desc.Has(.VariadicOpsAreDefs);
 		let hasPhysRegOuts = (numResults > numDefs) && !desc.mImplicitDefs.IsEmpty && !hasVariadicDefs;
@@ -641,6 +655,9 @@ class InstrEmitter
 		let numSkip = Math.Max(numDefs - numResults, 0);
 		for (int i = numSkip; i < nodeOperands; i++)
 			AddOperand(inst, node[i], i - numSkip + numDefs, desc, isClone, isCloned);
+		// Add scratch registers as implicit def and early clobber
+		for (let register in scratchRegisters)
+			inst.Reg(register, .Define | .Implicit | .EarlyClobber);
 
 		inst.SetMemOperands(node.mMemOperands, mMF);
 		inst.CFIType = node.mCFIType;
@@ -718,6 +735,18 @@ class InstrEmitter
 		// Finally mark unused registers as dead.
 		if (!used.IsEmpty || !desc.mImplicitDefs.IsEmpty)
 			inst.SetPhysRegsDeadExcept(used, mTRI);
+
+		// STATEPOINT is too 'dynamic' to have meaningful machine description. We have to manually tie operands.
+		if ((opcode == TargetOpcode.STATEPOINT) && (numDefs > 0))
+		{
+			int use = StatepointOpers(inst).FirstGCPointer;
+			Runtime.Assert(use > 0, "Statepoint has Defs but no GC ptr list");
+			for (int def = 0; def < numDefs; use = StackMaps.GetNextMetaArg(inst, use))
+			{
+				if (inst[use].IsReg)
+					inst.TieOperands(def++, use);
+			}
+		}
 
 		int count = node.NumOperands;
 		if ((count != 0) && node[count - 1].IsMachineOpcode && (node[count - 1].MachineOpcode == TargetOpcode.CONVERGENCECTRL_GLUE))

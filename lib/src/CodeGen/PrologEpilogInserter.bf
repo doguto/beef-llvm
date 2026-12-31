@@ -424,7 +424,12 @@ class PrologEpilogInserter
 				if (inst.IsDebugInstr)
 					CodeGenError.Fatal("frame indices in debug instructions are not supported yet");
 				if (inst.Opcode == TargetOpcode.STATEPOINT)
-					CodeGenError.Fatal("frame indices in statepoints are not supported yet");
+				{
+					let offset = mLowering.GetFrameIndexReferencePreferSP(mFunc, inst[index].Index, let register);
+					inst[index + 1].Imm = inst[index + 1].Imm + offset + adjustment;
+					inst[index].ChangeToRegister(register, .None);
+					continue;
+				}
 				// It can be replaced by others, which can have further indices.
 				let previous = block.GetPrevious(inst);
 				mRegisterInfo.EliminateFrameIndex(inst, adjustment, index);

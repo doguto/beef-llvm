@@ -18,16 +18,16 @@ static class X86MachinePasses
 		" dead-mi-elimination machine-combiner x86-cmov-conversion early-machinelicm machine-cse machine-sink peephole-opt dead-mi-elimination lrshrink" +
 		" x86-fixup-setcc x86-optimize-leas x86-cf-opt x86-avoid-sfb x86-flags-copy-lowering x86-dyn-alloca-expander machine-loops init-undef processimpdefs unreachable-mbb-elimination livevars" +
 		" phi-node-elimination twoaddressinstruction register-coalescer machine-scheduler greedy virtregrewriter stack-slot-coloring machine-cp machinelicm" +
-		" x86-fp-stackifier postra-machine-sink shrink-wrap prologepilog machine-latecleanup branch-folder tailduplication machine-cp postrapseudos" +
-		" x86-expand-pseudo kcfi post-RA-sched block-placement fentry-insert xray-instrumentation patchable-function x86-execution-domain-fix break-false-deps x86-indirect-branch-tracking x86-vzeroupper" +
+		" fixup-statepoint-caller-saved x86-fp-stackifier postra-machine-sink shrink-wrap prologepilog machine-latecleanup branch-folder tailduplication machine-cp postrapseudos" +
+		" x86-expand-pseudo kcfi post-RA-sched gc-analysis block-placement fentry-insert xray-instrumentation patchable-function x86-execution-domain-fix break-false-deps x86-indirect-branch-tracking x86-vzeroupper" +
 		" x86-fixup-bw-insts x86-pad-short-functions x86-fixup-leas x86-fixup-inst-tuning x86-fixup-vector-constants x86-compress-evex x86-insert-wait" +
-		" remove-loads-into-fake-uses x86-seses x86-indirect-thunks x86-return-thunks cfi-instr-inserter x86-lvi-ret unpack-mi-bundles";
+		" remove-loads-into-fake-uses stackmap-liveness x86-seses x86-indirect-thunks x86-return-thunks cfi-instr-inserter x86-lvi-ret unpack-mi-bundles";
 
 	/// The same for -O0.
 	public const String cFastPipelineName = "x86-machine-passes-O0";
 	const String cFastPipeline = "x86-missing-passes x86-global-base-reg x86-argument-stack-rebase finalize-isel x86-flags-copy-lowering x86-dyn-alloca-expander" +
-		" phi-node-elimination twoaddressinstruction regallocfast x86-fp-stackifier prologepilog postrapseudos x86-expand-pseudo kcfi fentry-insert xray-instrumentation patchable-function" +
-		" x86-indirect-branch-tracking x86-vzeroupper x86-compress-evex x86-insert-wait remove-loads-into-fake-uses x86-seses x86-indirect-thunks x86-return-thunks cfi-instr-inserter" +
+		" phi-node-elimination twoaddressinstruction regallocfast fixup-statepoint-caller-saved x86-fp-stackifier prologepilog postrapseudos x86-expand-pseudo kcfi gc-analysis fentry-insert xray-instrumentation patchable-function" +
+		" x86-indirect-branch-tracking x86-vzeroupper x86-compress-evex x86-insert-wait remove-loads-into-fake-uses stackmap-liveness x86-seses x86-indirect-thunks x86-return-thunks cfi-instr-inserter" +
 		" x86-lvi-ret unpack-mi-bundles";
 
 	/// Makes them known by their names.

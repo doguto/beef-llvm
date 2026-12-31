@@ -36,7 +36,7 @@ static class X86TargetMachine
 		}
 		X86MachinePasses.Register();
 		let context = streamer.mContext;
-		X86SelectDAG.PrepareModule(module, analyses);
+		X86SelectDAG.PrepareModule(module, analyses, machine);
 		let printer = scope X86AsmPrinter(module, machine, streamer);
 		printer.Begin();
 		int number = 0;

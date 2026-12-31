@@ -141,7 +141,7 @@ class SelectionTool
 		analyses.mMachine = machine;
 		mFlags.SetPassOptions(analyses);
 		if (!mIsPrepared)
-			X86SelectDAG.PrepareModule(module, analyses);
+			X86SelectDAG.PrepareModule(module, analyses, machine);
 		// Library functions may be added on the way.
 		for (let func in scope List<IRFunction>(module.mFunctions.GetEnumerator()))
 		{

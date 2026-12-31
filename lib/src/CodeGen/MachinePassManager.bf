@@ -94,6 +94,9 @@ class MachinePassManager
 		Register("fentry-insert", => FunctionEntryPasses.InsertFEntry, .CFG);
 		Register("xray-instrumentation", => XRayInstrumentation.Run, .CFG);
 		Register("patchable-function", => FunctionEntryPasses.InsertPatchable, .CFG);
+		Register("fixup-statepoint-caller-saved", => FixupStatepointCallerSaved.Run, .CFG);
+		Register("gc-analysis", => GCMachineCodeAnalysis.Run, .All);
+		Register("stackmap-liveness", => StackMapLiveness.Run, .All);
 		Register("remove-loads-into-fake-uses", => RemoveLoadsIntoFakeUses.Run, .CFG);
 		Register("machine-cp", => MachineCopyPropagation.Run, .CFG);
 		Register("shrink-wrap", => ShrinkWrap.Run, .None);

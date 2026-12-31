@@ -338,7 +338,8 @@ class SelectionDAGBuilder
 		let sections = inst.GetMetadata((.)MDKind.PCSections);
 		let mmra = inst.GetMetadata((.)MDKind.MMRA);
 		Visit(inst.mOpcode, inst);
-		if (!inst.IsTerminator && !mHasTailCall)
+		// Statepoints export their results themselves.
+		if (!inst.IsTerminator && !mHasTailCall && !((inst is CallBase) && ((CallBase)inst).IsStatepoint))
 			CopyToExportRegsIfNeeded(inst);
 
 		if (((sections != null) || (mmra != null)) && FindValue(inst, let result))

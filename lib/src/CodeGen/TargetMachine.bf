@@ -57,6 +57,23 @@ class TargetOptions
 	public FPOpFusion mAllowFPOpFusion = .Standard;
 	/// In bytes, 0 for the choice of the target.
 	public uint64 mLoopAlignment;
+
+	// Statepoints and patch points
+
+	/// Allow using registers for non pointer deopt args.
+	public bool mUseRegistersForDeoptValues;
+	/// Allow using registers for gc pointer in landing pad.
+	public bool mUseRegistersForGCPointersInLandingPad;
+	/// Max number of virtual registers allowed to pass GC pointer meta args in.
+	public int mMaxRegistersForGCPointers;
+	/// Allow passing GC Pointer arguments in callee saved registers.
+	public bool mPassGCPointersInCSR;
+	/// Max number of statepoints allowed to pass GC Ptrs in registers, if there is a limit.
+	public int? mMaxCSRStatepoints;
+	/// Restrict remat for statepoint operands.
+	public bool mRestrictStatepointRemat;
+	/// Enable PatchPoint Liveness Analysis Pass.
+	public bool mEnablePatchPointLiveness = true;
 }
 
 /// The machine that code is generated for.

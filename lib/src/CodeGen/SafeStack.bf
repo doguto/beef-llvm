@@ -177,30 +177,6 @@ class SafeStack
 		return true;
 	}
 
-	static CallBase GetTerminatingMustTailCall(BasicBlock block)
-	{
-		let ret = block.Terminator;
-		var previous = ret.mPrev;
-		if (previous == null)
-			return null;
-		if (ret.NumOperands > 0)
-		{
-			var result = ret.GetOperand(0);
-			// Look through the optional bitcast.
-			if ((result == previous) && (previous.mOpcode == .BitCast))
-			{
-				result = previous.GetOperand(0);
-				previous = previous.mPrev;
-				if ((previous == null) || (result != previous))
-					return null;
-			}
-			else if ((result != previous) && !(result is UndefValue))
-				return null;
-		}
-		let call = previous as CallBase;
-		return ((call != null) && call.IsMustTailCall) ? call : null;
-	}
-
 	void FindInsts()
 	{
 		for (let block in mFunc.Blocks)
@@ -213,7 +189,7 @@ class SafeStack
 						(IsStatic(alloca) ? mStaticAllocas : mDynamicAllocas).Add(alloca);
 				}
 				else if (inst.mOpcode == .Ret)
-					mReturns.Add(GetTerminatingMustTailCall(block) ?? inst);
+					mReturns.Add(EscapeEnumerator.GetTerminatingMustTailCall(block) ?? inst);
 				else if (inst.mOpcode == .Call)
 				{
 					// setjmps require stack restore.

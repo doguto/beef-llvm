@@ -6,6 +6,7 @@
 using System;
 using System.Collections;
 using BeefLLVM.ADT;
+using BeefLLVM.IR;
 using BeefLLVM.MC;
 
 namespace BeefLLVM.CodeGen;
@@ -554,31 +555,38 @@ class LiveIntervals
 		if (slot == slots.Length)
 			return false;
 		bool found = false;
+		void AddMask(uint8* mask)
+		{
+			if (!found)
+			{
+				usable.Resize(mRegisterInfo.NumRegisters);
+				usable.AddAll();
+				found = true;
+			}
+			for (let register in usable)
+			{
+				if (MachineOperand.Clobbers(mask, (.)register))
+					usable.Remove(register);
+			}
+		}
 		int place = 0;
 		while (true)
 		{
 			// The slot is not before the segment.
 			while (slots[slot] < interval.mSegments[place].mEnd)
 			{
-				if (!found)
-				{
-					usable.Resize(mRegisterInfo.NumRegisters);
-					usable.AddAll();
-					found = true;
-				}
-				let mask = masks[slot];
-				for (let register in usable)
-				{
-					if (MachineOperand.Clobbers(mask, (.)register))
-						usable.Remove(register);
-				}
+				AddMask(masks[slot]);
 				if (++slot == slots.Length)
 					return found;
 			}
 			// The value is live into the instruction that has the mask but not through it. Only statepoints are different.
-			if ((slots[slot] == interval.mSegments[place].mEnd) && (mIndexes.GetInstr(slots[slot])?.Opcode == TargetOpcode.STATEPOINT))
-				CodeGenError.Fatal("statepoints in the register allocation are not supported yet");
-			if ((++place == interval.mSegments.Count) || (slots[slot] > interval.End))
+			if (slots[slot] == interval.mSegments[place].mEnd)
+			{
+				let inst = mIndexes.GetInstr(slots[slot]);
+				if ((inst != null) && HasLiveThroughUse(inst, interval.mRegister))
+					AddMask(masks[slot++]);
+			}
+			if ((++place == interval.mSegments.Count) || (slot == slots.Length) || (slots[slot] > interval.End))
 				return found;
 			while (interval.mSegments[place].mEnd < slots[slot])
 				place++;
@@ -588,6 +596,23 @@ class LiveIntervals
 					return found;
 			}
 		}
+	}
+
+	/// Whether an instruction needs a value after what it calls has overwritten registers, although it ends there. So it is for what statepoints deoptimize with.
+	static bool HasLiveThroughUse(MachineInstr inst, Register register)
+	{
+		if (inst.Opcode != TargetOpcode.STATEPOINT)
+			return false;
+		let opers = StatepointOpers(inst);
+		if ((opers.Flags & StatepointFlags.cDeoptLiveIn) != 0)
+			return false;
+		let end = opers.GCPointerCountIndex;
+		for (int i = opers.DeoptCountIndex; i < end; i++)
+		{
+			if (inst[i].IsReg && (inst[i].Reg == register))
+				return true;
+		}
+		return false;
 	}
 
 	// Moves of instructions

@@ -358,6 +358,13 @@ class X86RegisterInfo : TargetRegisterInfo
 			displacement.ChangeToImmediate(offset);
 	}
 
+	public override void AdjustStackMapLiveOutMask(uint8* mask)
+	{
+		// The flags can show up after branch folding.
+		for (let register in MCRegister[?](X86.EFLAGS, X86.RIP, X86.EIP, X86.IP))
+			mask[register >> 3] &= (uint8)~(1 << (register & 7));
+	}
+
 	/// Replaces a frame index by a register that holds the address of the arguments. (eliminateFrameIndex with a base register)
 	public void ReplaceFrameIndex(MachineInstr inst, int index, Register register, int64 offset)
 	{

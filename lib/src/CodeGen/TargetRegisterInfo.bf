@@ -652,6 +652,10 @@ namespace BeefLLVM.CodeGen
 		public abstract MCRegister GetFrameRegister(MachineFunction func);
 		/// Replaces a frame index operand, or the instruction. adjustment is how far calls have moved the stack pointer down.
 		public abstract void EliminateFrameIndex(MachineInstr inst, int64 adjustment, int index);
+		/// Removes registers that nobody has to preserve at a patch point.
+		public virtual void AdjustStackMapLiveOutMask(uint8* mask)
+		{
+		}
 		public virtual bool HasBasePointer(MachineFunction func) => false;
 		public virtual bool CanRealignStack(MachineFunction func) => func.mFrame.mIsStackRealignable;
 		public virtual bool ShouldRealignStack(MachineFunction func) => func.mFrame.ShouldRealignStack;

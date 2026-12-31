@@ -583,6 +583,17 @@ class MachineInstr
 	public Value DeactivationSymbol { get => mExtra?.mDeactivationSymbol; set { if (value != DeactivationSymbol) NeedExtra().mDeactivationSymbol = value; } }
 	public uint32 CFIType { get => (mExtra != null) ? mExtra.mCFIType : 0; set { if (value != CFIType) NeedExtra().mCFIType = value; } }
 
+	/// Takes over what describes the source of an instruction that this one replaces, besides the location. Returns this.
+	public MachineInstr CopyMetadata(MachineInstr other)
+	{
+		if ((other.mExtra != null) || (mExtra != null))
+		{
+			PCSections = other.PCSections;
+			MMRA = other.MMRA;
+		}
+		return this;
+	}
+
 	public void CloneSymbols(MachineInstr other)
 	{
 		if ((other.mExtra == null) && (mExtra == null))

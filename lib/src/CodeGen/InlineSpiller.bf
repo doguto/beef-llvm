@@ -100,12 +100,22 @@ class InlineSpiller
 	/// Whether a register only connects one instruction to the spilled register.
 	bool IsSnippet(LiveInterval interval)
 	{
-		if ((mIntervals.GetSingleBlock(interval) == null) || (interval.mValues.Count > 2))
+		if (mIntervals.GetSingleBlock(interval) == null)
+			return false;
+		// Values that statepoints define do not count, since these fold the spills into their operands.
+		int valueCount = interval.mValues.Count;
+		for (let value in interval.mValues)
+		{
+			if (mIntervals.mIndexes.GetInstr(value.mDef)?.Opcode == TargetOpcode.STATEPOINT)
+				valueCount--;
+		}
+		if (valueCount > 2)
 			return false;
 		MachineInstr user = null;
 		for (let inst in mRegInfo.InstructionsNoDebug(interval.mRegister))
 		{
-			if (GetCopied(inst, mEdit.mParent.mRegister).IsValid || IsSlotAccess(inst, interval.mRegister, ?))
+			if (GetCopied(inst, mEdit.mParent.mRegister).IsValid || IsSlotAccess(inst, interval.mRegister, ?) ||
+				StatepointOpers.IsFoldable(inst, interval.mRegister))
 				continue;
 			if ((user != null) && (inst != user))
 				return false;
@@ -237,6 +247,20 @@ class InlineSpiller
 		return false;
 	}
 
+	/// Whether the registers for values that are computed again can always be assigned. Statepoints may have more operands than there are registers.
+	bool CanGuaranteeAssignment(Register register, MachineInstr inst)
+	{
+		if ((inst.Opcode != TargetOpcode.STATEPOINT) || !mFunc.TargetMachine.mOptions.mRestrictStatepointRemat)
+			return true;
+		// For STATEPOINTs we allow re-materialization for fixed arguments only hoping that number of physical registers is enough to cover all fixed arguments.
+		for (int i = StatepointOpers(inst).VariableIndex; i < inst.NumOperands; i++)
+		{
+			if (inst[i].IsReg && (inst[i].Reg == register))
+				return false;
+		}
+		return true;
+	}
+
 	/// Computes the value for an instruction again in front of it. Returns whether that was possible.
 	bool RematerializeFor(LiveInterval interval, MachineInstr inst)
 	{
@@ -269,6 +293,12 @@ class InlineSpiller
 		{
 			mEdit.MarkRematerialized(value);
 			return true;
+		}
+		// If we can't guarantee that we'll be able to actually assign the new vreg, we can't remat.
+		if (!CanGuaranteeAssignment(register, inst))
+		{
+			MarkUsed(interval, value);
+			return false;
 		}
 		let created = mEdit.CreateFrom(mOriginal);
 		mRegInfo.ConstrainClass(created, mRegInfo.GetClass(register));
@@ -335,6 +365,8 @@ class InlineSpiller
 		if ((operands.Back.mInst != inst) || inst.IsBundled)
 			return false;
 		let isCopy = mInstrInfo.IsCopyInstr(inst);
+		// For a statepoint, the use is folded and the definition that is tied to it goes, whose uses get loads. For that both must not be tied.
+		let isStatepoint = inst.Opcode == TargetOpcode.STATEPOINT;
 		Register implicitRegister = .None;
 		let toFold = scope List<int>();
 		for (let (user, i) in operands)
@@ -350,16 +382,32 @@ class InlineSpiller
 			if ((load != null) && operand.IsDef)
 				return false;
 			// Tied uses belong to the definitions.
-			if (!inst.IsRegTiedToDef(i))
+			if (isStatepoint || !inst.IsRegTiedToDef(i))
 				toFold.Add(i);
 		}
 		if (toFold.IsEmpty)
 			return false;
+		let ties = scope List<(int def, int use)>();
+		if (isStatepoint)
+		{
+			for (let i in toFold)
+			{
+				if (!inst[i].IsTied)
+					continue;
+				let other = inst.FindTiedOperand(i);
+				ties.Add(inst[i].IsDef ? (i, other) : (other, i));
+				inst.UntieOperand(i);
+			}
+		}
 		let block = inst.mParent;
 		let previous = inst.PrevBundle, next = inst.NextBundle;
 		let folded = (load != null) ? mInstrInfo.FoldMemoryOperand(inst, toFold, load) : mInstrInfo.FoldMemoryOperand(inst, toFold, mSlot);
 		if (folded == null)
+		{
+			for (let (def, use) in ties)
+				inst.TieOperands(def, use);
 			return false;
+		}
 		// Dead definitions of physical registers may not be in the new instruction.
 		for (let operand in ref inst.mOperands)
 		{

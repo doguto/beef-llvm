@@ -69,6 +69,9 @@ class InsertPointAnalysis
 		let value = interval.GetValueBefore(end);
 		if (value == null)
 			return point.mTerminator;
+		// The def of statepoint instruction is a gc relocation and it should be alive in landing pad. So we cannot split interval after statepoint instruction.
+		if (SlotIndex.IsSameInstr(value.mDef, point.mCall) && (mIntervals.mIndexes.GetInstr(point.mCall)?.Opcode == TargetOpcode.STATEPOINT))
+			return point.mCall;
 		// The value that is live out may only be defined by the call or after it, so that the pad cannot use it.
 		if (!SlotIndex.IsEarlierInstr(value.mDef, point.mCall) && (value.mDef < end))
 			return point.mTerminator;

@@ -44,6 +44,12 @@ extension SelectionDAGBuilder
 		var chain = GetControlRoot();
 		let outs = scope List<OutputArg>();
 		let outValues = scope List<SDValue>();
+		// Calls to @llvm.experimental.deoptimize don't generate a return value.
+		if (HasTerminatingDeoptimizeCall(inst.mParent))
+		{
+			LowerDeoptimizingReturn();
+			return;
+		}
 		let func = MF.mSource;
 		if (!mFuncInfo.mCanLowerReturn)
 		{
@@ -868,12 +874,21 @@ extension SelectionDAGBuilder
 			VisitInlineAsm(inst, unwindBlock);
 		else if ((inst.CalledFunction != null) && inst.CalledFunction.IsIntrinsic)
 		{
-			if (inst.IntrinsicID != .Donothing)
-				CodeGenError.Fatal(scope $"invoke of the intrinsic '{inst.CalledFunction.Name}' in the code generator");
+			switch (inst.IntrinsicID)
+			{
+			case .Donothing:
+			case .ExperimentalPatchpoint, .ExperimentalPatchpointVoid: VisitPatchpoint(inst, unwindBlock);
+			case .ExperimentalGcStatepoint: LowerStatepoint(inst, unwindBlock);
+			default: CodeGenError.Fatal(scope $"invoke of the intrinsic '{inst.CalledFunction.Name}' in the code generator");
+			}
 		}
+		else if (inst.GetOperandBundle("deopt") != null)
+			LowerCallSiteWithDeoptBundle(inst, GetValue(callee), unwindBlock);
 		else
 			LowerCallTo(inst, GetValue(callee), false, unwindBlock);
-		CopyToExportRegsIfNeeded(inst);
+		// Statepoints export their results themselves.
+		if (!inst.IsStatepoint)
+			CopyToExportRegsIfNeeded(inst);
 
 		let probability = (mFuncInfo.mBPI != null) ? mFuncInfo.mBPI.GetEdgeProbability(block.mSource, unwindBlock) : BranchProbability.Zero;
 		AddSuccessorWithProb(block, normal);

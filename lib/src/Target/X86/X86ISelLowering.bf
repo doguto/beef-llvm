@@ -1614,4 +1614,6 @@ class X86TargetLowering : TargetLowering
 
 	static MCRegister[2] sRoundingControlRegisters = .(X86.FPCW, X86.MXCSR);
 	public override Span<MCRegister> GetRoundingControlRegisters() => sRoundingControlRegisters;
+	static MCRegister[1] sScratchRegisters = .(X86.R11);
+	public override Span<MCRegister> GetScratchRegisters(uint32 convention) => sScratchRegisters;
 }

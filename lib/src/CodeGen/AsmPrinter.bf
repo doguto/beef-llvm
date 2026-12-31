@@ -27,12 +27,17 @@ abstract class AsmPrinter
 	/// Whether the streamer wants comments.
 	protected readonly bool mIsVerbose;
 	EHStreamer mExceptions ~ delete _;
+	protected StackMaps mStackMaps = new .(this) ~ delete _;
 	Dictionary<BasicBlock, MCSymbol> mBlockSymbols = new .() ~ delete _;
 
 	// The current function
 
 	protected MachineFunction mFunc;
 	protected MCSymbol mFunctionSymbol;
+	public MachineFunction CurrentFunction => mFunc;
+	public MCSymbol CurrentFunctionSymbol => mFunctionSymbol;
+	/// Where offsets into the function are counted from.
+	public MCSymbol CurrentFunctionSymbolForSize => mFunctionSymbol;
 	/// A label at the start, if something refers to it.
 	public MCSymbol mFunctionBegin;
 	public MCSymbol mFunctionEnd;
@@ -184,6 +189,7 @@ abstract class AsmPrinter
 		let name = mModule.mSourceFileName;
 		let slash = name.LastIndexOf('/');
 		mStreamer.EmitFileDirective((slash < 0) ? name : name.Substring(slash + 1));
+		BeginGCMetadata();
 		if (!mModule.mInlineAsm.IsEmpty)
 		{
 			Comment("Start of file scope inline assembly");
@@ -230,6 +236,7 @@ abstract class AsmPrinter
 				mStreamer.EmitSymbolValue(stub.mTarget, 8);
 			}
 		}
+		mStackMaps.Serialize();
 		EmitAliases();
 		for (let ifunc in mModule.mIFuncs)
 			EmitIFunc(ifunc);
@@ -238,6 +245,7 @@ abstract class AsmPrinter
 			EmitExternalWeak(func);
 		for (let global in mModule.mGlobals)
 			EmitExternalWeak(global);
+		FinishGCMetadata();
 		if (let idents = GetNamedMetadata("llvm.ident"))
 		{
 			for (let node in idents.mOperands)

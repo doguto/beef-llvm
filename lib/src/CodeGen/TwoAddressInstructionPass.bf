@@ -200,8 +200,13 @@ class TwoAddressInstructionPass
 			}
 			if (!isDone)
 			{
-				if (inst.Opcode == TargetOpcode.STATEPOINT)
-					CodeGenError.Fatal("statepoints are not supported yet");
+				// Usually, a statepoint kills what is relocated, so that no copies are needed.
+				if ((inst.Opcode == TargetOpcode.STATEPOINT) && ProcessStatepoint(inst))
+				{
+					mTied.Clear();
+					RemoveClobberedSources(inst);
+					continue;
+				}
 				for (let pairs in mTied)
 					ProcessTiedPairs(inst, pairs, ref distance);
 				if (inst.IsInsertSubreg)
@@ -218,6 +223,48 @@ class TwoAddressInstructionPass
 			mTied.Clear();
 			RemoveClobberedSources(inst);
 		}
+	}
+
+	/// Has definitions use the register of what they are tied to. Returns whether that was possible for all of them. Those of the others need copies.
+	bool ProcessStatepoint(MachineInstr inst)
+	{
+		bool needsCopy = false;
+		for (let pairs in mTied)
+		{
+			if (pairs.Count != 1)
+			{
+				needsCopy = true;
+				continue;
+			}
+			let (use, def) = pairs[0];
+			let source = inst[use].Reg, dest = inst[def].Reg;
+			if (source == dest)
+				continue;
+			// CodeGenPrepare can sink pointer compare past statepoint, which breaks assumption that statepoint kills tied-use register when in SSA form. Fall
+			// back to generic tied register handling. Note that the kill flag does not work here, because it is set only on first register use in instruction and
+			// for statepoint tied-use register will usually be found in preceeding deopt bundle.
+			if (((mLiveVariables != null) && (mLiveVariables[source].FindKill(inst.mParent) != inst)) ||
+				(mRegInfo.ConstrainClass(source, mRegInfo.GetClass(dest)) == null))
+			{
+				needsCopy = true;
+				continue;
+			}
+			mRegInfo.ReplaceRegister(dest, source);
+			if (mLiveVariables != null)
+			{
+				if (inst[use].IsKill)
+					mLiveVariables.RemoveKilled(source, inst);
+				// The information of the one may be moved when that of the other is made.
+				let destInfo = mLiveVariables[dest];
+				let sourceInfo = mLiveVariables[source];
+				for (let block in destInfo.mAliveBlocks)
+					sourceInfo.mAliveBlocks.Add(block);
+				destInfo.mAliveBlocks.Clear();
+				for (let kill in destInfo.mKills)
+					mLiveVariables.AddKilled(source, kill);
+			}
+		}
+		return !needsCopy;
 	}
 
 	/// A new instruction may have the distance of a deleted one.

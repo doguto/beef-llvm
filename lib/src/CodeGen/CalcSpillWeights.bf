@@ -131,6 +131,17 @@ class VirtRegAuxInfo
 
 	bool IsFullCopy(MachineInstr inst) => mInstrInfo.IsCopyInstr(inst) && (inst[0].SubReg == 0) && (inst[1].SubReg == 0);
 
+	bool IsLiveAtStatepoint(Register register)
+	{
+		for (let operand in mRegInfo.Operands(register))
+		{
+			let inst = operand.mParent;
+			if ((inst.Opcode == TargetOpcode.STATEPOINT) && (StatepointOpers(inst).VariableIndex <= inst.IndexOf(operand)))
+				return true;
+		}
+		return false;
+	}
+
 	bool MayFoldInlineAsm(Register register)
 	{
 		for (let operand in mRegInfo.Operands(register))
@@ -208,7 +219,7 @@ class VirtRegAuxInfo
 		if (!isSpillable)
 			return;
 		// It does not help to spill something that is only live between neighbouring instructions.
-		if (interval.IsZeroLength(mIntervals.mIndexes) && !interval.IsLiveAtIndexes(mIntervals.MaskSlots) && !MayFoldInlineAsm(register))
+		if (interval.IsZeroLength(mIntervals.mIndexes) && !interval.IsLiveAtIndexes(mIntervals.MaskSlots) && !IsLiveAtStatepoint(register) && !MayFoldInlineAsm(register))
 		{
 			interval.MarkNotSpillable();
 			return;

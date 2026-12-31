@@ -41,13 +41,13 @@ struct X86CustomInserter
 	Register Create(TargetRegisterClass regClass) => mFunc.CreateVirtual(regClass);
 
 	/// Adds an instruction to the end of a block.
-	MachineInstr Append(MachineBasicBlock block, int opcode) => mFunc.Build(block, null, opcode, mDebugLoc);
+	MachineInstr Append(MachineBasicBlock block, int opcode) => mFunc.Build(block, null, opcode, mDebugLoc).CopyMetadata(mInst);
 	/// Adds an instruction in front of the one to replace, which may be in another block by now.
-	MachineInstr Build(int opcode) => mFunc.Build(mInst.mParent, mInst, opcode, mDebugLoc);
+	MachineInstr Build(int opcode) => mFunc.Build(mInst.mParent, mInst, opcode, mDebugLoc).CopyMetadata(mInst);
 	void Jump(MachineBasicBlock from, MachineBasicBlock to) => Append(from, X86.JMP_1).Block(to);
 	void Branch(MachineBasicBlock from, MachineBasicBlock to, int condition) => Append(from, X86.JCC_1).Block(to).Imm(condition);
 	MachineInstr PHI(MachineBasicBlock block, Register result, Register value1, MachineBasicBlock from1, Register value2, MachineBasicBlock from2) =>
-		mFunc.Build(block, block.mFirst, X86.PHI, mDebugLoc).Def(result).Use(value1).Block(from1).Use(value2).Block(from2);
+		mFunc.Build(block, block.mFirst, X86.PHI, mDebugLoc).CopyMetadata(mInst).Def(result).Use(value1).Block(from1).Use(value2).Block(from2);
 
 	/// A block for the same source, not yet in the function.
 	MachineBasicBlock CreateBlock() => mFunc.CreateBlock(mBlock.mSource);
@@ -167,11 +167,15 @@ struct X86CustomInserter
 		case X86.PTCVTROWPS2PHHrre: return TileRow(X86.TCVTROWPS2PHHrte);
 		case X86.PTCVTROWPS2PHLrre: return TileRow(X86.TCVTROWPS2PHLrte);
 		case X86.PTILEMOVROWrre: return TileRow(X86.TILEMOVROWrte);
+		case TargetOpcode.STATEPOINT, TargetOpcode.STACKMAP, TargetOpcode.PATCHPOINT:
+			// As an implementation detail, STATEPOINT shares the STACKMAP format at this point in the process. We diverge later.
+			PatchPointInserter.Run(mInst, mBlock);
+			return mBlock;
 		default: return IsCMov(mInst) ? Select() : Unsupported();
 		}
 	}
 
-	/// 32-bit code, Darwin's thread local variables, dispatch of SjLj exceptions, stack maps and statepoints.
+	/// 32-bit code, Darwin's thread local variables, dispatch of SjLj exceptions.
 	MachineBasicBlock Unsupported() => null;
 
 	MachineBasicBlock Finish(MachineBasicBlock next)
@@ -366,7 +370,7 @@ struct X86CustomInserter
 				falseValue = values1.0;
 			if (replaced.TryGetValue(trueValue, let values2))
 				trueValue = values2.1;
-			mFunc.Build(sink, place, X86.PHI, mDebugLoc).Def(inst[0].Reg).Use(falseValue).Block(falseBlock).Use(trueValue).Block(mBlock);
+			mFunc.Build(sink, place, X86.PHI, mDebugLoc).CopyMetadata(mInst).Def(inst[0].Reg).Use(falseValue).Block(falseBlock).Use(trueValue).Block(mBlock);
 			replaced[inst[0].Reg] = (falseValue, trueValue);
 		}
 		mBlock.Erase(mInst, last.NextBundle);
@@ -502,7 +506,7 @@ struct X86CustomInserter
 	{
 		mFunc.mFrame.mAdjustsStack = true;
 		Build(X86.ADJCALLSTACKDOWN64).Imm(0).Imm(0).Imm(0);
-		mFunc.Build(mBlock, mInst.NextBundle, X86.ADJCALLSTACKUP64, mDebugLoc).Imm(0).Imm(0);
+		mFunc.Build(mBlock, mInst.NextBundle, X86.ADJCALLSTACKUP64, mDebugLoc).CopyMetadata(mInst).Imm(0).Imm(0);
 		return mBlock;
 	}
 

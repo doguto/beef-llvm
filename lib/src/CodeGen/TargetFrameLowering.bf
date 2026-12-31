@@ -99,6 +99,9 @@ abstract class TargetFrameLowering
 	/// Address of an object as register and offset.
 	public abstract int64 GetFrameIndexReference(MachineFunction func, int index, out MCRegister register);
 
+	/// The same, but relative to the stack pointer where that is possible.
+	public virtual int64 GetFrameIndexReferencePreferSP(MachineFunction func, int index, out MCRegister register) => GetFrameIndexReference(func, index, out register);
+
 	/// Whether prologue and epilogue can be in other blocks than the first one and those that return.
 	public virtual bool EnablesShrinkWrapping(MachineFunction func) => false;
 	public virtual bool CanUseAsPrologue(MachineBasicBlock block) => true;

@@ -157,7 +157,10 @@ extension SelectionDAGBuilder
 		FailForInvalidBundles(call, "calls", "deopt", "funclet", "cfguardtarget", "preallocated", "clang.arc.attachedcall", "kcfi", "convergencectrl", "deactivation-symbol");
 		let callee = GetValue(call.Callee);
 		if (call.GetOperandBundle("deopt") != null)
-			CodeGenError.Fatal("operand bundle 'deopt' in the code generator");
+		{
+			LowerCallSiteWithDeoptBundle(call, callee, null);
+			return;
+		}
 		LowerCallTo(call, callee, call.IsTailCall);
 	}
 

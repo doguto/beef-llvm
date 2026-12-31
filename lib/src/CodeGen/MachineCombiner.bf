@@ -271,7 +271,7 @@ extension TargetInstrInfo
 		let inner = regInfo.CreateVirtual(regClass);
 		MachineInstr Create(MachineInstr original, Register dest, MachineOperand first, MachineOperand second)
 		{
-			let inst = new MachineInstr(Get(root.Opcode), false, original.mDebugLoc);
+			let inst = new MachineInstr(Get(root.Opcode), false, original.mDebugLoc)..CopyMetadata(original);
 			inst.Def(dest);
 			for (let operand in MachineOperand[?](first, second))
 				inst.Reg(operand.Reg, operand.IsKill ? .Kill : .None, operand.SubReg);

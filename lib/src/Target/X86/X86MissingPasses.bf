@@ -15,8 +15,6 @@ static class X86MissingPasses
 	static StringView FindNeeded(MachineFunction func)
 	{
 		let source = func.mSource;
-		if ((source.mGC != null) && ((source.mGC == "ocaml") || (source.mGC == "erlang")))
-			return "gc-analysis";
 		if (source.HasFnAttribute(.SpeculativeLoadHardening))
 			return "x86-slh";
 		let features = ((X86CodeGenSubtarget)func.mSubtarget).mFeatures;

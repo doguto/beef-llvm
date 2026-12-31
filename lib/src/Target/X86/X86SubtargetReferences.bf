@@ -74,8 +74,9 @@ extension X86Subtarget
 				return X86II.MO_NO_FLAG;
 			if (mTM.mCodeModel == .Large)
 				return X86II.MO_GOTOFF;
-			if ((mTM.mCodeModel == .Medium) && (global != null))
-				CodeGenError.Fatal("position independent code in the medium code model");
+			// Large GlobalValues use GOTOFF, otherwise use RIP-rel access.
+			if ((global != null) && mTM.IsLargeGlobalValue(global))
+				return X86II.MO_GOTOFF;
 			return X86II.MO_NO_FLAG;
 		}
 		if (IsTargetCOFF)

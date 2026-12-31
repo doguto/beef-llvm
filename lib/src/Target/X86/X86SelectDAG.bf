@@ -100,12 +100,13 @@ class X86SelectOptimizePass : FunctionPass
 static class X86SelectDAG
 {
 	/// Expands intrinsics for the whole module. This comes before everything else.
-	public static void PrepareModule(Module module, AnalysisManager analyses)
+	public static void PrepareModule(Module module, AnalysisManager analyses, TargetMachine machine)
 	{
-		if (scope Triple(module.mTargetTriple).HasDefaultEmulatedTLS)
+		if (machine.mOptions.mEmulatedTLS)
 			LowerEmuTLS.Run(module);
 		let preserved = scope PreISelIntrinsicLoweringPass().Run(module, analyses);
 		delete preserved;
+		scope ShadowStackGCLoweringPass().Initialize(module);
 		analyses.Clear();
 	}
 
@@ -136,6 +137,10 @@ static class X86SelectDAG
 		}
 		Optimize(scope MergeICmpsPass());
 		Optimize(scope ExpandMemCmpPass());
+		// Run GC lowering passes for builtin collectors
+		Require(scope GCLoweringPass());
+		if (ShadowStackGCLoweringPass.RunOnFunction(source))
+			analyses.Clear(source);
 		if (BasicBlockUtils.EliminateUnreachableBlocks(source))
 			analyses.Clear(source);
 		Optimize(scope ConstantHoistingPass());
@@ -149,7 +154,7 @@ static class X86SelectDAG
 		Optimize(scope X86LoweringPass(=> X86LoweringPass.RunPartialReduction));
 		Require(scope X86LoweringPass(=> X86LoweringPass.RunIndirectBrExpand));
 		Optimize(scope X86CodeGenPreparePass());
-		Require(scope DwarfEHPreparePass(source.HasFnAttribute(.OptimizeNone) ? .None : level));
+		Require(scope DwarfEHPreparePass(level));
 		Require(scope CallBrPreparePass());
 		if (source.HasFnAttribute(.SafeStack))
 			Require(scope X86LoweringPass(=> X86LoweringPass.RunSafeStack));
@@ -162,6 +167,8 @@ static class X86SelectDAG
 		machine.ResetTargetOptions(source);
 		let features = scope X86Subtarget(source, analyses, machine);
 		let func = scope MachineFunction(source, context, scope X86CodeGenSubtarget(features)) { mNumber = number };
+		if (source.mGC != null)
+			func.mGCInfo = new .();
 		let lowering = scope X86TargetLowering(features);
 		// This may add blocks, so it comes before the analyses.
 		let protector = scope SSPLayoutInfo();

@@ -143,6 +143,7 @@ class PassBuilder
 		case "expand-ir-insts": return ((options == "") || options.StartsWith("O")) ? new X86LoweringPass(=> X86LoweringPass.RunExpandIRInsts, true) : null;
 		case "callbr-prepare": return new CallBrPreparePass();
 		case "ee-instrument": return ((options == "") || (options == "post-inline")) ? new EntryExitInstrumenterPass(options != "") : null;
+		case "gc-lowering": return new GCLoweringPass();
 		case "codegenprepare": return new X86CodeGenPreparePass();
 		case "safe-stack": return new X86LoweringPass(=> X86LoweringPass.RunSafeStack, true);
 		case "scalarize-masked-mem-intrin": return new ScalarizeMaskedMemIntrinPass();
@@ -228,6 +229,8 @@ class PassBuilder
 			return new VerifierPass();
 		if ((name == "pre-isel-intrinsic-lowering") && options.IsEmpty)
 			return new PreISelIntrinsicLoweringPass();
+		if ((name == "shadow-stack-gc-lowering") && options.IsEmpty)
+			return new ShadowStackGCLoweringPass();
 		// Passes that need the summary compute it.
 		if ((name == "require") && ((options == "profile-summary") || (options == "libcall-lowering-info")))
 			return new NoOpModulePass();

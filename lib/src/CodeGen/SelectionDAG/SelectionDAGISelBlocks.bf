@@ -181,7 +181,8 @@ extension SelectionDAGISel
 			mFastISelFailed = true;
 			// Calls get a graph of their own, except that bundles need the rest of the block with them.
 			let call = inst as CallBase;
-			if ((call == null) || (call.mOpcode != .Call) || ((call.mBundles != null) && !call.mBundles.IsEmpty))
+			if ((call == null) || (call.mOpcode != .Call) || ((call.mBundles != null) && !call.mBundles.IsEmpty) ||
+				call.IsStatepoint || call.IsGCRelocate || call.IsGCResult)
 				break;
 			if (!call.mType.IsVoid && (call.mType.mKind != .Token) && call.HasUses && !mFuncInfo.mValueMap.ContainsKey(call))
 				mFuncInfo.mValueMap[call] = mFuncInfo.CreateRegs(call.mType);

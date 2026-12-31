@@ -376,8 +376,8 @@ extension FastISel
 		case .LifetimeStart, .LifetimeEnd, .Donothing, .Sideeffect, .Assume, .ExperimentalNoaliasScopeDecl, .FakeUse: return true;
 		case .AllowRuntimeCheck, .AllowUbsanCheck: return Finish(call, GetRegForValue(ConstantInt.True(Context)));
 		case .LaunderInvariantGroup, .StripInvariantGroup, .Expect, .ExpectWithProbability: return SelectAsOperand(call);
-		case .ExperimentalStackmap, .ExperimentalPatchpoint, .ExperimentalPatchpointVoid:
-			CodeGenError.Fatal(scope $"the intrinsic '{call.CalledFunction.Name}' in the code generator");
+		case .ExperimentalStackmap: return SelectStackmap(call);
+		case .ExperimentalPatchpoint, .ExperimentalPatchpointVoid: return SelectPatchpoint(call);
 		case .XrayCustomevent, .XrayTypedevent:
 			let isTyped = call.IntrinsicID == .XrayTypedevent;
 			let registers = scope Register[isTyped ? 3 : 2];
@@ -429,7 +429,7 @@ extension FastISel
 			info.mArgs.Add(entry);
 		}
 		mTLI.MarkLibCallAttributes(mMF, call.mCallingConv, info.mArgs);
-		info.SetCallee(call.mType, call.mFunctionType, null, mMF.mContext.GetOrCreateSymbol(name), call, numArgs);
+		info.SetCallee(call.mType, call.mFunctionType, call.Callee, mMF.mContext.GetOrCreateSymbol(name), call, numArgs);
 		return LowerCallTo(info);
 	}
 

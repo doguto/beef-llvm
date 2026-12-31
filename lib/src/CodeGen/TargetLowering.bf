@@ -33,6 +33,8 @@ abstract class TargetLowering : TargetLoweringBase
 	public virtual SchedPreference GetSchedulingPreference(SDNode node) => .None;
 	/// What a function with the strictfp attribute may change at a call.
 	public virtual Span<MCRegister> GetRoundingControlRegisters() => .();
+	/// Registers that the code at a patch point may overwrite, before it calls something for example.
+	public virtual Span<MCRegister> GetScratchRegisters(uint32 convention) => .();
 	/// For instructions with HasPostISelHook, right after they were made.
 	public virtual void AdjustInstrPostInstrSelection(MachineInstr inst, SDNode node) =>
 		CodeGenError.Fatal("an instruction asks for a post-isel hook that the target does not have");

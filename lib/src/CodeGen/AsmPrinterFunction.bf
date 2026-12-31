@@ -20,7 +20,8 @@ extension AsmPrinter
 	static bool NeedsFunctionLabels(MachineFunction func)
 	{
 		if (func.HasDebugInfo || func.mSource.HasFnAttribute("patchable-function-entry") || func.mSource.HasFnAttribute("function-instrument") ||
-			func.mSource.HasFnAttribute("xray-instruction-threshold") || !func.mLandingPads.IsEmpty || func.mHasEHFunclets)
+			func.mSource.HasFnAttribute("xray-instruction-threshold") || !func.mLandingPads.IsEmpty || func.mHasEHFunclets ||
+			(func.mSource.GetMetadata((.)MDKind.PCSections) != null))
 			return true;
 		// We might emit an EH table that uses function begin and end labels even if we don't have any landingpads.
 		let personality = func.mSource.Personality;
@@ -37,16 +38,6 @@ extension AsmPrinter
 		let source = func.mSource;
 		if (func.mHasSections)
 			CodeGenError.Fatal(scope $"'{source.Name}': sections for basic blocks are not supported yet");
-		if (source.mMetadata == null)
-			return;
-		for (let attachment in source.mMetadata)
-		{
-			switch (attachment.mKind)
-			{
-			case (.)MDKind.PCSections: CodeGenError.Fatal(scope $"'{source.Name}': !pcsections is not supported yet");
-			default:
-			}
-		}
 	}
 
 	public void EmitFunction(MachineFunction func)
@@ -73,6 +64,11 @@ extension AsmPrinter
 			EmitBlockEnd(block);
 		}
 		EmitFunctionEnd();
+		if (func.mGCInfo != null)
+		{
+			mGCInfos[func.mSource] = func.mGCInfo;
+			func.mGCInfo = null;
+		}
 		mFunc = null;
 	}
 
@@ -185,6 +181,7 @@ extension AsmPrinter
 		mExceptions.EndFrame();
 		EmitJumpTables();
 		mExceptions.EndFunction(mFunc);
+		EmitPCSections();
 		EmitPatchableEntries();
 		Comment("-- End function");
 		mStreamer.AddBlankLine();
@@ -376,6 +373,8 @@ extension AsmPrinter
 	{
 		if (inst.PreSymbol != null)
 			mStreamer.EmitLabel(inst.PreSymbol);
+		if (inst.PCSections != null)
+			EmitPCSectionsLabel(inst.PCSections);
 		if (mIsVerbose)
 			EmitSpillComments(inst);
 		switch (inst.Opcode)

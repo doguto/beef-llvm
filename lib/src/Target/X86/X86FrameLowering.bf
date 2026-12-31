@@ -132,6 +132,16 @@ class X86FrameLowering : TargetFrameLowering
 		return offset + (int64)func.mFrame.mStackSize;
 	}
 
+	public override int64 GetFrameIndexReferencePreferSP(MachineFunction func, int index, out MCRegister register)
+	{
+		// With a realigned stack, only objects that are not fixed have a known distance to the stack pointer. If the stack pointer moves for calls, the
+		// distance depends on where in the function it is asked for.
+		if ((MachineFrameInfo.IsFixedIndex(index) && func.mRegisterInfo.HasStackRealignment(func)) || !HasReservedCallFrame(func))
+			return GetFrameIndexReference(func, index, out register);
+		register = X86RegisterInfo.cStackPointer;
+		return GetFrameIndexReferenceSP(func, index, (.)func.mFrame.mStackSize);
+	}
+
 	/// Objects that are used often for their size go to the stack pointer, where offsets are small.
 	public override void OrderFrameObjects(MachineFunction func, List<int32> objects)
 	{

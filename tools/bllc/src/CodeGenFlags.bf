@@ -29,6 +29,9 @@ class CodeGenFlags
 	bool? mFastISel;
 	bool mFunctionSections, mDataSections, mUniqueSectionNames = true, mSeparateNamedSections, mNoZerosInBSS, mUseConstructors, mTrapUnreachable,
 		mNoTrapAfterNoreturn, mGuaranteedTailCallOpt, mDisableTailCalls, mKeepSymbolOrder;
+	bool mUseRegistersForDeoptValues, mUseRegistersForGCPointersInLandingPad, mPassGCPointersInCSR, mRestrictStatepointRemat, mEnablePatchPointLiveness = true;
+	int mMaxRegistersForGCPointers;
+	int? mMaxCSRStatepoints;
 	/// Options that say which passes run before selection.
 	List<String> mPassOptions = new .() ~ DeleteContainerAndItems!(_);
 	/// Whether assembly explains itself in comments.
@@ -95,6 +98,18 @@ class CodeGenFlags
 		case "-tailcallopt": mGuaranteedTailCallOpt = Flag();
 		case "-disable-tail-calls": mDisableTailCalls = Flag();
 		case "-stack-symbol-ordering": mKeepSymbolOrder = !Flag();
+		case "-max-registers-for-gc-values", "-fixup-max-csr-statepoints":
+			if (!(int.Parse(value) case .Ok(let count)))
+				return false;
+			if (arg.StartsWith("-max"))
+				mMaxRegistersForGCPointers = count;
+			else
+				mMaxCSRStatepoints = count;
+		case "-use-registers-for-deopt-values": mUseRegistersForDeoptValues = Flag();
+		case "-use-registers-for-gc-values-in-landing-pad": mUseRegistersForGCPointersInLandingPad = Flag();
+		case "-fixup-allow-gcptr-in-csr": mPassGCPointersInCSR = Flag();
+		case "-restrict-statepoint-remat": mRestrictStatepointRemat = Flag();
+		case "-enable-patchpoint-liveness": mEnablePatchPointLiveness = Flag();
 		case "-asm-verbose": mIsVerbose = Flag();
 		case "-disable-lsr", "-disable-select-optimize": mPassOptions.Add(new .(arg.Substring(1)));
 		default: return false;
@@ -140,6 +155,13 @@ class CodeGenFlags
 		options.mStackSymbolOrdering = !mKeepSymbolOrder;
 		options.mNoTrapAfterNoreturn = mNoTrapAfterNoreturn;
 		options.mFastISel = mFastISel;
+		options.mUseRegistersForDeoptValues = mUseRegistersForDeoptValues;
+		options.mUseRegistersForGCPointersInLandingPad = mUseRegistersForGCPointersInLandingPad;
+		options.mPassGCPointersInCSR = mPassGCPointersInCSR;
+		options.mRestrictStatepointRemat = mRestrictStatepointRemat;
+		options.mEnablePatchPointLiveness = mEnablePatchPointLiveness;
+		options.mMaxRegistersForGCPointers = mMaxRegistersForGCPointers;
+		options.mMaxCSRStatepoints = mMaxCSRStatepoints;
 		if (mTrapUnreachable)
 			options.mTrapUnreachable = true;
 		if (mEmulatedTLS != null)

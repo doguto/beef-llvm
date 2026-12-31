@@ -121,7 +121,7 @@ class X86FixupBWInsts
 		let dest = GetWideDest(inst);
 		if (dest == 0)
 			return null;
-		let result = mFunc.Build(inst.mParent, inst, opcode, inst.mDebugLoc).Def(dest);
+		let result = mFunc.Build(inst.mParent, inst, opcode, inst.mDebugLoc).CopyMetadata(inst).Def(dest);
 		for (int i = 1; i < inst.NumOperands; i++)
 			result.Add(inst[i]);
 		result.CloneMemOperands(inst);
@@ -143,7 +143,7 @@ class X86FixupBWInsts
 		// Both must be the same part.
 		if (mRegisterInfo.GetSubRegIndex(source, narrow) != mRegisterInfo.GetSubRegIndex(dest, inst[0].Reg.Physical))
 			return null;
-		let result = mFunc.Build(inst.mParent, inst, X86.MOV32rr, inst.mDebugLoc).Def(dest).Use(source, .Undef).ImplicitUse(narrow);
+		let result = mFunc.Build(inst.mParent, inst, X86.MOV32rr, inst.mDebugLoc).CopyMetadata(inst).Def(dest).Use(source, .Undef).ImplicitUse(narrow);
 		for (int i = inst.NumExplicitOperands; i < inst.NumOperands; i++)
 		{
 			if (inst[i].Reg != (inst[i].IsDef ? dest : source))

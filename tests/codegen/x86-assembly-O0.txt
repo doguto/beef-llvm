@@ -1,7 +1,6 @@
 glob CodeGen/X86/*.ll
 every 5
 flags -asm-verbose=0 -O0
-llc -fast-isel=0
 crash CodeGen/X86/amx-fp8-internal.ll
 diff CodeGen/X86/dbg-changes-codegen-branch-folding.ll
 diff CodeGen/X86/dbg-list-dependencies.ll

@@ -73,6 +73,13 @@ class X86AsmPrinter : AsmPrinter
 
 	protected override void EmitBlockEnd(MachineBasicBlock block)
 	{
+		EmitTrap(block);
+		// Branches go to the start of the next block.
+		EmitShadowPadding();
+	}
+
+	void EmitTrap(MachineBasicBlock block)
+	{
 		let features = Features;
 		if (!features.HardenSlsRet && !features.HardenSlsIJmp)
 			return;
@@ -224,8 +231,12 @@ class X86AsmPrinter : AsmPrinter
 
 	// Instructions
 
-	void Emit(MCInst inst) => mStreamer.EmitInstruction(inst);
-	void Emit(int opcode) => mStreamer.EmitInstruction(scope MCInst(opcode));
+	void Emit(MCInst inst)
+	{
+		mStreamer.EmitInstruction(inst);
+		CountForShadow(inst);
+	}
+	void Emit(int opcode) => Emit(scope MCInst(opcode));
 
 	protected override void EmitInstruction(MachineInstr inst)
 	{
@@ -285,16 +296,28 @@ class X86AsmPrinter : AsmPrinter
 			Emit(X86.RET64);
 			Emit(scope MCInst(X86.MOV64rr)..AddReg(X86.R10)..AddReg(X86.RAX));
 			return;
+		case X86.STATEPOINT:
+			EmitStatepoint(inst);
+			return;
+		case X86.STACKMAP:
+			EmitStackMap(inst);
+			return;
+		case X86.PATCHPOINT:
+			EmitPatchPoint(inst);
+			return;
 		case X86.UBSAN_UD1:
 			Emit(scope MCInst(X86.UD1Lm)..AddReg(X86.EAX)..AddReg(X86.EAX)..AddImm(1)..AddReg(0)..AddImm(inst[0].Imm)..AddReg(0));
 			return;
 		case X86.TLS_addr32, X86.TLS_addrX32, X86.TLS_base_addr32, X86.TLS_base_addrX32, X86.TLS_desc32, X86.MOVPC32r, X86.CLEANUPRET, X86.CATCHRET,
-			X86.ASAN_CHECK_MEMACCESS, X86.STATEPOINT, X86.FAULTING_OP, X86.STACKMAP, X86.PATCHPOINT:
+			X86.ASAN_CHECK_MEMACCESS, X86.FAULTING_OP:
 			CodeGenError.Fatal(scope $"'{mFunc.mSource.Name}': output for {mFunc.mInstrInfo.GetName(opcode)} is not supported yet");
 		}
 		let lowered = scope MCInst();
 		Lower(inst, lowered);
-		Emit(lowered);
+		if (inst.IsCall)
+			EmitCall(lowered);
+		else
+			Emit(lowered);
 	}
 
 	protected override int MaxNopSize

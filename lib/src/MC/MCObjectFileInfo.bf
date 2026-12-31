@@ -36,6 +36,7 @@ class MCObjectFileInfo
 	/// The tables personality functions read.
 	public MCSection LSDASection => mContext.GetELFSection(".gcc_except_table", ELF.SHT_PROGBITS, ELF.SHF_ALLOC);
 	public MCSection EHFrameSection => mContext.GetELFSection(".eh_frame", ELF.SHT_X86_64_UNWIND, ELF.SHF_ALLOC);
+	public MCSection StackMapSection => mContext.GetELFSection(".llvm_stackmaps", ELF.SHT_PROGBITS, ELF.SHF_ALLOC);
 	/// Marks objects that do not need an executable stack.
 	public MCSection StackSection => mContext.GetELFSection(".note.GNU-stack", ELF.SHT_PROGBITS, 0);
 

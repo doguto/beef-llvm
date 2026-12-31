@@ -79,6 +79,8 @@ class MachineFunction
 	public BumpAllocator mAlloc = new .() ~ delete _;
 	public MachineRegisterInfo mRegInfo;
 	public MachineFrameInfo mFrame ~ delete _;
+	/// For a garbage collector, null for functions without one.
+	public GCFunctionInfo mGCInfo ~ delete _;
 	public MachineConstantPool mConstantPool ~ delete _;
 	/// Null if there are no jump tables.
 	public MachineJumpTableInfo mJumpTables ~ delete _;

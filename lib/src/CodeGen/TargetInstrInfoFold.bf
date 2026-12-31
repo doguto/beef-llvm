@@ -21,6 +21,72 @@ extension TargetInstrInfo
 	protected virtual void GetFrameIndexOperands(int slot, List<MachineOperand> operands) =>
 		Runtime.FatalError("inline assembly with registers in memory is not supported for this target");
 
+	/// The number of results, and where the operands start that can be in memory.
+	static (int defs, int start) GetPatchpointUnfoldableRange(MachineInstr inst)
+	{
+		switch (inst.Opcode)
+		{
+		case TargetOpcode.STACKMAP: return (0, StackMapOpers.cVariables);
+		// For PatchPoint, the call args are not foldable (even if reported in the stackmap e.g. via anyregcc).
+		case TargetOpcode.PATCHPOINT: return (0, PatchPointOpers(inst).VariableIndex);
+		// For statepoints, fold deopt and gc arguments, but not call arguments.
+		default: return (inst.NumExplicitDefs, StatepointOpers(inst).VariableIndex);
+		}
+	}
+
+	/// Replaces registers by stack slots in what is recorded, and leaves out a definition. Returns null if that is not possible.
+	MachineInstr FoldPatchpoint(MachineInstr inst, Span<int> operands, int slot)
+	{
+		let (numDefs, start) = GetPatchpointUnfoldableRange(inst);
+		let count = inst.NumOperands;
+		var foldedDef = count;
+		for (let i in operands)
+		{
+			if (i < numDefs)
+				foldedDef = i;
+			else if (i < start)
+				return null;
+			if (inst[i].IsTied)
+				return null;
+		}
+		let func = inst.Func;
+		let result = new MachineInstr(Get(inst.Opcode), false, inst.mDebugLoc);
+		void Copy(int i)
+		{
+			var operand = inst[i];
+			if (operand.IsReg)
+				operand.TiedTo = 0;
+			result.Add(operand);
+		}
+		// No need to fold return, the meta data, and function arguments
+		for (int i < start)
+		{
+			if (i != foldedDef)
+				Copy(i);
+		}
+		for (int i = start; i < count; i++)
+		{
+			if (operands.IndexOf(i) >= 0)
+			{
+				// Compute the spill slot size and offset.
+				if (!GetStackSlotRange(func.mRegInfo.GetClass(inst[i].Reg), inst[i].SubReg, let size, let offset))
+					CodeGenError.Fatal("cannot spill patchpoint subregister operand");
+				result.Imm(StackMaps.cIndirectMemRefOp).Imm(size).Frame(slot).Imm(offset);
+				continue;
+			}
+			var tied = (inst[i].IsReg && inst[i].IsUse) ? inst.GetTiedDef(i) : -1;
+			Copy(i);
+			if (tied >= 0)
+			{
+				if (tied > foldedDef)
+					tied--;
+				result.TieOperands(tied, result.NumOperands - 1);
+			}
+		}
+		inst.mParent.Insert(result, inst);
+		return result;
+	}
+
 	static bool IsPatchpoint(MachineInstr inst) =>
 		(inst.Opcode == TargetOpcode.STACKMAP) || (inst.Opcode == TargetOpcode.PATCHPOINT) || (inst.Opcode == TargetOpcode.STATEPOINT);
 
@@ -115,11 +181,9 @@ extension TargetInstrInfo
 				size = Math.Max(size, operandSize);
 			}
 		}
-		if (IsPatchpoint(inst))
-			CodeGenError.Fatal("stack maps and patch points with spilled registers are not supported yet");
 		if (inst.IsInlineAsm)
 			return FoldAsmOperand(inst, operands, slot);
-		let folded = FoldMemoryOperandImpl(inst, operands, slot);
+		let folded = IsPatchpoint(inst) ? FoldPatchpoint(inst, operands, slot) : FoldMemoryOperandImpl(inst, operands, slot);
 		if (folded != null)
 		{
 			folded.CloneMemOperands(inst);
@@ -151,11 +215,10 @@ extension TargetInstrInfo
 	public MachineInstr FoldMemoryOperand(MachineInstr inst, Span<int> operands, MachineInstr load)
 	{
 		let func = inst.Func;
-		if (IsPatchpoint(inst))
-			CodeGenError.Fatal("stack maps and patch points with loaded registers are not supported yet");
-		if (inst.IsInlineAsm && IsLoadFromStackSlot(load, let slot).IsValid)
+		let isSlot = IsLoadFromStackSlot(load, let slot).IsValid;
+		if (inst.IsInlineAsm && isSlot)
 			return FoldAsmOperand(inst, operands, slot);
-		let folded = FoldMemoryOperandImpl(inst, operands, load);
+		let folded = (IsPatchpoint(inst) && isSlot) ? FoldPatchpoint(inst, operands, slot) : FoldMemoryOperandImpl(inst, operands, load);
 		if (folded == null)
 			return null;
 		if (inst.MemOperands.IsEmpty)

@@ -124,6 +124,20 @@ abstract class GlobalObject : GlobalValue
 		mMetadata.Add(.() { mKind = kind, mNode = node });
 	}
 
+	/// The first attachment of the kind, or null.
+	public MDNode GetMetadata(int kind)
+	{
+		if (mMetadata != null)
+		{
+			for (let attachment in mMetadata)
+			{
+				if (attachment.mKind == kind)
+					return attachment.mNode;
+			}
+		}
+		return null;
+	}
+
 	/// Takes the place of what there was of this kind.
 	public void SetMetadata(int kind, MDNode node)
 	{
