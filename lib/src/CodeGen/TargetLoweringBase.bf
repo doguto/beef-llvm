@@ -918,6 +918,10 @@ abstract class TargetLoweringBase
 	public bool AllowsMemoryAccess(Context context, DataLayout layout, EVT type, MachineMemOperand mmo, out int fast) =>
 		AllowsMemoryAccess(context, layout, type, mmo.AddressSpace, mmo.Align, mmo.mFlags, out fast);
 
+	public bool AllowsMemoryAccess(Context context, DataLayout layout, EVT type, MachineMemOperand mmo) => AllowsMemoryAccess(context, layout, type, mmo, ?);
+	public bool AllowsMemoryAccessForAlignment(Context context, DataLayout layout, EVT type, MachineMemOperand mmo) =>
+		AllowsMemoryAccessForAlignment(context, layout, type, mmo.AddressSpace, mmo.Align, mmo.mFlags, ?);
+
 	public int GetMaxStoresPerMemset(bool optSize) => optSize ? mMaxStoresPerMemsetOptSize : mMaxStoresPerMemset;
 	public int GetMaxStoresPerMemcpy(bool optSize) => optSize ? mMaxStoresPerMemcpyOptSize : mMaxStoresPerMemcpy;
 	public int GetMaxStoresPerMemmove(bool optSize) => optSize ? mMaxStoresPerMemmoveOptSize : mMaxStoresPerMemmove;

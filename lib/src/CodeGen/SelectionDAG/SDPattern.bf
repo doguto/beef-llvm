@@ -12,6 +12,21 @@ namespace BeefLLVM.CodeGen;
 /// Finds constants, splats and the like.
 static class SDPattern
 {
+	/// Neither indexed nor extending.
+	public static bool IsNormalLoad(SDNode node) => (node is LoadSDNode) && (((LoadSDNode)node).ExtensionType == .NonExtLoad) && ((LoadSDNode)node).IsUnindexed;
+	static bool IsLoad(SDNode node, LoadExtType type) => (node is LoadSDNode) && (((LoadSDNode)node).ExtensionType == type);
+	public static bool IsNonExtLoad(SDNode node) => IsLoad(node, .NonExtLoad);
+	public static bool IsExtLoad(SDNode node) => IsLoad(node, .ExtLoad);
+	public static bool IsSExtLoad(SDNode node) => IsLoad(node, .SExtLoad);
+	public static bool IsZExtLoad(SDNode node) => IsLoad(node, .ZExtLoad);
+	public static bool IsUnindexedLoad(SDNode node) => (node is LoadSDNode) && ((LoadSDNode)node).IsUnindexed;
+	/// Neither indexed nor truncating.
+	public static bool IsNormalStore(SDNode node) => (node is StoreSDNode) && !((StoreSDNode)node).IsTruncatingStore && ((StoreSDNode)node).IsUnindexed;
+	public static bool IsUnindexedStore(SDNode node) => (node is StoreSDNode) && ((StoreSDNode)node).IsUnindexed;
+	public static bool IsNormalMaskedLoad(SDNode node) => (node is MaskedLoadSDNode) && (((MaskedLoadSDNode)node).ExtensionType == .NonExtLoad) &&
+		((MaskedLoadSDNode)node).IsUnindexed;
+	public static bool IsNormalMaskedStore(SDNode node) => (node is MaskedStoreSDNode) && !((MaskedStoreSDNode)node).IsTruncatingStore && ((MaskedStoreSDNode)node).IsUnindexed;
+
 	public static bool IsNullConstant(SDValue value) => (value.mNode as ConstantSDNode)?.IsZero == true;
 	public static bool IsNullConstantOrUndef(SDValue value) => value.IsUndef || IsNullConstant(value);
 	public static bool IsAllOnesConstant(SDValue value) => (value.mNode as ConstantSDNode)?.IsAllOnes == true;

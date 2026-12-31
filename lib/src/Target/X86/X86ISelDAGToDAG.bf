@@ -1161,7 +1161,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 				case X86.AND8rr, X86.AND8rr_ND, X86.AND16rr, X86.AND16rr_ND, X86.AND32rr, X86.AND32rr_ND, X86.AND64rr, X86.AND64rr_ND:
 					if (and.mNode.HasAnyUseOfValue(1))
 						continue;
-					let ops = scope List<SDValue>();
+					let ops = scope List<SDValue>(n.Operands);
 					ops[0] = and[0];
 					ops[1] = and[1];
 					let test = mDAG.GetMachineNode(opc, n, mDAG.GetVTList(MVT.i32), ops);
@@ -1172,7 +1172,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 					if (and.mNode.HasAnyUseOfValue(1))
 						continue;
 					int32 newOpc = 0;
-					bool isCTESTCC = false;
+					let isCTESTCC = (opc == X86.CTEST8rr) || (opc == X86.CTEST16rr) || (opc == X86.CTEST32rr) || (opc == X86.CTEST64rr);
 					switch (and.MachineOpcode)
 					{
 					case X86.AND8rm, X86.AND8rm_ND:
@@ -1186,6 +1186,9 @@ class X86DAGToDAGISel : SelectionDAGISel
 					}
 					// Need to swap the memory and register operand.
 					let ops = scope List<SDValue>();
+					for (int i = 1; i <= 5; i++)
+						ops.Add(and[i]);
+					ops.Add(and[0]);
 					// CC, Cflags.
 					if (isCTESTCC)
 					{

@@ -440,6 +440,8 @@ extension SelectionDAG
 		GetConstant((uint64)count, loc, type);
 	/// Bytes or bits, like GetElementCount.
 	public SDValue GetTypeSize(SDLoc loc, EVT type, int size, bool isScalable) => GetElementCount(loc, type, size, isScalable);
+	/// How many bytes a value of storedType takes in memory.
+	public SDValue GetStoreSize(SDLoc loc, EVT type, EVT storedType) => GetTypeSize(loc, type, storedType.StoreSize, storedType.IsScalableVector);
 	public SDValue GetMaskFromElementCount(SDLoc loc, EVT dataType, int count, bool isScalable)
 	{
 		let indexType = mTLI.GetVectorIdxTy(mDataLayout);
@@ -829,7 +831,21 @@ extension SelectionDAG
 	public SDValue GetMaskedHistogram(SDVTList types, EVT memoryVT, SDLoc loc, Span<SDValue> operands, MachineMemOperand mmo, MemIndexType indexType) =>
 		Intern(new:mAlloc MaskedHistogramSDNode(loc, types, memoryVT, mmo, indexType), operands, loc).Value();
 
+	public SDValue GetVAArg(EVT type, SDLoc loc, SDValue chain, SDValue pointer, SDValue source, int alignment)
+	{
+		SDValue[?] operands = .(chain, pointer, source, GetTargetConstant((uint64)alignment, loc, MVT.i32));
+		return GetNode(ISD.VAARG, loc, GetVTList(type, MVT.Other), operands);
+	}
+
 	// Vector predication
+
+	public SDValue GetLoadVP(EVT type, SDLoc loc, SDValue chain, SDValue pointer, SDValue mask, SDValue length, MachineMemOperand mmo, bool isExpanding = false) =>
+		GetLoadVP(.Unindexed, .NonExtLoad, type, loc, chain, pointer, GetUndef(pointer.Type), mask, length, type, mmo, isExpanding);
+	public SDValue GetExtLoadVP(LoadExtType extType, SDLoc loc, EVT type, SDValue chain, SDValue pointer, SDValue mask, SDValue length, EVT memoryVT, MachineMemOperand mmo,
+		bool isExpanding = false) => GetLoadVP(.Unindexed, extType, type, loc, chain, pointer, GetUndef(pointer.Type), mask, length, memoryVT, mmo, isExpanding);
+	public SDValue GetTruncStoreVP(SDValue chain, SDLoc loc, SDValue value, SDValue pointer, SDValue mask, SDValue length, EVT memoryVT, MachineMemOperand mmo,
+		bool isCompressing = false) =>
+		GetStoreVP(chain, loc, value, pointer, GetUndef(pointer.Type), mask, length, memoryVT, mmo, .Unindexed, value.Type != memoryVT, isCompressing);
 
 	public SDValue GetLoadVP(MemIndexedMode mode, LoadExtType extType, EVT type, SDLoc loc, SDValue chain, SDValue pointer, SDValue offset, SDValue mask, SDValue length,
 		EVT memoryVT, MachineMemOperand mmo, bool isExpanding = false)

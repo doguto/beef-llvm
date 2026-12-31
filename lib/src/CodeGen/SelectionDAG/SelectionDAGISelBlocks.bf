@@ -185,13 +185,18 @@ extension SelectionDAGISel
 			return;
 		}
 		mDAG.mNewNodesMustHaveLegalTypes = false;
-		// The combiner and the legalizers go here. Until they do, Select stops at what is not legal.
+		// The combiner goes before and after each step.
+		mDAG.LegalizeTypes();
 		mDAG.mNewNodesMustHaveLegalTypes = true;
+		if (mDAG.LegalizeVectors())
+			mDAG.LegalizeTypes();
+		mDAG.Legalize();
 		if (mOptLevel != .None)
 			ComputeLiveOutVRegInfo();
 		DoInstructionSelection();
 		let scheduler = scope ScheduleDAGRRList(mMF);
 		scheduler.Run(mDAG, mFuncInfo.mBlock);
+		// Pseudo instructions that need more blocks are expanded in a later pass, so the block stays the same.
 		scheduler.EmitSchedule(mFuncInfo.mInsertPoint);
 		mDAG.Clear();
 	}

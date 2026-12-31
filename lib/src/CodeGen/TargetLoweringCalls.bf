@@ -199,6 +199,14 @@ struct MakeLibCallOptions
 	/// Types to use for operands, null for that of the node.
 	public Span<IRType> mOpsTypeOverrides;
 	public bool mIsSigned, mDoesNotReturn, mDiscardResult, mIsPostTypeLegalization, mIsSoften;
+
+	/// The types have to live until the call is made.
+	public void SetTypesBeforeSoften(Span<EVT> operands, EVT result) mut
+	{
+		mOpsBeforeSoften = operands;
+		mResultBeforeSoften = result;
+		mIsSoften = true;
+	}
 }
 
 extension TargetLoweringBase
@@ -457,6 +465,13 @@ extension TargetLowering
 		call.mIsReturnValueUsed = !options.mDiscardResult;
 		call.mIsPostTypeLegalization = options.mIsPostTypeLegalization;
 		return LowerCallTo(call);
+	}
+
+	public (SDValue result, SDValue chain) MakeLibCall(SelectionDAG dag, RTLIB libcall, EVT resultVT, SDValue operand, MakeLibCallOptions options, SDLoc loc,
+		SDValue chain = default)
+	{
+		SDValue[?] operands = .(operand);
+		return MakeLibCall(dag, libcall, resultVT, operands, options, loc, chain);
 	}
 
 	/// Splits arguments into registers, has the target make the call, and puts the result together. Both values are missing after a tail call.

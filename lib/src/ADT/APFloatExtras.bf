@@ -208,4 +208,16 @@ extension APFloat
 			return a.IsNegative ? b : a;
 		return (a < b) ? b : a;
 	}
+
+	/// The exponent has to be one of a normal number.
+	public static APFloat PowerOfTwo(FloatKind kind, int exponent)
+	{
+		if (kind.IsPair)
+			return Pair(PowerOfTwo(.Double, exponent));
+		Runtime.Assert((exponent >= kind.MinExponent) && (exponent <= kind.MaxExponent), "power of two out of range");
+		var bits = APInt(kind.SizeInBits, (uint64)(exponent + kind.MaxExponent)).Shl(kind.MantissaBits);
+		if (kind.HasExplicitIntegerBit)
+			bits = bits.WithBit(kind.MantissaBits - 1, true);
+		return .(kind, bits);
+	}
 }

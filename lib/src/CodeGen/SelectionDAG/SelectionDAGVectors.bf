@@ -239,7 +239,7 @@ extension SelectionDAG
 		let results = scope List<SDValue>(), overflows = scope List<SDValue>();
 		for (int i < count)
 		{
-			let result = GetNode(node.mOpcode, loc, types, .(scope SDValue[](left[i], right[i])));
+			let result = GetNode(node.mOpcode, loc, types, left[i], right[i]);
 			let isTrue = GetBoolConstant(true, loc, overflowVT, resultVT);
 			let isFalse = GetConstant(0, loc, overflowVT);
 			results.Add(result);

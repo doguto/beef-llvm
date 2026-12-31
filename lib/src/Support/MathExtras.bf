@@ -48,6 +48,9 @@ static class MathExtras
 	public static bool IsMask(uint64 value) => (value != 0) && ((value & (value + 1)) == 0);
 	/// The smallest power of two that is not smaller. 0 for 0.
 	public static int PowerOf2Ceil(int value) => (value <= 1) ? value : (1 << BitWidth((uint64)(value - 1)));
+	/// The smallest power of two that is larger.
+	public static uint64 NextPowerOf2(uint64 value) => 1UL << BitWidth(value);
+	public static int AlignDown(int value, int alignment) => value / alignment * alignment;
 	/// 64 for 0.
 	public static int CountLeadingZeros(uint64 value) => LeadingZeros(value);
 	public static int CountTrailingOnes(uint64 value) => CountTrailingZeros(~value);
@@ -124,5 +127,14 @@ static class MathExtras
 		Test.Assert(IsIntN(64, int64.MinValue) && !IsIntN(0, 1));
 		Test.Assert(IsUIntN(8, 255) && !IsUIntN(8, 256));
 		Test.Assert(IsUIntN(64, uint64.MaxValue));
+	}
+
+	public static uint64 GreatestCommonDivisor(uint64 a, uint64 b)
+	{
+		var a;
+		var b;
+		while (b != 0)
+			(a, b) = (b, a % b);
+		return a;
 	}
 }

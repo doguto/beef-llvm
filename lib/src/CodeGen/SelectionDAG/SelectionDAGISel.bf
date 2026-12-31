@@ -263,7 +263,7 @@ abstract class SelectionDAGISel
 	public const int32 OPFL_Variadic7 = 128;
 	public const int32 OPFL_VariadicInfo = 240;
 
-	const int cStackMapConstantOp = 2;
+	public const int cStackMapConstantOp = 2;
 	/// Chain, text, !srcloc and flags come before the groups of operands of INLINEASM.
 	const int cInlineAsmFirstOperand = 4;
 
@@ -1771,7 +1771,7 @@ abstract class SelectionDAGISel
 					{
 						if (u.Type != MVT.Other)
 						{
-							if (nNonChainUses++ > 1)
+							if (++nNonChainUses > 1)
 							{
 								hasMultipleUses = true;
 								break;
@@ -2231,7 +2231,7 @@ abstract class SelectionDAGISel
 	{
 		let message = scope String("Cannot select: ");
 		if ((n.mOpcode != ISD.INTRINSIC_W_CHAIN) && (n.mOpcode != ISD.INTRINSIC_WO_CHAIN) && (n.mOpcode != ISD.INTRINSIC_VOID))
-			n.ToString(message);
+			scope SelectionDAGDumper(mDAG, message).Node(n);
 		else
 		{
 			let id = n.GetConstantOperand((n[0].Type == MVT.Other) ? 1 : 0);

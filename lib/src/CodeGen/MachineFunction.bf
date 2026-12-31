@@ -89,6 +89,9 @@ class MachineFunction
 	public MachineFunctionObserver mObserver;
 	public uint64 mAlign;
 
+	/// The label of a jump table.
+	public MCSymbol GetJTISymbol(int index) => mContext.GetOrCreateSymbol(scope $"{mContext.mAsmInfo.mPrivateGlobalPrefix}JTI{mNumber}_{index}");
+
 	MachineBasicBlock mFirst;
 	MachineBasicBlock mLast;
 	/// By number; null for blocks that are gone.

@@ -113,7 +113,7 @@ extension SelectionDAG
 			{
 				let noChange = GetTargetConstant(1, loc, mTLI.GetPointerTy(mDataLayout));
 				if (Source.HasFnAttribute(.StrictFP))
-					return GetNode(ISD.STRICT_FP_ROUND, loc, GetVTList(valueVT, MVT.Other), .(scope SDValue[](chain, result, noChange)));
+					return GetNode(ISD.STRICT_FP_ROUND, loc, GetVTList(valueVT, MVT.Other), chain, result, noChange);
 				return GetNode(ISD.FP_ROUND, loc, valueVT, result, noChange);
 			}
 			return GetNode(ISD.FP_EXTEND, loc, valueVT, result);
