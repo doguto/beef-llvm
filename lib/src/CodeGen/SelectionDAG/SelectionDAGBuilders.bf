@@ -167,22 +167,16 @@ extension SelectionDAG
 		return node.Value();
 	}
 
-	String CopyString(StringView text)
-	{
-		let result = new:mAlloc String(text.Length);
-		result.Append(text);
-		return result;
-	}
-
 	public SDValue GetExternalSymbol(StringView symbol, EVT type)
 	{
 		if (mExternalSymbols.TryGetValue(scope String(symbol), let existing))
 			return existing.Value();
-		let node = new:mAlloc ExternalSymbolSDNode(false, CopyString(symbol), 0, GetVTList(type));
+		let node = new:mAlloc ExternalSymbolSDNode(false, mMF.CreateSymbolName(symbol), 0, GetVTList(type));
 		mExternalSymbols.Add(node.mSymbol, node);
 		InsertNode(node);
 		return node.Value();
 	}
+
 	public SDValue GetTargetExternalSymbol(StringView symbol, EVT type, uint32 targetFlags = 0)
 	{
 		for (let existing in mTargetSymbolNodes)
@@ -190,7 +184,7 @@ extension SelectionDAG
 			if ((existing.mSymbol == symbol) && (existing.mTargetFlags == targetFlags))
 				return existing.Value();
 		}
-		let node = new:mAlloc ExternalSymbolSDNode(true, CopyString(symbol), targetFlags, GetVTList(type));
+		let node = new:mAlloc ExternalSymbolSDNode(true, mMF.CreateSymbolName(symbol), targetFlags, GetVTList(type));
 		mTargetSymbolNodes.Add(node);
 		InsertNode(node);
 		return node.Value();

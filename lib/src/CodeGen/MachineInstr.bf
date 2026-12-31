@@ -257,6 +257,8 @@ class MachineInstr
 	public MachineInstr Def(Register register, RegState state, int subReg = 0) => Add(.Def(register, state, subReg));
 	public MachineInstr Use(Register register, int subReg = 0) => Add(.Use(register, subReg));
 	public MachineInstr Use(Register register, RegState state, int subReg = 0) => Add(.Use(register, state, subReg));
+	/// Adds a definition or a use, as state says.
+	public MachineInstr Reg(Register register, RegState state = .None, int subReg = 0) => Add(.Reg(register, state, subReg));
 	public MachineInstr Imm(int64 value) => Add(.Imm(value));
 	public MachineInstr Block(MachineBasicBlock block) => Add(.Block(block));
 	public MachineInstr Frame(int index, int64 offset = 0) => Add(.Frame(index, offset));
@@ -373,6 +375,44 @@ class MachineInstr
 		mOperandArray[index].TiedTo = 0;
 	}
 
+	/// The operand behind a value that a stack map records.
+	int NextMetaArg(int index)
+	{
+		if (!mOperandArray[index].IsImm)
+			return index + 1;
+		// The markers of StackMaps: a constant, or memory whose address or address of the address follows.
+		switch (mOperandArray[index].Imm)
+		{
+		case 0: return index + 3;
+		case 1: return index + 4;
+		case 2: return index + 2;
+		default: Runtime.FatalError("unknown marker in a STATEPOINT");
+		}
+	}
+
+	/// The definitions of a STATEPOINT belong to its pointers for the garbage collector that are in registers, in this order.
+	int FindTiedStatepointOperand(int index)
+	{
+		let defCount = NumExplicitDefs;
+		// Arguments of the call, the calling convention, flags and values for deoptimization come first.
+		var use = defCount + 4 + (int)mOperandArray[defCount + 2].Imm + 5;
+		var count = mOperandArray[use++].Imm;
+		while (count-- > 0)
+			use = NextMetaArg(use);
+		use += 2;
+		for (int def < defCount)
+		{
+			while (!mOperandArray[use].IsReg)
+				use = NextMetaArg(use);
+			if (index == def)
+				return use;
+			if (index == use)
+				return def;
+			use++;
+		}
+		Runtime.FatalError("the tied use is missing");
+	}
+
 	/// The operand that must be the same register.
 	public int FindTiedOperand(int index)
 	{
@@ -383,7 +423,7 @@ class MachineInstr
 		if (!IsInlineAsm)
 		{
 			if (Opcode == TargetOpcode.STATEPOINT)
-				Runtime.FatalError("STATEPOINT is not supported");
+				return FindTiedStatepointOperand(index);
 			if (operand.IsUse)
 				return cTiedMax - 1;
 			for (int i = cTiedMax - 1; i < mCount; i++)
@@ -857,6 +897,36 @@ class MachineInstr
 			}
 			return hash ^ (hash >> 32);
 		}
+	}
+
+	/// Whether the instruction has no effect: nobody reads what it defines. units has the physical registers that are live after it;
+	/// without them, definitions of physical registers count as read.
+	public bool IsDead(LiveRegUnits units)
+	{
+		let regInfo = RegInfo;
+		for (let operand in ref mOperands)
+		{
+			if (!operand.IsDef)
+				continue;
+			let register = operand.Reg;
+			if (register.IsPhysical)
+			{
+				if ((units == null) || !units.IsAvailable(register.Physical) || regInfo.IsReserved(register))
+					return false;
+			}
+			else if (register.IsValid && !operand.IsDead)
+			{
+				for (let user in regInfo.UseInstructionsNoDebug(register))
+				{
+					if (user != this)
+						return false;
+				}
+			}
+		}
+		// Much inline assembly does not say all that it does.
+		if (IsInlineAsm)
+			return false;
+		return IsLifetimeMarker || WouldBeTriviallyDead;
 	}
 
 	// Registers
@@ -1366,4 +1436,18 @@ class MachineInstr
 	public void MoveBefore(MachineInstr position) => position.mParent.Splice(position, mParent, this, NextBundle);
 	/// Behind the whole bundle of the position.
 	public void MoveAfter(MachineInstr position) => position.mParent.Splice(position.NextBundle, mParent, this, NextBundle);
+}
+
+/// Compares instructions without the virtual registers that they define.
+struct MachineInstrExpression : IHashable
+{
+	public MachineInstr mInst;
+
+	public this(MachineInstr inst)
+	{
+		mInst = inst;
+	}
+
+	public int GetHashCode() => mInst.ExpressionHash;
+	public static bool operator==(Self a, Self b) => (a.mInst == b.mInst) || a.mInst.IsIdenticalTo(b.mInst, .IgnoreVirtualDefs);
 }

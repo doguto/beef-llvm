@@ -22,7 +22,13 @@ import sys
 import clang.cindex as ci
 
 import names
+import names_machine
+
 from beef_index import Index
+
+for table in ("TYPES", "METHODS", "FUNCTIONS", "ENUMS"):
+    getattr(names, table).update(getattr(names_machine, table))
+names.VALUES |= names_machine.VALUES
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 TOOLCHAIN = pathlib.Path(os.environ.get("BEEF_LLVM_TOOLCHAIN", ROOT / ".toolchain"))
@@ -98,6 +104,7 @@ LISTS = {"SmallVector", "SmallVectorImpl", "vector"}
 SPANS = {"ArrayRef", "MutableArrayRef"}
 SETS = {"SmallPtrSet", "SmallPtrSetImpl", "DenseSet", "SmallSet", "SmallDenseSet", "set", "unordered_set"}
 MAPS = {"DenseMap", "SmallDenseMap", "map", "unordered_map", "MapVector", "SmallMapVector"}
+ITERATORS = {"MachineInstrBundleIterator", "ilist_iterator", "ilist_iterator_w_bits", "simple_ilist"}
 WRAPPERS = {K.UNEXPOSED_EXPR, K.PAREN_EXPR}
 
 
@@ -163,6 +170,8 @@ class Converter:
         arguments = [type.get_template_argument_type(i) for i in range(max(count, 0))]
         plain = [argument.get_canonical().kind == T.INT for argument in arguments if argument.kind != T.INVALID]
         arguments = [self.type(argument) for argument in arguments if argument.kind != T.INVALID]
+        if name in ITERATORS:
+            return "MachineBasicBlock" if "MachineBasicBlock" in type.spelling else "MachineInstr"
         if name in LISTS | SPANS and plain and plain[0]:
             # These are masks of shuffles.
             arguments[0] = "int32"
@@ -432,6 +441,9 @@ class Converter:
                     return f"{object}.RemoveRange({start}, {count})"
                 if start == "0" and last[2] == "end":
                     return f"{object}..Clear().AddRange({first[1]})"
+        place = {"begin": 0, "instr_begin": 0, "end": 1, "instr_end": 1, "rbegin": 2, "instr_rbegin": 2, "rend": 1, "instr_rend": 1}.get(name)
+        if place is not None and set(owners) & {"MachineBasicBlock", "MachineFunction"}:
+            return f"{object}." + ["FirstBlock", "", "LastBlock"][place] if "MachineFunction" in owners and place != 1 else "null" if place == 1 else object + [".mFirst", "", ".LastBundle"][place]
         if name in ("begin", "end", "op_begin", "op_end", "rbegin", "rend"):
             return f"{object}.⟦{name}⟧"
         texts = self.argument_list(cursor, arguments)
@@ -503,6 +515,8 @@ class Converter:
             match = re.match(r'llvm_unreachable\(\s*((?:"(?:\\.|[^"\\])*"\s*)+)\)', text)
             message = "".join(re.findall(r'"((?:\\.|[^"\\])*)"', match[1])) if match else "unreachable"
             return f'Runtime.FatalError("{message}")'
+        if name in ("next", "prev") and len(arguments) == 1 and class_name(arguments[0].type) in ITERATORS:
+            return f"{self.operand(arguments[0])}.{self.neighbour(arguments[0], name == 'next')}"
         texts = self.argument_list(cursor, arguments)
         if name == "iota" and len(texts) == 3:
             return f"Algorithms.Iota({texts[0].replace('.⟦begin⟧', '')}, {texts[1]}, {texts[2]})"
@@ -576,6 +590,10 @@ class Converter:
             return self.expression(arguments[0])
         texts = self.argument_list(cursor, arguments)
         type = self.type(cursor.type)
+        if (name in ITERATORS or name in ("MIMetadata", "DebugLoc", "MCRegister", "MachineInstrBuilder")) and texts:
+            return texts[-1] if name == "MachineInstrBuilder" else texts[0]
+        if (name in ITERATORS or name in ("MIMetadata", "DebugLoc")) and not texts:
+            return "null"
         if name == "pair" or name == "tuple":
             return f"({', '.join(texts)})"
         if name == "SDLoc":
@@ -610,15 +628,27 @@ class Converter:
             if operator == "!":
                 return self.condition(cursor)
             if operator in ("++", "--"):
-                # 3 and 4 are the prefix forms. As a statement of its own, the postfix one is the style here.
-                return operator + text if lib.clang_getCursorUnaryOperatorKind(cursor) in (3, 4) else text + operator
+                # An overloaded operator with one argument is the prefix form.
+                return self.step(arguments[0], operator, True)
             return operator + text
         if len(arguments) == 2 and operator in ("++", "--"):
-            return self.operand(arguments[0]) + operator
+            return self.step(arguments[0], operator, False)
         left, right = self.operand(arguments[0]), self.operand(arguments[1])
         if operator == "=":
             return f"{left} = {self.expression(arguments[1])}"
         return f"{left} {operator} {right}"
+
+    def neighbour(self, cursor, forward):
+        """What comes after or before the object that stands for an iterator."""
+        spelling = strip_type(cursor.type).spelling
+        bundles = "MachineInstrBundleIterator" in spelling
+        return ("NextBundle" if forward else "PrevBundle") if bundles else "mNext" if forward else "mPrev"
+
+    def step(self, cursor, operator, is_prefix):
+        text = self.operand(cursor)
+        if class_name(cursor.type) in ITERATORS:
+            return f"{text} = {text}.{self.neighbour(cursor, operator == '++')}"
+        return operator + text if is_prefix else text + operator
 
     def enumerator(self, cursor):
         referenced = cursor.referenced
@@ -1300,7 +1330,7 @@ class Converter:
             touched = [node for node in body.walk_preorder() if (node.kind == K.COMPOUND_ASSIGNMENT_OPERATOR or node.kind == K.BINARY_OPERATOR and binary_operator(node) == "="
                                                                 or node.kind == K.UNARY_OPERATOR and unary_operator(node) in ("++", "--"))
                        and self.bare(self.children(node)[0]).kind == K.DECL_REF_EXPR and self.bare(self.children(node)[0]).referenced.hash == counter.hash]
-            if step == f"{name}++" and test.kind == K.BINARY_OPERATOR and binary_operator(test) in ("!=", "<") and not touched:
+            if step in (f"{name}++", f"++{name}") and test.kind == K.BINARY_OPERATOR and binary_operator(test) in ("!=", "<") and not touched:
                 left, right = self.children(test)
                 if self.expression(left) == name:
                     limit = self.expression(right)
@@ -1540,7 +1570,7 @@ def main():
     # Sizes and indices of lists are int here.
     text = re.sub(r"\[\(uint64\)(\w+|\([^\[\]]*\))\]", lambda match: f"[{match[1].removeprefix('(').removesuffix(')') if match[1].startswith('(') else match[1]}]", text)
     text = re.sub(r"(\.(?:Resize|Reserve|AddRange)\()\(uint64\)", r"\1", text)
-    print(text)
+    print(names_machine.finish(text))
     print("Not found here:", ", ".join(f"{name} ×{count}" for name, count in converter.missing.most_common()), file=sys.stderr)
 
 

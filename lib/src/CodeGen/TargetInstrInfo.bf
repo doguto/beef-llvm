@@ -287,6 +287,26 @@ abstract class TargetInstrInfo
 		return false;
 	}
 
+	/// Replaces an instruction whose result has to be in the register of an operand by one that can put it anywhere. The new instructions are in front
+	/// of the old one, which stays. Returns null if there is no such instruction.
+	public virtual MachineInstr ConvertToThreeAddress(MachineInstr inst, LiveVariables liveVariables) => null;
+
+	// Memory operands
+
+	/// The opcode that is left after a load or store inside of an instruction becomes one of its own, or 0. loadIndex is the operand that gets the loaded value.
+	public virtual int GetOpcodeAfterMemoryUnfold(int opcode, bool unfoldsLoad, bool unfoldsStore, out int loadIndex)
+	{
+		loadIndex = 0;
+		return 0;
+	}
+
+	/// Splits off a load or store, of which register gets the value, and lists the new instructions. They are not in a block yet.
+	public virtual bool UnfoldMemoryOperand(MachineFunction func, MachineInstr inst, Register register, bool unfoldLoad, bool unfoldStore, List<MachineInstr> added) =>
+		false;
+
+	/// Cycles until the result can be used.
+	public virtual int GetInstrLatency(MachineInstr inst) => inst.MayLoad ? 2 : 1;
+
 	// Branches
 
 	/// Finds out where a block goes. Without a condition there is an unconditional branch to target, or none if that is null. With one, the block

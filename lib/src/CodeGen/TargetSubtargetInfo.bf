@@ -24,13 +24,24 @@ abstract class TargetSubtargetInfo
 	/// The information of the target about a function, which the function deletes.
 	public virtual MachineFunctionInfo CreateFunctionInfo(MachineFunction func) => null;
 	public virtual bool EnableSubRegLiveness => false;
+	/// For GlobalISel.
+	public virtual Span<RegisterBank> RegBanks => .();
 	/// The target flags for a reference to a function that is not called.
 	public virtual int32 ClassifyGlobalFunctionReference(GlobalValue global) => 0;
+	/// Called when all blocks have been selected.
+	public virtual void FinalizeLowering(MachineFunction func) => func.mRegInfo.FreezeReservedRegs();
+	/// Replaces an instruction that has the flag UsesCustomInserter, and returns the block to go on in: the one it was in, or a new one with the
+	/// instructions that followed. Returns null if there is no code for that yet.
+	public virtual MachineBasicBlock EmitInstrWithCustomInserter(MachineInstr inst, MachineBasicBlock block) => null;
 }
 
 /// Information about a function that only the target understands.
 abstract class MachineFunctionInfo
 {
+	/// Reads or writes the parts that machine IR files have.
+	public virtual void MapYaml(BeefLLVM.Support.YamlIO io)
+	{
+	}
 }
 
 /// How the target lays out stack frames.

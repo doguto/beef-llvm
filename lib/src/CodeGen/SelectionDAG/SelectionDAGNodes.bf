@@ -1264,7 +1264,7 @@ class LabelSDNode : SDNode
 
 class ExternalSymbolSDNode : SDNode
 {
-	/// Lives as long as the graph.
+	/// Lives as long as the machine function.
 	public readonly String mSymbol;
 	public readonly uint32 mTargetFlags;
 

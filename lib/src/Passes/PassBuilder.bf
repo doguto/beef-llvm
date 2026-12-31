@@ -72,6 +72,8 @@ class PassBuilder
 			case "domtree": return new PrintAnalysisPass<DominatorTree>("DominatorTree for function: ", "");
 			case "postdomtree": return new PrintAnalysisPass<PostDominatorTree>("PostDominatorTree for function: ", "");
 			case "loops": return new PrintAnalysisPass<LoopInfo>("Loop info for function '", "':");
+			case "branch-prob": return new PrintAnalysisPass<BranchProbabilityInfo>("Printing analysis 'Branch Probability Analysis' for function '", "':");
+			case "block-freq": return new PrintAnalysisPass<BlockFrequencyInfo>("Printing analysis results of BFI for function '", "':");
 			case "cost-model": return new CostModelPrinterPass();
 			case "scalar-evolution": return new PrintAnalysisPass<ScalarEvolution>("Printing analysis 'Scalar Evolution Analysis' for function '", "':");
 			case "memoryssa": return new MemorySSAPrinterPass(false, true);
@@ -94,6 +96,8 @@ class PassBuilder
 			case "assumptions": return new RequireAnalysisPass<AssumptionCache>();
 			case "domtree": return new RequireAnalysisPass<DominatorTree>();
 			case "postdomtree": return new RequireAnalysisPass<PostDominatorTree>();
+			case "branch-prob": return new RequireAnalysisPass<BranchProbabilityInfo>();
+			case "block-freq": return new RequireAnalysisPass<BlockFrequencyInfo>();
 			case "loops": return new RequireAnalysisPass<LoopInfo>();
 			case "memoryssa": return new RequireAnalysisPass<MemorySSA>();
 			case "scalar-evolution": return new RequireAnalysisPass<ScalarEvolution>();

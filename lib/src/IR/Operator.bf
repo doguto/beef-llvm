@@ -483,7 +483,7 @@ extension IRFunction
 	}
 
 	/// How often the function runs according to the profile, or null.
-	ConstantInt EntryCount
+	public ConstantInt EntryCount
 	{
 		get
 		{

@@ -558,7 +558,6 @@ class MachineRegisterInfo
 	/// Copies the live-in registers to their virtual ones at the start of the function and drops those that nobody uses.
 	public void EmitLiveInCopies(MachineBasicBlock entry)
 	{
-		let start = entry.mFirst;
 		int kept = 0;
 		for (int i < mLiveIns.Count)
 		{
@@ -567,7 +566,8 @@ class MachineRegisterInfo
 			{
 				if (HasNoUsesNoDebug(liveIn.mVirtual))
 					continue;
-				mFunc.Build(entry, start, TargetOpcode.COPY).Def(liveIn.mVirtual).Use(liveIn.mPhysical);
+				// In reverse, like upstream.
+				mFunc.Build(entry, entry.mFirst, TargetOpcode.COPY).Def(liveIn.mVirtual).Use(liveIn.mPhysical);
 			}
 			entry.AddLiveIn(liveIn.mPhysical);
 			mLiveIns[kept++] = liveIn;

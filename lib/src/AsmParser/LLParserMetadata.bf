@@ -567,7 +567,10 @@ extension LLParser
 		}
 		if (mFailed)
 			return;
-		NodeUniquer.Run(mModule, mNodes);
+		let replaced = (mSlots != null) ? scope:: Dictionary<MDNode, MDNode>() : null;
+		NodeUniquer.Run(mModule, mNodes, replaced);
+		if (mSlots != null)
+			SaveSlots(mSlots, replaced);
 		mContext.UnwrapMetadataValues();
 
 		let upgrade = scope AutoUpgrade(mModule);

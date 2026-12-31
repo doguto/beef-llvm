@@ -42,6 +42,8 @@ extension SelectionDAGISel
 		if (source.HasFnAttribute(.StackProtect) || source.HasFnAttribute(.StackProtectStrong) || source.HasFnAttribute(.StackProtectReq))
 			CodeGenError.Fatal(scope $"stack protector in the function '{source.Name}'");
 		SetFunction(func, dag);
+		// Of the targets here, it is x86-64 that has them.
+		func.mUseDebugInstrRef = (func.OptLevel != .None) && !source.HasFnAttribute(.OptimizeNone);
 		delete mSDB;
 		delete mFuncInfo;
 		mFuncInfo = new .();

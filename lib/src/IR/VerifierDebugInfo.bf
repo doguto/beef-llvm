@@ -479,8 +479,7 @@ extension Verifier
 			CheckDI!(node.mDistinct, "subprogram definitions must be distinct");
 			CheckDI!(unit != null, "subprogram definitions must have a compile unit");
 			CheckDI!(KindOf(unit) == "DICompileUnit", "invalid unit type");
-			// Types with the same identifier are merged, as in the LLVM tools that read textual IR.
-			if ((KindOf(scopeNode) == "DICompositeType") && HasField((MDNode)scopeNode, "identifier"))
+			if (mModule.mContext.mMergesDebugTypes && (KindOf(scopeNode) == "DICompositeType") && HasField((MDNode)scopeNode, "identifier"))
 				CheckDI!(declaration != null, "definition subprograms cannot be nested within DICompositeType when enabling ODR");
 		}
 		else

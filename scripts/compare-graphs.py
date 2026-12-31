@@ -5,14 +5,19 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 """Builds the selection graphs of upstream's tests for x86-64 ELF and has bllc check them.
 
-usage: compare-graphs.py [--combine] [--update] [--jobs=<n>] <expectation file>
+usage: compare-graphs.py [--combine] [--jobs=<n>] check [--update] <expectation file>
+       compare-graphs.py [--combine] [--jobs=<n>] run <.ll file>...
+       compare-graphs.py [--combine] [--jobs=<n>] random <first seed> <count>
 
-A test is compiled with the triple, processor and features of the first of its RUN lines that is for x86-64 ELF.
+run and random (see random-ir.py) have bllc interpret the graphs of whole programs, at several levels, and compare what
+that prints with the program that llc makes.
+
+check only builds the graphs. A test is compiled with the triple, processor and features of the first of its RUN lines that is for x86-64 ELF.
 The expectation file has lines "glob <pattern>" and one line for each file that fails, with the reason after a colon:
   unsupported  bllc names something it does not support
   graph        a graph is wrong
   crash        bllc ended in another way
-With --combine, the graphs are checked after the first run of the combiner.
+With --combine, the graphs are checked or run after the first run of the combiner.
 Files that llc rejects with the same options are left out.
 """
 import collections
@@ -24,13 +29,15 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 TOOLCHAIN = pathlib.Path(os.environ.get("BEEF_LLVM_TOOLCHAIN", ROOT / ".toolchain"))
 LLC = TOOLCHAIN / "llvm/bin/llc"
 BLLC = os.environ.get("BLLC", str(ROOT / "build/Release_Linux64/bllc/bllc"))
 TESTS = str(TOOLCHAIN / "llvm-project/llvm/test") + "/"
-MODE = "-isel-names" if "--select" in sys.argv else "-isel-combine" if "--combine" in sys.argv else "-isel-check"
+COMBINE = ["-isel-combine"] if "--combine" in sys.argv else []
+CHECK = ["-isel-names"] if "--select" in sys.argv else ["-isel-check", *COMBINE]
 OTHER_SYSTEM = re.compile("darwin|macos|apple|ios|win32|windows|mingw|cygwin|uefi|coff|macho|gnux32|x32")
 
 
@@ -75,7 +82,7 @@ def check(path):
     if options is None:
         return "skipped", ""
     try:
-        result = subprocess.run([BLLC, MODE, *options, path], capture_output=True, timeout=60)
+        result = subprocess.run([BLLC, *CHECK, *options, path], capture_output=True, timeout=60)
     except subprocess.TimeoutExpired:
         return "crash", "timeout"
     if result.returncode == 0:
@@ -91,9 +98,43 @@ def check(path):
     return "unsupported", re.sub(r"^\S*\.ll:[\d:]* ", "", lines[0].replace("bllc: ", "")).replace("LLVM ERROR: ", "")
 
 
+def interpret(path):
+    with tempfile.TemporaryDirectory() as directory:
+        base = directory + "/program"
+        subprocess.run([LLC, "-relocation-model=pic", "-filetype=obj", path, "-o", base + ".o"], check=True)
+        subprocess.run(["c++", base + ".o", "-o", base], check=True)
+        expected = subprocess.run([base], capture_output=True, timeout=60)
+        for options in ([], ["-O0"], ["-relocation-model=pic", "-O1"]):
+            try:
+                result = subprocess.run([BLLC, "-isel-run", *COMBINE, *options, path], capture_output=True, timeout=300)
+            except subprocess.TimeoutExpired:
+                return "%s %s: timeout" % (path, options)
+            if (result.returncode, result.stdout) != (expected.returncode, expected.stdout):
+                return "%s %s: %s" % (path, options, result.stderr.decode("latin1").strip()[:200] or "the output differs")
+    return None
+
+
+def interpret_random(seed):
+    source = subprocess.run([sys.executable, ROOT / "scripts/random-ir.py", str(seed)], capture_output=True, check=True)
+    with tempfile.NamedTemporaryFile(suffix=".ll") as file:
+        file.write(source.stdout)
+        file.flush()
+        problem = interpret(file.name)
+    return problem and "seed %d, %s" % (seed, problem)
+
+
 def main():
     arguments = sys.argv[1:]
     jobs = next((int(argument[7:]) for argument in arguments if argument.startswith("--jobs=")), os.cpu_count())
+    mode, *arguments = [argument for argument in arguments if argument not in ("--combine", "--select") and not argument.startswith("--jobs=")]
+    if mode != "check":
+        items = arguments if mode == "run" else range(int(arguments[0]), int(arguments[0]) + int(arguments[1]))
+        assert items
+        with concurrent.futures.ThreadPoolExecutor(jobs) as executor:
+            problems = list(filter(None, executor.map(interpret if mode == "run" else interpret_random, items)))
+        print("%s: %d of %d agree" % (mode, len(items) - len(problems), len(items)))
+        print("\n".join(problems), end="\n" if problems else "")
+        return int(bool(problems))
     expectation = pathlib.Path(arguments[-1])
     lines = expectation.read_text().splitlines()
     patterns = [line for line in lines if line.startswith("glob ")]

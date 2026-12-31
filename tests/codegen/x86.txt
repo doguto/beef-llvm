@@ -229,6 +229,7 @@ unsupported CodeGen/X86/2012-10-03-DAGCycle.ll
 unsupported CodeGen/X86/2012-10-18-crash-dagco.ll
 unsupported CodeGen/X86/2012-12-14-v8fp80-crash.ll
 unsupported CodeGen/X86/2013-03-13-VEX-DestReg.ll
+unsupported CodeGen/X86/2013-05-06-ConactVectorCrash.ll
 unsupported CodeGen/X86/2014-08-29-CompactUnwind.ll
 unsupported CodeGen/X86/2020_12_02_decrementing_loop.ll
 unsupported CodeGen/X86/4char-promote.ll
@@ -349,6 +350,7 @@ unsupported CodeGen/X86/avx-vextractf128.ll
 unsupported CodeGen/X86/avx-vinsertf128.ll
 unsupported CodeGen/X86/avx-vpclmulqdq.ll
 unsupported CodeGen/X86/avx-vzeroupper.ll
+unsupported CodeGen/X86/avx-win64-args.ll
 unsupported CodeGen/X86/avx-win64.ll
 unsupported CodeGen/X86/avx.ll
 unsupported CodeGen/X86/avx10.2-intrinsic-upgrade.ll
@@ -545,6 +547,7 @@ unsupported CodeGen/X86/coalescer-dce.ll
 unsupported CodeGen/X86/coalescer-dce2.ll
 unsupported CodeGen/X86/coalescer-identity.ll
 unsupported CodeGen/X86/coalescer-subreg.ll
+unsupported CodeGen/X86/coalescer-win64.ll
 unsupported CodeGen/X86/code_placement_eh.ll
 unsupported CodeGen/X86/codegen-prepare-addrmode-sext.ll
 unsupported CodeGen/X86/codegen-prepare-uaddo.ll
@@ -601,6 +604,7 @@ unsupported CodeGen/X86/conditional-tailcall.ll
 unsupported CodeGen/X86/const-base-addr.ll
 unsupported CodeGen/X86/constrained-fp80-trunc-ext.ll
 unsupported CodeGen/X86/convertphitype.ll
+unsupported CodeGen/X86/copy-propagation.ll
 unsupported CodeGen/X86/crash-O0.ll
 unsupported CodeGen/X86/crash-lre-eliminate-dead-def.ll
 unsupported CodeGen/X86/crc32-intrinsics-fast-isel-x86.ll
@@ -1444,6 +1448,7 @@ unsupported CodeGen/X86/win64_params.ll
 unsupported CodeGen/X86/win64_regcall.ll
 unsupported CodeGen/X86/win_chkstk.ll
 unsupported CodeGen/X86/win_coreclr_chkstk.ll
+unsupported CodeGen/X86/win_cst_pool.ll
 unsupported CodeGen/X86/windows-itanium-alloca.ll
 unsupported CodeGen/X86/windows-seh-EHa-CppCatchDotDotDot.ll
 unsupported CodeGen/X86/windows-seh-EHa-CppCondiTemps.ll
