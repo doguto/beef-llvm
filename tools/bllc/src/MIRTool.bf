@@ -4,7 +4,9 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of the parts of llvm/tools/llc/llc.cpp for machine IR
 using System;
+using System.Collections;
 using System.IO;
+using BeefLLVM.Analysis;
 using BeefLLVM.CodeGen;
 using BeefLLVM.IR;
 using BeefLLVM.Target;
@@ -14,6 +16,11 @@ namespace bllc;
 /// Reads machine IR, runs machine passes and writes machine IR.
 class MIRTool
 {
+	/// The settings of llc without options.
+	class Machine : TargetMachine
+	{
+	}
+
 	/// Reads machine IR whatever the name of the input is.
 	public bool mIsMIR;
 	public bool mHasOptions;
@@ -112,10 +119,16 @@ class MIRTool
 			SetAttributes(func);
 		let machineContext = X86MCTargetDesc.CreateContext();
 		defer delete machineContext;
-		let functions = scope MachineModuleInfo(module, machineContext, new (func) => new X86CodeGenSubtarget(func));
+		let machine = scope Machine();
+		machine.mTriple.Set(module.mTargetTriple);
+		let functions = scope MachineModuleInfo(module, machineContext, new (func) => new X86CodeGenSubtarget(func, machine));
 		if (!parser.ParseFunctions(functions))
 			return Program.Fail(error);
 
+		let analyses = scope AnalysisManager();
+		// Passes that run on their own get no more in upstream.
+		analyses.mAliasAnalyses = new List<String>()..Add(new String("basic-aa"));
+		mPasses.mSourceAnalyses = analyses;
 		let text = scope String();
 		let finished = scope System.Collections.List<MachineFunction>();
 		for (let source in module.mFunctions)

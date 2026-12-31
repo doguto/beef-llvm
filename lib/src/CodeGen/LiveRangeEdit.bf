@@ -125,6 +125,16 @@ class LiveRangeEdit
 		return mIntervals.mIndexes.Insert(inst, isLate).GetRegSlot(isEarlyClobber);
 	}
 
+	/// Finds the classes, weights and hints of the new registers.
+	public void CalculateClassesAndHints(VirtRegAuxInfo weights)
+	{
+		for (int i < Count)
+		{
+			mRegInfo.RecomputeClass(this[i]);
+			weights.Calculate(mIntervals[this[i]]);
+		}
+	}
+
 	public void MarkRematerialized(VNInfo value) => mRematerialized.Add(value);
 	public bool DidRematerialize(VNInfo value) => mRematerialized.Contains(value);
 

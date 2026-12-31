@@ -161,6 +161,8 @@ class X86Subtarget
 	public this(IRFunction func, AnalysisManager analyses, TargetMachine machine = null, StringView defaultTriple = "")
 	{
 		mTM = machine;
+		if (let align = func.mModule.GetModuleFlag("override-stack-alignment") as ConstantInt)
+			mStackAlignOverride = align.ZExtValue;
 		mTriple = func.mModule.mTargetTriple;
 		if (mTriple.IsEmpty)
 			mTriple = defaultTriple;
@@ -277,7 +279,9 @@ class X86Subtarget
 	public bool HasCLFLUSH => HasSSE2 || Is64Bit;
 	public bool HasMFence => HasSSE2 || Is64Bit;
 	public bool AvoidMFence => Is64Bit;
-	public uint64 StackAlignment => (Is64Bit || IsDarwin || IsTargetLinux) ? 16 : 4;
+	public uint64 StackAlignment => (mStackAlignOverride != 0) ? mStackAlignOverride : (Is64Bit || IsDarwin || IsTargetLinux) ? 16 : 4;
+	/// The alignment that the module asks for, or 0.
+	readonly uint64 mStackAlignOverride;
 	public int MaxInlineSizeThreshold => 128;
 
 	public bool IsCallingConvWin64(uint32 convention)

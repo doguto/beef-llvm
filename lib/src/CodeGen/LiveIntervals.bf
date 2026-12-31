@@ -231,6 +231,23 @@ class LiveIntervals
 	public bool IsLiveInto(LiveRange range, MachineBasicBlock block) => range.IsLiveAt(mIndexes.GetStart(block));
 	public bool IsLiveOutOf(LiveRange range, MachineBasicBlock block) => range.IsLiveAt(mIndexes.GetEnd(block).PrevSlot);
 
+	/// Gives indices to instructions that were inserted between two others, and intervals to the registers they define if all uses are there already.
+	/// Null stands for the ends of the block.
+	public void InsertRange(MachineBasicBlock block, MachineInstr previous, MachineInstr next, bool computes = true)
+	{
+		for (var inst = (previous == null) ? block.mFirst : previous.NextBundle; inst != next; inst = inst.NextBundle)
+		{
+			mIndexes.Insert(inst);
+			if (!computes)
+				continue;
+			for (let operand in ref inst.mOperands)
+			{
+				if (operand.IsReg && operand.IsDef && operand.Reg.IsVirtual)
+					let interval = this[operand.Reg];
+			}
+		}
+	}
+
 	/// Adds a new block with the highest number.
 	public void InsertBlock(MachineBasicBlock block)
 	{

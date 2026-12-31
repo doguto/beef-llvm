@@ -25,7 +25,7 @@ extension TargetInstrInfo
 		(inst.Opcode == TargetOpcode.STACKMAP) || (inst.Opcode == TargetOpcode.PATCHPOINT) || (inst.Opcode == TargetOpcode.STATEPOINT);
 
 	/// Whether the register operand of an INLINEASM instruction can be in memory.
-	static bool MayFoldAsmOperand(MachineInstr inst, int operand) =>
+	public static bool MayFoldAsmOperand(MachineInstr inst, int operand) =>
 		inst[operand].IsReg && inst[operand - 1].IsImm && (InlineAsmFlag(inst[operand - 1].Imm).mKind <= .RegDefEarlyClobber) &&
 		InlineAsmFlag(inst[operand - 1].Imm).MayBeFolded;
 

@@ -5,6 +5,7 @@
 // Port of the parts of llvm/lib/CodeGen/TargetPassConfig.cpp and llvm/tools/llc/llc.cpp that run machine passes by name
 using System;
 using System.Collections;
+using BeefLLVM.Analysis;
 using BeefLLVM.IR;
 
 namespace BeefLLVM.CodeGen;
@@ -20,10 +21,12 @@ enum MachineAnalyses : uint32
 	case SlotIndexes = 16;
 	case LiveIntervals = 32;
 	case BlockFrequencies = 64;
+	case RegAllocation = 128;
+	case LiveStacks = 256;
 
 	/// What only depends on blocks and the edges between them.
 	public const MachineAnalyses CFG = Dominators | PostDominators | Loops | BlockFrequencies;
-	public const MachineAnalyses All = CFG | LiveVariables | SlotIndexes | LiveIntervals;
+	public const MachineAnalyses All = CFG | LiveVariables | SlotIndexes | LiveIntervals | RegAllocation | LiveStacks;
 }
 
 /// Machine passes in the order in which they run, and what they share.
@@ -45,6 +48,11 @@ class MachinePassManager
 	public LiveVariables mLiveVariables ~ delete _;
 	public SlotIndexes mSlotIndexes ~ delete _;
 	public LiveIntervals mLiveIntervals ~ delete _;
+	public RegAllocation mAllocation ~ delete _;
+	public LiveStacks mStacks ~ delete _;
+
+	/// Analyses of the function that the machine code comes from. Belongs to the owner of this.
+	public AnalysisManager mSourceAnalyses;
 
 	public String mError = new .() ~ delete _;
 	/// What passes that print something have printed.
@@ -59,12 +67,24 @@ class MachinePassManager
 		Register("finalize-isel", => FinalizeISel.Run, .None);
 		Register("opt-phis", => OptimizePHIs.Run, .CFG);
 		Register("dead-mi-elimination", => DeadMachineInstructionElim.Run, .CFG);
+		Register("early-tailduplication", => TailDuplicator.RunEarly, .None);
+		Register("tailduplication", => TailDuplicator.RunLate, .None);
+		Register("machine-cse", => MachineCSE.Run, .CFG);
+		Register("early-machinelicm", => MachineLICM.RunEarly, .Loops);
+		Register("machinelicm", => MachineLICM.RunLate, .Loops);
+		Register("machine-sink", => MachineSink.Run, .Loops);
+		Register("postra-machine-sink", => PostRAMachineSink.Run, .CFG);
+		Register("peephole-opt", => PeepholeOptimizer.Run, .CFG);
 		Register("processimpdefs", => ProcessImplicitDefs.Run, .CFG);
 		Register("unreachable-mbb-elimination", => UnreachableMachineBlockElim.Run, .CFG);
 		Register("livevars", => RunLiveVariables, .All);
 		Register("phi-node-elimination", => PHIElimination.Run, .All);
 		Register("twoaddressinstruction", => TwoAddressInstructionPass.Run, .All);
 		Register("register-coalescer", => RegisterCoalescer.Run, .CFG | .SlotIndexes | .LiveIntervals);
+		Register("greedy", => RegAllocGreedy.Run, .CFG | .SlotIndexes | .LiveIntervals | .RegAllocation | .LiveStacks);
+		Register("virtregrewriter", => VirtRegRewriter.Run, .CFG | .SlotIndexes | .LiveIntervals | .LiveStacks);
+		Register("prologepilog", => PrologEpilogInserter.Run, .None);
+		Register("postrapseudos", => ExpandPostRAPseudos.Run, .CFG);
 		Register("slotindexes", (func, manager) => { let indexes = manager.Indexes; }, .All);
 		Register("liveintervals", (func, manager) => { let intervals = manager.Intervals; }, .All);
 		Register("print<live-intervals>", (func, manager) => manager.mOutput.AppendF($"Live intervals for machine function: {func.mSource.mName}:\n{manager.Intervals}"), .All);
@@ -121,6 +141,11 @@ class MachinePassManager
 
 	public MachineBlockFrequencyInfo Frequencies => mFrequencies ?? (mFrequencies = new .(mFunc, Loops));
 
+	public RegAllocation Allocation => mAllocation ?? (mAllocation = new .(mFunc, Intervals));
+	public LiveStacks Stacks => mStacks ?? (mStacks = new .(mFunc));
+
+	public AAResults Aliases => mSourceAnalyses.Get<AAResults>(mFunc.mSource);
+
 	static void RunLiveVariables(MachineFunction func, MachinePassManager manager)
 	{
 		UnreachableMachineBlockElim.Run(func, manager);
@@ -145,6 +170,10 @@ class MachinePassManager
 			DeleteAndNullify!(mFrequencies);
 		if (analyses.HasFlag(.Loops))
 			DeleteAndNullify!(mLoops);
+		if (analyses.HasFlag(.RegAllocation) || analyses.HasFlag(.LiveIntervals) || analyses.HasFlag(.SlotIndexes))
+			DeleteAndNullify!(mAllocation);
+		if (analyses.HasFlag(.LiveStacks) || analyses.HasFlag(.SlotIndexes))
+			DeleteAndNullify!(mStacks);
 		// They refer to the indices.
 		if (analyses.HasFlag(.LiveIntervals) || analyses.HasFlag(.SlotIndexes))
 			DeleteAndNullify!(mLiveIntervals);

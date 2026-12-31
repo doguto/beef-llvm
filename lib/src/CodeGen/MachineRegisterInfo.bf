@@ -53,7 +53,7 @@ class MachineRegisterInfo
 	}
 
 	readonly MachineFunction mFunc;
-	readonly TargetRegisterInfo mRegisterInfo;
+	public readonly TargetRegisterInfo mRegisterInfo;
 	List<VirtualRegister> mVirtual = new .() ~ delete _;
 	/// The lists of the physical registers.
 	MachineOperand*[] mPhysicalHeads ~ delete _;
@@ -481,6 +481,20 @@ class MachineRegisterInfo
 	public MachineInstr GetVirtualDef(Register register) => DefInstructions(register).First;
 	/// The same if only one instruction defines the register.
 	public MachineInstr GetUniqueDef(Register register) => DefInstructions(register).IsSingle ? DefInstructions(register).First : null;
+
+	/// Where a value comes from if copies do not count. Ends at the source of a copy from a physical register.
+	public Register LookThroughCopies(Register register)
+	{
+		var result = register;
+		while (result.IsVirtual)
+		{
+			let def = GetVirtualDef(result);
+			if (!def.IsCopyLike)
+				break;
+			result = def[def.IsCopy ? 1 : 2].Reg;
+		}
+		return result;
+	}
 
 	public void ReplaceRegister(Register from, Register to)
 	{

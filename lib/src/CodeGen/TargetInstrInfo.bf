@@ -5,6 +5,7 @@
 // Port of llvm/include/llvm/CodeGen/TargetInstrInfo.h and llvm/lib/CodeGen/TargetInstrInfo.cpp
 using System;
 using System.Collections;
+using BeefLLVM.Analysis;
 using BeefLLVM.IR;
 using BeefLLVM.MC;
 using BeefLLVM.Support;
@@ -78,6 +79,8 @@ abstract class TargetInstrInfo
 	public bool IsFrameInstr(MachineInstr inst) => (inst.Opcode == mCallFrameSetupOpcode) || (inst.Opcode == mCallFrameDestroyOpcode);
 	/// The bytes for the arguments that the instruction makes room for or gives back.
 	public int64 GetFrameSize(MachineInstr inst) => inst[0].Imm;
+	/// What pushes for the arguments, or the callee's pops, have already done.
+	public int64 GetFrameAdjustment(MachineInstr inst) => inst[IsFrameSetup(inst) ? 2 : 1].Imm;
 	/// With the arguments that were pushed before the setup.
 	public int64 GetFrameTotalSize(MachineInstr inst) => IsFrameSetup(inst) ? GetFrameSize(inst) + inst[1].Imm : GetFrameSize(inst);
 
@@ -489,6 +492,43 @@ abstract class TargetInstrInfo
 	// Properties of instructions
 
 	public virtual bool IsAsCheapAsAMove(MachineInstr inst) => inst.IsAsCheapAsAMove;
+	/// Whether an instruction only gives a register a known value.
+	public virtual bool GetConstantInRegister(MachineInstr inst, Register register, out int64 value)
+	{
+		value = 0;
+		return false;
+	}
+	/// Uses the value that def gives the register as an immediate instead. Erases def if nothing else uses it.
+	public virtual bool FoldImmediate(MachineInstr user, MachineInstr def, Register register, MachineRegisterInfo regInfo) => false;
+
+	/// Takes a comparison of a register with another one, or with an immediate if there is none. A mask of 0 means that the value is not known.
+	public virtual bool AnalyzeCompare(MachineInstr inst, out Register left, out Register right, out int64 mask, out int64 value)
+	{
+		left = right = .None;
+		mask = value = 0;
+		return false;
+	}
+	/// Removes a comparison if an earlier instruction sets the flags the same way.
+	public virtual bool OptimizeCompare(MachineInstr compare, Register left, Register right, int64 mask, int64 value, MachineRegisterInfo regInfo) => false;
+
+	/// Finds the base registers or frame indices of a memory access, with the constant that is added to them and the size of the access.
+	public virtual bool GetMemOperandsWithOffsetWidth(MachineInstr inst, List<MachineOperand> bases, out int64 offset, out bool isScalable, out LocationSize width)
+	{
+		offset = 0;
+		isScalable = false;
+		width = .Precise(0);
+		return false;
+	}
+	/// The same for accesses with one base.
+	public bool GetMemOperandWithOffset(MachineInstr inst, out MachineOperand base_, out int64 offset)
+	{
+		let bases = scope List<MachineOperand>();
+		base_ = default;
+		if (!GetMemOperandsWithOffsetWidth(inst, bases, out offset, ?, ?) || (bases.Count != 1))
+			return false;
+		base_ = bases[0];
+		return true;
+	}
 	public virtual bool ShouldSink(MachineInstr inst) => true;
 	public virtual bool ShouldPostRASink(MachineInstr inst) => true;
 	public virtual bool IsSafeToSink(MachineInstr inst, MachineBasicBlock target) => true;

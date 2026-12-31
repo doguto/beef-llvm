@@ -1,0 +1,806 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+// Port of llvm/lib/Target/X86/X86FrameLowering.cpp: prologues, epilogues and call frames
+using System;
+using System.Collections;
+using BeefLLVM.ADT;
+using BeefLLVM.CodeGen;
+using BeefLLVM.IR;
+using BeefLLVM.MC;
+using BeefLLVM.Support;
+
+namespace BeefLLVM.Target;
+
+/// Prologues look like this:
+///     push rbp, mov rbp, rsp            if there is a frame pointer
+///     push ...                          callee-saved general purpose registers
+///     and rsp, -align                   if the frame is aligned more than the caller aligned the stack
+///     sub rsp, size
+///     mov rbx, rsp                      if there is a base pointer
+///     .cfi_offset ...                   for the pushes
+extension X86FrameLowering
+{
+	public int PushOpcode => mSubtarget.HasPPX ? X86.PUSHP64r : X86.PUSH64r;
+	public int PopOpcode => mSubtarget.HasPPX ? X86.POPP64r : X86.POP64r;
+	int Push2Opcode => mSubtarget.HasPPX ? X86.PUSH2P : X86.PUSH2;
+	int Pop2Opcode => mSubtarget.HasPPX ? X86.POP2P : X86.POP2;
+
+	const uint32 cInterruptHandler = 83;
+
+	static bool IsGPR(MachineFunction func, MCRegister register) => func.mRegisterInfo.GetRegClass(X86RegClass.GR64).Contains(register);
+
+	// Callee-saved registers
+
+	public override void AssignCalleeSavedSpillSlots(MachineFunction func, List<CalleeSavedInfo> saved)
+	{
+		const int cSlotSize = X86RegisterInfo.cSlotSize;
+		let frame = func.mFrame;
+		let info = Info(func);
+		let registerInfo = func.mRegisterInfo;
+		let tailCallDelta = info.mTailCallReturnAddressDelta;
+		int offset = mLocalAreaOffset + tailCallDelta;
+		// Tail calls move the return address to this area:
+		//     arg, ..., return address, [moved arguments and return address]
+		if (tailCallDelta < 0)
+			frame.CreateFixedObject(-tailCallDelta, tailCallDelta - cSlotSize, true);
+		if (HasFP(func))
+		{
+			// The prologue pushes the frame pointer first.
+			offset -= cSlotSize;
+			frame.CreateFixedSpillObject(cSlotSize, offset);
+			if (info.mHasSwiftAsyncContext)
+				Runtime.FatalError("frames with a swift async context are not supported yet");
+			for (let entry in saved)
+			{
+				if (registerInfo.Overlap(entry.mRegister, X86RegisterInfo.cFramePointer))
+				{
+					saved.RemoveAt(@entry.Index);
+					break;
+				}
+			}
+		}
+		// push2 needs an aligned stack pointer, which can take one more slot.
+		int numForPush2 = 0;
+		if (mSubtarget.HasPush2Pop2 && (mStackAlign >= 16))
+		{
+			int count = 0;
+			for (let entry in saved)
+			{
+				if (IsGPR(func, entry.mRegister))
+					count++;
+			}
+			let needsPadding = (offset % 16 != 0) && (count % 2 == 0);
+			let usesPush2 = count > (needsPadding ? 2 : 1);
+			info.mPadForPush2Pop2 = needsPadding && usesPush2;
+			numForPush2 = usesPush2 ? count / 2 * 2 : 0;
+			if (info.mPadForPush2Pop2)
+			{
+				offset -= cSlotSize;
+				frame.CreateFixedSpillObject(cSlotSize, offset);
+			}
+		}
+		int32 size = 0;
+		for (int i = saved.Count - 1; i >= 0; i--)
+		{
+			var entry = ref saved[i];
+			if (!IsGPR(func, entry.mRegister))
+				continue;
+			let candidates = info.mCandidatesForPush2Pop2;
+			if ((candidates.Count < numForPush2) && ((offset % 16 == 0) || (candidates.Count % 2 != 0)))
+				candidates.Add(entry.mRegister);
+			offset -= cSlotSize;
+			size += cSlotSize;
+			entry.mFrameIndex = (.)frame.CreateFixedSpillObject(cSlotSize, offset);
+		}
+		// The base pointer has a slot of its own if it has to be restored within the function.
+		if (info.mRestoreBasePointerOffset != 0)
+		{
+			offset -= cSlotSize;
+			size += cSlotSize;
+			frame.CreateFixedSpillObject(cSlotSize, offset);
+			info.mRestoreBasePointerOffset = -size;
+		}
+		info.CalleeSavedFrameSize = size;
+		frame.mCVBytesOfCalleeSavedRegisters = (.)size;
+		for (int i = saved.Count - 1; i >= 0; i--)
+		{
+			var entry = ref saved[i];
+			if (IsGPR(func, entry.mRegister))
+				continue;
+			let regClass = GetSaveClass(func, entry.mRegister);
+			let align = (uint64)regClass.mSpillAlignment / 8;
+			let bytes = regClass.mSpillSize / 8;
+			offset = -(int)MathExtras.AlignTo((.)-offset, align) - bytes;
+			entry.mFrameIndex = (.)frame.CreateFixedSpillObject(bytes, offset);
+			frame.EnsureMaxAlign(align);
+		}
+	}
+
+	/// The class to save a register with. That of mask registers depends on how much of them there is.
+	TargetRegisterClass GetSaveClass(MachineFunction func, MCRegister register)
+	{
+		let registerInfo = func.mRegisterInfo;
+		if (registerInfo.GetRegClass(X86RegClass.VK16).Contains(register))
+			return registerInfo.GetMinimalClass(register, register, mSubtarget.HasBWI ? MVT.v64i1 : MVT.v16i1);
+		return registerInfo.GetMinimalClass(register, register);
+	}
+
+	public override void SpillCalleeSavedRegisters(MachineBasicBlock block, MachineInstr before, List<CalleeSavedInfo> saved)
+	{
+		let func = block.mFunc;
+		let info = Info(func);
+		let regInfo = func.mRegInfo;
+		let builder = X86FrameBuilder(this, block, before, MachineBasicBlock.FindDebugLoc(before));
+		if (info.mPadForPush2Pop2)
+			builder.Build(X86.PUSH64r).Use(X86.RAX, .Undef).With(.FrameSetup);
+		// Registers that hold something for the function, like the ones for arguments, are still needed after the push.
+		RegState GetKill(MCRegister register)
+		{
+			if (regInfo.IsLiveIn(register))
+				return .None;
+			block.AddLiveIn(register);
+			for (let alias in func.mRegisterInfo.Aliases(register))
+			{
+				if ((alias != register) && regInfo.IsLiveIn(alias))
+					return .None;
+			}
+			return .Kill;
+		}
+		for (int i = saved.Count - 1; i >= 0; i--)
+		{
+			let register = saved[i].mRegister;
+			if (!IsGPR(func, register))
+				continue;
+			if (info.mCandidatesForPush2Pop2.Contains(register))
+			{
+				i--;
+				let second = saved[i].mRegister;
+				builder.Build(Push2Opcode).Use(register, GetKill(register)).Use(second, GetKill(second)).With(.FrameSetup);
+			}
+			else
+				builder.Build(PushOpcode).Use(register, GetKill(register)).With(.FrameSetup);
+		}
+		if (info.mRestoreBasePointerOffset != 0)
+			builder.Build(X86.PUSH64r).Use(X86RegisterInfo.cBasePointer, .Kill).With(.FrameSetup);
+		for (int i = saved.Count - 1; i >= 0; i--)
+		{
+			let register = saved[i].mRegister;
+			if (IsGPR(func, register))
+				continue;
+			block.AddLiveIn(register);
+			func.mInstrInfo.StoreRegToStackSlot(block, before, register, true, saved[i].mFrameIndex, GetSaveClass(func, register), .None, .FrameSetup);
+		}
+	}
+
+	public override void RestoreCalleeSavedRegisters(MachineBasicBlock block, MachineInstr before, List<CalleeSavedInfo> saved)
+	{
+		if (saved.IsEmpty)
+			return;
+		let func = block.mFunc;
+		let info = Info(func);
+		let builder = X86FrameBuilder(this, block, before, MachineBasicBlock.FindDebugLoc(before));
+		for (let entry in saved)
+		{
+			if (!IsGPR(func, entry.mRegister))
+				func.mInstrInfo.LoadRegFromStackSlot(block, before, entry.mRegister, entry.mFrameIndex, GetSaveClass(func, entry.mRegister), .None, 0, .None);
+		}
+		if (info.mRestoreBasePointerOffset != 0)
+			builder.Build(X86.POP64r).Def(X86RegisterInfo.cBasePointer).With(.FrameDestroy);
+		for (int i = 0; i < saved.Count; i++)
+		{
+			let register = saved[i].mRegister;
+			if (!IsGPR(func, register))
+				continue;
+			if (info.mCandidatesForPush2Pop2.Contains(register))
+			{
+				i++;
+				builder.Build(Pop2Opcode).Def(register).Def(saved[i].mRegister).With(.FrameDestroy);
+			}
+			else
+				builder.Build(PopOpcode).Def(register).With(.FrameDestroy);
+		}
+		if (info.mPadForPush2Pop2)
+			builder.Update(X86RegisterInfo.cSlotSize, true);
+	}
+
+	// Prologue
+
+	static bool IsPush(MachineInstr inst)
+	{
+		if ((inst == null) || !inst.mFlags.HasFlag(.FrameSetup))
+			return false;
+		switch (inst.Opcode)
+		{
+		case X86.PUSH64r, X86.PUSHP64r, X86.PUSH2, X86.PUSH2P: return true;
+		default: return false;
+		}
+	}
+
+	public override void EmitPrologue(MachineFunction func, MachineBasicBlock block)
+	{
+		const int64 cSlotSize = X86RegisterInfo.cSlotSize;
+		const MCRegister cStackPointer = X86RegisterInfo.cStackPointer;
+		const MCRegister cFramePointer = X86RegisterInfo.cFramePointer;
+		let frame = func.mFrame;
+		let source = func.mSource;
+		let info = Info(func);
+		let registerInfo = func.mRegisterInfo;
+		let align = CalculateMaxStackAlign(func);
+		var stackSize = (int64)frame.mStackSize;
+		let hasFP = HasFP(func);
+		let isRealigned = registerInfo.HasStackRealignment(func);
+		let needsCFI = NeedsFrameMoves(func);
+		// There is no location, so that debuggers find the end of the prologue at the first one.
+		var builder = X86FrameBuilder(this, block, block.mFirst, null);
+
+		// A register with the address of the arguments, if the frame is aligned and neither frame nor base pointer can be used for them.
+		let save = info.mStackPointerSave;
+		if (save != null)
+		{
+			let argumentBase = save[0].Reg.Physical;
+			X86InstrInfo.AddRegOffset(builder.Build(X86.LEA64r).Def(argumentBase), cStackPointer, false, cSlotSize).With(.FrameSetup);
+			if (needsCFI)
+				builder.CFI(.DefCfa, argumentBase, 0, .FrameSetup);
+			builder.Align(align);
+			// A copy of the return address, below which the frame looks like any other.
+			X86InstrInfo.AddRegOffset(builder.Build(X86.PUSH64rmm), argumentBase, false, -cSlotSize).With(.FrameSetup);
+		}
+		let tailCallReserve = (int64)-info.mTailCallReturnAddressDelta;
+		let probeSymbol = GetStackProbeSymbol(func);
+
+		// The processor aligns the stack for interrupt handlers, and pushes an error code for some.
+		if ((source.mCallingConv == cInterruptHandler) && (source.mArgs.Count == 2))
+		{
+			stackSize += 8;
+			frame.mStackSize = (.)stackSize;
+			builder.Build(X86.PUSH64r).Use(X86.RAX, .Undef).With(.FrameSetup);
+		}
+		// Leaf functions can use the red zone.
+		if (HasRedZone(func) && !isRealigned && !frame.mHasVariableSizedObjects && !frame.mAdjustsStack && probeSymbol.IsEmpty &&
+			!frame.mHasCopyImplyingStackAdjustment)
+		{
+			let minimum = info.CalleeSavedFrameSize + tailCallReserve + (hasFP ? cSlotSize : 0);
+			info.mUsesRedZone = (minimum > 0) || (stackSize > 0);
+			stackSize = Math.Max(minimum, stackSize - 128);
+			frame.mStackSize = (.)stackSize;
+		}
+		if (tailCallReserve != 0)
+			builder.Adjust(-tailCallReserve, false).With(.FrameSetup);
+
+		// What is left to allocate after the pushes.
+		var size = stackSize - info.CalleeSavedFrameSize - tailCallReserve;
+		if (hasFP)
+		{
+			size -= cSlotSize;
+			// The alignment comes after the pushes.
+			if (isRealigned)
+				size = (.)MathExtras.AlignTo((.)size, align);
+			builder.Build(PushOpcode).Use(cFramePointer, .Kill).With(.FrameSetup);
+			if (needsCFI && (save == null))
+			{
+				builder.CFIOffset(.DefCfaOffset, 2 * cSlotSize + tailCallReserve, .FrameSetup);
+				builder.CFI(.Offset, cFramePointer, -2 * cSlotSize - tailCallReserve, .FrameSetup);
+			}
+			builder.Build(X86.MOV64rr).Def(cFramePointer).Use(cStackPointer).With(.FrameSetup);
+			if (needsCFI)
+			{
+				if (save != null)
+					builder.CFIFramePointerSaved(cFramePointer);
+				else
+					builder.CFI(.DefCfaRegister, cFramePointer, 0, .FrameSetup);
+			}
+		}
+		frame.mOffsetAdjustment = -((hasFP && isRealigned) ? size : stackSize);
+
+		// The pushes are there already.
+		bool hasPushed = false;
+		var cfaOffset = 2 * cSlotSize;
+		while (IsPush(builder.mPlace))
+		{
+			hasPushed = true;
+			let opcode = builder.mPlace.Opcode;
+			builder.mPlace = builder.mPlace.NextBundle;
+			if (hasFP || !needsCFI)
+				continue;
+			if ((opcode == X86.PUSH2) || (opcode == X86.PUSH2P))
+				cfaOffset += cSlotSize;
+			builder.CFIOffset(.DefCfaOffset, cfaOffset, .FrameSetup);
+			cfaOffset += cSlotSize;
+		}
+		if (isRealigned && (save == null))
+			builder.Align(align);
+
+		// The block can start with another change of the stack pointer.
+		size = builder.Merge(size, -1, true);
+		if ((size >= (.)GetStackProbeSize(func)) && !probeSymbol.IsEmpty)
+		{
+			let isRaxLive = block.IsLiveIn(X86.RAX) || block.IsLiveIn(X86.EAX) || block.IsLiveIn(X86.AX) || block.IsLiveIn(X86.AH) || block.IsLiveIn(X86.AL);
+			if (isRaxLive)
+				builder.Build(X86.PUSH64r).Use(X86.RAX, .Kill).With(.FrameSetup);
+			let rest = isRaxLive ? size - 8 : size;
+			builder.Build(X86FrameBuilder.GetMoveOpcode(rest)).Def(X86.RAX).Imm(rest).With(.FrameSetup);
+			builder.ProbeCall(probeSymbol);
+			if (isRaxLive)
+				X86InstrInfo.AddRegOffset(builder.Build(X86.MOV64rm).Def(X86.RAX), cStackPointer, false, rest).With(.FrameSetup);
+		}
+		else if (size != 0)
+			builder.Update(-size, false);
+
+		// Stores of other saved registers.
+		while ((builder.mPlace != null) && builder.mPlace.mFlags.HasFlag(.FrameSetup))
+			builder.mPlace = builder.mPlace.NextBundle;
+		if (registerInfo.HasBasePointer(func))
+		{
+			builder.Build(X86.MOV64rr).Def(X86RegisterInfo.cBasePointer).Use(cStackPointer).With(.FrameSetup);
+			if (info.mRestoreBasePointerOffset != 0)
+				X86InstrInfo.AddRegOffset(builder.Build(X86.MOV64mr), cFramePointer, true, info.mRestoreBasePointerOffset).Use(cStackPointer).With(.FrameSetup);
+		}
+		if (save != null)
+			X86InstrInfo.AddOffset(builder.Build(X86.MOV64mr).Frame(save[1].Index), 0).Use(save[0].Reg).With(.FrameSetup);
+		if (needsCFI && ((!hasFP && (size != 0)) || hasPushed))
+		{
+			if (!hasFP && (size != 0))
+				builder.CFIOffset(.DefCfaOffset, stackSize + cSlotSize, .FrameSetup);
+			builder.CalleeSavedMoves(true);
+		}
+		// Interrupts come with any direction flag.
+		if ((source.mCallingConv == cInterruptHandler) && NeedsClearDirection(func))
+			builder.Build(X86.CLD).With(.FrameSetup);
+		func.mHasWinCFI = false;
+	}
+
+	static bool NeedsClearDirection(MachineFunction func)
+	{
+		for (let block in func.Blocks)
+		{
+			for (let inst in block.Instructions)
+			{
+				if (inst.IsCall || inst.IsInlineAsm)
+					return true;
+				switch (inst.Opcode)
+				{
+				case X86.REPNE_PREFIX, X86.REP_PREFIX, X86.REP_MOVSB_32, X86.REP_MOVSB_64, X86.REP_MOVSD_32, X86.REP_MOVSD_64, X86.REP_MOVSQ_32,
+					X86.REP_MOVSQ_64, X86.REP_MOVSW_32, X86.REP_MOVSW_64, X86.REP_STOSB_32, X86.REP_STOSB_64, X86.REP_STOSD_32, X86.REP_STOSD_64,
+					X86.REP_STOSQ_32, X86.REP_STOSQ_64, X86.REP_STOSW_32, X86.REP_STOSW_64:
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	public override void InlineStackProbe(MachineFunction func, MachineBasicBlock prologue)
+	{
+		for (let inst in prologue.Instructions)
+		{
+			if (inst.Opcode != X86.STACKALLOC_W_PROBING)
+				continue;
+			let builder = X86FrameBuilder(this, prologue, inst, MachineBasicBlock.FindDebugLoc(inst));
+			let align = func.mRegisterInfo.HasStackRealignment(func) ? CalculateMaxStackAlign(func) : 0;
+			builder.ProbeInline(inst[0].Imm, align % GetStackProbeSize(func));
+			inst.Erase();
+			return;
+		}
+	}
+
+	// Epilogue
+
+	static bool IsTailCall(int opcode)
+	{
+		switch (opcode)
+		{
+		case X86.TCRETURNri, X86.TCRETURN_WIN64ri, X86.TCRETURN_HIPE32ri, X86.TCRETURNdi, X86.TCRETURNmi, X86.TCRETURNri64, X86.TCRETURNri64_ImpCall,
+			X86.TCRETURNdi64, X86.TCRETURNmi64, X86.TCRETURN_WINmi64:
+			return true;
+		default: return false;
+		}
+	}
+
+	/// Whether an instruction restores registers in an epilogue.
+	static bool IsRestore(MachineInstr inst)
+	{
+		if (!inst.mFlags.HasFlag(.FrameDestroy))
+			return false;
+		switch (inst.Opcode)
+		{
+		case X86.POP64r, X86.POPP64r, X86.POP2, X86.POP2P, X86.BTR64ri8, X86.ADD64ri32, X86.LEA64r: return true;
+		default: return false;
+		}
+	}
+
+	public override void EmitEpilogue(MachineFunction func, MachineBasicBlock block)
+	{
+		const int64 cSlotSize = X86RegisterInfo.cSlotSize;
+		const MCRegister cStackPointer = X86RegisterInfo.cStackPointer;
+		const MCRegister cFramePointer = X86RegisterInfo.cFramePointer;
+		let frame = func.mFrame;
+		let info = Info(func);
+		let isRealigned = func.mRegisterInfo.HasStackRealignment(func);
+		let terminator = block.FirstTerminator;
+		var builder = X86FrameBuilder(this, block, terminator, terminator?.mDebugLoc);
+		let savedSize = (int64)info.CalleeSavedFrameSize;
+		let tailCallReserve = (int64)-info.mTailCallReturnAddressDelta;
+		let hasFP = HasFP(func);
+		let needsCFI = NeedsFrameMoves(func);
+
+		let save = info.mStackPointerSave;
+		if (save != null)
+		{
+			X86InstrInfo.AddRegOffset(builder.Build(X86.LEA64r).Def(cStackPointer), save[0].Reg, false, -cSlotSize).With(.FrameDestroy);
+			if (needsCFI)
+			{
+				builder.CFI(.DefCfa, cStackPointer, cSlotSize, .FrameDestroy);
+				builder.Back();
+			}
+			builder.Back();
+		}
+		var size = (int64)frame.mStackSize - savedSize - tailCallReserve;
+		if (hasFP)
+		{
+			size -= cSlotSize;
+			// The pushes and the frame together are aligned.
+			if (isRealigned)
+				size = (.)MathExtras.AlignTo(frame.mStackSize - (.)cSlotSize, CalculateMaxStackAlign(func));
+		}
+		// Where the registers have the values of the caller again.
+		var afterPops = builder.mPlace;
+		if (hasFP)
+		{
+			builder.Build(PopOpcode).Def(cFramePointer).With(.FrameDestroy);
+			if (needsCFI)
+			{
+				if (save == null)
+					builder.CFI(.DefCfa, cStackPointer, cSlotSize, .FrameDestroy);
+				if (!block.mSuccessors.IsEmpty && !block.IsReturnBlock)
+				{
+					var after = builder;
+					after.mPlace = afterPops;
+					after.CFI(.Restore, cFramePointer, 0, .FrameDestroy);
+					builder.Back();
+					afterPops = block.GetPrevious(afterPops);
+				}
+				builder.Back();
+			}
+		}
+
+		// Go up to the first pop.
+		var firstPop = builder.mPlace;
+		while (builder.mPlace != block.mFirst)
+		{
+			let previous = block.GetPrevious(builder.mPlace);
+			if ((previous.Opcode != TargetOpcode.DBG_VALUE) && !previous.IsTerminator)
+			{
+				if (!IsRestore(previous))
+					break;
+				firstPop = previous;
+			}
+			builder.mPlace = previous;
+		}
+		if (save != null)
+			X86InstrInfo.AddOffset(builder.Build(X86.MOV64rm).Def(save[0].Reg).Frame(save[1].Index), 0).With(.FrameDestroy);
+		builder.mPlace = firstPop;
+		if (firstPop != null)
+			builder.mDebugLoc = firstPop.mDebugLoc;
+		// The block can end with another change of the stack pointer.
+		if ((size != 0) || frame.mHasVariableSizedObjects)
+			size = builder.Merge(size, 1, true);
+		if (isRealigned || frame.mHasVariableSizedObjects)
+		{
+			// The size is not known.
+			if (isRealigned)
+				builder.mPlace = firstPop;
+			if (savedSize != 0)
+				X86InstrInfo.AddRegOffset(builder.Build(X86.LEA64r).Def(cStackPointer), cFramePointer, false, -savedSize);
+			else
+				builder.Build(X86.MOV64rr).Def(cStackPointer).Use(cFramePointer);
+		}
+		else if (size != 0)
+		{
+			builder.Update(size, true);
+			if (!hasFP && needsCFI)
+				builder.CFIOffset(.DefCfaOffset, savedSize + tailCallReserve + cSlotSize, .FrameDestroy);
+		}
+		if (!hasFP && needsCFI)
+		{
+			builder.mPlace = firstPop;
+			var cfaOffset = savedSize + cSlotSize;
+			while (builder.mPlace != null)
+			{
+				let opcode = builder.mPlace.Opcode;
+				builder.mPlace = builder.mPlace.NextBundle;
+				switch (opcode)
+				{
+				case X86.POP64r, X86.POPP64r: cfaOffset -= cSlotSize;
+				case X86.POP2, X86.POP2P: cfaOffset -= 2 * cSlotSize;
+				default: continue;
+				}
+				builder.CFIOffset(.DefCfaOffset, cfaOffset, .FrameDestroy);
+			}
+		}
+		// Other blocks can follow with the registers of the caller.
+		if (needsCFI && !block.mSuccessors.IsEmpty)
+		{
+			builder.mPlace = afterPops;
+			builder.CalleeSavedMoves(false);
+		}
+		builder.mPlace = terminator;
+		// Tail calls have moved the return address themselves.
+		if (((terminator == null) || !IsTailCall(terminator.Opcode)) && (tailCallReserve != 0))
+			builder.Update(builder.Merge(tailCallReserve, 1, true), true);
+		if (info.mAMXProgModel == .ManagedRA)
+			builder.Build(X86.TILERELEASE);
+	}
+
+	// Calls
+
+	/// Whether nothing can come after a place in a block.
+	static bool IsEndUnreachable(MachineBasicBlock block, MachineInstr place)
+	{
+		for (let successor in block.mSuccessors)
+		{
+			if (!successor.mIsEHPad)
+				return false;
+		}
+		for (var inst = place; inst != null; inst = inst.NextBundle)
+		{
+			if (!inst.IsMetaInstruction)
+				return false;
+		}
+		return true;
+	}
+
+	/// Pops one or two registers that the call has destroyed, which is shorter than an addition.
+	bool AdjustWithPops(X86FrameBuilder builder, int64 amount)
+	{
+		if ((amount != X86RegisterInfo.cSlotSize) && (amount != 2 * X86RegisterInfo.cSlotSize))
+			return false;
+		let count = amount / X86RegisterInfo.cSlotSize;
+		let call = (builder.mPlace == builder.mBlock.mFirst) ? null : builder.mBlock.GetPrevious(builder.mPlace);
+		if ((call == null) || !call.IsCall || !call[1].IsRegMask)
+			return false;
+		let func = builder.mFunc;
+		let registers = scope List<MCRegister>();
+		for (let candidate in func.mRegisterInfo.GetRegClass(X86RegClass.GR64_NOREX_NOSP).mRegisters)
+		{
+			if (!MachineOperand.Clobbers(call[1].Mask, candidate) || func.mRegInfo.IsReserved(candidate))
+				continue;
+			bool isDefined = false;
+			for (int i = call.NumExplicitOperands; i < call.NumOperands; i++)
+				isDefined |= call[i].IsReg && call[i].IsDef && func.mRegisterInfo.IsSuperOrSubRegisterEq(call[i].Reg.Physical, candidate);
+			if (isDefined)
+				continue;
+			registers.Add(candidate);
+			if (registers.Count == count)
+				break;
+		}
+		if (registers.IsEmpty)
+			return false;
+		// The same register can be popped twice.
+		for (int i < count)
+			builder.Build(X86.POP64r).Def((i < registers.Count) ? registers[i] : registers[0]);
+		return true;
+	}
+
+	public override MachineInstr EliminateCallFramePseudo(MachineFunction func, MachineBasicBlock block, MachineInstr inst)
+	{
+		let instrInfo = func.mInstrInfo;
+		let isDestroy = !instrInfo.IsFrameSetup(inst);
+		var amount = instrInfo.GetFrameSize(inst);
+		let internalAmount = (isDestroy || (amount != 0)) ? instrInfo.GetFrameAdjustment(inst) : 0;
+		let debugLoc = inst.mDebugLoc;
+		let next = inst.NextBundle;
+		inst.Erase();
+		var builder = X86FrameBuilder(this, block, MachineBasicBlock.SkipDebugForward(next), debugLoc);
+		if (isDestroy && IsEndUnreachable(block, next))
+			return next;
+		if (HasReservedCallFrame(func))
+		{
+			if (internalAmount != 0)
+			{
+				// The callee has popped arguments that belong to the frame.
+				builder.mPlace = next;
+				while (builder.mPlace != block.mFirst)
+				{
+					let previous = block.GetPrevious(builder.mPlace);
+					if (previous.IsCall)
+						break;
+					builder.mPlace = previous;
+				}
+				builder.Adjust(-internalAmount, false);
+			}
+			return next;
+		}
+		amount = (.)MathExtras.AlignTo((.)amount, mStackAlign);
+		let needsCFI = NeedsFrameMoves(func);
+		// The unwinder has to pop the arguments of a call before it jumps to a landing pad.
+		if (!func.mLandingPads.IsEmpty && !isDestroy && Info(func).mHasPushSequences)
+			builder.CFIOffset(.GnuArgsSize, amount, .None);
+		if (amount == 0)
+			return next;
+		amount -= internalAmount;
+		if (isDestroy && (internalAmount != 0) && needsCFI && !HasFP(func))
+			builder.CFIOffset(.AdjustCfaOffset, -internalAmount, .None);
+		var adjustment = isDestroy ? amount : -amount;
+		var cfaAdjustment = adjustment;
+		if (adjustment != 0)
+		{
+			adjustment = builder.Merge(adjustment, 1, true, ref cfaAdjustment);
+			adjustment = builder.Merge(adjustment, 1, false, ref cfaAdjustment);
+			if ((adjustment != 0) && !(func.mSource.HasMinSize && AdjustWithPops(builder, adjustment)))
+				builder.Adjust(adjustment, false);
+		}
+		if (needsCFI && !HasFP(func) && (cfaAdjustment != 0))
+			builder.CFIOffset(.AdjustCfaOffset, -cfaAdjustment, .None);
+		return next;
+	}
+
+	public override void EmitZeroCallUsedRegs(BitVector registers, MachineBasicBlock block)
+	{
+		let func = block.mFunc;
+		let registerInfo = func.mRegisterInfo;
+		let place = block.FirstTerminator;
+		let builder = X86FrameBuilder(this, block, place, place?.mDebugLoc);
+		// Fill the x87 stack, then empty it.
+		for (let register in registerInfo.GetRegClass(X86RegClass.RFP80).mRegisters)
+		{
+			if (!registers[register])
+				continue;
+			for (int i < 8)
+				builder.Build(X86.LD_F0);
+			for (int i < 8)
+				builder.Build(X86.ST_FPrr).Use(X86.ST0);
+			break;
+		}
+		// Only the 32 bit parts, which clear the rest.
+		let general = scope BitVector();
+		general.Resize(registerInfo.NumRegisters);
+		let others = scope List<MCRegister>();
+		for (let register in registers)
+		{
+			if (registerInfo.IsGeneralPurposeRegister(func, (.)register))
+				general.Add(X86Operand.GetSubSuperRegister((.)register, 32));
+			else
+				others.Add((.)register);
+		}
+		for (let register in general)
+			builder.Clear((.)register);
+		for (let register in others)
+			builder.Clear(register);
+	}
+
+	// Inline assembly and calls that destroy frame or base pointer
+
+	static bool Accesses(MachineInstr inst, MCRegister register, TargetRegisterInfo registerInfo) =>
+		(register != 0) && ((inst.FindUse(register, registerInfo) >= 0) || (inst.FindDef(register, registerInfo, false, true) >= 0));
+
+	/// Whether an instruction is a call with a landing pad.
+	static bool IsInvoke(MachineInstr inst, bool isInsideLabels)
+	{
+		if (!inst.IsCall)
+			return false;
+		if (isInsideLabels)
+			return true;
+		// The labels can be gone, then it is the last call.
+		if (!inst.mParent.HasEHPadSuccessor)
+			return false;
+		for (var next = inst.NextBundle; next != null; next = next.NextBundle)
+		{
+			if (next.IsCall)
+				return false;
+		}
+		return true;
+	}
+
+	public override void SpillFramePointers(MachineFunction func)
+	{
+		let registerInfo = func.mRegisterInfo;
+		let info = Info(func);
+		let framePointer = (HasFP(func) && (func.mHasInlineAsm || info.mIsFPClobberedByCall)) ? X86RegisterInfo.cFramePointer : (MCRegister)0;
+		let basePointer = (registerInfo.HasBasePointer(func) && (func.mHasInlineAsm || info.mIsBPClobberedByCall)) ? X86RegisterInfo.cBasePointer :
+			(MCRegister)0;
+		if ((framePointer == 0) && (basePointer == 0))
+			return;
+		let instrInfo = func.mInstrInfo;
+		for (let block in func.Blocks)
+		{
+			bool isInsideLabels = false;
+			let terminator = block.FirstTerminator;
+			if (terminator == block.mFirst)
+				continue;
+			// From the end to the start.
+			var inst = block.GetPrevious(terminator);
+			while (inst != null)
+			{
+				if (inst.mFlags.HasFlag(.FrameSetup) || inst.mFlags.HasFlag(.FrameDestroy) || IsInvoke(inst, isInsideLabels))
+				{
+					inst = inst.PrevBundle;
+					continue;
+				}
+				if (inst.Opcode == X86.LCMPXCHG16B_SAVE_RBX)
+				{
+					// It saves rbx itself, in a copy or a stack slot further up.
+					while (!((inst.Opcode == TargetOpcode.COPY) && (inst[1].Reg == X86.RBX)) && (instrInfo.IsStoreToStackSlot(inst, ?) != X86.RBX))
+						inst = inst.PrevBundle;
+					inst = inst.PrevBundle;
+					continue;
+				}
+				if (inst.Opcode == TargetOpcode.EH_LABEL)
+				{
+					isInsideLabels = !isInsideLabels;
+					inst = inst.PrevBundle;
+					continue;
+				}
+				var accessesFP = Accesses(inst, framePointer, registerInfo);
+				var accessesBP = Accesses(inst, basePointer, registerInfo);
+				if (!accessesFP && !accessesBP)
+				{
+					inst = inst.PrevBundle;
+					continue;
+				}
+				// From the last use of the other value up to its definition.
+				bool isFPLive = false, isBPLive = false, savesFP = false, savesBP = false;
+				var last = inst, first = inst;
+				repeat
+				{
+					savesFP |= accessesFP;
+					savesBP |= accessesBP;
+					void Step(MCRegister register, ref bool isLive)
+					{
+						if (isLive && (inst.FindDef(register, registerInfo, false, true) >= 0))
+							isLive = false;
+						if ((register != 0) && (inst.FindUse(register, registerInfo) >= 0))
+							isLive = true;
+					}
+					Step(framePointer, ref isFPLive);
+					Step(basePointer, ref isBPLive);
+					first = inst;
+					inst = inst.PrevBundle;
+					if (inst == null)
+						break;
+					accessesFP = Accesses(inst, framePointer, registerInfo);
+					accessesBP = Accesses(inst, basePointer, registerInfo);
+				}
+				while (isFPLive || isBPLive || accessesFP || accessesBP);
+				// The block uses the frame pointer itself.
+				if (isFPLive && !savesBP)
+					continue;
+				// Arguments on the stack need the stack pointer where the call expects it, so save before the frame of the call is made.
+				if (last.IsCall && (first != null))
+				{
+					var setup = first.PrevBundle;
+					while ((setup != null) && !instrInfo.IsFrameSetup(setup) && !setup.IsCall)
+						setup = setup.PrevBundle;
+					if ((setup != null) && instrInfo.IsFrameSetup(setup) && ((instrInfo.GetFrameSize(setup) != 0) || (setup[1].Imm != 0)))
+					{
+						while (!instrInfo.IsFrameInstr(last))
+							last = last.NextBundle;
+						first = setup;
+						inst = setup.PrevBundle;
+					}
+				}
+				CheckInterference(func, first, last, savesFP, savesBP);
+				X86FrameBuilder.SaveAround(this, first, last, savesFP, savesBP);
+			}
+		}
+	}
+
+	/// Objects in the frame cannot be reached while the register that addresses them has another value.
+	static void CheckInterference(MachineFunction func, MachineInstr first, MachineInstr last, bool savesFP, bool savesBP)
+	{
+		if ((first == last) || !(func.mRegisterInfo.HasBasePointer(func) ? savesBP : savesFP))
+			return;
+		for (var inst = last; inst != first; inst = inst.PrevBundle)
+		{
+			for (int i < inst.NumOperands)
+			{
+				if (inst[i].IsFrameIndex)
+				{
+					func.mContext.ReportError("Interference usage of base pointer/frame pointer.");
+					break;
+				}
+			}
+		}
+	}
+}

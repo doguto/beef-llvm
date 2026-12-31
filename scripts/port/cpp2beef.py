@@ -205,7 +205,9 @@ class Converter:
         canonical = type.get_canonical()
         if canonical.kind != T.LVALUEREFERENCE or canonical.get_pointee().is_const_qualified():
             return False
-        return not self.is_class(self.type(type))
+        # A reference to a pointer lets the callee change which object it is, and so does one to an iterator that became an object.
+        pointee = canonical.get_pointee()
+        return pointee.kind == T.POINTER or class_name(pointee) in ITERATORS or not self.is_class(self.type(type))
 
     # ---- Expressions
 
@@ -473,7 +475,12 @@ class Converter:
             return self.operator_call(cursor, spelling[len("operator"):])
         callee = self.bare(children[0]) if children else None
         if callee is not None and callee.kind == K.MEMBER_REF_EXPR:
-            return self.member_call(cursor, callee)
+            text = self.member_call(cursor, callee)
+            method = callee.referenced
+            if method is not None and method.kind == K.CXX_METHOD and method.is_virtual_method() and re.match(rb"(\w+::)+\w+", self.source[callee.extent.start.offset:callee.extent.end.offset]):
+                # A qualified name of a virtual method calls that of the base class.
+                return "base." + text.removeprefix("this.")
+            return text
         arguments = self.arguments(cursor)
         name = spelling or (callee.spelling if callee is not None else "")
         if name in ("cast", "dyn_cast", "dyn_cast_or_null", "cast_or_null", "dyn_cast_if_present", "cast_if_present", "isa", "isa_and_nonnull", "isa_and_present") and arguments:

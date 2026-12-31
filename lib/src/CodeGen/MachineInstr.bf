@@ -110,8 +110,10 @@ class MachineInstr
 		let copy = new MachineInstr(mDescriptor, false, mDebugLoc);
 		copy.Reserve(mCount);
 		for (int i < mCount)
-		{
 			copy.Add(mOperandArray[i]);
+		// Add ties what the opcode ties, but the original can have other ties.
+		for (int i < mCount)
+		{
 			if (mOperandArray[i].IsReg)
 				copy.mOperandArray[i].TiedTo = mOperandArray[i].TiedTo;
 		}
@@ -251,6 +253,18 @@ class MachineInstr
 		if (index + 1 < mCount)
 			MoveOperands(mOperandArray + index, mOperandArray + index + 1, mCount - index - 1);
 		mCount--;
+	}
+
+	/// Drops the values that a PHI has for a predecessor.
+	public void RemovePHIValuesFor(MachineBasicBlock predecessor)
+	{
+		for (int i = mCount - 1; i >= 2; i -= 2)
+		{
+			if (mOperandArray[i].Block != predecessor)
+				continue;
+			RemoveOperand(i);
+			RemoveOperand(i - 1);
+		}
 	}
 
 	public MachineInstr Def(Register register) => Add(.Def(register));
@@ -1173,6 +1187,22 @@ class MachineInstr
 			if (mOperandArray[i].IsDef && (mOperandArray[i].Reg == register) && (mOperandArray[i].SubReg != 0))
 				mOperandArray[i].IsUndef = isUndef;
 		}
+	}
+
+	/// Lets debug values that refer to the register that this instruction defines refer to another one.
+	public void ChangeDebugValues(Register register)
+	{
+		if (!this[0].IsReg)
+			return;
+		let old = this[0].Reg;
+		let uses = scope List<MachineOperand*>();
+		for (let use in RegInfo.Uses(old))
+		{
+			if (use.mParent.IsDebugValue)
+				uses.Add(use);
+		}
+		for (let use in uses)
+			use.Reg = register;
 	}
 
 	/// Adds an implicit definition unless there is one.

@@ -581,6 +581,41 @@ class LiveRange
 		return false;
 	}
 
+	/// Whether this overlaps another range otherwise than from copies on that a pair of registers can do without.
+	public bool Overlaps(LiveRange other, CoalescerPair pair, SlotIndexes indexes)
+	{
+		if (other.IsEmpty)
+			return false;
+		var first = this, second = other;
+		int i = Find(other.Start);
+		if (i == mSegments.Count)
+			return false;
+		int j = other.Find(mSegments[i].mStart);
+		if (j == other.mSegments.Count)
+			return false;
+		while (true)
+		{
+			// The second segment ends after the start of the first one.
+			if (second.mSegments[j].mStart < first.mSegments[i].mEnd)
+			{
+				let def = SlotIndex.Max(first.mSegments[i].mStart, second.mSegments[j].mStart);
+				if (def.IsBlock || !pair.IsCoalescable(indexes.GetInstr(def)))
+					return true;
+			}
+			if (second.mSegments[j].mEnd > first.mSegments[i].mEnd)
+			{
+				Swap!(first, second);
+				Swap!(i, j);
+			}
+			repeat
+			{
+				if (++j == second.mSegments.Count)
+					return false;
+			}
+			while (second.mSegments[j].mEnd <= first.mSegments[i].mStart);
+		}
+	}
+
 	/// Whether the register is live anywhere in the interval.
 	public bool Overlaps(SlotIndex start, SlotIndex end)
 	{
@@ -732,8 +767,10 @@ class LiveInterval : LiveRange
 		ClearSubRanges();
 	}
 
-	public bool IsSpillable => mWeight != float.PositiveInfinity;
-	public void MarkNotSpillable() => mWeight = float.PositiveInfinity;
+	/// The weight of an interval that must be in a register.
+	public const float cNotSpillable = float.PositiveInfinity;
+	public bool IsSpillable => mWeight != cNotSpillable;
+	public void MarkNotSpillable() => mWeight = cNotSpillable;
 
 	public bool HasSubRanges => mSubRanges != null;
 	public SubRangeEnumerator SubRanges => .(mSubRanges);
