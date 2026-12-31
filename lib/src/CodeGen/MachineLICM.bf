@@ -158,6 +158,9 @@ class MachineLICM
 				continue;
 			for (let liveIn in block.mLiveIns)
 				AddUnits(units.mDefined, liveIn.mRegister);
+			// Funclet entry blocks will clobber all registers
+			if (block.mIsEHFuncletEntry && (mRegisterInfo.NoPreservedMask != null))
+				units.mClobbered.AddAll();
 			if (block.mIsEHPad)
 			{
 				AddUnits(units.mClobbered, mRegisterInfo.GetExceptionPointer(mFunc.mSource));

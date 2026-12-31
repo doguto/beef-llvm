@@ -50,8 +50,13 @@ extension X86FrameLowering
 			// The prologue pushes the frame pointer first.
 			offset -= cSlotSize;
 			frame.CreateFixedSpillObject(cSlotSize, offset);
+			// The async context lives directly before the frame pointer, and we allocate a second slot to preserve stack alignment.
 			if (info.mHasSwiftAsyncContext)
-				CodeGenError.Fatal("frames with a swift async context are not supported yet");
+			{
+				offset -= cSlotSize;
+				frame.CreateFixedSpillObject(cSlotSize, offset);
+				offset -= cSlotSize;
+			}
 			for (let entry in saved)
 			{
 				if (registerInfo.Overlap(entry.mRegister, X86RegisterInfo.cFramePointer))
@@ -250,6 +255,10 @@ extension X86FrameLowering
 		let tailCallReserve = (int64)-info.mTailCallReturnAddressDelta;
 		let probeSymbol = GetStackProbeSymbol(func);
 
+		// A bit of the saved frame pointer says that there is a context for asynchronous functions in the frame.
+		if (hasFP && info.mHasSwiftAsyncContext && !func.TargetMachine.mOptions.mNeverMarksSwiftAsyncFrames)
+			builder.Build(X86.BTS64ri8).Def(cFramePointer).Use(cFramePointer).Imm(60).With(.FrameSetup);
+
 		// The processor aligns the stack for interrupt handlers, and pushes an error code for some.
 		if ((source.mCallingConv == cInterruptHandler) && (source.mArgs.Count == 2))
 		{
@@ -283,7 +292,28 @@ extension X86FrameLowering
 				builder.CFIOffset(.DefCfaOffset, 2 * cSlotSize + tailCallReserve, .FrameSetup);
 				builder.CFI(.Offset, cFramePointer, -2 * cSlotSize - tailCallReserve, .FrameSetup);
 			}
-			builder.Build(X86.MOV64rr).Def(cFramePointer).Use(cStackPointer).With(.FrameSetup);
+			if (info.mHasSwiftAsyncContext)
+			{
+				// Before we update the live frame pointer we have to ensure there's a
+				// valid (or null) asynchronous context in its slot just before FP in
+				// the frame record, so store it now.
+				bool hasContext = false;
+				for (let argument in source.mArgs)
+					hasContext |= argument.HasAttribute(.SwiftAsync);
+				if (hasContext)
+				{
+					// We have an initial context in r14, store it just before the frame pointer.
+					block.AddLiveIn(X86.R14);
+					builder.Build(X86.PUSH64r).Use(X86.R14).With(.FrameSetup);
+				}
+				else
+					// No initial context, store null so that there's no pointer that could be misused.
+					builder.Build(X86.PUSH64i32).Imm(0).With(.FrameSetup);
+				X86InstrInfo.AddRegOffset(builder.Build(X86.LEA64r).Def(cFramePointer), cStackPointer, false, 8).With(.FrameSetup);
+				builder.Build(X86.SUB64ri32).Def(cStackPointer).Use(cStackPointer).Imm(8).With(.FrameSetup);
+			}
+			else
+				builder.Build(X86.MOV64rr).Def(cFramePointer).Use(cStackPointer).With(.FrameSetup);
 			if (needsCFI)
 			{
 				if (save != null)
@@ -448,7 +478,13 @@ extension X86FrameLowering
 		var afterPops = builder.mPlace;
 		if (hasFP)
 		{
+			if (info.mHasSwiftAsyncContext)
+				// Discard the context.
+				builder.Update(builder.Merge(16, 1, true), true);
 			builder.Build(PopOpcode).Def(cFramePointer).With(.FrameDestroy);
+			// We need to reset FP to its untagged state on return. Bit 60 is currently used to show the presence of an extended frame.
+			if (info.mHasSwiftAsyncContext)
+				builder.Build(X86.BTR64ri8).Def(cFramePointer).Use(cFramePointer).Imm(60).With(.FrameDestroy);
 			if (needsCFI)
 			{
 				if (save == null)
@@ -491,8 +527,9 @@ extension X86FrameLowering
 			// The size is not known.
 			if (isRealigned)
 				builder.mPlace = firstPop;
-			if (savedSize != 0)
-				X86InstrInfo.AddRegOffset(builder.Build(X86.LEA64r).Def(cStackPointer), cFramePointer, false, -savedSize);
+			let distance = savedSize + (info.mHasSwiftAsyncContext ? 16 : 0);
+			if (distance != 0)
+				X86InstrInfo.AddRegOffset(builder.Build(X86.LEA64r).Def(cStackPointer), cFramePointer, false, -distance);
 			else
 				builder.Build(X86.MOV64rr).Def(cStackPointer).Use(cFramePointer);
 		}

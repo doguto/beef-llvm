@@ -595,13 +595,16 @@ extension X86TargetLowering
 			let flags = ins[i].mFlags;
 			if (flags.mIsSwiftAsync)
 			{
-				if (mSubtarget.IsTargetDarwin)
-					CodeGenError.Fatal("the extended frames of swiftasync are not supported");
-				let size = SlotSize;
-				let slot = func.mFrame.CreateObject(size, (.)size);
-				info.mSwiftAsyncContextFrameIndex = slot;
-				let store = dag.GetStore(dag.EntryNode, loc, inValues[i], dag.GetFrameIndex(slot, MVT.Integer(size * 8)), MachinePointerInfo.FixedStack(func, slot));
-				chain = dag.GetNode(ISD.TokenFactor, loc, MVT.Other, store, chain);
+				if (IsExtendedSwiftAsyncFrameSupported(mSubtarget, func))
+					info.mHasSwiftAsyncContext = true;
+				else
+				{
+					let size = SlotSize;
+					let slot = func.mFrame.CreateObject(size, (.)size);
+					info.mSwiftAsyncContextFrameIndex = slot;
+					let store = dag.GetStore(dag.EntryNode, loc, inValues[i], dag.GetFrameIndex(slot, MVT.Integer(size * 8)), MachinePointerInfo.FixedStack(func, slot));
+					chain = dag.GetNode(ISD.TokenFactor, loc, MVT.Other, store, chain);
+				}
 			}
 			// Swift does not return the address.
 			if ((convention == CallingConv.cSwift) || (convention == CallingConv.cSwiftTail))

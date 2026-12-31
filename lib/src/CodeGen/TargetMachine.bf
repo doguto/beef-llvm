@@ -35,6 +35,8 @@ class TargetOptions
 {
 	public bool mNoTrappingFPMath = true;
 	public bool mNoSignedZerosFPMath;
+	/// Do not set a bit in the frame pointer for frames with a context for asynchronous functions of Swift.
+	public bool mNeverMarksSwiftAsyncFrames;
 	/// Use descriptors for thread-local storage.
 	public bool mEnableTLSDESC;
 	/// Emit a section with the size of the stack frame of every function.

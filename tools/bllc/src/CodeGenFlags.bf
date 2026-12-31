@@ -36,7 +36,7 @@ class CodeGenFlags
 
 	Allocator mAllocator;
 	bool? mDisableTailCalls, mOptimizeRegisterAllocation, mNoNaNs, mNoSignedZeros;
-	bool mUsesIntegratedAssembler = true, mRealignsStack, mEnableTLSDESC, mEmitStackSizes, mRelaxRelocations = true;
+	bool mUsesIntegratedAssembler = true, mRealignsStack, mEnableTLSDESC, mEmitStackSizes, mRelaxRelocations = true, mNeverMarksSwiftAsyncFrames;
 	int mBinutilsVersion = 226;
 	FPOpFusion mFusion = .Standard;
 	/// The names are constants.
@@ -184,6 +184,14 @@ class CodeGenFlags
 					return false;
 				mBinutilsVersion = major * 100 + minor;
 			}
+		// Without the runtime library of Darwin, auto is the same as always.
+		case "-swift-async-fp":
+			switch (value)
+			{
+			case "auto", "always": mNeverMarksSwiftAsyncFrames = false;
+			case "never": mNeverMarksSwiftAsyncFrames = true;
+			default: return false;
+			}
 		case "-enable-tlsdesc": mEnableTLSDESC = Flag();
 		case "-stack-size-section": mEmitStackSizes = Flag();
 		case "-x86-relax-relocations": mRelaxRelocations = Flag();
@@ -304,6 +312,7 @@ class CodeGenFlags
 		let optimizesAllocation = mOptimizeRegisterAllocation ?? (mOptLevel != .None);
 		if ((mAllocator == .Greedy || mAllocator == .Basic) && !optimizesAllocation)
 			CodeGenError.Fatal("must use fast (default) register allocator for unoptimized regalloc");
+		options.mNeverMarksSwiftAsyncFrames = mNeverMarksSwiftAsyncFrames;
 		options.mEnableTLSDESC = mEnableTLSDESC;
 		options.mEmitStackSizeSection = mEmitStackSizes;
 		options.mX86RelaxRelocations = mRelaxRelocations;

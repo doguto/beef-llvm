@@ -16,8 +16,8 @@ static class RemoveLoadsIntoFakeUses
 {
 	public static void Run(MachineFunction func, MachinePassManager manager)
 	{
-		// Upstream also needs that instructions, not registers, name the values of variables, which is so for x86-64.
-		if (!func.mHasFakeUses || (func.FirstBlock == null))
+		// Otherwise there may be debug instructions of the restored values that would become invalid.
+		if (!func.mUseDebugInstrRef || !func.mHasFakeUses || (func.FirstBlock == null))
 			return;
 		let instrInfo = func.mInstrInfo;
 		let registerInfo = func.mRegisterInfo;
