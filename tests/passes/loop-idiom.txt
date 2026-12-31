@@ -12,7 +12,6 @@ unsupported Transforms/LoopIdiom/SPIRV/popcnt.ll
 unsupported Transforms/LoopIdiom/X86/arithmetic-right-shift-until-zero.ll
 unsupported Transforms/LoopIdiom/X86/left-shift-until-bittest.ll
 unsupported Transforms/LoopIdiom/X86/logical-right-shift-until-zero-debuginfo.ll
-unsupported Transforms/LoopIdiom/X86/preserve-profile.ll
 unsupported Transforms/LoopIdiom/ctpop-multiple-users-crash.ll
 unsupported Transforms/LoopIdiom/dbginfo-cost.ll
 unsupported Transforms/LoopIdiom/scev-invalidation_topmostloop.ll

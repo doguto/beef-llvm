@@ -87,6 +87,7 @@ class Intrinsic
 		/// By name, without the overload suffix.
 		public Dictionary<StringView, Intrinsic> mByName = new .() ~ delete _;
 		public Dictionary<IntrinsicID, Intrinsic> mByID = new .() ~ delete _;
+		public List<StringView> mSortedNames = new .() ~ delete _;
 		/// Attribute sets as text: the memory effects and kinds of functions, and the kinds of arguments.
 		public List<StringView> mFunctionSets = new .() ~ delete _;
 		public List<StringView> mArgumentSets = new .() ~ delete _;
@@ -120,8 +121,24 @@ class Intrinsic
 						intrinsic.mID = (.)(int)int32.Parse(number).Value;
 					mIntrinsics.Add(intrinsic);
 					mByName[intrinsic.mName] = intrinsic;
+					mSortedNames.Add(intrinsic.mName);
 				}
 			}
+			mSortedNames.Sort(scope (a, b) => a <=> b);
+		}
+
+		public bool HasNameWithPrefix(StringView prefix)
+		{
+			int low = 0, high = mSortedNames.Count;
+			while (low < high)
+			{
+				let middle = (low + high) / 2;
+				if ((mSortedNames[middle] <=> prefix) < 0)
+					low = middle + 1;
+				else
+					high = middle;
+			}
+			return (low < mSortedNames.Count) && mSortedNames[low].StartsWith(prefix);
 		}
 
 		static int Digit(char8 c) => (c <= '9') ? c - '0' : c - 'a' + 10;
@@ -177,7 +194,16 @@ class Intrinsic
 		while (true)
 		{
 			if (tables.mByName.TryGetValue(prefix, let intrinsic))
-				return ((prefix.Length == name.Length) || intrinsic.mOverloaded) ? intrinsic : null;
+			{
+				if (prefix.Length == name.Length)
+					return intrinsic;
+				if (!intrinsic.mOverloaded)
+					return null;
+				// Upstream compares the parts between dots one after the other, but only for the length that they have in the name. In llvm.nvvm.fabs.f,
+				// the last one thus leads to llvm.nvvm.fabs.ftz, and nothing is found.
+				let dot = name.IndexOf('.', prefix.Length + 1);
+				return tables.HasNameWithPrefix((dot < 0) ? name : name.Substring(0, dot)) ? null : intrinsic;
+			}
 			let dot = prefix.LastIndexOf('.');
 			if (dot <= 4)
 				return null;
@@ -654,6 +680,8 @@ class Intrinsic
 		// Not overloaded, so nothing may follow.
 		Test.Assert(Lookup("llvm.donothing.i32") == null);
 		Test.Assert(Lookup("llvm.nonsense") == null);
+		Test.Assert(Lookup("llvm.nvvm.fabs.f") == null);
+		Test.Assert(Lookup("llvm.nvvm.fabs.f32").mName == "llvm.nvvm.fabs");
 		Test.Assert(Lookup("memcpy") == null);
 
 		let context = scope Context();

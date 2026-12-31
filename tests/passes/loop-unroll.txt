@@ -35,10 +35,7 @@ unsupported Transforms/LoopUnroll/RISCV/unroll-Os.ll
 unsupported Transforms/LoopUnroll/RISCV/unroll.ll
 unsupported Transforms/LoopUnroll/RISCV/vector.ll
 unsupported Transforms/LoopUnroll/WebAssembly/basic-unrolling.ll
-unsupported Transforms/LoopUnroll/branch-weights-freq/peel.ll
-unsupported Transforms/LoopUnroll/branch-weights-freq/unroll-partial.ll
 unsupported Transforms/LoopUnroll/partial-unroll-reductions.ll
 unsupported Transforms/LoopUnroll/pr14167.ll
 unsupported Transforms/LoopUnroll/runtime-unroll-reductions.ll
 unsupported Transforms/LoopUnroll/unloop.ll
-unsupported Transforms/LoopUnroll/update-loop-info-in-subloops.ll

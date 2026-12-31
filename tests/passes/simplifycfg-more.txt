@@ -51,7 +51,6 @@ unsupported Transforms/PhaseOrdering/ARM/mve-floatreduce.ll
 unsupported Transforms/PhaseOrdering/SystemZ/sub-xor.ll
 unsupported Transforms/PhaseOrdering/always-inline-alloca-promotion.ll
 unsupported Transforms/PhaseOrdering/globalaa-retained.ll
-unsupported Transforms/PhaseOrdering/openmp-opt-module.ll
 unsupported Transforms/PhaseOrdering/reassociate-after-unroll.ll
 unsupported Transforms/PhaseOrdering/varargs.ll
 unsupported Transforms/SCCP/2006-10-23-IPSCCP-Crash.ll

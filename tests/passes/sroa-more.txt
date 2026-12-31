@@ -6,4 +6,3 @@ glob DebugInfo/**/*.ll
 pipeline sroa
 diff Transforms/Util/clone-dicompileunit.ll
 diff Transforms/Util/strip-nonlinetable-debuginfo-cus.ll
-unsupported Transforms/PhaseOrdering/openmp-opt-module.ll

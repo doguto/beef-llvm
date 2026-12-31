@@ -29,6 +29,8 @@ extension BitcodeReader
 	/// The location DEBUG_LOC_AGAIN repeats.
 	MDNode mLocation;
 	bool mSeenDebugIntrinsic, mSeenDebugRecord;
+	/// Properties of loops had other names in the files that have one record for each string.
+	bool mSeenOldLoopTag;
 
 	class Bundle
 	{
@@ -529,6 +531,13 @@ extension BitcodeReader
 			let value = TakeTypedValue();
 			let type = TakeType();
 			let opcode = DecodeCast(Take());
+			if (!Failed && opcode.HasValue && AutoUpgrade.IsOldBitCast(opcode.Value, value.mType, type))
+			{
+				let number = new Instruction(.PtrToInt, mContext.Int64Type, value);
+				mBlock.Insert(number);
+				mInstructions.Add(number);
+				return new Instruction(.IntToPtr, type, number);
+			}
 			if (Failed || !opcode.HasValue || !ConstantFold.CastIsValid(opcode.Value, value.mType, type))
 				return null;
 			return WithFlags(new Instruction(opcode.Value, type, value));
@@ -1064,6 +1073,9 @@ extension BitcodeReader
 					let tag = inst.GetMetadata((.)MDKind.TBAA);
 					if (tag != null)
 						inst.SetMetadata((.)MDKind.TBAA, upgrade.UpgradeTBAA(tag));
+					let loop = inst.GetMetadata((.)MDKind.Loop);
+					if ((loop != null) && mSeenOldLoopTag)
+						inst.SetMetadata((.)MDKind.Loop, upgrade.UpgradeLoop(loop));
 					if (HasWrongWeights(inst))
 						inst.SetMetadata((.)MDKind.Prof, null);
 					let call = inst as CallBase;
@@ -1105,7 +1117,7 @@ extension BitcodeReader
 			}
 		}
 		upgrade.UpgradeGlobalVariables();
-		upgrade.UpgradeModule();
+		upgrade.UpgradeModule(true);
 	}
 
 	/// Drops attributes that do not go with the type they are on.
