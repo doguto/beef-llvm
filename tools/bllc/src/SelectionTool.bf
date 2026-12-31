@@ -14,16 +14,18 @@ namespace bllc;
 /// Hidden options that look into instruction selection, for tests:
 ///   -isel-check   checks the graphs that SelectionDAGBuilder makes of each function
 ///   -isel-dump    also prints them
+///   -isel-combine checks them after the first run of the combiner
 ///   -isel-names   selects instructions and prints their names, with a bar between blocks
 /// One of them comes first. After it, llc's options -mtriple, -mcpu, -mattr, -relocation-model, -code-model and -O are known.
 class SelectionTool
 {
 	enum Mode
 	{
-		case None, Check, Dump, Names;
+		case None, Check, Combine, Dump, Names;
 	}
 
 	Mode mMode;
+	static bool sDump = Environment.GetEnvironmentVariable("ISEL_DUMP", scope .()) case .Ok;
 	String mTriple = new .() ~ delete _;
 	String mCPU = new .() ~ delete _;
 	String mFeatures = new .() ~ delete _;
@@ -57,6 +59,7 @@ class SelectionTool
 		switch (arg)
 		{
 		case "-isel-check": mMode = .Check;
+		case "-isel-combine": mMode = .Combine;
 		case "-isel-dump": mMode = .Dump;
 		case "-isel-names": mMode = .Names;
 		default: return false;
@@ -83,7 +86,12 @@ class SelectionTool
 		{
 			if (mMode == .Names)
 				return false;
-			if (mMode == .Dump)
+			if (mMode == .Combine)
+			{
+				let func = block.mFunc.mSource;
+				dag.Combine(.BeforeLegalizeTypes, func.HasFnAttribute(.OptimizeNone) ? null : analyses.Get<AAResults>(func), dag.mOptLevel);
+			}
+			if ((mMode == .Dump) || sDump)
 			{
 				output.AppendF($"\n{dag.Source.mName}, bb.{block.mNumber}: ");
 				scope SelectionDAGDumper(dag, output).Run();

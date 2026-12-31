@@ -504,7 +504,9 @@ extension DAGCombiner
 		// while preserving the relative order of equally-sized vectors.
 		// Note that we keep the first "implicit zero vector as-is.
 		let sortedVecIn = scope List<SDValue>(vecIn);
+		sortedVecIn.PopFront();
 		Algorithms.StableSort<SDValue>(sortedVecIn, scope (a, b) => a.Type.Count > b.Type.Count);
+		sortedVecIn.Insert(0, vecIn[0]);
 		// We now also need to rebuild the VectorMask, because it referenced element
 		// order in VecIn, and we just sorted them.
 		for (var sourceVectorIndex in ref vectorMask)
@@ -815,7 +817,8 @@ extension DAGCombiner
 			let op0 = n[0];
 			uint64 CheckElem(SDValue op)
 			{
-				if ((op.Opcode == ISD.EXTRACT_VECTOR_ELT) && (op0[0] == op[0]))
+				// Upstream reads an operand of op0 even if it has none.
+				if ((op.Opcode == ISD.EXTRACT_VECTOR_ELT) && (op0.Opcode == ISD.EXTRACT_VECTOR_ELT) && (op0[0] == op[0]))
 				{
 					if (let cNode = op[1].mNode as ConstantSDNode)
 						return cNode.ZExtValue;

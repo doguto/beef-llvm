@@ -5,13 +5,14 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 """Builds the selection graphs of upstream's tests for x86-64 ELF and has bllc check them.
 
-usage: compare-graphs.py [--update] [--jobs=<n>] <expectation file>
+usage: compare-graphs.py [--combine] [--update] [--jobs=<n>] <expectation file>
 
 A test is compiled with the triple, processor and features of the first of its RUN lines that is for x86-64 ELF.
 The expectation file has lines "glob <pattern>" and one line for each file that fails, with the reason after a colon:
   unsupported  bllc names something it does not support
   graph        a graph is wrong
   crash        bllc ended in another way
+With --combine, the graphs are checked after the first run of the combiner.
 Files that llc rejects with the same options are left out.
 """
 import collections
@@ -29,6 +30,7 @@ TOOLCHAIN = pathlib.Path(os.environ.get("BEEF_LLVM_TOOLCHAIN", ROOT / ".toolchai
 LLC = TOOLCHAIN / "llvm/bin/llc"
 BLLC = os.environ.get("BLLC", str(ROOT / "build/Release_Linux64/bllc/bllc"))
 TESTS = str(TOOLCHAIN / "llvm-project/llvm/test") + "/"
+MODE = "-isel-combine" if "--combine" in sys.argv else "-isel-check"
 OTHER_SYSTEM = re.compile("darwin|macos|apple|ios|win32|windows|mingw|cygwin|uefi|coff|macho|gnux32|x32")
 
 
@@ -73,7 +75,7 @@ def check(path):
     if options is None:
         return "skipped", ""
     try:
-        result = subprocess.run([BLLC, "-isel-check", *options, path], capture_output=True, timeout=60)
+        result = subprocess.run([BLLC, MODE, *options, path], capture_output=True, timeout=60)
     except subprocess.TimeoutExpired:
         return "crash", "timeout"
     if result.returncode == 0:
