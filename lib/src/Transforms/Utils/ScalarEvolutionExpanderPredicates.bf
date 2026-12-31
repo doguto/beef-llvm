@@ -48,6 +48,9 @@ extension SCEVExpander
 		return result;
 	}
 
+	Value ExtractSimplified(Value aggregate, uint32 index, StringView name) =>
+		InstructionSimplify.SimplifyExtractValueInst(aggregate, scope uint32[](index), .(mSE.mLayout)) ?? mBuilder.CreateExtractValue(aggregate, index, name);
+
 	/// Whether the recurrence wraps before the loop ends.
 	Value ExpandOverflowCheck(SCEVAddRecExpr recurrence, Instruction before, bool isSigned)
 	{
@@ -80,7 +83,7 @@ extension SCEVExpander
 		// or 2.
 		let narrowCount = mBuilder.Cast((sourceBits > bits) ? .Trunc : .ZExt, count, intType);
 		let product = mBuilder.CallIntrinsic("llvm.umul.with.overflow", scope IRType[](intType), scope Value[](absStep, narrowCount), "mul");
-		let productValue = mBuilder.CreateExtractValue(product, 0, "mul.result"), overflow = mBuilder.CreateExtractValue(product, 1, "mul.overflow");
+		let productValue = ExtractSimplified(product, 0, "mul.result"), overflow = ExtractSimplified(product, 1, "mul.overflow");
 		let needsPositive = !mSE.IsKnownNegative(step), needsNegative = !mSE.IsKnownPositive(step);
 		// Compute the end for each sign.
 		Value sum = null, difference = null;

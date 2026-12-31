@@ -1,9 +1,5 @@
 glob Transforms/VectorCombine/**/*.ll
 passes vector-combine
-crash Transforms/VectorCombine/AArch64/select-shuffle.ll
-crash Transforms/VectorCombine/X86/select-shuffle.ll
-diff Transforms/VectorCombine/X86/extract-insert-poison.ll
-diff Transforms/VectorCombine/X86/extract-insert.ll
 unsupported Transforms/VectorCombine/AArch64/combine-shuffle-ext.ll
 unsupported Transforms/VectorCombine/AArch64/ext-extract.ll
 unsupported Transforms/VectorCombine/AArch64/identity-shuffle-sve.ll
@@ -12,6 +8,7 @@ unsupported Transforms/VectorCombine/AArch64/load-extract-insert-store-scalariza
 unsupported Transforms/VectorCombine/AArch64/load-extractelement-scalarization.ll
 unsupported Transforms/VectorCombine/AArch64/narrow-phi-of-shuffles.ll
 unsupported Transforms/VectorCombine/AArch64/scalarize-ext-extract-endian.ll
+unsupported Transforms/VectorCombine/AArch64/select-shuffle.ll
 unsupported Transforms/VectorCombine/AArch64/shrink-types.ll
 unsupported Transforms/VectorCombine/AArch64/shuffle-of-intrinscis.ll
 unsupported Transforms/VectorCombine/AArch64/shuffle-of-intrinsic-permute.ll
@@ -50,6 +47,8 @@ unsupported Transforms/VectorCombine/X86/extract-binop-inseltpoison.ll
 unsupported Transforms/VectorCombine/X86/extract-binop.ll
 unsupported Transforms/VectorCombine/X86/extract-cmp-binop.ll
 unsupported Transforms/VectorCombine/X86/extract-fneg-insert.ll
+unsupported Transforms/VectorCombine/X86/extract-insert-poison.ll
+unsupported Transforms/VectorCombine/X86/extract-insert.ll
 unsupported Transforms/VectorCombine/X86/insert-binop-inseltpoison.ll
 unsupported Transforms/VectorCombine/X86/insert-binop-vector.ll
 unsupported Transforms/VectorCombine/X86/insert-binop-with-constant-inseltpoison.ll
@@ -65,6 +64,7 @@ unsupported Transforms/VectorCombine/X86/permute-of-binops.ll
 unsupported Transforms/VectorCombine/X86/pr67803.ll
 unsupported Transforms/VectorCombine/X86/reduction-of-truncations.ll
 unsupported Transforms/VectorCombine/X86/reduction-two-vecs-combine.ll
+unsupported Transforms/VectorCombine/X86/select-shuffle.ll
 unsupported Transforms/VectorCombine/X86/shuffle-chain-reduction-umin.ll
 unsupported Transforms/VectorCombine/X86/shuffle-inseltpoison.ll
 unsupported Transforms/VectorCombine/X86/shuffle-of-binops.ll

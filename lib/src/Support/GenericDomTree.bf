@@ -673,6 +673,13 @@ class GenericDomTree<T> where T : class, IHashable, IGraphNode<T>
 					affected.Add(end);
 				return false;
 			});
+		// Something below may have lost its way there before this was told.
+		if (last != GetDescendants(to.mBlock, .. scope .()).Count)
+		{
+			var root = mRoots[0];
+			Calculate(.(&root, 1));
+			return;
+		}
 		var top = to;
 		for (let block in affected)
 		{

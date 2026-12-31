@@ -624,7 +624,7 @@ extension VectorCombine
 		let first = inputs[0] as ShuffleVectorInst;
 		bool haveSameOperands = (inputs.Count >= 2) && (first != null);
 		for (let input in inputs)
-			haveSameOperands &= (input is ShuffleVectorInst) && (input.GetOperand(0) == first.GetOperand(0)) && (input.GetOperand(1) == first.GetOperand(1));
+			haveSameOperands = haveSameOperands && (input is ShuffleVectorInst) && (input.GetOperand(0) == first.GetOperand(0)) && (input.GetOperand(1) == first.GetOperand(1));
 		for (let input in inputs)
 			before += haveSameOperands ? AdjustedShuffleCost(type, ((ShuffleVectorInst)input).mMask, maxElements, seen) : CostOf(input);
 

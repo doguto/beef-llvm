@@ -16,6 +16,20 @@ extension LazyValueInfo
 	{
 		public LazyValueInfo mValues;
 		public DominatorTree mTree;
+		public AsmWriter mWriter;
+
+		/// Like upstream, writes out whole globals.
+		void PrintKnown(ValueLatticeElement known, String text)
+		{
+			if (let global = known.PrintedGlobal)
+			{
+				text.Append(known.IsConstant ? "constant<" : "notconstant<");
+				mWriter.WriteDefinition(global, text);
+				text.Append(">\n");
+			}
+			else
+				text.AppendF($"{known}\n");
+		}
 
 		public void OnBlock(BasicBlock block, String text)
 		{
@@ -23,7 +37,10 @@ extension LazyValueInfo
 			{
 				let known = mValues.GetValueInBlock(argument, block);
 				if (!known.IsUnknown)
-					text.AppendF($"; LatticeVal for: '{argument}' is: {known}\n");
+				{
+					text.AppendF($"; LatticeVal for: '{argument}' is: ");
+					PrintKnown(known, text);
+				}
 			}
 		}
 
@@ -39,10 +56,11 @@ extension LazyValueInfo
 					return;
 				let known = mValues.GetValueInBlock(inst, other);
 				text.Append("; LatticeVal for: '");
-				AsmWriter.PrintInstruction(inst, text);
+				mWriter.WriteNumbered(inst, text);
 				text.Append("' in BB: '");
 				AsmWriter.PrintOperand(other, text, false);
-				text.AppendF($"' is: {known}\n");
+				text.Append("' is: ");
+				PrintKnown(known, text);
 			}
 
 			PrintIn(block);
@@ -64,13 +82,17 @@ extension LazyValueInfo
 	{
 		if (!mIsUsed)
 			return;
-		let notes = scope Notes() { mValues = this, mTree = tree };
+		let notes = scope Notes() { mValues = this, mTree = tree, mWriter = AsmWriter.ForFunction(func, null) };
+		defer delete notes.mWriter;
 		AsmWriter.PrintFunction(func, text, notes);
 	}
 }
 
 extension ValueLatticeElement
 {
+	/// The global that the value is or is not
+	public GlobalValue PrintedGlobal => ((mKind == .Constant) || (mKind == .NotConstant)) ? mConstant as GlobalValue : null;
+
 	public override void ToString(String text)
 	{
 		switch (mKind)

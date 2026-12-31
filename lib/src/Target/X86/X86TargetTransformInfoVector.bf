@@ -134,10 +134,11 @@ extension X86TTIImpl
 		}
 	}
 
-	/// Whether all elements are the same one of the first source.
+	/// Whether all elements are the same one, which occurs at least twice.
 	static bool IsSplatMask(Span<int32> mask, int count, ref int index)
 	{
 		int32 common = -1;
+		int numUses = 0;
 		for (let element in mask)
 		{
 			if (element < 0)
@@ -145,8 +146,9 @@ extension X86TTIImpl
 			if ((common >= 0) && (common != element))
 				return false;
 			common = element;
+			numUses++;
 		}
-		if ((common < 0) || (common >= count))
+		if ((numUses < 2) || (common >= 2 * count))
 			return false;
 		index = common;
 		return true;

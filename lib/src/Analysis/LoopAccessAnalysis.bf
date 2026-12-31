@@ -1789,16 +1789,16 @@ class LoopAccessInfo
 
 	static void Indent(String text, int depth) => text.Append(' ', depth);
 
-	static void PrintValue(Value value, String text)
+	static void PrintValue(Value value, String text, AsmWriter writer)
 	{
 		if (let inst = value as Instruction)
-			AsmWriter.PrintInstruction(inst, text);
+			writer.WriteNumbered(inst, text);
 		else
 			AsmWriter.PrintOperand(value, text, true);
 		text.Append("\n");
 	}
 
-	public void Print(String text, int depth)
+	public void Print(String text, int depth, AsmWriter writer)
 	{
 		if (mCanVectorizeMemory)
 		{
@@ -1824,11 +1824,11 @@ class LoopAccessInfo
 			{
 				text.AppendF($"{Spaces(depth + 2, .. scope:: .())}{dependence.mType}:\n");
 				Indent(text, depth + 4);
-				PrintValue(mMemoryInstructions[dependence.mSource], text);
+				PrintValue(mMemoryInstructions[dependence.mSource], text, writer);
 				text.RemoveFromEnd(1);
 				text.Append(" -> \n");
 				Indent(text, depth + 4);
-				PrintValue(mMemoryInstructions[dependence.mDestination], text);
+				PrintValue(mMemoryInstructions[dependence.mDestination], text, writer);
 				text.Append("\n");
 			}
 		}
@@ -1846,7 +1846,7 @@ class LoopAccessInfo
 				for (let member in group.mMembers)
 				{
 					Indent(text, depth + 2);
-					PrintValue(mPointers[member].mPointer, text);
+					PrintValue(mPointers[member].mPointer, text, writer);
 				}
 			}
 			PrintGroup("Comparing", check.mFirst);
@@ -1948,13 +1948,20 @@ class LoopAccessInfoPrinterPass : FunctionPass
 		let text = scope String();
 		text.AppendF($"Printing analysis 'Loop Access Analysis' for function '{func.Name}':\n");
 		let loops = scope List<Loop>();
-		for (int i = infos.mLoops.mTopLevel.Count - 1; i >= 0; i--)
-			AddPreorder(infos.mLoops.mTopLevel[i], loops);
+		for (let loop in infos.mLoops.mTopLevel)
+			AddPreorder(loop, loops);
+		if (loops.IsEmpty)
+		{
+			Console.Error.Write(text);
+			return .All();
+		}
+		let writer = AsmWriter.ForFunction(func, null);
+		defer delete writer;
 		while (!loops.IsEmpty)
 		{
 			let loop = loops.PopBack();
 			text.AppendF($"  {loop.Header.Name}:\n");
-			infos.GetInfo(loop, mAllowPartial).Print(text, 4);
+			infos.GetInfo(loop, mAllowPartial).Print(text, 4, writer);
 		}
 		Console.Error.Write(text);
 		return .All();

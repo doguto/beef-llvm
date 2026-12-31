@@ -301,8 +301,8 @@ class LoopLoadElimination
 				return false;
 			let header = mLoop.Header;
 			let func = header.mFunc;
-			let summary = scope ProfileSummaryInfo(func.mModule);
-			if (func.HasOptSize || (summary.HasProfileSummary && summary.ShouldOptimizeForSize(header, analyses.Get<BlockFrequencyInfo>(func))))
+			let summary = analyses.GetProfileSummary(func.mModule);
+			if (func.HasOptSize || ((summary != null) && summary.HasProfileSummary && summary.ShouldOptimizeForSize(header, analyses.Get<BlockFrequencyInfo>(func))))
 				return false;
 			// Point of no-return, start the transformation. First, version the loop if necessary.
 			scope LoopVersioning(mAccesses, checks, mLoops, mTree, mPredicated.mSE).Run();
