@@ -449,6 +449,20 @@ static class GraphEvaluator
 					mask = mask | APInt(width, 1UL << i);
 			}
 			result[0] = mask;
+		case X86ISD.VSHLI, X86ISD.VSRLI, X86ISD.VSRAI:
+			// Shifts by a constant. Unlike those of ISD they allow any distance.
+			let isArithmetic = node.mOpcode == X86ISD.VSRAI;
+			let distance = (int)Math.Min(In(1)[0].ZExtValue, (uint64)(isArithmetic ? width - 1 : width));
+			for (int i < count)
+			{
+				let value = In(0)[i];
+				if (isArithmetic)
+					result[i] = value.AShr(distance);
+				else if (distance == width)
+					result[i] = APInt.Zero(width);
+				else
+					result[i] = (node.mOpcode == X86ISD.VSHLI) ? value.Shl(distance) : value.LShr(distance);
+			}
 
 		// Memory
 		case ISD.LOAD, ISD.ATOMIC_LOAD:
