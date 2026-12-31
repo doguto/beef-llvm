@@ -22,6 +22,7 @@ import sys
 import clang.cindex as ci
 
 import names
+import names_ir
 import names_machine
 
 from beef_index import Index
@@ -29,6 +30,11 @@ from beef_index import Index
 for table in ("TYPES", "METHODS", "FUNCTIONS", "ENUMS"):
     getattr(names, table).update(getattr(names_machine, table))
 names.VALUES |= names_machine.VALUES
+IR = "--ir" in sys.argv
+if IR:
+    for table in ("TYPES", "METHODS", "FUNCTIONS"):
+        getattr(names, table).update(getattr(names_ir, table))
+    names.VALUES |= names_ir.VALUES
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 TOOLCHAIN = pathlib.Path(os.environ.get("BEEF_LLVM_TOOLCHAIN", ROOT / ".toolchain"))
@@ -171,6 +177,8 @@ class Converter:
         plain = [argument.get_canonical().kind == T.INT for argument in arguments if argument.kind != T.INVALID]
         arguments = [self.type(argument) for argument in arguments if argument.kind != T.INVALID]
         if name in ITERATORS:
+            if IR:
+                return "BasicBlock" if "llvm::BasicBlock" in type.spelling else "Instruction"
             return "MachineBasicBlock" if "MachineBasicBlock" in type.spelling else "MachineInstr"
         if name in LISTS | SPANS and plain and plain[0]:
             # These are masks of shuffles.
@@ -444,6 +452,8 @@ class Converter:
         place = {"begin": 0, "instr_begin": 0, "end": 1, "instr_end": 1, "rbegin": 2, "instr_rbegin": 2, "rend": 1, "instr_rend": 1}.get(name)
         if place is not None and set(owners) & {"MachineBasicBlock", "MachineFunction"}:
             return f"{object}." + ["FirstBlock", "", "LastBlock"][place] if "MachineFunction" in owners and place != 1 else "null" if place == 1 else object + [".mFirst", "", ".LastBundle"][place]
+        if place is not None and IR and set(owners) & {"BasicBlock", "Function"}:
+            return "null" if place == 1 else object + (".mFirst" if place == 0 else ".mLast")
         if name in ("begin", "end", "op_begin", "op_end", "rbegin", "rend"):
             return f"{object}.⟦{name}⟧"
         texts = self.argument_list(cursor, arguments)
@@ -541,6 +551,11 @@ class Converter:
             if template is not None and (key != name or parent.kind == K.NAMESPACE or not scope):
                 return self.fill(template, None, [f"({text})" if "{*}" not in template and re.search(r" (as|\?|\+|&&) ", text) and not self.enclosed(text) else text for text in texts])
         full = pascal(name)
+        if scope == "PatternMatch" and name.startswith("m_"):
+            # Our patterns take as arguments what is a template argument there.
+            given = re.match(r"(?:\w+::)*m_\w+\s*<([^<>()]*)>", self.source[cursor.extent.start.offset:cursor.extent.end.offset].decode(errors="replace"))
+            if given and re.match(r"Intrinsic::|Instruction::|\d+$", given[1]):
+                texts = [re.sub(r"Instruction::", "Opcode.", re.sub(r"Intrinsic::(\w+)", lambda match: "IntrinsicID." + pascal(match[1]), one.strip())) for one in given[1].split(",")] + texts
         if scope in ("SDPatternMatch", "PatternMatch") and name.startswith("m_"):
             return f"{name}({', '.join(texts)})"
         for candidate in (full, re.sub(r"^Get(?=[A-Z])", "", full)):
@@ -572,8 +587,13 @@ class Converter:
             wanted = [part.strip().split("::")[-1] for part in re.match(r"(?:llvm::)?\w+\s*<([^<>]*)>", text)[1].split(",")] if re.match(r"(?:llvm::)?\w+\s*<([^<>]*)>", text) else ["?"]
         else:
             wanted = [class_name(target)]
-        wanted = [names.TYPES.get(one, one) for one in wanted]
         text = self.operand(argument)
+        if IR and set(wanted) & set(names_ir.CASTS):
+            if name.startswith("isa"):
+                tests = [f"Is{one}({text})" if one in names_ir.CASTS else f"({text} is {one})" for one in wanted]
+                return tests[0] if len(tests) == 1 else "(" + " || ".join(tests) + ")"
+            return f"As{wanted[0]}({text})" if name.startswith("dyn") else f"({names_ir.CASTS[wanted[0]]}){text}"
+        wanted = [names.TYPES.get(one, one) for one in wanted]
         if class_name(argument.type) in ("SDValue", "SDUse") and not text.endswith(".mNode"):
             text += ".mNode"
         if name.startswith("isa"):
@@ -1372,6 +1392,10 @@ class Converter:
         if range is not None and range.kind == K.INIT_LIST_EXPR:
             type = self.type(variable.type)
             values = f"{type}[?]({', '.join(self.expression(child) for child in self.children(range))})"
+        kind = class_name(range.type) if IR and range is not None else ""
+        if kind in ("BasicBlock", "Function"):
+            values += ".Instructions" if kind == "BasicBlock" else ".Blocks"
+            return self.wrap(f"for (let {name} in {values})", 2) + self.body(body)
         reference = "&" in text.split(":")[0] and "const" not in text.split(":")[0] and self.modified_cache.get(variable.hash)
         return self.wrap(f"for ({'var' if reference else 'let'} {name} in {'ref ' if reference else ''}{values})", 2) + self.body(body)
 
@@ -1560,6 +1584,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--into", default="")
     parser.add_argument("--included", type=pathlib.Path, help="convert this file, which the other one includes")
+    parser.add_argument("--ir", action="store_true", help="the file works on IR, not on machine instructions")
     parser.add_argument("file", type=pathlib.Path)
     parser.add_argument("first", type=int)
     parser.add_argument("last", type=int)
@@ -1570,7 +1595,8 @@ def main():
     # Sizes and indices of lists are int here.
     text = re.sub(r"\[\(uint64\)(\w+|\([^\[\]]*\))\]", lambda match: f"[{match[1].removeprefix('(').removesuffix(')') if match[1].startswith('(') else match[1]}]", text)
     text = re.sub(r"(\.(?:Resize|Reserve|AddRange)\()\(uint64\)", r"\1", text)
-    print(names_machine.finish(text))
+    text = names_machine.finish(text)
+    print(names_ir.finish(text) if IR else text)
     print("Not found here:", ", ".join(f"{name} ×{count}" for name, count in converter.missing.most_common()), file=sys.stderr)
 
 

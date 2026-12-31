@@ -881,4 +881,47 @@ extension X86TargetLowering
 	public override bool StoreOfVectorConstantIsCheap(bool isZero, EVT memVT, int numElem, int addressSpace) => isZero || (numElem > 2);
 
 	public override EVT GetTypeToTransformTo(EVT type) => (type == MVT.f80) ? EVT.Integer(96) : base.GetTypeToTransformTo(type);
+
+	public override bool EnableExtLdPromotion => true;
+	public override bool HasVectorBlend => true;
+
+	public override bool ShouldTransformSignedTruncationCheck(EVT xvt, int keptBits)
+	{
+		// We are ok with the kept type being byte/word/dword, what MOVS supports. The full type will be larger than it.
+		return !xvt.IsVector && ((xvt == MVT.i8) || (xvt == MVT.i16) || (xvt == MVT.i32) || (xvt == MVT.i64)) &&
+			((keptBits == 8) || (keptBits == 16) || (keptBits == 32) || (keptBits == 64));
+	}
+
+	/// X86 supports extremely general addressing modes.
+	public override bool IsLegalAddressingMode(DataLayout layout, AddrMode mode, IRType type, int addressSpace, Instruction inst = null)
+	{
+		let model = mTM.mCodeModel;
+		// X86 allows a sign-extended 32-bit immediate field as a displacement.
+		if (!X86ISelHelpers.IsOffsetSuitableForCodeModel(mode.mBaseOffset, model, mode.mBaseGlobal != null))
+			return false;
+		if (mode.mBaseGlobal != null)
+		{
+			let flags = mSubtarget.ClassifyGlobalReference(mode.mBaseGlobal);
+			// If a reference to this global requires an extra load, we can't fold it.
+			if (X86II.IsGlobalStubReference(flags))
+				return false;
+			// If BaseGV requires a register for the PIC base, we cannot also have a
+			// BaseReg specified.
+			if (mode.mHasBaseReg && X86II.IsGlobalRelativeToPICBase(flags))
+				return false;
+			// If lower 4G is not available, then we must use rip-relative addressing.
+			if (((model != .Small) || mTM.IsPositionIndependent) && mSubtarget.Is64Bit && ((mode.mBaseOffset != 0) || (mode.mScale > 1)))
+				return false;
+		}
+		switch (mode.mScale)
+		{
+		// These scales always work.
+		case 0, 1, 2, 4, 8: return true;
+		// These scales are formed with basereg+scalereg.  Only accept if there is
+		// no basereg yet.
+		case 3, 5, 9: return !mode.mHasBaseReg;
+		default: return false;
+		}
+	}
+	public override bool MayBeEmittedAsTailCall(CallBase call) => call.IsTailCall && MayTailCallThisCC(call.mCallingConv);
 }

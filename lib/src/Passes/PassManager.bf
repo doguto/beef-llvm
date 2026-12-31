@@ -89,6 +89,11 @@ class FunctionToModuleAdaptor : ModulePass
 	}
 }
 
+class NoOpModulePass : ModulePass
+{
+	public override PreservedAnalyses Run(Module module, AnalysisManager analyses) => .All();
+}
+
 /// Stops the program if the module is invalid.
 class VerifierPass : ModulePass
 {

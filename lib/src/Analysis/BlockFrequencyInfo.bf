@@ -46,7 +46,7 @@ class BlockFrequencyInfo : GenericBlockFrequencyInfo<BasicBlock, Loop>, IAnalysi
 
 	public override void ToString(String strBuffer)
 	{
-		strBuffer.AppendF($"block-frequency-info: {mFunc.mName ?? ""}\n");
+		strBuffer.AppendF($"block-frequency-info: {mFunc.Name}\n");
 		for (let block in mFunc.Blocks)
 		{
 			strBuffer.Append(" - ");

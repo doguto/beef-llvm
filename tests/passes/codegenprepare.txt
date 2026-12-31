@@ -1,0 +1,3 @@
+glob Transforms/CodeGenPrepare/*.ll
+glob Transforms/CodeGenPrepare/X86/*.ll
+passes codegenprepare

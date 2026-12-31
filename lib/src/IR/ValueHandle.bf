@@ -121,3 +121,92 @@ class WeakValueList : IValueHandle
 		}
 	}
 }
+
+/// One value that may be erased or replaced in the meantime. (WeakTrackingVH)
+class WeakValue : IValueHandle
+{
+	Value mValue;
+
+	public this(Value value) { Track(value); }
+	public ~this() { Untrack(); }
+
+	/// Null if the value no longer exists.
+	public Value Value => mValue;
+
+	void Track(Value value)
+	{
+		mValue = value;
+		if ((value != null) && !(value is Constant))
+			value.Context.AddHandle(value, this);
+	}
+
+	void Untrack()
+	{
+		if ((mValue != null) && !(mValue is Constant))
+			mValue.Context.RemoveHandle(mValue, this);
+		mValue = null;
+	}
+
+	public void Set(Value value)
+	{
+		Untrack();
+		Track(value);
+	}
+
+	public void OnValueChange(Value value, Value replacement) => Set(replacement);
+}
+
+/// Values for values, all of which may be erased or replaced in the meantime. An entry goes with its key, but stays with
+/// null when only the other value is erased. (ValueMap with values that are WeakTrackingVH)
+class WeakValueMap : IValueHandle
+{
+	Dictionary<Value, Value> mMap = new .() ~ delete _;
+	HashSet<Value> mTracked = new .() ~ delete _;
+
+	public ~this() { Clear(); }
+
+	void Track(Value value)
+	{
+		if ((value != null) && !(value is Constant) && mTracked.Add(value))
+			value.Context.AddHandle(value, this);
+	}
+
+	public void Clear()
+	{
+		for (let value in mTracked)
+			value.Context.RemoveHandle(value, this);
+		mTracked.Clear();
+		mMap.Clear();
+	}
+
+	/// Null if there is none.
+	public Value this[Value key]
+	{
+		get => mMap.TryGetValue(key, let found) ? found : null;
+		set
+		{
+			mMap[key] = value;
+			Track(key);
+			Track(value);
+		}
+	}
+
+	public void OnValueChange(Value value, Value replacement)
+	{
+		value.Context.RemoveHandle(value, this);
+		mTracked.Remove(value);
+		if (mMap.GetAndRemove(value) case .Ok(let entry))
+		{
+			if ((replacement != null) && mMap.TryAdd(replacement, entry.value))
+				Track(replacement);
+		}
+		for (var entry in ref mMap)
+		{
+			if (*entry.valueRef == value)
+			{
+				*entry.valueRef = replacement;
+				Track(replacement);
+			}
+		}
+	}
+}

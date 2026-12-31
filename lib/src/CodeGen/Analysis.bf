@@ -325,7 +325,7 @@ static class CodeGenAnalysis
 		return ReturnTypeIsEligibleForTailCall(block.mFunc, call, isReturn ? terminator : null, lowering, returnsFirstArg);
 	}
 
-	static bool AttributesPermitTailCall(IRFunction func, CallBase call, out bool allowDifferingSizes)
+	public static bool AttributesPermitTailCall(IRFunction func, CallBase call, out bool allowDifferingSizes)
 	{
 		allowDifferingSizes = true;
 		let caller = func.mAttributes.mRet, callee = call.mAttributes.mRet;

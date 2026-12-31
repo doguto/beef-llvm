@@ -34,8 +34,8 @@ static class BasicBlockUtils
 	}
 
 	/// Moves start and everything behind it into a new block, which the old one jumps to.
-	/// Debug records in front of start stay behind.
-	public static BasicBlock SplitBasicBlock(Instruction start, StringView name = "")
+	/// Debug records in front of start stay behind unless they are to move with it.
+	public static BasicBlock SplitBasicBlock(Instruction start, StringView name = "", bool moveRecords = false)
 	{
 		let block = start.mParent, func = block.mFunc;
 		let result = new BasicBlock(block.Context);
@@ -45,7 +45,8 @@ static class BasicBlockUtils
 		block.MoveTail(start, result);
 		let branch = new Instruction(.Br, block.Context.VoidType, result);
 		block.Insert(branch);
-		branch.AbsorbDbgRecords(start.mDbgRecords, false);
+		if (!moveRecords)
+			branch.AbsorbDbgRecords(start.mDbgRecords, false);
 		branch.DebugLoc = location;
 		ReplaceSuccessorsPhiUses(result, block, result);
 		return result;
@@ -527,6 +528,87 @@ static class BasicBlockUtils
 			ForgetAddress(block);
 			block.EraseFromParent();
 		}
+	}
+
+	/// Examine each PHI in the given block and delete it if it is dead. Also recursively delete any operands that become
+	/// dead as a result. This includes tracing the def-use list from the PHI to see if it is ultimately unused or if it
+	/// reaches an unused cycle. Return true if any PHIs were deleted.
+	public static bool DeleteDeadPHIs(BasicBlock block, TargetLibraryInfo library = null)
+	{
+		// Recursively deleting a PHI may cause multiple PHIs to be deleted
+		// or RAUW'd undef.
+		let phis = scope List<WeakValue>();
+		defer { ClearAndDeleteItems!(phis); }
+		for (let phi in block.Phis)
+			phis.Add(new WeakValue(phi));
+		bool changed = false;
+		for (let handle in phis)
+		{
+			if (let phi = handle.Value as PHINode)
+				changed |= Local.RecursivelyDeleteDeadPHINode(phi, library);
+		}
+		return changed;
+	}
+
+	/// This method duplicates the specified return instruction into a predecessor which ends in an unconditional branch. If
+	/// the return instruction returns a value defined by a PHI, propagate the right value into the return. It returns the
+	/// new return instruction in the predecessor.
+	public static Instruction FoldReturnIntoUncondBranch(Instruction ret, BasicBlock block, BasicBlock pred)
+	{
+		let jump = pred.Terminator;
+		// Clone the return and add it to the end of the predecessor.
+		let newRet = ret.Clone();
+		pred.Insert(newRet);
+		// If the return instruction returns a value, and if the value was a
+		// PHI node in the block, propagate the right value into the return.
+		for (int i < newRet.NumOperands)
+		{
+			var value = newRet.GetOperand(i);
+			Instruction newCast = null;
+			if (let cast = InstCast.AsBitCastInst(value))
+			{
+				// Return value might be bitcasted. Clone and insert it before the
+				// return instruction.
+				value = cast.GetOperand(0);
+				newCast = cast.Clone();
+				pred.Insert(newCast, newRet);
+				newRet.SetOperand(i, newCast);
+			}
+			Instruction newExtract = null;
+			if (let extract = InstCast.AsExtractValueInst(value))
+			{
+				value = extract.GetOperand(0);
+				newExtract = extract.Clone();
+				if (newCast != null)
+				{
+					newCast.SetOperand(0, newExtract);
+					pred.Insert(newExtract, newCast);
+				}
+				else
+				{
+					pred.Insert(newExtract, newRet);
+					newRet.SetOperand(i, newExtract);
+				}
+			}
+			if (let phi = value as PHINode)
+			{
+				if (phi.mParent == block)
+				{
+					let incoming = phi.GetValueFor(pred);
+					if (newExtract != null)
+						newExtract.SetOperand(0, incoming);
+					else if (newCast != null)
+						newCast.SetOperand(0, incoming);
+					else
+						newRet.SetOperand(i, incoming);
+				}
+			}
+		}
+		// Update any PHI nodes in the returning block to realize that we no
+		// longer branch to them.
+		block.RemovePredecessor(pred, true);
+		jump.EraseFromParent();
+		return newRet;
 	}
 
 	/// Leaves nothing of a block that cannot be reached but its end.

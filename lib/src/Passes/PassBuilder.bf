@@ -118,6 +118,7 @@ class PassBuilder
 		case "gvn": return GVNOptions.Parse(options, let gvnOptions) ? new GVNPass(gvnOptions) : null;
 		case "adce": return new ADCEPass();
 		case "atomic-expand": return new X86AtomicExpandPass();
+		case "codegenprepare": return new X86CodeGenPreparePass();
 		case "scalarize-masked-mem-intrin": return new ScalarizeMaskedMemIntrinPass();
 		case "bdce": return new BDCEPass();
 		case "sccp": return new SCCPPass();
@@ -196,6 +197,9 @@ class PassBuilder
 	{
 		if ((name == "verify") && options.IsEmpty)
 			return new VerifierPass();
+		// Passes that need the summary compute it.
+		if ((name == "require") && (options == "profile-summary"))
+			return new NoOpModulePass();
 		return null;
 	}
 

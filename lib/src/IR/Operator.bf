@@ -58,8 +58,8 @@ struct GEPOperator
 		{
 			for (int i < NumIndices)
 			{
-				let index = GetIndex(i) as Constant;
-				if ((index == null) || !index.IsNullValue)
+				let index = GetIndex(i) as ConstantInt;
+				if ((index == null) || !index.mValue.IsZero)
 					return false;
 			}
 			return true;
@@ -575,6 +575,15 @@ extension CallBase
 		(IntrinsicBase == "llvm.launder.invariant.group") || (IntrinsicBase == "llvm.strip.invariant.group");
 
 	/// Replaces the align attribute of an argument.
+	public void SetRetAlign(uint64 align)
+	{
+		let builder = scope AttrBuilder();
+		builder.AddAll(mAttributes.mRet);
+		builder.Remove(.Alignment);
+		builder.Add(new .(.Alignment, align));
+		mAttributes.mRet = builder.Build(Context);
+	}
+
 	public void SetParamAlign(int index, uint64 align)
 	{
 		let builder = scope AttrBuilder();

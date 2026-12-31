@@ -21,6 +21,9 @@ class X86ELFMachine : TargetMachine
 	{
 		mTriple.Set(module.mTargetTriple);
 	}
+
+	/// Address spaces from 256 on stand for segments, 270 and 271 for pointers with 32 bits.
+	public override bool IsNoopAddrSpaceCast(int from, int to) => (from < 256) && (to < 256);
 }
 
 /// Expands the atomic operations that an x86 processor doesn't have.
@@ -31,6 +34,16 @@ class X86AtomicExpandPass : FunctionPass
 		let machine = scope X86ELFMachine(func.mModule);
 		let lowering = scope X86TargetLowering(scope X86Subtarget(func, analyses, machine));
 		return AtomicExpand.Run(func, lowering) ? PreservedAnalyses.None() : PreservedAnalyses.All();
+	}
+}
+
+class X86CodeGenPreparePass : FunctionPass
+{
+	public override PreservedAnalyses Run(IRFunction func, AnalysisManager analyses)
+	{
+		let machine = scope X86ELFMachine(func.mModule);
+		let lowering = scope X86TargetLowering(scope X86Subtarget(func, analyses, machine));
+		return CodeGenPrepare.Run(func, lowering, analyses) ? PreservedAnalyses.None() : PreservedAnalyses.All();
 	}
 }
 

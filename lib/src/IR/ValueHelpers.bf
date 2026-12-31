@@ -658,6 +658,7 @@ extension Instruction
 	public BasicBlock SwitchDefault => (BasicBlock)GetOperand(1);
 	public int NumCases => NumOperands / 2 - 1;
 	public ConstantInt GetCaseValue(int index) => (ConstantInt)GetOperand(index * 2 + 2);
+	public void SetCaseValue(int index, ConstantInt value) => SetOperand(index * 2 + 2, value);
 	public BasicBlock GetCaseBlock(int index) => (BasicBlock)GetOperand(index * 2 + 3);
 
 	public void AddCase(ConstantInt value, BasicBlock block)

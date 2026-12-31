@@ -179,7 +179,7 @@ extension X86TargetLowering
 		CodeGenError.Fatal("thread-local variables of this target");
 	}
 
-	public bool AddressingModeSupportsTLS(GlobalValue gv)
+	public override bool AddressingModeSupportsTLS(GlobalValue gv)
 	{
 		var gv;
 		if (mSubtarget.Is64Bit && mSubtarget.IsTargetELF)

@@ -123,6 +123,13 @@ abstract class GlobalObject : GlobalValue
 			mMetadata = new .();
 		mMetadata.Add(.() { mKind = kind, mNode = node });
 	}
+
+	/// Takes the place of what there was of this kind.
+	public void SetMetadata(int kind, MDNode node)
+	{
+		mMetadata?.RemoveAll(scope (attachment) => attachment.mKind == kind);
+		AddMetadata(kind, node);
+	}
 }
 
 class GlobalVariable : GlobalObject

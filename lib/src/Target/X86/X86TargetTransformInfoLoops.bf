@@ -5,10 +5,12 @@
 // Port of the immediate costs and other queries of loop passes in llvm/lib/Target/X86/X86TargetTransformInfo.cpp,
 // with the loop buffers in llvm/lib/Target/X86/X86.td and X86Sched*.td
 using System;
+using System.Collections;
 using BeefLLVM.ADT;
 using BeefLLVM.Analysis;
 using BeefLLVM.IR;
 using BeefLLVM.Support;
+using static BeefLLVM.IR.PatternMatch;
 
 namespace BeefLLVM.Target;
 
@@ -33,6 +35,8 @@ extension X86TTIImpl
 			cost += GetIntImmCost(extended.AShr(shift).SExtOrTrunc(64).SExtValue);
 		return (cost < 1) ? 1 : cost;
 	}
+
+	public override InstructionCost GetIntImmCost(APInt value, IRType type, TargetCostKind kind) => GetIntImmCost(value);
 
 	public override InstructionCost GetIntImmCostInst(Opcode opcode, int operand, APInt value, IRType type, TargetCostKind kind)
 	{
@@ -98,5 +102,78 @@ extension X86TTIImpl
 			default: return 0;
 			}
 		}
+	}
+
+	public override bool IsExpensiveToSpeculativelyExecute(Instruction inst)
+	{
+		// FDIV is always expensive, even if it has a very low uop count.
+		if (inst.mOpcode == .FDiv)
+			return true;
+		return base.IsExpensiveToSpeculativelyExecute(inst);
+	}
+
+	public override bool IsVectorShiftByScalarCheap(IRType type)
+	{
+		let bits = type.ScalarSizeInBits;
+		// XOP has v16i8/v8i16/v4i32/v2i64 variable vector shifts.
+		// Splitting for v32i8/v16i16 on XOP+AVX2 targets is still preferred.
+		if (Has(.XOP) && ((bits == 8) || (bits == 16) || (bits == 32) || (bits == 64)))
+			return false;
+		// AVX2 has vpsllv[dq] instructions (and other shifts) that make variable
+		// shifts just as cheap as scalar ones.
+		if (Has(.AVX2) && ((bits == 32) || (bits == 64)))
+			return false;
+		// AVX512BW has shifts such as vpsllvw.
+		if (Has(.BWI) && (bits == 16))
+			return false;
+		// Otherwise, it's significantly cheaper to shift by a scalar amount than by a
+		// fully general vector.
+		return true;
+	}
+
+	public override bool IsProfitableToSinkOperands(Instruction inst, List<Use*> ops)
+	{
+		if (inst.mType.mKind != .FixedVector)
+			return false;
+		if ((inst.mOpcode == .Mul) && inst.mType.ElementType.IsIntegerOf(64))
+		{
+			for (int i < inst.NumOperands)
+			{
+				let use = &inst.mOperands[i];
+				// Make sure we are not already sinking this operand
+				bool isKnown = false;
+				for (let op in ops)
+					isKnown |= op.mValue == use.mValue;
+				if (isKnown)
+					continue;
+				// Look for PMULDQ pattern where the input is a sext_inreg from vXi32 or
+				// the PMULUDQ pattern where the input is a zext_inreg from vXi32.
+				if (Has(.SSE41) && Match(use.mValue, m_AShr(m_Shl(m_Value(), m_SpecificInt(32)), m_SpecificInt(32))))
+				{
+					ops.Add(&((Instruction)use.mValue).mOperands[0]);
+					ops.Add(use);
+				}
+				else if (Has(.SSE2) && Match(use.mValue, m_And(m_Value(), m_SpecificInt(0xffffffff))))
+					ops.Add(use);
+			}
+			return !ops.IsEmpty;
+		}
+		// A uniform shift amount in a vector shift or funnel shift may be much
+		// cheaper than a generic variable vector shift, so make that pattern visible
+		// to SDAG by sinking the shuffle instruction next to the shift.
+		int amountOperand = -1;
+		if (inst.IsShift)
+			amountOperand = 1;
+		else if ((inst.IntrinsicID == .Fshl) || (inst.IntrinsicID == .Fshr))
+			amountOperand = 2;
+		if (amountOperand == -1)
+			return false;
+		let shuffle = inst.GetOperand(amountOperand) as ShuffleVectorInst;
+		if ((shuffle != null) && (VectorUtils.GetSplatIndex(shuffle.mMask) >= 0) && IsVectorShiftByScalarCheap(inst.mType))
+		{
+			ops.Add(&inst.mOperands[amountOperand]);
+			return true;
+		}
+		return false;
 	}
 }

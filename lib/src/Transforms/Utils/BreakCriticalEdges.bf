@@ -5,6 +5,7 @@
 // Port of llvm/lib/Transforms/Utils/BreakCriticalEdges.cpp and of isCriticalEdge in llvm/lib/Analysis/CFG.cpp
 using System;
 using System.Collections;
+using BeefLLVM.ADT;
 using BeefLLVM.Analysis;
 using BeefLLVM.IR;
 using BeefLLVM.Passes;
@@ -164,6 +165,118 @@ static class CriticalEdges
 		while (terminator.GetSuccessor(index) != dest)
 			index++;
 		return Split(terminator, index, options);
+	}
+
+	/// The only predecessor that ends in an indirectbr, with the others that end in a branch or switch. Null if there are
+	/// several or if some end in another way.
+	static BasicBlock FindIBRPredecessor(BasicBlock block, List<BasicBlock> otherPreds)
+	{
+		BasicBlock result = null;
+		for (let pred in block.GetPredecessors(.. scope .()))
+		{
+			switch (pred.Terminator.mOpcode)
+			{
+			case .IndirectBr:
+				if (result != null)
+					return null;
+				result = pred;
+			case .Br, .Switch:
+				otherPreds.Add(pred);
+			default:
+				return null;
+			}
+		}
+		return result;
+	}
+
+	/// Splits critical edges where one of the sources is an indirect branch, by a copy of the phi nodes of the target for its
+	/// other sources. Targets without phi nodes are left alone. The analyses for frequencies are not updated.
+	public static bool SplitIndirectBr(IRFunction func)
+	{
+		// Check whether the function has any indirectbrs, and collect which blocks
+		// they may jump to. Since most functions don't have indirect branches,
+		// this lowers the common case's overhead to O(Blocks) instead of O(Edges).
+		let targets = scope SetVector<BasicBlock>();
+		for (let block in func.Blocks)
+		{
+			if (block.Terminator.mOpcode != .IndirectBr)
+				continue;
+			for (let successor in block.GetSuccessors(.. scope .()))
+				targets.Add(successor);
+		}
+
+		bool changed = false;
+		for (let target in targets)
+		{
+			if (!(target.mFirst is PHINode))
+				continue;
+			let otherPreds = scope List<BasicBlock>();
+			var ibrPred = FindIBRPredecessor(target, otherPreds);
+			// If we did not found an indirectbr, or the indirectbr is the only
+			// incoming edge, this isn't the kind of edge we're looking for.
+			if ((ibrPred == null) || otherPreds.IsEmpty)
+				continue;
+			// Don't even think about ehpads/landingpads.
+			if (target.IsEHPad)
+				continue;
+			let bodyBlock = BasicBlockUtils.SplitBasicBlock(target.FirstNonPhi, ".split", true);
+			// It's possible Target was its own successor through an indirectbr.
+			// In this case, the indirectbr now comes from BodyBlock.
+			if (ibrPred == target)
+				ibrPred = bodyBlock;
+			// At this point Target only has PHIs, and BodyBlock has the rest of the
+			// block's body. Create a copy of Target that will be used by the "direct"
+			// preds.
+			let map = scope ValueMap();
+			let directSucc = Cloning.CloneBasicBlock(target, map, ".clone");
+			for (let inst in directSucc.Instructions)
+				map.RemapAtom(inst);
+			for (let pred in otherPreds)
+			{
+				// If the target is a loop to itself, then the terminator of the split
+				// block (BodyBlock) needs to be updated.
+				let source = (pred != target) ? pred : bodyBlock;
+				source.Terminator.ReplaceUsesOfWith(target, directSucc);
+			}
+			// Ok, now fix up the PHIs. We know the two blocks only have PHIs, and that
+			// they are clones, so the number of PHIs are the same.
+			// (a) Remove the edge coming from IBRPred from the "Direct" PHI
+			// (b) Leave that as the only edge in the "Indirect" PHI.
+			// (c) Merge the two in the body block.
+			var indirect = target.mFirst;
+			let end = target.FirstNonPhi;
+			var direct = directSucc.mFirst;
+			let mergeInsert = bodyBlock.FirstInsertionPoint;
+			while (indirect != end)
+			{
+				let dirPhi = (PHINode)direct;
+				let indPhi = (PHINode)indirect;
+				// Now, clean up - the direct block shouldn't get the indirect value,
+				// and vice versa.
+				direct = direct.mNext;
+				dirPhi.RemoveIncoming(dirPhi.GetBlockIndex(ibrPred));
+				// Advance the pointer here, to avoid invalidation issues when the old
+				// PHI is erased.
+				indirect = indirect.mNext;
+				let newIndPhi = PHINode.Create(indPhi.mType);
+				newIndPhi.InsertBefore(indPhi);
+				newIndPhi.SetName("ind");
+				newIndPhi.AddIncoming(indPhi.GetValueFor(ibrPred), ibrPred);
+				newIndPhi.DebugLoc = indPhi.DebugLoc;
+				// Create a PHI in the body block, to merge the direct and indirect
+				// predecessors.
+				let mergePhi = PHINode.Create(indPhi.mType);
+				bodyBlock.Insert(mergePhi, mergeInsert, true);
+				mergePhi.SetName("merge");
+				mergePhi.AddIncoming(newIndPhi, target);
+				mergePhi.AddIncoming(dirPhi, directSucc);
+				Local.ApplyMergedLocation(mergePhi, dirPhi.DebugLoc, indPhi.DebugLoc);
+				indPhi.ReplaceAllUsesWith(mergePhi);
+				indPhi.EraseFromParent();
+			}
+			changed = true;
+		}
+		return changed;
 	}
 
 	public static bool SplitAll(IRFunction func, CriticalEdgeOptions options)

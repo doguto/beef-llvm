@@ -124,6 +124,13 @@ class BasicBlock : Value, IGraphNode<BasicBlock>
 		let records = (next != null) ? next.mDbgRecords : mTrailingRecords;
 		if ((records != null) && ((next == null) || (!atHead && (inst.mOpcode != .PHI))))
 			inst.AbsorbDbgRecords(records, false);
+
+		// A name given before is made unique now.
+		if ((mFunc != null) && (inst.mName != null) && (mFunc.mSymbols.Lookup(inst.mName) != inst))
+		{
+			let name = scope String(inst.mName);
+			mFunc.mSymbols.SetName(inst, name);
+		}
 	}
 
 	/// Debug records of the instruction move to the one behind it.

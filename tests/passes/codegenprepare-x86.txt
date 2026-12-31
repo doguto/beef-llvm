@@ -1,0 +1,2 @@
+glob CodeGen/X86/*.ll
+pipeline require<profile-summary>,function(codegenprepare) -mtriple=x86_64-linux-gnu

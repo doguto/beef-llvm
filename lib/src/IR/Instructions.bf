@@ -385,8 +385,8 @@ class GetElementPtrInst : Instruction
 		{
 			for (int i = 1; i < NumOperands; i++)
 			{
-				let index = GetOperand(i) as Constant;
-				if ((index == null) || !index.IsNullValue)
+				let index = GetOperand(i) as ConstantInt;
+				if ((index == null) || !index.mValue.IsZero)
 					return false;
 			}
 			return true;
