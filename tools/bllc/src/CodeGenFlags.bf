@@ -29,7 +29,7 @@ class CodeGenFlags
 	bool? mFastISel;
 	bool mFunctionSections, mDataSections, mUniqueSectionNames = true, mSeparateNamedSections, mNoZerosInBSS, mUseConstructors, mTrapUnreachable,
 		mNoTrapAfterNoreturn, mGuaranteedTailCallOpt, mDisableTailCalls, mKeepSymbolOrder;
-	bool mUseRegistersForDeoptValues, mUseRegistersForGCPointersInLandingPad, mPassGCPointersInCSR, mRestrictStatepointRemat, mEnablePatchPointLiveness = true;
+	bool mUseRegistersForDeoptValues, mUseRegistersForGCPointersInLandingPad, mPassGCPointersInCSR, mRestrictStatepointRemat, mEnablePatchPointLiveness = true, mEnableImplicitNullChecks;
 	int mMaxRegistersForGCPointers;
 	int? mMaxCSRStatepoints;
 	/// Options that say which passes run before selection.
@@ -114,6 +114,14 @@ class CodeGenFlags
 		case "-use-registers-for-gc-values-in-landing-pad": mUseRegistersForGCPointersInLandingPad = Flag();
 		case "-fixup-allow-gcptr-in-csr": mPassGCPointersInCSR = Flag();
 		case "-restrict-statepoint-remat": mRestrictStatepointRemat = Flag();
+		case "-enable-implicit-null-checks": mEnableImplicitNullChecks = Flag();
+		case "-imp-null-check-page-size", "-imp-null-max-insts-to-consider":
+			if (!(int.Parse(value) case .Ok(let limit)))
+				return false;
+			if (arg.StartsWith("-imp-null-check"))
+				ImplicitNullChecks.sPageSize = limit;
+			else
+				ImplicitNullChecks.sMaxInstructions = limit;
 		case "-enable-patchpoint-liveness": mEnablePatchPointLiveness = Flag();
 		case "-asm-verbose": mIsVerbose = Flag();
 		case "-disable-lsr", "-disable-select-optimize": mPassOptions.Add(new .(arg.Substring(1)));
@@ -179,6 +187,7 @@ class CodeGenFlags
 		options.mUseRegistersForGCPointersInLandingPad = mUseRegistersForGCPointersInLandingPad;
 		options.mPassGCPointersInCSR = mPassGCPointersInCSR;
 		options.mRestrictStatepointRemat = mRestrictStatepointRemat;
+		options.mEnableImplicitNullChecks = mEnableImplicitNullChecks;
 		options.mEnablePatchPointLiveness = mEnablePatchPointLiveness;
 		options.mMaxRegistersForGCPointers = mMaxRegistersForGCPointers;
 		options.mMaxCSRStatepoints = mMaxCSRStatepoints;

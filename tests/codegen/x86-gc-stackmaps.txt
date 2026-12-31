@@ -67,12 +67,12 @@ reject CodeGen/X86/align-branch-boundary-noautopadding.ll -O3 -mcpu=skylake -x86
 reject CodeGen/X86/align-branch-boundary-noautopadding.ll -O3 -mcpu=skylake -x86-align-branch-boundary=32 -x86-align-branch=call -max-registers-for-gc-values=4: unknown option '-x86-align-branch-boundary=N'
 reject CodeGen/X86/align-branch-boundary-noautopadding.ll -O3 -mcpu=skylake -x86-align-branch-boundary=32 -x86-align-branch=call -use-registers-for-deopt-values -restrict-statepoint-remat: unknown option '-x86-align-branch-boundary=N'
 reject CodeGen/X86/align-branch-boundary-noautopadding.ll -O3 -mcpu=skylake -x86-align-branch-boundary=32 -x86-align-branch=call: unknown option '-x86-align-branch-boundary=N'
-reject CodeGen/X86/align-branch-boundary-suppressions.ll -O3 -enable-implicit-null-checks -mcpu=skylake -x86-align-branch-boundary=32 -x86-align-branch=call+jmp+indirect+ret+jcc -O0: unknown option '-enable-implicit-null-checks'
-reject CodeGen/X86/align-branch-boundary-suppressions.ll -O3 -enable-implicit-null-checks -mcpu=skylake -x86-align-branch-boundary=32 -x86-align-branch=call+jmp+indirect+ret+jcc -max-registers-for-gc-values=30 -fixup-allow-gcptr-in-csr: unknown option '-enable-implicit-null-checks'
-reject CodeGen/X86/align-branch-boundary-suppressions.ll -O3 -enable-implicit-null-checks -mcpu=skylake -x86-align-branch-boundary=32 -x86-align-branch=call+jmp+indirect+ret+jcc -max-registers-for-gc-values=30 -use-registers-for-gc-values-in-landing-pad: unknown option '-enable-implicit-null-checks'
-reject CodeGen/X86/align-branch-boundary-suppressions.ll -O3 -enable-implicit-null-checks -mcpu=skylake -x86-align-branch-boundary=32 -x86-align-branch=call+jmp+indirect+ret+jcc -max-registers-for-gc-values=4: unknown option '-enable-implicit-null-checks'
-reject CodeGen/X86/align-branch-boundary-suppressions.ll -O3 -enable-implicit-null-checks -mcpu=skylake -x86-align-branch-boundary=32 -x86-align-branch=call+jmp+indirect+ret+jcc -use-registers-for-deopt-values -restrict-statepoint-remat: unknown option '-enable-implicit-null-checks'
-reject CodeGen/X86/align-branch-boundary-suppressions.ll -O3 -enable-implicit-null-checks -mcpu=skylake -x86-align-branch-boundary=32 -x86-align-branch=call+jmp+indirect+ret+jcc: unknown option '-enable-implicit-null-checks'
+reject CodeGen/X86/align-branch-boundary-suppressions.ll -O3 -enable-implicit-null-checks -mcpu=skylake -x86-align-branch-boundary=32 -x86-align-branch=call+jmp+indirect+ret+jcc -O0: unknown option '-x86-align-branch-boundary=N'
+reject CodeGen/X86/align-branch-boundary-suppressions.ll -O3 -enable-implicit-null-checks -mcpu=skylake -x86-align-branch-boundary=32 -x86-align-branch=call+jmp+indirect+ret+jcc -max-registers-for-gc-values=30 -fixup-allow-gcptr-in-csr: unknown option '-x86-align-branch-boundary=N'
+reject CodeGen/X86/align-branch-boundary-suppressions.ll -O3 -enable-implicit-null-checks -mcpu=skylake -x86-align-branch-boundary=32 -x86-align-branch=call+jmp+indirect+ret+jcc -max-registers-for-gc-values=30 -use-registers-for-gc-values-in-landing-pad: unknown option '-x86-align-branch-boundary=N'
+reject CodeGen/X86/align-branch-boundary-suppressions.ll -O3 -enable-implicit-null-checks -mcpu=skylake -x86-align-branch-boundary=32 -x86-align-branch=call+jmp+indirect+ret+jcc -max-registers-for-gc-values=4: unknown option '-x86-align-branch-boundary=N'
+reject CodeGen/X86/align-branch-boundary-suppressions.ll -O3 -enable-implicit-null-checks -mcpu=skylake -x86-align-branch-boundary=32 -x86-align-branch=call+jmp+indirect+ret+jcc -use-registers-for-deopt-values -restrict-statepoint-remat: unknown option '-x86-align-branch-boundary=N'
+reject CodeGen/X86/align-branch-boundary-suppressions.ll -O3 -enable-implicit-null-checks -mcpu=skylake -x86-align-branch-boundary=32 -x86-align-branch=call+jmp+indirect+ret+jcc: unknown option '-x86-align-branch-boundary=N'
 reject CodeGen/X86/deopt-bundles.ll -O0: function 'invoker_2' has an exception pad of the kind that Windows uses
 reject CodeGen/X86/deopt-bundles.ll -O3 -O0: function 'invoker_2' has an exception pad of the kind that Windows uses
 reject CodeGen/X86/deopt-bundles.ll -O3 -max-registers-for-gc-values=30 -fixup-allow-gcptr-in-csr: function 'invoker_2' has an exception pad of the kind that Windows uses
@@ -85,12 +85,6 @@ reject CodeGen/X86/deopt-bundles.ll -max-registers-for-gc-values=30 -use-registe
 reject CodeGen/X86/deopt-bundles.ll -max-registers-for-gc-values=4: function 'invoker_2' has an exception pad of the kind that Windows uses
 reject CodeGen/X86/deopt-bundles.ll -use-registers-for-deopt-values -restrict-statepoint-remat: function 'invoker_2' has an exception pad of the kind that Windows uses
 reject CodeGen/X86/deopt-bundles.ll : function 'invoker_2' has an exception pad of the kind that Windows uses
-reject CodeGen/X86/machine-sink-and-implicit-null-checks.ll -O3 -enable-implicit-null-checks -O0: unknown option '-enable-implicit-null-checks'
-reject CodeGen/X86/machine-sink-and-implicit-null-checks.ll -O3 -enable-implicit-null-checks -max-registers-for-gc-values=30 -fixup-allow-gcptr-in-csr: unknown option '-enable-implicit-null-checks'
-reject CodeGen/X86/machine-sink-and-implicit-null-checks.ll -O3 -enable-implicit-null-checks -max-registers-for-gc-values=30 -use-registers-for-gc-values-in-landing-pad: unknown option '-enable-implicit-null-checks'
-reject CodeGen/X86/machine-sink-and-implicit-null-checks.ll -O3 -enable-implicit-null-checks -max-registers-for-gc-values=4: unknown option '-enable-implicit-null-checks'
-reject CodeGen/X86/machine-sink-and-implicit-null-checks.ll -O3 -enable-implicit-null-checks -use-registers-for-deopt-values -restrict-statepoint-remat: unknown option '-enable-implicit-null-checks'
-reject CodeGen/X86/machine-sink-and-implicit-null-checks.ll -O3 -enable-implicit-null-checks: unknown option '-enable-implicit-null-checks'
 reject CodeGen/X86/stackmap.ll -mcpu=corei7 -terminal-rule=0 -max-registers-for-gc-values=30 -fixup-allow-gcptr-in-csr: unknown option '-terminal-rule=N'
 reject CodeGen/X86/stackmap.ll -mcpu=corei7 -terminal-rule=0 -max-registers-for-gc-values=30 -use-registers-for-gc-values-in-landing-pad: unknown option '-terminal-rule=N'
 reject CodeGen/X86/stackmap.ll -mcpu=corei7 -terminal-rule=0 -max-registers-for-gc-values=4: unknown option '-terminal-rule=N'

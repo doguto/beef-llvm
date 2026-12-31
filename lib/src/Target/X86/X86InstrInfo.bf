@@ -619,6 +619,72 @@ class X86InstrInfo : TargetInstrInfo
 		return false;
 	}
 
+	public override bool GetAddressOfMemoryOp(MachineInstr inst, out Register baseReg, out Register scaled, out int64 scale, out int64 displacement)
+	{
+		baseReg = scaled = .None;
+		scale = displacement = 0;
+		var start = X86II.GetMemoryOperandNo(inst.mDesc.mTSFlags);
+		if (start < 0)
+			return false;
+		start += X86II.GetOperandBias(inst.mDesc);
+		// The base can be a stack slot, and the displacement can be symbolic.
+		if (!inst[start + X86.AddrBaseReg].IsReg || !inst[start + X86.AddrDisp].IsImm)
+			return false;
+		baseReg = inst[start + X86.AddrBaseReg].Reg;
+		scaled = inst[start + X86.AddrIndexReg].Reg;
+		scale = inst[start + X86.AddrScaleAmt].Imm;
+		displacement = inst[start + X86.AddrDisp].Imm;
+		return true;
+	}
+
+	public override bool GetConstantDefinedInRegister(MachineInstr inst, Register register, out int64 value)
+	{
+		value = 0;
+		var move = inst;
+		var target = register;
+		// Follow use-def for SUBREG_TO_REG to find the real move immediate instruction. It is quite common for x86-64.
+		if (inst.Opcode == X86.SUBREG_TO_REG)
+		{
+			if (!inst[1].IsImm || (inst[1].Imm != 0) || (inst[3].Imm != X86.sub_32bit))
+				return false;
+			target = inst[2].Reg;
+			move = inst.mParent.mFunc.mRegInfo.GetUniqueDef(target);
+			if (move == null)
+				return false;
+		}
+		switch (move.Opcode)
+		{
+		case X86.MOV32r0: return move[0].Reg == target;
+		case X86.MOV32ri, X86.MOV64ri, X86.MOV32ri64, X86.MOV8ri:
+			// The source can be a global address.
+			if (!move[1].IsImm || (move[0].Reg != target))
+				return false;
+			value = move[1].Imm;
+			return true;
+		default: return false;
+		}
+	}
+
+	public override bool PreservesZeroValueInRegister(MachineInstr inst, Register register, TargetRegisterInfo registerInfo)
+	{
+		if (!inst.ModifiesRegister(register, registerInfo))
+			return true;
+		switch (inst.Opcode)
+		{
+		// Shift right/left of a null unto itself is still a null, i.e. rax = shl rax X.
+		case X86.SHR64ri, X86.SHR32ri, X86.SHL64ri, X86.SHL32ri: return (inst[0].Reg == register) && (inst[1].Reg == register);
+		// Zero extend of a sub-reg into itself does not change the null value.
+		case X86.MOV32rr:
+			for (let operand in ref inst.mOperands)
+			{
+				if (!registerInfo.IsSubRegisterEq(register.Physical, operand.Reg.Physical))
+					return false;
+			}
+			return true;
+		default: return false;
+		}
+	}
+
 	public override int RemoveBranch(MachineBasicBlock block)
 	{
 		int count = 0;

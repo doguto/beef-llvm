@@ -102,6 +102,8 @@ class MachinePassManager
 		Register("shrink-wrap", => ShrinkWrap.Run, .None);
 		Register("prologepilog", => PrologEpilogInserter.Run, .None);
 		Register("branch-folder", => BranchFolder.Run, .None);
+		Register("implicit-null-checks", => ImplicitNullChecks.Run, .None);
+		Register("optional-implicit-null-checks", => ImplicitNullChecks.RunIfEnabled, .None);
 		Register("post-RA-sched", => PostRASchedulerList.Run, .CFG);
 		Register("break-false-deps", => BreakFalseDeps.Run, .CFG);
 		Register("block-placement", => MachineBlockPlacement.Run, .None);

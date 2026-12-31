@@ -64,8 +64,27 @@ class X86AsmPrinter : AsmPrinter
 		mStreamer.SwitchSection(current);
 	}
 
+	FaultMaps mFaultMaps = new .(this) ~ delete _;
+
+	/// FAULTING_OP <def>, <kind>, <block of the handler>, <opcode>, <operands>
+	void EmitFaulting(MachineInstr inst)
+	{
+		let handler = inst[2].Block.Symbol;
+		let label = mContext.CreateTempSymbol();
+		mStreamer.EmitLabel(label);
+		mFaultMaps.Record((.)inst[1].Imm, label, handler);
+		let result = scope MCInst((.)inst[3].Imm);
+		if (inst[0].Reg.IsValid)
+			result.AddReg(inst[0].Reg.Physical);
+		for (int i = 4; i < inst.NumOperands; i++)
+			LowerOperand(inst[i], result);
+		Comment(scope $"on-fault: {handler.mName}");
+		Emit(result);
+	}
+
 	protected override void EmitEndOfFile()
 	{
+		mFaultMaps.Serialize();
 		// Emit __morestack address if needed for indirect calls.
 		if (mMachine.mCodeModel != .Large)
 			return;
@@ -171,6 +190,21 @@ class X86AsmPrinter : AsmPrinter
 		return expr;
 	}
 
+	void LowerOperand(in MachineOperand operand, MCInst result)
+	{
+		if (operand.IsReg)
+		{
+			// Ignore all implicit register operands.
+			if (!operand.IsImplicit)
+				result.AddReg(operand.Reg.IsValid ? operand.Reg.Physical : 0);
+		}
+		else if (operand.IsImm)
+			result.AddImm(operand.Imm);
+		// Ignore call clobbers.
+		else if (!operand.IsRegMask)
+			result.AddExpr(LowerSymbol(operand));
+	}
+
 	void Lower(MachineInstr inst, MCInst result)
 	{
 		result.mOpcode = (.)inst.Opcode;
@@ -179,17 +213,7 @@ class X86AsmPrinter : AsmPrinter
 			// Returns also list the registers with the results.
 			if (result.NumOperands == inst.mDesc.NumOperands)
 				break;
-			if (operand.IsReg)
-			{
-				// Ignore all implicit register operands.
-				if (!operand.IsImplicit)
-					result.AddReg(operand.Reg.IsValid ? operand.Reg.Physical : 0);
-			}
-			else if (operand.IsImm)
-				result.AddImm(operand.Imm);
-			// Ignore call clobbers.
-			else if (!operand.IsRegMask)
-				result.AddExpr(LowerSymbol(operand));
+			LowerOperand(operand, result);
 		}
 		if (X86EncodingOptimization.OptimizeVEX3ToVEX2(result) || X86EncodingOptimization.OptimizeShiftRotateWithImmediateOne(result) ||
 			X86EncodingOptimization.OptimizeVPCMPWithImmediateOneOrSix(result) || X86EncodingOptimization.OptimizeMOVSX(result) ||
@@ -310,6 +334,9 @@ class X86AsmPrinter : AsmPrinter
 		case X86.STATEPOINT:
 			EmitStatepoint(inst);
 			return;
+		case X86.FAULTING_OP:
+			EmitFaulting(inst);
+			return;
 		case X86.STACKMAP:
 			EmitStackMap(inst);
 			return;
@@ -320,7 +347,7 @@ class X86AsmPrinter : AsmPrinter
 			Emit(scope MCInst(X86.UD1Lm)..AddReg(X86.EAX)..AddReg(X86.EAX)..AddImm(1)..AddReg(0)..AddImm(inst[0].Imm)..AddReg(0));
 			return;
 		case X86.TLS_addr32, X86.TLS_addrX32, X86.TLS_base_addr32, X86.TLS_base_addrX32, X86.TLS_desc32, X86.MOVPC32r, X86.CLEANUPRET, X86.CATCHRET,
-			X86.ASAN_CHECK_MEMACCESS, X86.FAULTING_OP:
+			X86.ASAN_CHECK_MEMACCESS:
 			CodeGenError.Fatal(scope $"'{mFunc.mSource.Name}': output for {mFunc.mInstrInfo.GetName(opcode)} is not supported yet");
 		}
 		let lowered = scope MCInst();

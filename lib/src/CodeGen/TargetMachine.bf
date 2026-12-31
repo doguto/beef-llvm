@@ -74,6 +74,8 @@ class TargetOptions
 	public bool mRestrictStatepointRemat;
 	/// Enable PatchPoint Liveness Analysis Pass.
 	public bool mEnablePatchPointLiveness = true;
+	/// Whether memory operations take the place of null checks, with tables of where to go on.
+	public bool mEnableImplicitNullChecks;
 }
 
 /// The machine that code is generated for.

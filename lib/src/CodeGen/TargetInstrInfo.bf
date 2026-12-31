@@ -325,6 +325,21 @@ abstract class TargetInstrInfo
 		predicate = .();
 		return true;
 	}
+	/// The parts baseReg + scaled * scale + displacement of the address that a load or store uses. Returns false if it has another form.
+	public virtual bool GetAddressOfMemoryOp(MachineInstr inst, out Register baseReg, out Register scaled, out int64 scale, out int64 displacement)
+	{
+		baseReg = scaled = .None;
+		scale = displacement = 0;
+		return false;
+	}
+	/// Whether inst puts a constant into the register.
+	public virtual bool GetConstantDefinedInRegister(MachineInstr inst, Register register, out int64 value)
+	{
+		value = 0;
+		return false;
+	}
+	/// Whether the register is still zero after inst if it was before. False if that is not known.
+	public virtual bool PreservesZeroValueInRegister(MachineInstr inst, Register register, TargetRegisterInfo registerInfo) => false;
 	/// Removes the branches that AnalyzeBranch understands and returns their number.
 	public abstract int RemoveBranch(MachineBasicBlock block);
 	/// Adds branches in the terms of AnalyzeBranch and returns their number.
