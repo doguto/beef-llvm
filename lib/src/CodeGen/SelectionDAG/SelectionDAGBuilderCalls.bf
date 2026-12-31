@@ -143,7 +143,7 @@ extension SelectionDAGBuilder
 				if (func.HasFnAttribute(name) && (name == "dontcall-error"))
 					CodeGenError.Fatal(scope $"call to '{func.Name}' declared with 'error' attribute: {func.GetFnAttribute(name).mString}");
 			}
-			if (func.IsIntrinsic && func.IsDeclaration)
+			if ((func.mIntrinsic != null) && func.IsDeclaration)
 			{
 				VisitIntrinsicCall(call);
 				return;
