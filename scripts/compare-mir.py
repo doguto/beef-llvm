@@ -18,6 +18,7 @@ The expectation file starts with settings:
   range <first> <end> <passes>
                     like "before <first>" and "run <passes>", but upstream runs all of its passes from the first one up to the end, which is needed
                     for passes that upstream cannot run on their own
+  level <option>    -O0 instead of -O2 for "before" and "after"
   every <n>         take only one of n files of "from"
 The rest lists every file whose result is not the same as upstream's: "<result> <path>". The check fails when the results
 differ from the list in either direction; --update rewrites it, --show prints the differences of the files. Results:
@@ -131,7 +132,7 @@ def cases(path, settings):
     stop = ["-stop-before=" + name for name in settings["before"]] + ["-stop-after=" + name for name in settings["after"]]
     found = []
     for option in stop:
-        code, text, _ = oracle(data, [option])
+        code, text, _ = oracle(data, [option] + settings["level"])
         if code == 0 and text.startswith("---"):
             found += [(text.encode("latin1"), ["-run-pass=" + run.split()[0]] + run.split()[1:]) for run in settings["run"]]
     for first, end, passes in map(str.split, settings["range"]):
@@ -182,7 +183,7 @@ def find(pattern):
 
 def main():
     expectation = pathlib.Path(sys.argv[-1])
-    settings = {key: [] for key in ("glob", "run", "lines", "from", "before", "after", "range", "every")}
+    settings = {key: [] for key in ("glob", "run", "lines", "from", "before", "after", "range", "every", "level")}
     header, expected = [], set()
     for line in expectation.read_text().splitlines():
         key, _, value = line.partition(" ")
