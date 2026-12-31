@@ -115,13 +115,3 @@ class DAGCombinerInfo
 	public bool RecursivelyDeleteUnusedNodes(SDNode node) => mCombiner.RecursivelyDeleteUnusedNodes(node);
 	public void CommitTargetLoweringOpt(TargetLoweringOpt tlo) => mCombiner.CommitTargetLoweringOpt(tlo);
 }
-
-/// What others ask of the DAGCombiner.
-abstract class DAGCombiner
-{
-	public abstract void AddToWorklist(SDNode node, bool isCandidateForPruning = true, bool skipIfCombinedBefore = false);
-	/// Replaces all results of the node. Returns the node itself, to say that it is done.
-	public abstract SDValue CombineTo(SDNode node, Span<SDValue> to, bool addTo = true);
-	public abstract bool RecursivelyDeleteUnusedNodes(SDNode node);
-	public abstract void CommitTargetLoweringOpt(TargetLoweringOpt tlo);
-}
