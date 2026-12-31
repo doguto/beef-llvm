@@ -19,3 +19,4 @@ LLVM に含まれる第三者のコードの移植には、元の表示を残し
 
 - `lib/src/Support/Regex.bf`: Henry Spencer の正規表現ライブラリ([表示](licenses/COPYRIGHT.regex))
 - `lib/src/Support/XXHash.bf`: xxHash (Copyright (C) 2012-2023 Yann Collet, BSD 2-Clause)
+- `lib/src/Support/Unicode.bf`: ConvertUTF.cpp の UTF-8 の復号を Beef に書き直した改変版 (Copyright © 1991-2015 Unicode, Inc.、[表示](licenses/COPYRIGHT.unicode))
