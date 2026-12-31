@@ -303,6 +303,9 @@ extension CodeGenPrepare
 			// Replace a use of the {s|z}ext source with a use of the result.
 			u.Set(insertedTrunc);
 			madeChange = true;
+			// Upstream's loop goes on with the uses of the new instruction, where there are no others. The next round
+			// changes the next use.
+			break;
 		}
 		return madeChange;
 	}

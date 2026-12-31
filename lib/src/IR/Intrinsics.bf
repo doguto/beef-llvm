@@ -582,6 +582,9 @@ class Intrinsic
 		}
 	}
 
+	/// Whether every declaration has the attribute speculatable.
+	public bool IsSpeculatable => (mFunctionSet >= 0) && Tables.mFunctionSets[mFunctionSet].Contains("Speculatable");
+
 	static IRAttribute MakeAttribute(StringView text, IRType type)
 	{
 		var parts = text.Split(':');

@@ -199,13 +199,32 @@ class ConstantString : ConstantData
 /// Array, struct or fixed vector with explicit elements.
 class ConstantAggregate : Constant
 {
+	/// Simple numbers, which upstream stores without operands. (ConstantDataSequential)
+	readonly bool mIsData;
+
 	public this(IRType type, Span<Constant> elements) : base(type)
 	{
 		ReserveOperands(elements.Length);
+		var isData = !type.IsStruct && IsDataElement(type.ElementType);
 		for (let element in elements)
+		{
 			AddOperand(element);
+			isData &= (element is ConstantInt) || (element is ConstantFP);
+		}
+		mIsData = isData;
 	}
 
+	static bool IsDataElement(IRType type)
+	{
+		switch (type.mKind)
+		{
+		case .Half, .BFloat, .Float, .Double: return true;
+		case .Integer: return (type.BitWidth == 8) || (type.BitWidth == 16) || (type.BitWidth == 32) || (type.BitWidth == 64);
+		default: return false;
+		}
+	}
+
+	public override bool TracksUses => !mIsData;
 	public override Constant GetElement(int index) => (index < NumOperands) ? (Constant)GetOperand(index) : null;
 	public override Constant WithOperands(Span<Constant> operands) => Context.GetAggregate(mType, operands);
 }

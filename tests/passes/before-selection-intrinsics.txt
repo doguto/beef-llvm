@@ -1,0 +1,7 @@
+glob Transforms/LowerConstantIntrinsics/*.ll
+glob Transforms/PreISelIntrinsicLowering/*.ll
+glob Transforms/PreISelIntrinsicLowering/X86/*.ll
+glob CodeGen/X86/expand-vp*.ll
+glob CodeGen/X86/*object*.ll
+pipeline lower-constant-intrinsics -mtriple=x86_64-linux-gnu
+pipeline pre-isel-intrinsic-lowering -mtriple=x86_64-linux-gnu

@@ -68,6 +68,13 @@ class SymbolTable
 			mValues.Remove(value.mName);
 		DeleteAndNullify!(value.mName);
 	}
+
+	/// Others can get the name while the value is not in the function. It is made unique when the value comes back.
+	public void Release(Value value)
+	{
+		if ((value.mName != null) && (Lookup(value.mName) == value))
+			mValues.Remove(value.mName);
+	}
 }
 
 /// A list of instructions ending in a terminator. Its use list holds terminators, phis and block addresses.

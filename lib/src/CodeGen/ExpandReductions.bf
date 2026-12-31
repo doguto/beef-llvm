@@ -20,7 +20,7 @@ class ExpandReductionsPass : FunctionPass
 		Run(func, analyses.Get<TargetTransformInfo>(func)) ? PreservedAnalyses.None() : PreservedAnalyses.All();
 
 	/// The instruction that reduces two elements. Compares stand for minima and maxima.
-	static Opcode GetArithmeticReductionInstruction(IntrinsicID id)
+	public static Opcode GetArithmeticReductionInstruction(IntrinsicID id)
 	{
 		switch (id)
 		{

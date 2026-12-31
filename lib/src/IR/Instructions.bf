@@ -176,6 +176,7 @@ class Instruction : User
 
 	public void RemoveFromParent()
 	{
+		mParent.mFunc?.mSymbols.Release(this);
 		mParent.Unlink(this);
 	}
 

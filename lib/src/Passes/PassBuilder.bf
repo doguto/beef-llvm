@@ -122,6 +122,7 @@ class PassBuilder
 		case "consthoist": return new ConstantHoistingPass();
 		case "mergeicmps": return new MergeICmpsPass();
 		case "expand-memcmp": return new ExpandMemCmpPass();
+		case "lower-constant-intrinsics": return new LowerConstantIntrinsicsPass();
 		case "expand-reductions": return new ExpandReductionsPass();
 		case "partially-inline-libcalls": return new PartiallyInlineLibCallsPass();
 		case "codegenprepare": return new X86CodeGenPreparePass();
@@ -204,6 +205,8 @@ class PassBuilder
 	{
 		if ((name == "verify") && options.IsEmpty)
 			return new VerifierPass();
+		if ((name == "pre-isel-intrinsic-lowering") && options.IsEmpty)
+			return new PreISelIntrinsicLoweringPass();
 		// Passes that need the summary compute it.
 		if ((name == "require") && (options == "profile-summary"))
 			return new NoOpModulePass();

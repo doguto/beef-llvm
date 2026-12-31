@@ -48,7 +48,7 @@ extension Constant
 	{
 		get
 		{
-			if (this is ConstantPtrAuth)
+			if ((this is ConstantPtrAuth) || (this is UndefValue))
 				return false;
 			if ((this is ConstantAggregate) || (this is ConstantExpr))
 			{
