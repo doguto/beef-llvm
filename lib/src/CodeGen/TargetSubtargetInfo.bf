@@ -43,32 +43,3 @@ abstract class MachineFunctionInfo
 	{
 	}
 }
-
-/// How the target lays out stack frames.
-abstract class TargetFrameLowering
-{
-	/// Of the stack pointer on entry to a function.
-	public readonly uint64 mStackAlign;
-	/// What the stack pointer must have at any time.
-	public readonly uint64 mTransientStackAlign;
-	/// Where the local area starts relative to the stack pointer on entry.
-	public readonly int mLocalAreaOffset;
-	public readonly bool mIsStackRealignable = true;
-
-	public this(uint64 stackAlign, int localAreaOffset, uint64 transientStackAlign = 1, bool isStackRealignable = true)
-	{
-		mStackAlign = stackAlign;
-		mTransientStackAlign = transientStackAlign;
-		mLocalAreaOffset = localAreaOffset;
-		mIsStackRealignable = isStackRealignable;
-	}
-
-	public uint64 TransientStackAlign => mTransientStackAlign;
-	/// Whether the function needs a frame pointer.
-	public bool HasFP(MachineFunction func) => HasFPImpl(func);
-	protected abstract bool HasFPImpl(MachineFunction func);
-	/// Whether the prologue makes room for the arguments of all calls.
-	public virtual bool HasReservedCallFrame(MachineFunction func) => !HasFP(func);
-	public virtual bool CanSimplifyCallFramePseudos(MachineFunction func) => HasReservedCallFrame(func) || HasFP(func);
-	public virtual bool NeedsFrameIndexResolution(MachineFunction func) => func.mFrame.HasObjects;
-}

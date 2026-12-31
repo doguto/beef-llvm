@@ -14,7 +14,8 @@ has to be the same. -O0 is left out, where upstream uses another selector. So it
 select them, but the result is not compared, and they are counted apart.
 
 The expectation file has lines "glob <pattern>", relative to llvm/test, maybe "every <n>" to take one of n files,
-maybe "whole <options of llc>" to give bllc the test itself, so that the passes before selection matter, too, and "<file> <same> of <functions>[, <reason>...]" for
+maybe "whole <options of llc>" to give bllc the test itself, so that the passes before selection matter, too,
+maybe "passes <last pass for llc> <pass>,..." to go on with these machine passes after selection, and "<file> <same> of <functions>[, <reason>...]" for
 each file with functions that are not the same. The check fails when the results differ in either direction; --update rewrites
 the file. --show prints the differences. random compares what random-ir.py makes, see there.
 """
@@ -42,10 +43,10 @@ def split(text):
     return {re.match(r"name: +(.*)", document)[1]: document.replace("\n...\n", "\n") for document in documents}
 
 
-def upstream(path, options, extra=()):
+def upstream(path, options, extra=(), last="x86-isel"):
     """The LLVM IR before selection and the machine functions after it, or None."""
     try:
-        result = subprocess.run([graphs.LLC, "-stop-after=x86-isel", "-simplify-mir", *options, *extra, path, "-o", "-"], capture_output=True, timeout=120)
+        result = subprocess.run([graphs.LLC, "-stop-after=" + last, "-simplify-mir", *options, *extra, path, "-o", "-"], capture_output=True, timeout=120)
     except subprocess.TimeoutExpired:
         return None
     text = result.stdout.decode("latin1")
@@ -68,9 +69,9 @@ def normalize(text):
     return re.sub("<0x[0-9a-f]+>", "<badref>", re.sub(r"<mcsymbol \.Ltmp\d+>", "<mcsymbol >", text))
 
 
-def compare(path, options, show, whole=None):
+def compare(path, options, show, whole=None, passes=None):
     """How many functions there are to compare, how many are the same, what is wrong with the others, and how many are not compared."""
-    expected = upstream(path, options, whole or ())
+    expected = upstream(path, options, whole or (), *(passes[:1] if passes else ()))
     if expected is None:
         return None
     module, functions = expected
@@ -82,7 +83,7 @@ def compare(path, options, show, whole=None):
         names = list(functions)
         while first < len(names):
             try:
-                result = subprocess.run([graphs.BLLC, "-isel-mir", *([] if whole is not None else ["-isel-prepared"]), "-isel-first=%d" % first, *options, file.name], capture_output=True, timeout=120)
+                result = subprocess.run([graphs.BLLC, "-isel-mir", *([] if whole is not None else ["-isel-prepared"]), *(["-isel-passes=" + passes[1]] if passes else []), "-isel-first=%d" % first, *options, file.name], capture_output=True, timeout=120)
             except subprocess.TimeoutExpired:
                 reasons["timeout"] += 1
                 break
@@ -136,12 +137,13 @@ def main():
         else:
             expectation = pathlib.Path(arguments[-1])
             for line in expectation.read_text().splitlines():
-                (header if line.startswith(("glob ", "every ", "whole")) else expected).append(line)
+                (header if line.startswith(("glob ", "every ", "whole", "passes ")) else expected).append(line)
             files = sorted(file for line in header if line.startswith("glob ") for file in glob.glob(graphs.TESTS + line[5:], recursive=True))
             files = [file for file in files if "-O0" not in (graphs.options_of(file) or ["-O0"])]
             files = files[::next((int(line[6:]) for line in header if line.startswith("every ")), 1)]
+            passes = next((line.split()[1:] for line in header if line.startswith("passes ")), None)
             whole = next((line.split()[1:] for line in header if line.startswith("whole")), None)
-            results = list(executor.map(lambda file: compare(file, graphs.options_of(file), show, whole), files))
+            results = list(executor.map(lambda file: compare(file, graphs.options_of(file), show, whole, passes), files))
     assert files
     actual, total, reasons = [], collections.Counter(), collections.Counter()
     for file, result in zip(files, results):

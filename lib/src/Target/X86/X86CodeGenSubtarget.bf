@@ -27,7 +27,7 @@ class X86CodeGenSubtarget : TargetSubtargetInfo
 	}
 
 	/// With the features that the attributes of the function ask for.
-	public this(IRFunction func) : this(new X86Subtarget(func, null, null, "x86_64-unknown-linux-gnu"))
+	public this(IRFunction func, TargetMachine machine) : this(new X86Subtarget(func, null, machine, "x86_64-unknown-linux-gnu"))
 	{
 		mOwnedFeatures = mFeatures;
 	}
@@ -39,4 +39,5 @@ class X86CodeGenSubtarget : TargetSubtargetInfo
 	public override TargetFrameLowering FrameLowering => mFrameLowering;
 	public override uint64 PrefFunctionAlign => 16;
 	public override MachineFunctionInfo CreateFunctionInfo(MachineFunction func) => new X86MachineFunctionInfo();
+	public override MachineBasicBlock EmitInstrWithCustomInserter(MachineInstr inst, MachineBasicBlock block) => X86CustomInserter(mFeatures, inst, block).Run();
 }

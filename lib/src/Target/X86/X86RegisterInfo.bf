@@ -36,6 +36,18 @@ class X86RegisterInfo : TargetRegisterInfo
 	public override TargetRegisterClass GetCrossCopyRegClass(TargetRegisterClass regClass) =>
 		(regClass.mID == X86RegClass.CCR) ? GetRegClass(X86RegClass.GR64) : regClass;
 
+	public override bool GetAllocationHints(Register register, Span<MCRegister> order, List<MCRegister> result, MachineFunction func, VirtRegMap map,
+		LiveRegMatrix matrix)
+	{
+		let regClass = func.mRegInfo.GetClass(register);
+		if (regClass == GetRegClass(X86RegClass.TILE))
+			Runtime.FatalError("allocating tile registers is not supported yet");
+		// Instructions with a separate destination are shorter if it is the same as a source.
+		if (Subtarget(func).HasNDD && IsGeneralPurposeClass(regClass))
+			Runtime.FatalError("allocating registers with the NDD feature is not supported yet");
+		return base.GetAllocationHints(register, order, result, func, map, matrix);
+	}
+
 	public override bool IsGeneralPurposeClass(TargetRegisterClass regClass) =>
 		GetRegClass(X86RegClass.GR64).HasSubClassEq(regClass) || GetRegClass(X86RegClass.GR32).HasSubClassEq(regClass) ||
 			GetRegClass(X86RegClass.GR16).HasSubClassEq(regClass) || GetRegClass(X86RegClass.GR8).HasSubClassEq(regClass);
@@ -292,4 +304,80 @@ class X86RegisterInfo : TargetRegisterInfo
 	}
 
 	public override MCRegister GetFrameRegister(MachineFunction func) => func.mFrameLowering.HasFP(func) ? cFramePointer : cStackPointer;
+
+	public override bool IsGeneralPurposeRegister(MachineFunction func, MCRegister register) => GetRegClass(X86RegClass.GR64).Contains(register) ||
+		GetRegClass(X86RegClass.GR32).Contains(register) || GetRegClass(X86RegClass.GR16).Contains(register) || GetRegClass(X86RegClass.GR8).Contains(register);
+
+	/// lea x, [y] can be a copy.
+	static bool OptimizeLEAToCopy(MachineInstr inst)
+	{
+		if (((inst.Opcode != X86.LEA64r) && (inst.Opcode != X86.LEA64_32r)) || (inst[2].Imm != 1) || (inst[3].Reg != .None) || (inst[4].Imm != 0) ||
+			(inst[5].Reg != .None))
+			return false;
+		var source = inst[1].Reg.Physical;
+		if (inst.Opcode == X86.LEA64_32r)
+			source = X86Operand.GetSubSuperRegister(source, 32);
+		inst.Func.mInstrInfo.CopyPhysReg(inst.mParent, inst, inst.mDebugLoc, inst[0].Reg.Physical, source, inst[1].IsKill, false, false);
+		inst.Erase();
+		return true;
+	}
+
+	public override void EliminateFrameIndex(MachineInstr inst, int64 adjustment, int index)
+	{
+		let func = inst.Func;
+		let lowering = (X86FrameLowering)func.mFrameLowering;
+		let frameIndex = inst[index].Index;
+		var register = cStackPointer;
+		// A return comes after the epilogue, so that the stack pointer is where it was on entry.
+		var offset = inst.IsReturn ? X86FrameLowering.GetFrameIndexReferenceSP(func, frameIndex, 0) :
+			lowering.GetFrameIndexReference(func, frameIndex, out register);
+		if (inst.Opcode == TargetOpcode.LOCAL_ESCAPE)
+		{
+			inst[index].ChangeToImmediate(offset);
+			return;
+		}
+		inst[index].ChangeToRegister(register, .None);
+		// The stack pointer moves for calls.
+		if (register == cStackPointer)
+			offset += adjustment;
+		if ((inst.Opcode == TargetOpcode.STACKMAP) || (inst.Opcode == TargetOpcode.PATCHPOINT))
+		{
+			inst[index + 1].ChangeToImmediate(inst[index + 1].Imm + offset);
+			return;
+		}
+		var displacement = ref inst[index + 3];
+		if (!displacement.IsImm)
+		{
+			displacement.Offset += offset;
+			return;
+		}
+		offset += displacement.Imm;
+		if (offset != (int32)offset)
+			Runtime.FatalError("frame offsets of more than 32 bits are not supported yet");
+		if ((offset != 0) || !OptimizeLEAToCopy(inst))
+			displacement.ChangeToImmediate(offset);
+	}
+
+	/// A register that an epilogue can overwrite before the return in front of which it is, or 0.
+	public MCRegister FindDeadCallerSavedReg(MachineBasicBlock block, MachineInstr place)
+	{
+		if (block.mFunc.mCallsEHReturn || (place == null))
+			return 0;
+		switch (place.Opcode)
+		{
+		case TargetOpcode.PATCHABLE_RET, X86.RET, X86.RET32, X86.RET64, X86.RETI32, X86.RETI64, X86.TCRETURNdi, X86.TCRETURNri, X86.TCRETURN_WIN64ri,
+			X86.TCRETURN_HIPE32ri, X86.TCRETURNmi, X86.TCRETURNdi64, X86.TCRETURNri64, X86.TCRETURNri64_ImpCall, X86.TCRETURNmi64,
+			X86.TCRETURN_WINmi64, X86.EH_RETURN, X86.EH_RETURN64:
+		default: return 0;
+		}
+		let live = scope LiveRegUnits(this);
+		live.AddLiveOuts(block);
+		live.StepBackward(place);
+		for (let register in GetRegClass(X86RegClass.GR64_NOSP).mRegisters)
+		{
+			if (live.IsAvailable(register) && !block.mFunc.mRegInfo.IsReserved(register))
+				return register;
+		}
+		return 0;
+	}
 }

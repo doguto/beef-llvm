@@ -49,7 +49,8 @@ static class WebAssemblyDisassemblerEmitter
 				position++;
 			if ((position == tables.Count) || (tables[position].mPrefix != prefix))
 				tables.Insert(position, new .() { mPrefix = prefix });
-			tables[position].mInstructions.TryAdd(opcode & ((1 << shift) - 1), ?, let entry);
+			if (tables[position].mInstructions.TryAdd(opcode & ((1 << shift) - 1), ?, let entry))
+				*entry = null;
 			if (def.GetBit("StackBased") && ((*entry == null) || IsBetter(instruction, *entry)))
 				*entry = instruction;
 		}

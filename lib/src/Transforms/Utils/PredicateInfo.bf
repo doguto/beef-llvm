@@ -217,7 +217,8 @@ class PredicateInfo
 		let numEdges = scope Dictionary<BasicBlock, int>();
 		for (let successor in end.mParent.GetSuccessors(.. scope .()))
 		{
-			numEdges.TryAdd(successor, ?, let count);
+			if (numEdges.TryAdd(successor, ?, let count))
+				*count = 0;
 			(*count)++;
 		}
 		for (int i < end.NumCases)

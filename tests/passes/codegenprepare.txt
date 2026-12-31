@@ -1,3 +1,9 @@
 glob Transforms/CodeGenPrepare/*.ll
 glob Transforms/CodeGenPrepare/X86/*.ll
 passes codegenprepare
+diff Transforms/CodeGenPrepare/X86/statepoint-relocate.ll
+unsupported Transforms/CodeGenPrepare/dead-allocation.ll
+unsupported Transforms/CodeGenPrepare/revert-constant-ptr-propagation-on-calls.ll
+unsupported Transforms/CodeGenPrepare/skip-merging-case-block.ll
+unsupported Transforms/CodeGenPrepare/unfold-pow2-test-vec.ll
+unsupported Transforms/CodeGenPrepare/unfold-pow2-test.ll

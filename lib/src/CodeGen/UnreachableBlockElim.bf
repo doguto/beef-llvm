@@ -26,7 +26,7 @@ static class UnreachableMachineBlockElim
 			manager.mLoops?.RemoveBlock(block);
 			while (!block.mSuccessors.IsEmpty)
 			{
-				RemovePHIValues(block.mSuccessors[0], block);
+				block.mSuccessors[0].RemovePHIValuesFor(block);
 				block.RemoveSuccessor(0);
 			}
 		}
@@ -67,21 +67,5 @@ static class UnreachableMachineBlockElim
 			}
 		}
 		func.RenumberBlocks();
-	}
-
-	/// Drops the values that PHI instructions have for a predecessor.
-	static void RemovePHIValues(MachineBasicBlock block, MachineBasicBlock predecessor)
-	{
-		for (let phi in block.PHIs)
-		{
-			for (int i = phi.NumOperands - 1; i >= 2; i -= 2)
-			{
-				if (phi[i].Block == predecessor)
-				{
-					phi.RemoveOperand(i);
-					phi.RemoveOperand(i - 1);
-				}
-			}
-		}
 	}
 }

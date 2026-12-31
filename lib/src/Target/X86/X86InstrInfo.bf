@@ -5,6 +5,7 @@
 // Port of llvm/lib/Target/X86/X86InstrInfo.cpp
 using System;
 using System.Collections;
+using BeefLLVM.Analysis;
 using BeefLLVM.CodeGen;
 using BeefLLVM.IR;
 using BeefLLVM.MC;
@@ -93,7 +94,7 @@ class X86InstrInfo : TargetInstrInfo
 		if (IsFrameInstr(inst))
 		{
 			// The second operand of a setup counts bytes that pushes store, that of a destroy those that the callee gives back.
-			let size = (int64)MathExtras.AlignTo((.)GetFrameSize(inst), inst.Func.mFrameLowering.mStackAlign) - inst[1].Imm;
+			let size = (int64)MathExtras.AlignTo((.)GetFrameSize(inst), inst.Func.mFrameLowering.mStackAlign) - GetFrameAdjustment(inst);
 			return IsFrameSetup(inst) ? size : -size;
 		}
 		if (inst.IsCall)
@@ -955,6 +956,25 @@ class X86InstrInfo : TargetInstrInfo
 			// have 16 of them to play with.
 			return mSubtarget.Is64Bit ? (count < 3) : (count == 0);
 		}
+	}
+
+	public override bool GetMemOperandsWithOffsetWidth(MachineInstr inst, List<MachineOperand> bases, out int64 offset, out bool isScalable, out LocationSize width)
+	{
+		offset = 0;
+		isScalable = false;
+		width = .Precise(0);
+		var first = X86II.GetMemoryOperandNo(inst.mDesc.mTSFlags);
+		if (first < 0)
+			return false;
+		first += X86II.GetOperandBias(inst.mDesc);
+		if (!inst[first + X86.AddrBaseReg].IsReg || (inst[first + X86.AddrScaleAmt].Imm != 1) || inst[first + X86.AddrIndexReg].Reg.IsValid ||
+			!inst[first + X86.AddrDisp].IsImm)
+			return false;
+		offset = inst[first + X86.AddrDisp].Imm;
+		if (!inst.MemOperands.IsEmpty)
+			width = inst.MemOperands[0].Size;
+		bases.Add(inst[first + X86.AddrBaseReg]);
+		return true;
 	}
 
 	public override bool IsHighLatencyDef(int opcode)

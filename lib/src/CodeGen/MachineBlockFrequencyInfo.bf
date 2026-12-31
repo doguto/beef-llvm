@@ -26,6 +26,9 @@ class MachineBlockFrequencyInfo : GenericBlockFrequencyInfo<MachineBasicBlock, M
 	public void OnEdgeSplit(MachineBasicBlock pred, MachineBasicBlock added) =>
 		this[added] = this[pred] * pred.GetSuccessorProbability(pred.mSuccessors.IndexOf(added));
 
+	/// The frequency of a block if that of the entry is 1.
+	public float GetRelative(MachineBasicBlock block) => (float)this[block].mValue * (1.0f / (float)Entry.mValue);
+
 	/// How often a block of this frequency ran, if the profile has a count for the function.
 	public Result<uint64> GetProfileCount(BlockFrequency frequency)
 	{

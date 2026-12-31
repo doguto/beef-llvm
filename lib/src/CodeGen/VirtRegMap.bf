@@ -78,6 +78,8 @@ class VirtRegMap
 	}
 
 	public void SetSplitFrom(Register register, Register original) => this[register].mSplitFrom = original;
+	/// The same, or none if the register was not split from another one.
+	public Register GetSplitFrom(Register register) => this[register].mSplitFrom;
 	/// The register of the function before live range splitting that a register belongs to.
 	public Register GetOriginal(Register register)
 	{

@@ -576,6 +576,13 @@ class MachineBasicBlock : IHashable, IGraphNode<MachineBasicBlock>
 		}
 	}
 
+	/// Drops the values that PHI instructions have for a predecessor.
+	public void RemovePHIValuesFor(MachineBasicBlock predecessor)
+	{
+		for (let phi in PHIs)
+			phi.RemovePHIValuesFor(predecessor);
+	}
+
 	// Live registers
 
 	public void AddLiveIn(MCRegister register, LaneBitmask lanes = LaneBitmask.MaxValue) => mLiveIns.Add(.() { mRegister = register, mLanes = lanes });

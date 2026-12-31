@@ -369,6 +369,16 @@ namespace BeefLLVM.CodeGen
 			return mIndices[a].mComposed[b - 1];
 		}
 
+		/// The index of the part b in part a, given both as indices of the whole register, or 0.
+		public int ReverseComposeSubRegIndices(int a, int b)
+		{
+			if (a == 0)
+				return b;
+			if (b == 0)
+				return a;
+			return mIndices[a].mComposed.IndexOf((uint16)b) + 1;
+		}
+
 		/// The lanes that a mask of a part means in the whole register.
 		public LaneBitmask ComposeLaneMask(int subIndex, LaneBitmask lanes)
 		{
@@ -578,8 +588,8 @@ namespace BeefLLVM.CodeGen
 
 		// Register pressure
 
-		public int NumPressureSets => mPressureSets.Count;
 		public StringView GetPressureSetName(int number) => mPressureSets[number].mName;
+		public int NumPressureSets => mPressureSets.Count;
 		public int GetPressureSetLimit(int number) => mPressureSets[number].mLimit;
 		public Span<uint16> GetUnitPressureSets(MCRegUnit unit) => mUnitPressureSets[unit];
 
@@ -628,6 +638,7 @@ namespace BeefLLVM.CodeGen
 		public virtual bool ShouldAnalyzePhysRegInLoops(MCRegister register) => false;
 		public virtual bool IsConstantPhysReg(MCRegister register) => false;
 		public virtual bool IsCallerPreservedPhysReg(MCRegister register, MachineFunction func) => false;
+		public virtual bool IsGeneralPurposeRegister(MachineFunction func, MCRegister register) => false;
 		public virtual bool IsGeneralPurposeClass(TargetRegisterClass regClass) => false;
 		public abstract TargetRegisterClass GetPointerRegClass(int kind = 0);
 		public virtual TargetRegisterClass GetCrossCopyRegClass(TargetRegisterClass regClass) => regClass;
@@ -635,10 +646,31 @@ namespace BeefLLVM.CodeGen
 		public virtual int GetRegPressureLimit(TargetRegisterClass regClass, MachineFunction func) => 0;
 		public virtual int GetNumSupportedRegs(MachineFunction func) => NumRegisters;
 		public abstract MCRegister GetFrameRegister(MachineFunction func);
+		/// Replaces a frame index operand, or the instruction. adjustment is how far calls have moved the stack pointer down.
+		public abstract void EliminateFrameIndex(MachineInstr inst, int64 adjustment, int index);
 		public virtual bool HasBasePointer(MachineFunction func) => false;
 		public virtual bool CanRealignStack(MachineFunction func) => func.mFrame.mIsStackRealignable;
 		public virtual bool ShouldRealignStack(MachineFunction func) => func.mFrame.ShouldRealignStack;
 		public bool HasStackRealignment(MachineFunction func) => ShouldRealignStack(func) && CanRealignStack(func);
+		/// Finds registers of the order that would save instructions. Returns whether only these can be used.
+		public virtual bool GetAllocationHints(Register register, Span<MCRegister> order, List<MCRegister> result, MachineFunction func, VirtRegMap map,
+			LiveRegMatrix matrix)
+		{
+			let hints = func.mRegInfo.GetHints(register);
+			if (hints.mRegisters == null)
+				return false;
+			// The first one of another type is for the target.
+			for (int i = (hints.mType != 0) ? 1 : 0; i < hints.mRegisters.Count; i++)
+			{
+				var hint = hints.mRegisters[i];
+				if (hint.IsVirtual)
+					hint = map.GetPhysical(hint);
+				if (hint.IsPhysical && !result.Contains(hint.Physical) && !func.mRegInfo.IsReserved(hint) && (order.IndexOf(hint.Physical) >= 0))
+					result.Add(hint.Physical);
+			}
+			return false;
+		}
+
 		public virtual float GetSpillWeightScaleFactor(TargetRegisterClass regClass) => 1;
 		public virtual int GetCSRFirstUseCost => 0;
 

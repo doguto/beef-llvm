@@ -252,7 +252,8 @@ class SwitchLowering
 		{
 			let isSingle = compareByIdentity ? (clusters[i].mLow == clusters[i].mHigh) : (clusters[i].mLow.mValue == clusters[i].mHigh.mValue);
 			let added = isSingle ? 1 : 2;
-			comparisons.TryAdd(clusters[i].mBlock.mSource, ?, let place);
+			if (comparisons.TryAdd(clusters[i].mBlock.mSource, ?, let place))
+				*place = 0;
 			*place += added;
 			total += added;
 			max = Math.Max(max, *place);

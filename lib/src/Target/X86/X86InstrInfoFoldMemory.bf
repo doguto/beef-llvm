@@ -296,7 +296,8 @@ extension X86InstrInfo
 	MachineInstr FuseTwoAddress(int opcode, Span<MachineOperand> address, MachineInstr inst)
 	{
 		let func = inst.Func;
-		let fused = func.CreateInstr(opcode, inst.mDebugLoc);
+		// The implicit operands are copied.
+		let fused = new MachineInstr(Get(opcode), false, inst.mDebugLoc);
 		AddAddress(fused, address);
 		for (int i = 2; i < inst.NumOperands; i++)
 			fused.Add(inst[i]);
@@ -308,7 +309,8 @@ extension X86InstrInfo
 	MachineInstr Fuse(int opcode, int index, Span<MachineOperand> address, MachineInstr inst, int offset = 0)
 	{
 		let func = inst.Func;
-		let fused = func.CreateInstr(opcode, inst.mDebugLoc);
+		// The implicit operands are copied.
+		let fused = new MachineInstr(Get(opcode), false, inst.mDebugLoc);
 		for (int i < inst.NumOperands)
 		{
 			if (i == index)

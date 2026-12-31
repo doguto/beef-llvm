@@ -5,9 +5,11 @@
 // Port of llvm/lib/Target/X86/X86FrameLowering.cpp
 using System;
 using System.Collections;
+using BeefLLVM.ADT;
 using BeefLLVM.CodeGen;
 using BeefLLVM.IR;
 using BeefLLVM.MC;
+using BeefLLVM.Support;
 
 namespace BeefLLVM.Target;
 
@@ -64,4 +66,145 @@ class X86FrameLowering : TargetFrameLowering
 			func.mRegisterInfo.HasBasePointer(func);
 
 	public override bool NeedsFrameIndexResolution(MachineFunction func) => func.mFrame.HasObjects || Info(func).mHasPushSequences;
+
+	/// Whether the 128 bytes below the stack pointer belong to the function.
+	public bool HasRedZone(MachineFunction func) => (func.mSource.mCallingConv != CallingConv.cWin64) && !func.mSource.HasFnAttribute(.NoRedZone);
+
+	/// Whether unwind information is needed for every instruction of prologues.
+	public static bool NeedsFrameMoves(MachineFunction func)
+	{
+		let source = func.mSource;
+		if (source.HasFnAttribute(.UWTable) || !source.HasFnAttribute(.NoUnwind) || (source.Personality != null))
+			return true;
+		for (let node in source.mModule.mNamedMetadata)
+		{
+			if (node.mName == "llvm.dbg.cu")
+				return !node.mOperands.IsEmpty;
+		}
+		return false;
+	}
+
+	public static bool HasInlineStackProbe(MachineFunction func) =>
+		!func.mSource.HasFnAttribute("no-stack-arg-probe") && (func.mSource.GetFnAttribute("probe-stack")?.mString == "inline-asm");
+
+	/// The function that touches the pages of large frames, or an empty name.
+	public static StringView GetStackProbeSymbol(MachineFunction func) =>
+		HasInlineStackProbe(func) ? "" : (func.mSource.GetFnAttribute("probe-stack")?.mString ?? "");
+
+	public static uint64 GetStackProbeSize(MachineFunction func)
+	{
+		let attribute = func.mSource.GetFnAttribute("stack-probe-size");
+		if ((attribute != null) && (uint64.Parse(attribute.mString) case .Ok(let size)))
+			return size;
+		return 4096;
+	}
+
+	/// The alignment of the stack pointer after a prologue that aligns it.
+	public uint64 CalculateMaxStackAlign(MachineFunction func)
+	{
+		let align = func.mFrame.mMaxAlign;
+		if (!func.mSource.HasFnAttribute("stackrealign"))
+			return align;
+		return Math.Max(align, func.mFrame.mHasCalls ? mStackAlign : (uint64)X86RegisterInfo.cSlotSize);
+	}
+
+	public override void DetermineCalleeSaves(MachineFunction func, BitVector saved)
+	{
+		base.DetermineCalleeSaves(func, saved);
+		if (func.mRegisterInfo.HasBasePointer(func))
+			saved.Add(X86RegisterInfo.cBasePointer);
+	}
+
+	/// Address of an object relative to the stack pointer of the frame, or to the one on entry with adjustment 0.
+	public static int64 GetFrameIndexReferenceSP(MachineFunction func, int index, int64 adjustment) =>
+		func.mFrame[index].mOffset + X86RegisterInfo.cSlotSize + adjustment;
+
+	public override int64 GetFrameIndexReference(MachineFunction func, int index, out MCRegister register)
+	{
+		let registerInfo = func.mRegisterInfo;
+		let isRealigned = registerInfo.HasStackRealignment(func);
+		let hasBasePointer = registerInfo.HasBasePointer(func);
+		// The distance to fixed objects is only known from the frame pointer, that to the others from the aligned stack pointer.
+		if (hasBasePointer || isRealigned)
+			register = MachineFrameInfo.IsFixedIndex(index) ? X86RegisterInfo.cFramePointer :
+				hasBasePointer ? X86RegisterInfo.cBasePointer : X86RegisterInfo.cStackPointer;
+		else
+			register = registerInfo.GetFrameRegister(func);
+		var offset = func.mFrame[index].mOffset - mLocalAreaOffset;
+		// x86_intrcc: there is no return address below the arguments.
+		if ((func.mSource.mCallingConv == 83) && (offset >= 0))
+			offset += mLocalAreaOffset;
+		if (register == X86RegisterInfo.cFramePointer)
+		{
+			// Skip the saved frame pointer, and the space for the arguments of tail calls.
+			offset += X86RegisterInfo.cSlotSize;
+			return offset - Math.Min(Info(func).mTailCallReturnAddressDelta, 0);
+		}
+		return offset + (int64)func.mFrame.mStackSize;
+	}
+
+	/// Objects that are used often for their size go to the stack pointer, where offsets are small.
+	public override void OrderFrameObjects(MachineFunction func, List<int32> objects)
+	{
+		if (objects.IsEmpty)
+			return;
+		let frame = func.mFrame;
+		let uses = scope uint32[frame.IndexEnd];
+		for (let block in func.Blocks)
+		{
+			for (let inst in block.Instructions)
+			{
+				if (inst.IsDebugInstr)
+					continue;
+				for (int i < inst.NumOperands)
+				{
+					if (inst[i].IsFrameIndex && (inst[i].Index >= 0) && (inst[i].Index < frame.IndexEnd))
+						uses[inst[i].Index]++;
+				}
+			}
+		}
+		uint64 Size(int32 index) => (uint64)((frame[index].mSize == 0) ? 4 : (uint32)frame[index].mSize);
+		// The order has to be the same for objects that are equal, hence the index. They are in ascending order.
+		objects.Sort(scope (left, right) =>
+			{
+				let leftDensity = (uint64)uses[left] * Size(right);
+				let rightDensity = (uint64)uses[right] * Size(left);
+				if (leftDensity != rightDensity)
+					return leftDensity <=> rightDensity;
+				let order = frame[left].mAlign <=> frame[right].mAlign;
+				return (order != 0) ? order : left <=> right;
+			});
+		// Addresses relative to the frame pointer are small at the other end.
+		if (!func.mRegisterInfo.HasStackRealignment(func) && HasFP(func))
+			GraphUtils.Reverse(objects);
+	}
+
+	public override void ProcessBeforeFrameFinalized(MachineFunction func)
+	{
+		func.mHasWinCFI = false;
+		// Larger offsets need a register, which has to be freed.
+		if (func.mFrame.EstimateStackSize(func) > int32.MaxValue)
+			Runtime.FatalError("stack frames of 2 GB or more are not supported yet");
+	}
+
+	public override void ProcessBeforeFrameIndicesReplaced(MachineFunction func)
+	{
+		if (Info(func).mStackPointerSave == null)
+			return;
+		Info(func).mStackPointerSave.Erase();
+		Info(func).mStackPointerSave = null;
+	}
+
+	public override bool CanUseAsPrologue(MachineBasicBlock block)
+	{
+		if (!block.IsLiveIn(X86.EFLAGS))
+			return true;
+		// Probes and the alignment of the stack pointer change the flags.
+		return !HasInlineStackProbe(block.mFunc) && GetStackProbeSymbol(block.mFunc).IsEmpty &&
+			!block.mFunc.mRegisterInfo.HasStackRealignment(block.mFunc) && !Info(block.mFunc).mHasSwiftAsyncContext;
+	}
+	public override bool CanUseAsEpilogue(MachineBasicBlock block) =>
+		!Info(block.mFunc).mHasSwiftAsyncContext || !X86FrameBuilder.NeedsFlags(block);
+	public override bool EnablesShrinkWrapping(MachineFunction func) =>
+		(func.mSource.mCallingConv != 11) && !func.mSource.HasFnAttribute("split-stack");
 }

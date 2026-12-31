@@ -6,3 +6,4 @@ glob CodeGen/X86/*const*.ll
 pipeline expand-reductions -mtriple=x86_64-linux-gnu
 pipeline mergeicmps,expand-memcmp -mtriple=x86_64-linux-gnu -mattr=+avx2
 pipeline consthoist,partially-inline-libcalls -mtriple=x86_64-linux-gnu
+diff CodeGen/X86/statepoint-no-extra-const.ll

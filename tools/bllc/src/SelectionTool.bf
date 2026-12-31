@@ -30,6 +30,8 @@ class SelectionTool
 	bool mCombine;
 	/// The IR comes from upstream's last pass before selection.
 	bool mIsPrepared;
+	/// Machine passes that run after selection.
+	String mPasses = new .() ~ delete _;
 	static bool sDump = Environment.GetEnvironmentVariable("ISEL_DUMP", scope .()) case .Ok;
 	String mTriple = new .() ~ delete _;
 	String mCPU = new .() ~ delete _;
@@ -52,6 +54,7 @@ class SelectionTool
 			{
 			case "-isel-combine": mCombine = true;
 			case "-isel-prepared": mIsPrepared = true;
+			case "-isel-passes": mPasses.Set(value);
 			case "-isel-first": mFirstFunction = int.Parse(value).GetValueOrDefault();
 			case "-mtriple":
 				mTriple.Set(value);
@@ -129,6 +132,14 @@ class SelectionTool
 		void Print(MachineFunction func)
 		{
 			current?.Finish(func);
+			if (!mPasses.IsEmpty)
+			{
+				let passes = scope MachinePassManager() { mSourceAnalyses = analyses };
+				for (let name in mPasses.Split(','))
+					passes.Add(name);
+				if (!passes.mError.IsEmpty || !passes.Run(func))
+					CodeGenError.Fatal(passes.mError);
+			}
 			if (mMode == .MIR)
 				MIRPrinter.PrintFunction(func, writer, output, true);
 			if (mMode != .Names)
