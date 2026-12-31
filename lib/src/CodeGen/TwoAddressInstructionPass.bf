@@ -201,7 +201,7 @@ class TwoAddressInstructionPass
 			if (!isDone)
 			{
 				if (inst.Opcode == TargetOpcode.STATEPOINT)
-					Runtime.FatalError("statepoints are not supported yet");
+					CodeGenError.Fatal("statepoints are not supported yet");
 				for (let pairs in mTied)
 					ProcessTiedPairs(inst, pairs, ref distance);
 				if (inst.IsInsertSubreg)
@@ -510,7 +510,7 @@ class TwoAddressInstructionPass
 		if (converted != inst)
 		{
 			if (inst.mDebugInstrNum != 0)
-				Runtime.FatalError("debug instruction numbers of converted instructions are not supported yet");
+				CodeGenError.Fatal("debug instruction numbers of converted instructions are not supported yet");
 			Erase(inst, true);
 			distance--;
 		}

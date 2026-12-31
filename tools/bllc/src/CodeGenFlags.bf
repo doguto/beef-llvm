@@ -106,6 +106,9 @@ class CodeGenFlags
 			analyses.SetFlag(option);
 	}
 
+	/// Whether CreateMachine chose the target, which the output of a module does not mention.
+	public bool mIsDefaultTriple;
+
 	/// Prepares a module for these options, and returns the description of the target.
 	public X86ELFMachine CreateMachine(Module module)
 	{
@@ -115,7 +118,10 @@ class CodeGenFlags
 			TripleNormalizer.Normalize(mTriple, module.mTargetTriple);
 		}
 		if (module.mTargetTriple.IsEmpty)
+		{
 			module.mTargetTriple.Set("x86_64-unknown-linux-gnu");
+			mIsDefaultTriple = true;
+		}
 		let machine = new X86ELFMachine(module);
 		machine.mRelocModel = mRelocModel;
 		machine.mCodeModel = mCodeModel;

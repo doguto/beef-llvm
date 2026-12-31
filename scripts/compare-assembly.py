@@ -3,7 +3,7 @@
 # under the Apache License v2.0 with LLVM Exceptions.
 # See LICENSE for license information.
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-"""Compares the assembly that bllc writes with that of upstream's llc.
+"""Compares the assembly, or with "flags -filetype=obj" the objects, that bllc writes with those of upstream's llc.
 
 usage: compare-assembly.py [--update] [--show] [--jobs=<n>] <expectation file>
 
@@ -12,7 +12,7 @@ out, where upstream uses another selector.
 
 The expectation file has lines "glob <pattern>", relative to llvm/test, maybe "every <n>" to take one of n files, maybe
 "flags <options for both>" and "llc <options of llc>", and "<result> <file>[: <reason>]" for each file that is not the same:
-  diff         the text differs
+  diff         the output differs
   unsupported  bllc names something that it does not support yet
   reject       bllc reports another error
   crash        bllc ended in another way
@@ -22,12 +22,15 @@ import collections
 import concurrent.futures
 import difflib
 import glob
+import hashlib
 import importlib.util
 import os
 import pathlib
 import re
+import resource
 import subprocess
 import sys
+import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("compare_graphs", ROOT / "scripts/compare-graphs.py")
@@ -36,11 +39,21 @@ spec.loader.exec_module(graphs)
 
 
 def run(*command):
-    try:
-        result = subprocess.run(command, capture_output=True, timeout=300)
-    except subprocess.TimeoutExpired:
-        return -1, "", "timeout"
-    return result.returncode, result.stdout.decode("latin1"), result.stderr.decode("latin1")
+    """The exit code, the output, or its hash for objects, which can be very large, and the error messages."""
+    is_object = "-filetype=obj" in command
+    with tempfile.TemporaryFile() as output:
+        try:
+            result = subprocess.run(command, stdout=output, stderr=subprocess.PIPE, timeout=300, preexec_fn=limit_files)
+        except subprocess.TimeoutExpired:
+            return -1, "", "timeout"
+        output.seek(0)
+        text = hashlib.file_digest(output, "sha256").hexdigest() if is_object else output.read().decode("latin1")
+    return result.returncode, text, result.stderr.decode("latin1")
+
+
+def limit_files():
+    """Ends compilations with more than 256 MB of output. What upstream does not compile is left out."""
+    resource.setrlimit(resource.RLIMIT_FSIZE, (1 << 28, 1 << 28))
 
 
 def compare(path, options, flags, llc, show):

@@ -51,7 +51,7 @@ extension X86FrameLowering
 			offset -= cSlotSize;
 			frame.CreateFixedSpillObject(cSlotSize, offset);
 			if (info.mHasSwiftAsyncContext)
-				Runtime.FatalError("frames with a swift async context are not supported yet");
+				CodeGenError.Fatal("frames with a swift async context are not supported yet");
 			for (let entry in saved)
 			{
 				if (registerInfo.Overlap(entry.mRegister, X86RegisterInfo.cFramePointer))

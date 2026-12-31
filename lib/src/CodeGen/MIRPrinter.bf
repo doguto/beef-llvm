@@ -1021,7 +1021,7 @@ class MIRPrinter
 		if (memory.IsInvariant)
 			mOut.Append("invariant ");
 		if ((memory.mFlags & (.Target1 | .Target2 | .Target3 | .Target4)) != 0)
-			Runtime.FatalError("flags of the target on a memory operand are not supported yet");
+			CodeGenError.Fatal("flags of the target on a memory operand are not supported yet");
 		if (memory.IsLoad)
 			mOut.Append("load ");
 		if (memory.IsStore)

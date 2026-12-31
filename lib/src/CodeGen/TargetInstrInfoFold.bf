@@ -116,7 +116,7 @@ extension TargetInstrInfo
 			}
 		}
 		if (IsPatchpoint(inst))
-			Runtime.FatalError("stack maps and patch points with spilled registers are not supported yet");
+			CodeGenError.Fatal("stack maps and patch points with spilled registers are not supported yet");
 		if (inst.IsInlineAsm)
 			return FoldAsmOperand(inst, operands, slot);
 		let folded = FoldMemoryOperandImpl(inst, operands, slot);
@@ -152,7 +152,7 @@ extension TargetInstrInfo
 	{
 		let func = inst.Func;
 		if (IsPatchpoint(inst))
-			Runtime.FatalError("stack maps and patch points with loaded registers are not supported yet");
+			CodeGenError.Fatal("stack maps and patch points with loaded registers are not supported yet");
 		if (inst.IsInlineAsm && IsLoadFromStackSlot(load, let slot).IsValid)
 			return FoldAsmOperand(inst, operands, slot);
 		let folded = FoldMemoryOperandImpl(inst, operands, load);

@@ -79,7 +79,7 @@ class InlineSpiller
 	Register GetCopied(MachineInstr inst, Register register)
 	{
 		if (inst.IsBundled)
-			Runtime.FatalError("spilling registers in bundles is not supported yet");
+			CodeGenError.Fatal("spilling registers in bundles is not supported yet");
 		if (!mInstrInfo.IsCopyInstr(inst) || (inst[0].SubReg != inst[1].SubReg))
 			return .None;
 		return (inst[0].Reg == register) ? inst[1].Reg : (inst[1].Reg == register) ? inst[0].Reg : .None;

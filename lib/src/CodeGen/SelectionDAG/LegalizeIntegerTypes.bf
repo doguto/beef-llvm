@@ -198,7 +198,7 @@ extension DAGTypeLegalizer
 		case ISD.READ_REGISTER:
 			res = PromoteIntResREADREGISTER(n);
 		default:
-			Runtime.FatalError("Do not know how to promote this operator!");
+			CodeGenError.Fatal("Do not know how to promote this operator!");
 		}
 		// If the result is null then the sub-method took care of registering it.
 		if (res.mNode != null)
@@ -1758,7 +1758,7 @@ extension DAGTypeLegalizer
 		case ISD.PARTIAL_REDUCE_UMLA, ISD.PARTIAL_REDUCE_SMLA, ISD.PARTIAL_REDUCE_SUMLA:
 			res = PromoteIntOpPARTIALREDUCEMLA(n);
 		default:
-			Runtime.FatalError("Do not know how to promote this operator's operand!");
+			CodeGenError.Fatal("Do not know how to promote this operator's operand!");
 		}
 		// If the result is null, the sub-method took care of registering results etc.
 		if (res.mNode == null)
@@ -2599,7 +2599,7 @@ extension DAGTypeLegalizer
 		case ISD.READ_REGISTER:
 			ExpandIntResREADREGISTER(n, ref lo, ref hi);
 		default:
-			Runtime.FatalError("Do not know how to expand the result of this operator!");
+			CodeGenError.Fatal("Do not know how to expand the result of this operator!");
 		}
 		// If Lo/Hi is null, the sub-method took care of registering results etc.
 		if (lo.mNode != null)
@@ -4674,7 +4674,7 @@ extension DAGTypeLegalizer
 		case ISD.WRITE_REGISTER:
 			res = ExpandIntOpWRITEREGISTER(n, opNo);
 		default:
-			Runtime.FatalError("Do not know how to expand this operator's operand!");
+			CodeGenError.Fatal("Do not know how to expand this operator's operand!");
 		}
 		// If the result is null, the sub-method took care of registering results etc.
 		if (res.mNode == null)

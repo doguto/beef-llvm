@@ -70,7 +70,7 @@ extension TargetLowering
 			case CondCode.SETUGE:
 				lc1 = (type == MVT.f32) ? RTLIB.OLT_F32 : ((type == MVT.f64) ? RTLIB.OLT_F64 : ((type == MVT.f128) ? RTLIB.OLT_F128 : RTLIB.OLT_PPCF128));
 			default:
-				Runtime.FatalError("Do not know how to soften this setcc!");
+				CodeGenError.Fatal("Do not know how to soften this setcc!");
 			}
 		}
 		// Use the target specific return value for comparison lib calls.

@@ -577,7 +577,7 @@ class LiveIntervals
 			}
 			// The value is live into the instruction that has the mask but not through it. Only statepoints are different.
 			if ((slots[slot] == interval.mSegments[place].mEnd) && (mIndexes.GetInstr(slots[slot])?.Opcode == TargetOpcode.STATEPOINT))
-				Runtime.FatalError("statepoints in the register allocation are not supported yet");
+				CodeGenError.Fatal("statepoints in the register allocation are not supported yet");
 			if ((++place == interval.mSegments.Count) || (slots[slot] > interval.End))
 				return found;
 			while (interval.mSegments[place].mEnd < slots[slot])

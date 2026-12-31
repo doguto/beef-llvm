@@ -328,7 +328,7 @@ class SelectionDAGLegalize
 				let result = mDAG.GetStore(chain, loc, value, ptr, st.PointerInfo, st.BaseAlign, mmoFlags, aaInfo);
 				ReplaceNode(SDValue(node, 0), result);
 			default:
-				Runtime.FatalError("This action is not supported yet!");
+				CodeGenError.Fatal("This action is not supported yet!");
 			}
 			return;
 		}
@@ -420,7 +420,7 @@ class SelectionDAGLegalize
 				}
 				ReplaceNode(SDValue(node, 0), result);
 			default:
-				Runtime.FatalError("This action is not supported yet!");
+				CodeGenError.Fatal("This action is not supported yet!");
 			}
 		}
 	}
@@ -471,7 +471,7 @@ class SelectionDAGLegalize
 				rVal = mDAG.GetNode(ISD.BITCAST, loc, type, res);
 				rChain = res.GetValue(1);
 			default:
-				Runtime.FatalError("This action is not supported yet!");
+				CodeGenError.Fatal("This action is not supported yet!");
 			}
 			if (rChain.mNode != node)
 			{
@@ -639,7 +639,7 @@ class SelectionDAGLegalize
 				value = valRes;
 				chain = result.GetValue(1);
 			default:
-				Runtime.FatalError("This action is not supported yet!");
+				CodeGenError.Fatal("This action is not supported yet!");
 			}
 		}
 		// Since loads produce two values, make sure to remember that we legalized
@@ -887,7 +887,7 @@ class SelectionDAGLegalize
 		case ISD.STORE:
 			return LegalizeStoreOps(node);
 		default:
-			Runtime.FatalError("Do not know how to legalize this operator!");
+			CodeGenError.Fatal("Do not know how to legalize this operator!");
 		}
 	}
 
@@ -1544,7 +1544,7 @@ class SelectionDAGLegalize
 	void ExpandFPLibCall(SDNode node, RTLIB lc, List<SDValue> results)
 	{
 		if (lc == RTLIB.UNKNOWN_LIBCALL)
-			Runtime.FatalError("Can't create an unknown libcall!");
+			CodeGenError.Fatal("Can't create an unknown libcall!");
 		if (node.IsStrictFPOpcode)
 		{
 			let retVT = node.GetType(0);

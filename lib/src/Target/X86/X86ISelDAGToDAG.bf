@@ -1353,7 +1353,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 	void EmitSpecialCodeForMain()
 	{
 		if (mSubtarget.IsTargetCygMing)
-			Runtime.FatalError("the call of __main on Cygwin and MinGW is not supported yet");
+			CodeGenError.Fatal("the call of __main on Cygwin and MinGW is not supported yet");
 	}
 
 	protected override void EmitFunctionEntryCode()

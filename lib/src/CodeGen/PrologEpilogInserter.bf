@@ -48,7 +48,7 @@ class PrologEpilogInserter
 	{
 		let isNaked = mFunc.mSource.HasFnAttribute(.Naked);
 		if (mFunc.mSource.HasFnAttribute("split-stack"))
-			Runtime.FatalError("segmented stacks are not supported yet");
+			CodeGenError.Fatal("segmented stacks are not supported yet");
 		mLowering.SpillFramePointers(mFunc);
 		CalculateCallFrameInfo();
 		CalculateSaveRestoreBlocks();
@@ -58,7 +58,7 @@ class PrologEpilogInserter
 			for (let inst in block.Instructions)
 			{
 				if (inst.IsDebugInstr)
-					Runtime.FatalError("prologues before debug instructions are not supported yet");
+					CodeGenError.Fatal("prologues before debug instructions are not supported yet");
 				break;
 			}
 		}
@@ -93,7 +93,7 @@ class PrologEpilogInserter
 		if (!mFrame.mSavePoints.IsEmpty)
 		{
 			if ((mFrame.mSavePoints.Count != 1) || (mFrame.mRestorePoints.Count != 1))
-				Runtime.FatalError("several save or restore points are not supported yet");
+				CodeGenError.Fatal("several save or restore points are not supported yet");
 			mSaveBlocks.Add(mFrame.mSavePoints[0].mBlock);
 			let block = mFrame.mRestorePoints[0].mBlock;
 			// A block without successors that does not return ends with something like a trap.
@@ -105,7 +105,7 @@ class PrologEpilogInserter
 		for (let block in mFunc.Blocks)
 		{
 			if (block.mIsEHFuncletEntry)
-				Runtime.FatalError("prologues of funclets are not supported yet");
+				CodeGenError.Fatal("prologues of funclets are not supported yet");
 			if (block.IsReturnBlock)
 				mRestoreBlocks.Add(block);
 		}
@@ -174,7 +174,7 @@ class PrologEpilogInserter
 		for (let info in mFrame.mCalleeSaved)
 		{
 			if (info.IsSpilledToReg)
-				Runtime.FatalError("saving registers in other registers is not supported yet");
+				CodeGenError.Fatal("saving registers in other registers is not supported yet");
 			if (mFunc.mRegInfo.IsReserved(info.mRegister))
 				continue;
 			for (let block in order)
@@ -292,7 +292,7 @@ class PrologEpilogInserter
 			mLowering.InlineStackProbe(mFunc, block);
 		// hipecc
 		if (mFunc.mSource.mCallingConv == 11)
-			Runtime.FatalError("prologues for hipecc are not supported yet");
+			CodeGenError.Fatal("prologues for hipecc are not supported yet");
 	}
 
 	/// Clears registers before the function returns if an attribute asks for that.
@@ -422,9 +422,9 @@ class PrologEpilogInserter
 			if (index < inst.NumOperands)
 			{
 				if (inst.IsDebugInstr)
-					Runtime.FatalError("frame indices in debug instructions are not supported yet");
+					CodeGenError.Fatal("frame indices in debug instructions are not supported yet");
 				if (inst.Opcode == TargetOpcode.STATEPOINT)
-					Runtime.FatalError("frame indices in statepoints are not supported yet");
+					CodeGenError.Fatal("frame indices in statepoints are not supported yet");
 				// It can be replaced by others, which can have further indices.
 				let previous = block.GetPrevious(inst);
 				mRegisterInfo.EliminateFrameIndex(inst, adjustment, index);

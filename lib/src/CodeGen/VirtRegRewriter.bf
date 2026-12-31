@@ -24,7 +24,7 @@ class VirtRegRewriter
 	public static void Run(MachineFunction func, MachinePassManager manager)
 	{
 		if (func.mRegInfo.mTracksSubRegLiveness)
-			Runtime.FatalError("rewriting registers whose parts are live separately is not supported yet");
+			CodeGenError.Fatal("rewriting registers whose parts are live separately is not supported yet");
 		let rewriter = scope VirtRegRewriter(func, manager);
 		rewriter.AddKillFlags();
 		rewriter.AddLiveIns();
@@ -45,7 +45,7 @@ class VirtRegRewriter
 		for (int i < mRegInfo.NumVirtual)
 		{
 			if (!mRegInfo.IsUnusedNoDebug(Register.Virtual(i)) && !mMap.HasPhysical(Register.Virtual(i)))
-				Runtime.FatalError("rewriting functions with registers that are not assigned is not supported yet");
+				CodeGenError.Fatal("rewriting functions with registers that are not assigned is not supported yet");
 		}
 	}
 

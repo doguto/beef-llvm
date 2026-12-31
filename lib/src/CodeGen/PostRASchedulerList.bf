@@ -198,7 +198,7 @@ class PostRASchedulerList : ScheduleDAGInstrs
 		for (var inst = block.mFirst; inst != null; inst = inst.mNext)
 		{
 			if (inst.IsBundled)
-				Runtime.FatalError("post-RA-sched: bundles are not supported yet");
+				CodeGenError.Fatal("post-RA-sched: bundles are not supported yet");
 			count++;
 		}
 		mBreaker.StartBlock(block, count);

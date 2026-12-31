@@ -150,7 +150,7 @@ class X86OptimizeLEAs
 			let use = mRegInfo.Uses(register).First;
 			let inst = use.mParent;
 			if (inst.IsDebugInstr)
-				Runtime.FatalError("x86-optimize-leas: debug values of removed address computations are not supported yet");
+				CodeGenError.Fatal("x86-optimize-leas: debug values of removed address computations are not supported yet");
 			use.Reg = first[0].Reg;
 			let displacement = &inst[GetMemoryOperand(inst) + X86.AddrDisp];
 			if (displacement.IsImm)

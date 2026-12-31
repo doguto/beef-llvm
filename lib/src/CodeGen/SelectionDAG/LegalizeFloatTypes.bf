@@ -167,7 +167,7 @@ extension DAGTypeLegalizer
 			r = SoftenFloatResVECREDUCESEQ(n);
 		// clang-format off
 		default:
-			Runtime.FatalError("Do not know how to soften the result of this operator!");
+			CodeGenError.Fatal("Do not know how to soften the result of this operator!");
 		// clang-format on
 		}
 		// If R is null, the sub-method took care of registering the result.
@@ -894,7 +894,7 @@ extension DAGTypeLegalizer
 		case ISD.PATCHPOINT:
 			res = SoftenFloatOpPATCHPOINT(n, opNo);
 		default:
-			Runtime.FatalError("Do not know how to soften this operator's operand!");
+			CodeGenError.Fatal("Do not know how to soften this operator's operand!");
 		}
 		// If the result is null, the sub-method took care of registering results etc.
 		if (res.mNode == null)
@@ -1311,7 +1311,7 @@ extension DAGTypeLegalizer
 		case ISD.FSINCOSPI:
 			ExpandFloatResFSINCOSPI(n);
 		default:
-			Runtime.FatalError("Do not know how to expand the result of this operator!");
+			CodeGenError.Fatal("Do not know how to expand the result of this operator!");
 		// clang-format on
 		}
 		// If Lo/Hi is null, the sub-method took care of registering results etc.
@@ -1817,7 +1817,7 @@ extension DAGTypeLegalizer
 		case ISD.STORE:
 			res = ExpandFloatOpSTORE((StoreSDNode)n, opNo);
 		default:
-			Runtime.FatalError("Do not know how to expand this operator's operand!");
+			CodeGenError.Fatal("Do not know how to expand this operator's operand!");
 		}
 		// If the result is null, the sub-method took care of registering results etc.
 		if (res.mNode == null)
@@ -2086,7 +2086,7 @@ extension DAGTypeLegalizer
 		case ISD.ATOMIC_STORE:
 			r = PromoteFloatOpATOMICSTORE(n, opNo);
 		default:
-			Runtime.FatalError("Do not know how to promote this operator's operand!");
+			CodeGenError.Fatal("Do not know how to promote this operator's operand!");
 		}
 		// clang-format on
 		if (r.mNode != null)
@@ -2276,7 +2276,7 @@ extension DAGTypeLegalizer
 		// These opcodes cannot appear if promotion of FP16 is done in the backend
 		// instead of Clang
 		default:
-			Runtime.FatalError("Do not know how to promote this operator's result!");
+			CodeGenError.Fatal("Do not know how to promote this operator's result!");
 		}
 		if (r.mNode != null)
 			SetPromotedFloat(SDValue(n, resNo), r);
@@ -2656,7 +2656,7 @@ extension DAGTypeLegalizer
 		case ISD.VECREDUCE_SEQ_FADD, ISD.VECREDUCE_SEQ_FMUL:
 			r = SoftPromoteHalfResVECREDUCESEQ(n);
 		default:
-			Runtime.FatalError("Do not know how to soft promote this operator's result!");
+			CodeGenError.Fatal("Do not know how to soft promote this operator's result!");
 		}
 		if (r.mNode != null)
 			SetSoftPromotedHalf(SDValue(n, resNo), r);
@@ -2986,7 +2986,7 @@ extension DAGTypeLegalizer
 		case ISD.PATCHPOINT:
 			res = SoftPromoteHalfOpPATCHPOINT(n, opNo);
 		default:
-			Runtime.FatalError("Do not know how to soft promote this operator's operand!");
+			CodeGenError.Fatal("Do not know how to soft promote this operator's operand!");
 		}
 		if (res.mNode == null)
 			return false;

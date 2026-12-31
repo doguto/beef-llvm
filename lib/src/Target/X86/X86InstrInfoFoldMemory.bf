@@ -418,7 +418,7 @@ extension X86InstrInfo
 		if (custom != null)
 			return custom;
 		if (mSubtarget.HasNDD)
-			Runtime.FatalError("memory operands of instructions with a new data destination are not supported yet");
+			CodeGenError.Fatal("memory operands of instructions with a new data destination are not supported yet");
 		X86FoldTableEntry entry = default;
 		let isFoldable = isTwoAddress ? X86FoldTables.FindTwoAddress(opcode, out entry) : X86FoldTables.FindOperand(opcode, index, out entry);
 		if (isFoldable)

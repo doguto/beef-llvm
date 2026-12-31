@@ -75,7 +75,7 @@ class BranchFolder
 	public bool Optimize(MachineLoopInfo loops = null, bool isAfterPlacement = false)
 	{
 		if (mFunc.mHasEHScopes)
-			Runtime.FatalError("branch folding in functions with funclets is not supported yet");
+			CodeGenError.Fatal("branch folding in functions with funclets is not supported yet");
 		mTried.Clear();
 		mLoops = loops;
 		mIsAfterPlacement = isAfterPlacement;
@@ -1078,7 +1078,7 @@ class BranchFolder
 	static void HoistDebugInstr(MachineInstr inst, MachineInstr place)
 	{
 		if (inst.IsDebugRef)
-			Runtime.FatalError("references to instructions in debug information are not supported yet in branch folding");
+			CodeGenError.Fatal("references to instructions in debug information are not supported yet in branch folding");
 		if (inst.IsDebugPHI)
 		{
 			inst.Erase();

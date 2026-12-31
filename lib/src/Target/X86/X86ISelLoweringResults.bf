@@ -797,7 +797,7 @@ extension X86TargetLowering
 				ExpandIntrinsicWChainHelper(n, loc, dag, X86.XGETBV, X86.ECX, mSubtarget, results);
 				return;
 			default:
-				Runtime.FatalError("Do not know how to custom type legalize this intrinsic operation!");
+				CodeGenError.Fatal("Do not know how to custom type legalize this intrinsic operation!");
 			}
 		case ISD.READCYCLECOUNTER:
 			return GetReadTimeStampCounter(n, loc, X86.RDTSC, dag, mSubtarget, results);
@@ -1015,7 +1015,7 @@ extension X86TargetLowering
 			results.Add(split);
 			return;
 		default:
-			Runtime.FatalError("Do not know how to custom type legalize this operation!");
+			CodeGenError.Fatal("Do not know how to custom type legalize this operation!");
 		}
 	}
 }

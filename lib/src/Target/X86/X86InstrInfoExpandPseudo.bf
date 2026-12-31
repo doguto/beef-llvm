@@ -36,7 +36,7 @@ extension X86InstrInfo
 	{
 		let func = inst.Func;
 		if (!mSubtarget.Is64Bit)
-			Runtime.FatalError("push and pop of constants in 32-bit code is not supported yet");
+			CodeGenError.Fatal("push and pop of constants in 32-bit code is not supported yet");
 		// The push would overwrite the red zone.
 		if (((X86MachineFunctionInfo)func.mInfo).mUsesRedZone)
 		{

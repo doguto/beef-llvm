@@ -314,7 +314,7 @@ class MCObjectStreamer : MCStreamer
 
 	public override void EmitInstruction(MCInst instruction)
 	{
-		for (int i < instruction.NumOperands)
+		for (int i = instruction.NumOperands - 1; i >= 0; i--)
 		{
 			if (instruction[i].IsExpr)
 				VisitUsedExpr(instruction[i].Expr);

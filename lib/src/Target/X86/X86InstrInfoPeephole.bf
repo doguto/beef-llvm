@@ -547,7 +547,7 @@ extension X86InstrInfo
 					continue;
 				}
 				if (mSubtarget.HasNF && (inst.FindDef(X86.EFLAGS, mRegisterInfo, true) >= 0))
-					Runtime.FatalError("removing comparisons with the NF feature is not supported yet");
+					CodeGenError.Fatal("removing comparisons with the NF feature is not supported yet");
 				return false;
 			}
 			if (current.mPredecessors.Count != 1)

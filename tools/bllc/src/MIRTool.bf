@@ -101,6 +101,8 @@ class MIRTool
 			text.Append(mPasses.mOutput);
 		else
 		{
+			if (mFlags.mIsDefaultTriple)
+				module.mTargetTriple.Clear();
 			MIRPrinter.PrintModule(module, text);
 			let writer = AsmWriter.ForModule(module);
 			defer delete writer;

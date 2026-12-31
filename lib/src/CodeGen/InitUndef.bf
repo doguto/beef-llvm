@@ -37,7 +37,7 @@ static class InitUndef
 	{
 		let regInfo = func.mRegInfo;
 		if (regInfo.mTracksSubRegLiveness)
-			Runtime.FatalError("init-undef: liveness of parts of registers is not supported yet");
+			CodeGenError.Fatal("init-undef: liveness of parts of registers is not supported yet");
 		for (let block in func.Blocks)
 		{
 			for (let inst in block.Instructions)

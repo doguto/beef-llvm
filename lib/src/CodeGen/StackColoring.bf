@@ -418,9 +418,9 @@ class StackColoring
 	{
 		let old = from.mAlloca, target = to.mAlloca;
 		if ((old == null) || (target == null))
-			Runtime.FatalError("lifetimes of stack slots without a variable are not supported yet");
+			CodeGenError.Fatal("lifetimes of stack slots without a variable are not supported yet");
 		if (old.mType != target.mType)
-			Runtime.FatalError("stack slots for variables in different address spaces are not supported yet");
+			CodeGenError.Fatal("stack slots for variables in different address spaces are not supported yet");
 		replacedAllocas[old] = target;
 		mergedAllocas.Add(old);
 		mergedAllocas.Add(target);

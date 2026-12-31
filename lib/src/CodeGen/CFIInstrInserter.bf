@@ -140,7 +140,7 @@ class CFIInstrInserter
 			if (block.IsEntry)
 				continue;
 			if (block.mIsBeginSection)
-				Runtime.FatalError("cfi-instr-inserter: sections for basic blocks are not supported yet");
+				CodeGenError.Fatal("cfi-instr-inserter: sections for basic blocks are not supported yet");
 			let info = mInfos[block.mNumber];
 			let place = block.mFirst;
 			let debugLoc = MachineBasicBlock.FindDebugLoc(place);

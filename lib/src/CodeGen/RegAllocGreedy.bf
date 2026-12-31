@@ -101,15 +101,15 @@ class RegAllocGreedy : ILiveRangeEditOwner
 	public static void Run(MachineFunction func, MachinePassManager manager)
 	{
 		if (func.mRegInfo.mTracksSubRegLiveness)
-			Runtime.FatalError("allocating registers whose parts are live separately is not supported yet");
+			CodeGenError.Fatal("allocating registers whose parts are live separately is not supported yet");
 		for (let block in func.Blocks)
 		{
 			for (let inst in block.AllInstructions)
 			{
 				if (inst.IsDebugInstr)
-					Runtime.FatalError("allocating registers with debug instructions is not supported yet");
+					CodeGenError.Fatal("allocating registers with debug instructions is not supported yet");
 				if (inst.IsBundled)
-					Runtime.FatalError("allocating registers in bundles is not supported yet");
+					CodeGenError.Fatal("allocating registers in bundles is not supported yet");
 			}
 		}
 		func.mProperties &= ~.IsSSA;

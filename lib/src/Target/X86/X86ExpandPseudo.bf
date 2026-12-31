@@ -181,7 +181,7 @@ static class X86ExpandPseudo
 
 		case X86.TCRETURNdi, X86.TCRETURNdicc, X86.TCRETURNri, X86.TCRETURN_WIN64ri, X86.TCRETURN_HIPE32ri, X86.TCRETURNmi, X86.TCRETURN_WINmi64, X86.EH_RETURN,
 			TargetOpcode.ICALL_BRANCH_FUNNEL, X86.CALL64pcrel32_RVMARKER, X86.CALL64r_RVMARKER, X86.CALL64m_RVMARKER:
-			Runtime.FatalError(scope $"the pseudo instruction {instrInfo.GetName(inst.Opcode)} is not supported yet");
+			CodeGenError.Fatal(scope $"the pseudo instruction {instrInfo.GetName(inst.Opcode)} is not supported yet");
 		}
 	}
 

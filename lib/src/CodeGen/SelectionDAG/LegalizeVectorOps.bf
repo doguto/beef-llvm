@@ -245,7 +245,7 @@ class VectorLegalizer
 		case .Expand:
 			Expand(node, resultVals);
 		default:
-			Runtime.FatalError("This action is not supported yet!");
+			CodeGenError.Fatal("This action is not supported yet!");
 		}
 		if (resultVals.IsEmpty)
 			return TranslateLegalizeResults(op, node);

@@ -187,7 +187,7 @@ abstract class ELFObjectWriter
 		Write<uint8>(ELF.ELFCLASS64);
 		Write<uint8>(ELF.ELFDATA2LSB);
 		Write<uint8>(ELF.EV_CURRENT);
-		Write<uint8>(mSeenGnuAbi ? ELF.ELFOSABI_GNU : ELF.ELFOSABI_NONE);
+		Write<uint8>((mSeenGnuAbi && (mContext.mOSABI == ELF.ELFOSABI_NONE)) ? ELF.ELFOSABI_GNU : mContext.mOSABI);
 		Write<uint64>(0); // ABI version and padding
 		Write<uint16>(ELF.ET_REL);
 		Write<uint16>(ELF.EM_X86_64);

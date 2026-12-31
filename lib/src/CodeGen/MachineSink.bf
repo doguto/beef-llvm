@@ -571,7 +571,7 @@ class MachineSink
 			for (let use in mRegInfo.Uses(operand.Reg))
 			{
 				if (use.mParent.IsDebugInstr)
-					Runtime.FatalError("sinking an instruction whose result debug instructions refer to is not supported yet");
+					CodeGenError.Fatal("sinking an instruction whose result debug instructions refer to is not supported yet");
 			}
 		}
 		Move(inst, target, place);
@@ -661,7 +661,7 @@ class PostRAMachineSink
 		{
 			previous = inst.PrevBundle;
 			if (inst.IsDebugValue)
-				Runtime.FatalError("debug instructions in postra-machine-sink are not supported yet");
+				CodeGenError.Fatal("debug instructions in postra-machine-sink are not supported yet");
 			if (!mFunc.mInstrInfo.ShouldPostRASink(inst) || inst.IsDebugOrPseudoInstr)
 				continue;
 			// Arguments and results of calls need their copies next to them.

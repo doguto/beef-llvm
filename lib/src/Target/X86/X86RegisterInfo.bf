@@ -41,10 +41,10 @@ class X86RegisterInfo : TargetRegisterInfo
 	{
 		let regClass = func.mRegInfo.GetClass(register);
 		if (regClass == GetRegClass(X86RegClass.TILE))
-			Runtime.FatalError("allocating tile registers is not supported yet");
+			CodeGenError.Fatal("allocating tile registers is not supported yet");
 		// Instructions with a separate destination are shorter if it is the same as a source.
 		if (Subtarget(func).HasNDD && IsGeneralPurposeClass(regClass))
-			Runtime.FatalError("allocating registers with the NDD feature is not supported yet");
+			CodeGenError.Fatal("allocating registers with the NDD feature is not supported yet");
 		return base.GetAllocationHints(register, order, result, func, map, matrix);
 	}
 
@@ -353,7 +353,7 @@ class X86RegisterInfo : TargetRegisterInfo
 		}
 		offset += displacement.Imm;
 		if (offset != (int32)offset)
-			Runtime.FatalError("frame offsets of more than 32 bits are not supported yet");
+			CodeGenError.Fatal("frame offsets of more than 32 bits are not supported yet");
 		if ((offset != 0) || !OptimizeLEAToCopy(inst))
 			displacement.ChangeToImmediate(offset);
 	}
@@ -362,7 +362,7 @@ class X86RegisterInfo : TargetRegisterInfo
 	public void ReplaceFrameIndex(MachineInstr inst, int index, Register register, int64 offset)
 	{
 		if ((inst.Opcode == TargetOpcode.LOCAL_ESCAPE) || (inst.Opcode == TargetOpcode.STACKMAP) || (inst.Opcode == TargetOpcode.PATCHPOINT))
-			Runtime.FatalError("arguments on the stack for localescape, stack maps and patch points where the base pointer is overwritten are not supported yet");
+			CodeGenError.Fatal("arguments on the stack for localescape, stack maps and patch points where the base pointer is overwritten are not supported yet");
 		inst[index].ChangeToRegister(register, .None);
 		var displacement = ref inst[index + 3];
 		if (displacement.IsImm)

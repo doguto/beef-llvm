@@ -225,7 +225,7 @@ class PHIElimination
 			copy = mFunc.Build(block, after, TargetOpcode.COPY, phi.mDebugLoc).Def(dest).Use(incoming);
 		}
 		if (phi.mDebugInstrNum != 0)
-			Runtime.FatalError("debug instruction numbers of PHI instructions are not supported yet");
+			CodeGenError.Fatal("debug instruction numbers of PHI instructions are not supported yet");
 
 		if (mLiveVariables != null)
 		{

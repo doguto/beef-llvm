@@ -109,8 +109,6 @@ class MCDwarfFrameInfo
 /// Writes .eh_frame.
 class MCDwarfFrameEmitter
 {
-	const int cFDEEncoding = MCDwarf.DW_EH_PE_pcrel | MCDwarf.DW_EH_PE_sdata4;
-
 	MCObjectStreamer mStreamer;
 	MCContext mContext;
 	int64 mCFAOffset;
@@ -245,7 +243,7 @@ class MCDwarfFrameEmitter
 		}
 		if (frame.mLsda != null)
 			mStreamer.EmitInt8(frame.mLsdaEncoding);
-		mStreamer.EmitInt8(cFDEEncoding);
+		mStreamer.EmitInt8((.)mStreamer.mContext.mFDEEncoding);
 
 		if (!frame.mIsSimple)
 			EmitInstructions(asmInfo.mInitialFrameState, null);
@@ -263,13 +261,13 @@ class MCDwarfFrameEmitter
 		mStreamer.EmitAbsoluteSymbolDiff(end, start, 4);
 		mStreamer.EmitLabel(start);
 		mStreamer.EmitAbsoluteSymbolDiff(start, cieStart, 4);
-		EmitEncodedSymbol(frame.mBegin, cFDEEncoding);
-		mStreamer.EmitAbsoluteSymbolDiff(frame.mEnd, frame.mBegin, GetSizeForEncoding(cFDEEncoding));
+		EmitEncodedSymbol(frame.mBegin, mStreamer.mContext.mFDEEncoding);
+		mStreamer.EmitAbsoluteSymbolDiff(frame.mEnd, frame.mBegin, GetSizeForEncoding(mStreamer.mContext.mFDEEncoding));
 		mStreamer.EmitULEB128IntValue((frame.mLsda != null) ? (.)GetSizeForEncoding(frame.mLsdaEncoding) : 0);
 		if (frame.mLsda != null)
 			EmitEncodedSymbol(frame.mLsda, frame.mLsdaEncoding);
 		EmitInstructions(frame.mInstructions, frame.mBegin);
-		mStreamer.EmitValueToAlignment(isLast ? (.)mContext.mAsmInfo.mCodePointerSize : 4);
+		mStreamer.EmitValueToAlignment(isLast ? (.)mContext.mAsmInfo.mCodePointerSize : (.)GetSizeForEncoding(mContext.mFDEEncoding));
 		mStreamer.EmitLabel(end);
 	}
 

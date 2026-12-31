@@ -6,6 +6,7 @@
 using System;
 using System.Collections;
 using BeefLLVM.BinaryFormat;
+using BeefLLVM.TargetParser;
 
 namespace BeefLLVM.MC;
 
@@ -26,6 +27,10 @@ class MCContext
 	public readonly MCRegisterInfo mRegisterInfo;
 	/// The standard sections.
 	public readonly MCObjectFileInfo ObjectFileInfo = new .(this) ~ delete _;
+	/// How unwind tables refer to code, which the large code model changes.
+	public int mFDEEncoding = MCDwarf.DW_EH_PE_pcrel | MCDwarf.DW_EH_PE_sdata4;
+	/// What ELF objects say about the operating system.
+	public uint8 mOSABI = ELF.ELFOSABI_NONE;
 	/// Everything here lives as long as the context.
 	public BumpAllocator mAlloc = new .() ~ delete _;
 	Dictionary<StringView, NameEntry> mSymbols = new .() ~ delete _;
@@ -54,6 +59,21 @@ class MCContext
 	{
 		mAsmInfo = asmInfo;
 		mRegisterInfo = registerInfo;
+	}
+
+	/// Sets what objects depend on besides the processor.
+	public void SetTarget(Triple triple, bool isLargeCodeModel)
+	{
+		let os = triple.mOS;
+		if (os.StartsWith("hermit"))
+			mOSABI = (.)ELF.ELFOSABI_STANDALONE;
+		else if (os.StartsWith("ps4") || os.StartsWith("freebsd"))
+			mOSABI = (.)ELF.ELFOSABI_FREEBSD;
+		else if (os.StartsWith("solaris"))
+			mOSABI = (.)ELF.ELFOSABI_SOLARIS;
+		else if (os.StartsWith("openbsd"))
+			mOSABI = (.)ELF.ELFOSABI_OPENBSD;
+		mFDEEncoding = MCDwarf.DW_EH_PE_pcrel | (isLargeCodeModel ? MCDwarf.DW_EH_PE_sdata8 : MCDwarf.DW_EH_PE_sdata4);
 	}
 
 	/// Messages about input that cannot be assembled. The output is only valid if there are none.

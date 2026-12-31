@@ -176,6 +176,7 @@ abstract class AsmPrinter
 
 	public void Begin()
 	{
+		mContext.SetTarget(.(mMachine.mTriple), mMachine.mCodeModel == .Large);
 		mStreamer.InitSections();
 		// The type of a section is that of its first use, and upstream starts with this one.
 		mContext.GetELFSection(".eh_frame", ELF.SHT_X86_64_UNWIND, ELF.SHF_ALLOC);

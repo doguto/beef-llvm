@@ -95,7 +95,7 @@ extension DAGTypeLegalizer
 		case ISD.SMULFIX, ISD.SMULFIXSAT, ISD.UMULFIX, ISD.UMULFIXSAT, ISD.SDIVFIX, ISD.SDIVFIXSAT, ISD.UDIVFIX, ISD.UDIVFIXSAT:
 			r = ScalarizeVecResFIX(n);
 		default:
-			Runtime.FatalError("Do not know how to scalarize the result of this operator!");
+			CodeGenError.Fatal("Do not know how to scalarize the result of this operator!");
 		}
 		// If R is null, the sub-method took care of registering the result.
 		if (r.mNode != null)
@@ -620,7 +620,7 @@ extension DAGTypeLegalizer
 		case ISD.SCMP, ISD.UCMP:
 			res = ScalarizeVecOpCMP(n);
 		default:
-			Runtime.FatalError("Do not know how to scalarize this operator's operand!");
+			CodeGenError.Fatal("Do not know how to scalarize this operator's operand!");
 		}
 		// If the result is null, the sub-method took care of registering results etc.
 		if (res.mNode == null)
@@ -988,7 +988,7 @@ extension DAGTypeLegalizer
 		case ISD.GET_ACTIVE_LANE_MASK:
 			SplitVecResGETACTIVELANEMASK(n, ref lo, ref hi);
 		default:
-			Runtime.FatalError("Do not know how to split the result of this operator!");
+			CodeGenError.Fatal("Do not know how to split the result of this operator!");
 		}
 		// If Lo/Hi is null, the sub-method took care of registering results etc.
 		if (lo.mNode != null)
@@ -2514,7 +2514,7 @@ extension DAGTypeLegalizer
 		case ISD.PARTIAL_REDUCE_UMLA, ISD.PARTIAL_REDUCE_SMLA, ISD.PARTIAL_REDUCE_SUMLA, ISD.PARTIAL_REDUCE_FMLA:
 			res = SplitVecOpPARTIALREDUCEMLA(n);
 		default:
-			Runtime.FatalError("Do not know how to split this operator's operand!");
+			CodeGenError.Fatal("Do not know how to split this operator's operand!");
 		}
 		// If the result is null, the sub-method took care of registering results etc.
 		if (res.mNode == null)
@@ -3601,7 +3601,7 @@ extension DAGTypeLegalizer
 			if (!UnrollExpandedOp())
 				res = WidenVecResUnaryOpWithTwoResults(n, resNo);
 		default:
-			Runtime.FatalError("Do not know how to widen the result of this operator!");
+			CodeGenError.Fatal("Do not know how to widen the result of this operator!");
 		}
 		// If Res is null, the sub-method took care of registering the result.
 		if (res.mNode != null)
@@ -5276,7 +5276,7 @@ extension DAGTypeLegalizer
 		case ISD.VECTOR_FIND_LAST_ACTIVE:
 			res = WidenVecOpVECTORFINDLASTACTIVE(n);
 		default:
-			Runtime.FatalError("Do not know how to widen this operator's operand!");
+			CodeGenError.Fatal("Do not know how to widen this operator's operand!");
 		}
 		// If Res is null, the sub-method took care of registering the result.
 		if (res.mNode == null)
