@@ -37,6 +37,7 @@ LLC = TOOLCHAIN / "llvm/bin/llc"
 BLLC = os.environ.get("BLLC", str(ROOT / "build/Release_Linux64/bllc/bllc"))
 TESTS = str(TOOLCHAIN / "llvm-project/llvm/test") + "/"
 COMBINE = ["-isel-combine"] if "--combine" in sys.argv else []
+CHECK = ["-isel-names"] if "--select" in sys.argv else ["-isel-check", *COMBINE]
 OTHER_SYSTEM = re.compile("darwin|macos|apple|ios|win32|windows|mingw|cygwin|uefi|coff|macho|gnux32|x32")
 
 
@@ -81,7 +82,7 @@ def check(path):
     if options is None:
         return "skipped", ""
     try:
-        result = subprocess.run([BLLC, "-isel-check", *COMBINE, *options, path], capture_output=True, timeout=60)
+        result = subprocess.run([BLLC, *CHECK, *options, path], capture_output=True, timeout=60)
     except subprocess.TimeoutExpired:
         return "crash", "timeout"
     if result.returncode == 0:
@@ -125,7 +126,7 @@ def interpret_random(seed):
 def main():
     arguments = sys.argv[1:]
     jobs = next((int(argument[7:]) for argument in arguments if argument.startswith("--jobs=")), os.cpu_count())
-    mode, *arguments = [argument for argument in arguments if argument != "--combine" and not argument.startswith("--jobs=")]
+    mode, *arguments = [argument for argument in arguments if argument not in ("--combine", "--select") and not argument.startswith("--jobs=")]
     if mode != "check":
         items = arguments if mode == "run" else range(int(arguments[0]), int(arguments[0]) + int(arguments[1]))
         assert items
