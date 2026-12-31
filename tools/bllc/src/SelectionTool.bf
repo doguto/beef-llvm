@@ -15,12 +15,13 @@ namespace bllc;
 ///   -isel-check   checks the graphs that SelectionDAGBuilder makes of each function
 ///   -isel-dump    also prints them
 ///   -isel-names   selects instructions and prints their names, with a bar between blocks
+///   -isel-run     runs main on the graphs and returns its result
 /// One of them comes first. After it, llc's options -mtriple, -mcpu, -mattr, -relocation-model, -code-model and -O are known.
 class SelectionTool
 {
 	enum Mode
 	{
-		case None, Check, Dump, Names;
+		case None, Check, Dump, Names, Run;
 	}
 
 	Mode mMode;
@@ -59,6 +60,7 @@ class SelectionTool
 		case "-isel-check": mMode = .Check;
 		case "-isel-dump": mMode = .Dump;
 		case "-isel-names": mMode = .Names;
+		case "-isel-run": mMode = .Run;
 		default: return false;
 		}
 		return true;
@@ -79,6 +81,9 @@ class SelectionTool
 		machine.mOptLevel = mOptLevel;
 		let output = scope String();
 		let errors = scope String();
+		let functions = scope Dictionary<IRFunction, GraphFunction>();
+		defer { for (let func in functions.Values) delete func; }
+		GraphFunction current = null;
 		bool Inspect(SelectionDAG dag, MachineBasicBlock block)
 		{
 			if (mMode == .Names)
@@ -88,6 +93,7 @@ class SelectionTool
 				output.AppendF($"\n{dag.Source.mName}, bb.{block.mNumber}: ");
 				scope SelectionDAGDumper(dag, output).Run();
 			}
+			current?.Add(dag, block);
 			let found = scope String();
 			scope SelectionDAGChecker(dag, found).Run();
 			if (!found.IsEmpty)
@@ -96,6 +102,7 @@ class SelectionTool
 		}
 		void Print(MachineFunction func)
 		{
+			current?.Finish(func);
 			if (mMode != .Names)
 				return;
 			output.Append(func.mSource.mName);
@@ -112,13 +119,18 @@ class SelectionTool
 			if (func.mFirst == null)
 				continue;
 			SetAttributes(func);
+			if (mMode == .Run)
+			{
+				current = new .(func);
+				functions[func] = current;
+			}
 			X86SelectDAG.Run(func, context, machine, analyses, scope => Print, scope => Inspect);
 			analyses.Clear();
 			Console.Write(output);
 			output.Clear();
 		}
 		if (errors.IsEmpty)
-			return 0;
+			return (mMode == .Run) ? scope GraphInterpreter(module, functions).Run() : 0;
 		Console.Error.Write(errors);
 		return Program.Fail("wrong graphs");
 	}
