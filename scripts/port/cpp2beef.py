@@ -490,8 +490,8 @@ class Converter:
             if template is not None and (key != name or parent.kind == K.NAMESPACE or not scope):
                 return self.fill(template, None, [f"({text})" if "{*}" not in template and re.search(r" (as|\?|\+|&&) ", text) and not self.enclosed(text) else text for text in texts])
         full = pascal(name)
-        if name in ("m_Value", "m_Specific"):
-            pass
+        if scope in ("SDPatternMatch", "PatternMatch") and name.startswith("m_"):
+            return f"{name}({', '.join(texts)})"
         for candidate in (full, re.sub(r"^Get(?=[A-Z])", "", full)):
             if self.index.find(self.owner, candidate):
                 return f"{candidate}({', '.join(texts)})"
