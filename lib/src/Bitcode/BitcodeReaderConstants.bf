@@ -159,6 +159,7 @@ extension BitcodeReader
 			let inlineAsm = new InlineAsm(type);
 			inlineAsm.mFunctionType = functionType;
 			inlineAsm.mAsm = new .(assembly);
+			AutoUpgrade.UpgradeInlineAsm(inlineAsm.mAsm);
 			inlineAsm.mConstraints = new .(constraints);
 			inlineAsm.mSideEffect = (flags & 1) != 0;
 			inlineAsm.mAlignStack = (flags & 2) != 0;
@@ -325,6 +326,8 @@ extension BitcodeReader
 			let opcode = DecodeCast(Take());
 			TakeType();
 			let value = GetConstant(Take());
+			if (!Failed && opcode.HasValue && AutoUpgrade.IsOldBitCast(opcode.Value, value.mType, type))
+				return ConstantFold.GetCast(.IntToPtr, ConstantFold.GetCast(.PtrToInt, value, mContext.Int64Type), type);
 			if (Failed || !opcode.HasValue || !ConstantFold.CastIsValid(opcode.Value, value.mType, type))
 				return null;
 			switch (opcode.Value)

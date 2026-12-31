@@ -4,7 +4,8 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/IR/AutoUpgrade.cpp and of StripDebugInfo in llvm/lib/IR/DebugInfo.cpp
 //
-// Not ported yet: intrinsics of single targets, and nvvm.annotations. These end in an error, see Unsupported.
+// The intrinsics of X86 are in AutoUpgradeX86.bf, those of other targets in AutoUpgradeTargets.bf, and the rest in AutoUpgradeRuntime.bf.
+// What is not ported yet ends in an error, see Unsupported.
 using System;
 using System.Collections;
 using BeefLLVM.TargetParser;
@@ -35,7 +36,6 @@ class AutoUpgrade
 
 	// Intrinsic declarations
 
-	const StringView[?] cUpgradedTargets = .("aarch64.", "amdgcn.", "arm.", "nvvm.", "riscv.", "wasm.", "x86.");
 	const (StringView mOld, StringView mNew)[?] cExperimentalVector = .(
 		("extract.last.active.", ""), ("extract.", "extract"), ("insert.", "insert"), ("reverse.", "reverse"), ("interleave2.", "interleave2"),
 		("deinterleave2.", "deinterleave2"), ("partial.reduce.add", "partial.reduce.add"));
@@ -190,14 +190,10 @@ class AutoUpgrade
 		let type = func.mValueType;
 		if (IsDebugIntrinsic(name) || IsOldSplice(name) || (name == "stackprotectorcheck"))
 			return true;
-		for (let target in cUpgradedTargets)
-		{
-			if (name.StartsWith(target) && ((func.mIntrinsic == null) || !func.mIntrinsic.MatchSignature(type, scope .())))
-			{
-				Unsupported(scope $"upgrading '{func.Name}'");
-				return false;
-			}
-		}
+		if (name.StartsWith("x86.") && FindX86Upgrade(func, name.Substring(4), ref replacement))
+			return true;
+		if (FindTargetUpgrade(func, name, ref replacement))
+			return true;
 		replacement = FindReplacement(func, name);
 		if (replacement != null)
 			return true;
@@ -377,8 +373,21 @@ class AutoUpgrade
 				ReplaceCall(call, builder.CallLike(splice, call.GetOperand(0), call.GetOperand(1),
 					mContext.GetInt(mContext.Int32Type, (uint64)Math.Abs(value))), false);
 			}
-			else
+			else if (name == "stackprotectorcheck")
 				call.EraseFromParent();
+			else
+			{
+				let value = name.StartsWith("x86.") ? scope X86CallUpgrade(this, call).Upgrade() : UpgradeTargetCall(call, name);
+				if (!mError.IsEmpty)
+					return;
+				// The value does not get the name of the call.
+				if (value != null)
+					ReplaceCall(call, value, false);
+				else if (call.HasUses)
+					Unsupported(scope $"upgrading a call of '{func.Name}' with this signature");
+				else
+					call.EraseFromParent();
+			}
 			return;
 		}
 
@@ -388,6 +397,11 @@ class AutoUpgrade
 		let no = mContext.GetBool(false);
 		let name = (replacement.mIntrinsic != null) ? replacement.mIntrinsic.mName : "";
 		CallBase result = null;
+		let isRebuilt = replacement.mValueType.ReturnType.IsStruct && call.mType.IsStruct;
+		if (name.StartsWith("llvm.x86.") && (call.mFunctionType != replacement.mValueType) && !isRebuilt && UpgradeX86Call(call, replacement))
+			return;
+		if (!name.IsEmpty && UpgradeTargetReplacement(call, replacement, name))
+			return;
 		switch (name)
 		{
 		case "llvm.coro.end":
@@ -481,7 +495,13 @@ class AutoUpgrade
 			call.SetOperand(call.NumOperands - 1, replacement);
 			return;
 		}
-		if (!call.mType.IsStruct || (call.mOpcode != .Call))
+		if (!isRebuilt || (call.mType.mContained.Count != replacement.mValueType.ReturnType.mContained.Count))
+		{
+			// This is not valid. As in upstream, the verifier says why.
+			call.SetOperand(call.NumOperands - 1, replacement);
+			return;
+		}
+		if (call.mOpcode != .Call)
 		{
 			Unsupported(scope $"upgrading a call of '{func.Name}' with this signature");
 			return;
@@ -880,29 +900,6 @@ class AutoUpgrade
 		}
 	}
 
-	public void CheckNVVMAnnotations()
-	{
-		const StringView[?] upgraded = .("kernel", "align", "maxclusterrank", "cluster_max_blocks", "minctasm", "maxnreg", "maxntidx", "maxntidy",
-			"maxntidz", "reqntidx", "reqntidy", "reqntidz", "cluster_dim_x", "cluster_dim_y", "cluster_dim_z", "grid_constant");
-		for (let named in mModule.mNamedMetadata)
-		{
-			if (named.mName != "nvvm.annotations")
-				continue;
-			for (let node in named.mOperands)
-			{
-				for (int i = 1; i < node.mOperands.Count; i += 2)
-				{
-					let key = GetText(node.mOperands[i]);
-					for (let name in upgraded)
-					{
-						if (key == name)
-							Unsupported(scope $"upgrading the nvvm annotation '{key}'");
-					}
-				}
-			}
-		}
-	}
-
 	public void UpgradeSections()
 	{
 		for (let global in mModule.mGlobals)
@@ -1136,7 +1133,6 @@ class AutoUpgrade
 		Check("E-m:e-i64:64-n32:64", "powerpc64-unknown-linux-gnu", "E-m:e-i64:64-i128:128-n32:64");
 	}
 
-	/// Everything that is done after a module was read.
 	/// Gives the entries of llvm.global_ctors and llvm.global_dtors their third field.
 	public void UpgradeGlobalVariables()
 	{
@@ -1165,13 +1161,30 @@ class AutoUpgrade
 		}
 	}
 
-	public void UpgradeModule()
+	/// Everything that is done after a module was read. As upstream does, some things are only looked for in bitcode.
+	public void UpgradeModule(bool isBitcode = false)
 	{
-		for (let func in scope List<IRFunction>(mModule.mFunctions.GetEnumerator()))
-			UpgradeCallsOf(func);
+		// Declarations that are added meanwhile get their turn too, but not those that the last one of the module adds.
+		int index = 0;
+		while (index < mModule.mFunctions.Count)
+		{
+			let next = (index + 1 < mModule.mFunctions.Count) ? mModule.mFunctions[index + 1] : null;
+			UpgradeCallsOf(mModule.mFunctions[index]);
+			if (next == null)
+				break;
+			if (mModule.mFunctions[index] != next)
+				index++;
+		}
+		if (isBitcode)
+		{
+			for (let func in mModule.mFunctions)
+				UpgradeUnsafeAtomics(func);
+		}
 		UpgradeDebugInfo();
 		UpgradeModuleFlags();
-		CheckNVVMAnnotations();
+		UpgradeNVVMAnnotations();
+		if (isBitcode)
+			UpgradeARCRuntime();
 		UpgradeSections();
 		CopyFlagsToFunctions();
 	}

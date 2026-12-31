@@ -5,4 +5,3 @@ unsupported Transforms/LoopRotate/loopexitinglatch.ll
 unsupported Transforms/LoopRotate/nosimplifylatch.ll
 unsupported Transforms/LoopRotate/pr51981-scev-problem.ll
 unsupported Transforms/LoopRotate/preserve-scev.ll
-unsupported Transforms/LoopRotate/update-branch-weights.ll

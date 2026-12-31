@@ -102,6 +102,11 @@ extension BitcodeReader
 			case MetadataCode.cStrings:
 				ReadMetadataStrings(blob);
 				continue;
+			case MetadataCode.cStringOld:
+				let text = TakeText(.. scope .());
+				mSeenOldLoopTag |= text.StartsWith("llvm.vectorizer.");
+				mMetadata.Add(mContext.GetMDString(text));
+				continue;
 			case MetadataCode.cKind:
 				ReadMetadataKind();
 				continue;

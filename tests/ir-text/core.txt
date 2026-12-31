@@ -4,14 +4,10 @@ glob Transforms/InstCombine/*.ll
 glob Transforms/SROA/*.ll
 glob Transforms/Mem2Reg/*.ll
 glob Transforms/GVN/*.ll
+diff Assembler/autoupgrade-invalid-name-mangling.ll
 diff Verifier/alias-scope-metadata.ll
 unsupported Assembler/asm-path-writer.ll
-unsupported Assembler/auto_upgrade_nvvm_intrinsics.ll
-unsupported Assembler/autoupgrade-invalid-name-mangling.ll
-unsupported Assembler/autoupgrade-thread-pointer.ll
-unsupported Assembler/autoupgrade-wasm-intrinsics.ll
 unsupported Assembler/multi-summary-disassemble.ll
-unsupported Assembler/opaque-ptr-intrinsic-remangling.ll
 unsupported Assembler/summary-flags.ll
 unsupported Assembler/summary-flags2.ll
 unsupported Assembler/summary-parsing-error.ll
@@ -20,4 +16,3 @@ unsupported Assembler/thinlto-flags-summary.ll
 unsupported Assembler/thinlto-memprof-summary.ll
 unsupported Assembler/thinlto-multiple-summaries-for-guid.ll
 unsupported Assembler/thinlto-summary-visibility.ll
-unsupported Verifier/intrinsic-arg-overloading-struct-ret.ll

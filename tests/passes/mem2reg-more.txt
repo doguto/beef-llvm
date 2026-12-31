@@ -11,4 +11,3 @@ diff CodeGen/X86/misched-code-difference-with-debug.ll
 diff Transforms/SROA/dbg-single-piece.ll
 diff Transforms/Util/clone-dicompileunit.ll
 diff Transforms/Util/strip-nonlinetable-debuginfo-cus.ll
-unsupported Transforms/PhaseOrdering/openmp-opt-module.ll

@@ -9,7 +9,7 @@ glob Transforms/LoopRotate/*.ll
 glob Transforms/LoopDeletion/*.ll
 glob Transforms/StructurizeCFG/*.ll
 pipeline instcombine
+diff Transforms/StructurizeCFG/rebuild-ssa-infinite-loop-inseltpoison.ll
+diff Transforms/StructurizeCFG/rebuild-ssa-infinite-loop.ll
 diff Transforms/Util/clone-dicompileunit.ll
 diff Transforms/Util/strip-nonlinetable-debuginfo-cus.ll
-unsupported Transforms/StructurizeCFG/rebuild-ssa-infinite-loop-inseltpoison.ll
-unsupported Transforms/StructurizeCFG/rebuild-ssa-infinite-loop.ll

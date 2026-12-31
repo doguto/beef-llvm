@@ -14,12 +14,17 @@ M7(最適化パス)、E2(TableGen のバックエンド、SelectionDAG)。M5 の
 - M3: .ll の Lexer / Parser / AsmWriter、intrinsic の表(`lib/data/intrinsics.txt`、`scripts/gen/intrinsics.py` で生成)、AutoUpgrade。
   本家テスト約7,500ファイルを `bllc -emit-llvm` に通し、本家の出力と比べる(`tests/ir-text.sh`)。一致しないファイルは
   `tests/ir-text/*.txt` に全て載せてあり、リストと結果がずれるとテストが落ちる。更新は `scripts/compare-ir.py --update <リスト>`。
-  - 未対応(エラーで止まる): モジュールサマリ(`^0 = ...`)、x86 / AArch64 / NVVM など各ターゲットの旧 intrinsic の更新、`nvvm.annotations` の更新。
+  - 未対応(エラーで止まる): モジュールサマリ(`^0 = ...`)。
+  - 旧 intrinsic の更新は x86(`AutoUpgradeX86.bf`)、ARM / AArch64 / AMDGPU / NVVM / RISC-V / WebAssembly(`AutoUpgradeTargets.bf`)に対応。
+    `nvvm.annotations`、ARC ランタイム、古いループのタグは `AutoUpgradeRuntime.bf`。x86 以外の本家テストはツールチェーンに無いので、
+    自作の入力(`tests/auto-upgrade/`)を `opt` / `llvm-dis` と比べる(`tests/auto-upgrade.sh`)。
+    古いループのタグと、アドレス空間をまたぐ bitcast は、入力を作れないため本家と照合していない。
+  - 旧 intrinsic を更新したモジュールの Bitcode は、関数の VALUE_SYMTAB の並びだけが本家と違うことがある(消した名前がハッシュ表に残した跡を再現しない)。
   - データレイアウトの更新(`AutoUpgrade.UpgradeDataLayout`)は本家と同じく .ll では行わない。Bitcode の読み込みで使う。
 - M4: DominatorTree、PostDominatorTree、LoopInfo、AnalysisManager、パイプライン構文(`bllc -passes=...`)。
   `print<domtree>` などの出力を本家と比べる(`tests/analyses.sh`)。支配木の差分更新は未移植で、辺が変わったら作り直す。
-  Verifier は `lib/src/IR/Verifier*.bf`。本家 `test/Verifier` の418入力のうち416で、受理・拒否と違反メッセージの列が `opt -passes=verify` と一致する
-  (`tests/verifier.sh`)。残り2件は旧 intrinsic の更新が未対応。`bllc` は読み込み後とパス実行後に検証し、`-disable-verify` で省ける。
+  Verifier は `lib/src/IR/Verifier*.bf`。本家 `test/Verifier` の418入力全てで、受理・拒否と違反メッセージの列が `opt -passes=verify` と一致する
+  (`tests/verifier.sh`)。`bllc` は読み込み後とパス実行後に検証し、`-disable-verify` で省ける。
   - メッセージに続く値の表示は本家より簡素。メタデータのノードは表示しない。
   - 本家の verifyCompileUnits(`llvm.dbg.cu` への登録漏れ)は、`opt` と同じく行わない。
 - M6: MC 層(`lib/src/MC`、`lib/src/Target/X86/MCTargetDesc`)。命令・レジスタの表は `scripts/gen/x86.py` が本家の .td から生成する。

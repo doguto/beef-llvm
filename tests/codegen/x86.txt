@@ -154,7 +154,6 @@ unsupported CodeGen/X86/2009-02-03-AnalyzedTwice.ll
 unsupported CodeGen/X86/2009-02-04-sext-i64-gep.ll
 unsupported CodeGen/X86/2009-02-11-codegenprepare-reuse.ll
 unsupported CodeGen/X86/2009-02-12-InlineAsm-nieZ-constraints.ll
-unsupported CodeGen/X86/2009-02-25-CommuteBug.ll
 unsupported CodeGen/X86/2009-02-26-MachineLICMBug.ll
 unsupported CodeGen/X86/2009-04-12-FastIselOverflowCrash.ll
 unsupported CodeGen/X86/2009-04-29-IndirectDestOperands.ll
@@ -346,10 +345,8 @@ unsupported CodeGen/X86/avx-intrinsics-x86.ll
 unsupported CodeGen/X86/avx-intrinsics-x86_64.ll
 unsupported CodeGen/X86/avx-load-store.ll
 unsupported CodeGen/X86/avx-select.ll
-unsupported CodeGen/X86/avx-vextractf128.ll
 unsupported CodeGen/X86/avx-vinsertf128.ll
 unsupported CodeGen/X86/avx-vpclmulqdq.ll
-unsupported CodeGen/X86/avx-vzeroupper.ll
 unsupported CodeGen/X86/avx-win64-args.ll
 unsupported CodeGen/X86/avx-win64.ll
 unsupported CodeGen/X86/avx.ll
@@ -377,7 +374,6 @@ unsupported CodeGen/X86/avx512-bugfix-26264.ll
 unsupported CodeGen/X86/avx512-cmp-kor-sequence.ll
 unsupported CodeGen/X86/avx512-cmp-mask.ll
 unsupported CodeGen/X86/avx512-cvttp2i.ll
-unsupported CodeGen/X86/avx512-fma-commute.ll
 unsupported CodeGen/X86/avx512-fma-intrinsics-upgrade.ll
 unsupported CodeGen/X86/avx512-fma-intrinsics.ll
 unsupported CodeGen/X86/avx512-fsel.ll
@@ -393,7 +389,6 @@ unsupported CodeGen/X86/avx512-intrinsics.ll
 unsupported CodeGen/X86/avx512-load-store.ll
 unsupported CodeGen/X86/avx512-mask-op.ll
 unsupported CodeGen/X86/avx512-mask-set-opt.ll
-unsupported CodeGen/X86/avx512-mask-zext-bugfix.ll
 unsupported CodeGen/X86/avx512-masked-memop-64-32.ll
 unsupported CodeGen/X86/avx512-masked_memop-16-8.ll
 unsupported CodeGen/X86/avx512-memfold.ll
@@ -542,7 +537,6 @@ unsupported CodeGen/X86/clzero.ll
 unsupported CodeGen/X86/cmpccxadd-intrinsics.ll
 unsupported CodeGen/X86/coalesce-esp.ll
 unsupported CodeGen/X86/coalesce-implicitdef.ll
-unsupported CodeGen/X86/coalescer-commute5.ll
 unsupported CodeGen/X86/coalescer-dce.ll
 unsupported CodeGen/X86/coalescer-dce2.ll
 unsupported CodeGen/X86/coalescer-identity.ll
@@ -557,7 +551,6 @@ unsupported CodeGen/X86/coff-fp-section-name.ll
 unsupported CodeGen/X86/coff-linkonce.ll
 unsupported CodeGen/X86/combine-adc.ll
 unsupported CodeGen/X86/combine-adx.ll
-unsupported CodeGen/X86/combine-avx-intrinsics.ll
 unsupported CodeGen/X86/combine-avx2-intrinsics.ll
 unsupported CodeGen/X86/combine-bextr.ll
 unsupported CodeGen/X86/combine-bitselect.ll
@@ -581,7 +574,6 @@ unsupported CodeGen/X86/combine-rsqrt.ll
 unsupported CodeGen/X86/combine-sbb.ll
 unsupported CodeGen/X86/combine-srem.ll
 unsupported CodeGen/X86/combine-sse41-intrinsics.ll
-unsupported CodeGen/X86/combine-testm-and.ll
 unsupported CodeGen/X86/combine-testpd.ll
 unsupported CodeGen/X86/combine-testps.ll
 unsupported CodeGen/X86/combine-undef-index-mscatter.ll
@@ -589,8 +581,6 @@ unsupported CodeGen/X86/combine-urem.ll
 unsupported CodeGen/X86/combine-vpmadd52.ll
 unsupported CodeGen/X86/combineIncDecVector-crash.ll
 unsupported CodeGen/X86/comi-flags.ll
-unsupported CodeGen/X86/commute-blend-avx2.ll
-unsupported CodeGen/X86/commute-blend-sse41.ll
 unsupported CodeGen/X86/commute-intrinsic.ll
 unsupported CodeGen/X86/commute-pclmul.ll
 unsupported CodeGen/X86/commute-vpclmulqdq-avx.ll
@@ -617,7 +607,6 @@ unsupported CodeGen/X86/cvt16-2.ll
 unsupported CodeGen/X86/cvt16.ll
 unsupported CodeGen/X86/cxx_tlscc64.ll
 unsupported CodeGen/X86/dagcombine-and-setcc.ll
-unsupported CodeGen/X86/dagcombine-buildvector.ll
 unsupported CodeGen/X86/darwin-no-dead-strip.ll
 unsupported CodeGen/X86/dbg-value-func-arg.ll
 unsupported CodeGen/X86/deopt-bundles.ll
@@ -649,7 +638,6 @@ unsupported CodeGen/X86/extend-set-cc-uses-dbg.ll
 unsupported CodeGen/X86/extractelement-fp.ll
 unsupported CodeGen/X86/extractps.ll
 unsupported CodeGen/X86/f16c-intrinsics-fast-isel.ll
-unsupported CodeGen/X86/f16c-intrinsics-upgrade.ll
 unsupported CodeGen/X86/f16c-intrinsics.ll
 unsupported CodeGen/X86/fake-use-vector.ll
 unsupported CodeGen/X86/fast-cc-callee-pops.ll
@@ -675,19 +663,12 @@ unsupported CodeGen/X86/fastmath-float-half-conversion.ll
 unsupported CodeGen/X86/fixup-bw-inst.ll
 unsupported CodeGen/X86/float-strict-powi-convert.ll
 unsupported CodeGen/X86/flt-rounds.ll
-unsupported CodeGen/X86/fma-commute-x86.ll
 unsupported CodeGen/X86/fma-do-not-commute.ll
 unsupported CodeGen/X86/fma-fneg-combine-2.ll
 unsupported CodeGen/X86/fma-fneg-combine.ll
 unsupported CodeGen/X86/fma-intrinsics-phi-213-to-231.ll
 unsupported CodeGen/X86/fma-intrinsics-x86-upgrade.ll
-unsupported CodeGen/X86/fma-scalar-memfold.ll
-unsupported CodeGen/X86/fma4-commute-x86.ll
-unsupported CodeGen/X86/fma4-fneg-combine.ll
 unsupported CodeGen/X86/fma4-intrinsics-x86-upgrade.ll
-unsupported CodeGen/X86/fma4-intrinsics-x86.ll
-unsupported CodeGen/X86/fma4-intrinsics-x86_64-folded-load.ll
-unsupported CodeGen/X86/fma4-scalar-memfold.ll
 unsupported CodeGen/X86/fmf-propagation.ll
 unsupported CodeGen/X86/fold-and-shift-x86_64.ll
 unsupported CodeGen/X86/fold-broadcast.ll
@@ -912,7 +893,6 @@ unsupported CodeGen/X86/mulc-false-deps.ll
 unsupported CodeGen/X86/mulfix_combine.ll
 unsupported CodeGen/X86/mult-alt-generic-i686.ll
 unsupported CodeGen/X86/mult-alt-x86.ll
-unsupported CodeGen/X86/mulvi32.ll
 unsupported CodeGen/X86/musttail-fastcall.ll
 unsupported CodeGen/X86/musttail-inalloca.ll
 unsupported CodeGen/X86/musttail-indirect.ll
@@ -946,16 +926,13 @@ unsupported CodeGen/X86/patchpoint.ll
 unsupported CodeGen/X86/pcsections-atomics.ll
 unsupported CodeGen/X86/peep-test-2.ll
 unsupported CodeGen/X86/peep-test-4.ll
-unsupported CodeGen/X86/peephole-multiple-folds.ll
 unsupported CodeGen/X86/perm.avx2-false-deps.ll
 unsupported CodeGen/X86/perm.avx512-false-deps.ll
 unsupported CodeGen/X86/phi-immediate-factoring.ll
 unsupported CodeGen/X86/phielim-split.ll
 unsupported CodeGen/X86/pic-load-remat.ll
 unsupported CodeGen/X86/pku.ll
-unsupported CodeGen/X86/pmovext.ll
 unsupported CodeGen/X86/pmulh.ll
-unsupported CodeGen/X86/pmullq-false-deps.ll
 unsupported CodeGen/X86/pop-stack-cleanup-msvc.ll
 unsupported CodeGen/X86/pr111170.ll
 unsupported CodeGen/X86/pr11334.ll
@@ -975,7 +952,6 @@ unsupported CodeGen/X86/pr154492.ll
 unsupported CodeGen/X86/pr168594.ll
 unsupported CodeGen/X86/pr169205.ll
 unsupported CodeGen/X86/pr17631.ll
-unsupported CodeGen/X86/pr18846.ll
 unsupported CodeGen/X86/pr20088.ll
 unsupported CodeGen/X86/pr2177.ll
 unsupported CodeGen/X86/pr2182.ll
@@ -1136,9 +1112,7 @@ unsupported CodeGen/X86/sse-fsignum.ll
 unsupported CodeGen/X86/sse-intel-ocl.ll
 unsupported CodeGen/X86/sse-intrinsics-fast-isel-x86_64.ll
 unsupported CodeGen/X86/sse-intrinsics-fast-isel.ll
-unsupported CodeGen/X86/sse-intrinsics-x86-upgrade.ll
 unsupported CodeGen/X86/sse-intrinsics-x86.ll
-unsupported CodeGen/X86/sse-intrinsics-x86_64-upgrade.ll
 unsupported CodeGen/X86/sse-intrinsics-x86_64.ll
 unsupported CodeGen/X86/sse-regcall.ll
 unsupported CodeGen/X86/sse-regcall4.ll
@@ -1146,9 +1120,7 @@ unsupported CodeGen/X86/sse-scalar-fp-arith-unary.ll
 unsupported CodeGen/X86/sse-unaligned-mem-feature.ll
 unsupported CodeGen/X86/sse2-intrinsics-fast-isel-x86_64.ll
 unsupported CodeGen/X86/sse2-intrinsics-fast-isel.ll
-unsupported CodeGen/X86/sse2-intrinsics-x86-upgrade.ll
 unsupported CodeGen/X86/sse2-intrinsics-x86.ll
-unsupported CodeGen/X86/sse2-intrinsics-x86_64-upgrade.ll
 unsupported CodeGen/X86/sse2-intrinsics-x86_64.ll
 unsupported CodeGen/X86/sse3-intrinsics-fast-isel.ll
 unsupported CodeGen/X86/sse3-intrinsics-x86.ll
@@ -1159,13 +1131,11 @@ unsupported CodeGen/X86/sse41.ll
 unsupported CodeGen/X86/sse42-intrinsics-fast-isel.ll
 unsupported CodeGen/X86/sse42-intrinsics-x86.ll
 unsupported CodeGen/X86/sse4a-intrinsics-fast-isel.ll
-unsupported CodeGen/X86/sse4a-upgrade.ll
 unsupported CodeGen/X86/sse4a.ll
 unsupported CodeGen/X86/sse_partial_update.ll
 unsupported CodeGen/X86/sse_reload_fold.ll
 unsupported CodeGen/X86/ssp-guard-spill.ll
 unsupported CodeGen/X86/ssse3-intrinsics-fast-isel.ll
-unsupported CodeGen/X86/ssse3-intrinsics-x86-upgrade.ll
 unsupported CodeGen/X86/ssse3-intrinsics-x86.ll
 unsupported CodeGen/X86/stack-align.ll
 unsupported CodeGen/X86/stack-coloring-wineh.ll
@@ -1341,7 +1311,6 @@ unsupported CodeGen/X86/vaes-intrinsics-avx512vl-x86.ll
 unsupported CodeGen/X86/vararg-callee-cleanup.ll
 unsupported CodeGen/X86/variadic-node-pic.ll
 unsupported CodeGen/X86/vastart-defs-eflags.ll
-unsupported CodeGen/X86/vec-loadsingles-alignment.ll
 unsupported CodeGen/X86/vec-strict-128-fp16.ll
 unsupported CodeGen/X86/vec-strict-128.ll
 unsupported CodeGen/X86/vec-strict-256-fp16.ll
@@ -1376,7 +1345,6 @@ unsupported CodeGen/X86/vec_shift.ll
 unsupported CodeGen/X86/vec_shift2.ll
 unsupported CodeGen/X86/vec_shift3.ll
 unsupported CodeGen/X86/vec_shift5.ll
-unsupported CodeGen/X86/vec_shuf-insert.ll
 unsupported CodeGen/X86/vec_ss_load_fold.ll
 unsupported CodeGen/X86/vec_zero-2.ll
 unsupported CodeGen/X86/vecloadextract.ll
@@ -1492,8 +1460,6 @@ unsupported CodeGen/X86/x86-regcall-got.ll
 unsupported CodeGen/X86/x86-repmov-copy-eflags.ll
 unsupported CodeGen/X86/x86-sanitizer-shrink-wrapping.ll
 unsupported CodeGen/X86/x86-shrink-wrapping.ll
-unsupported CodeGen/X86/x86-upgrade-avx-vbroadcast.ll
-unsupported CodeGen/X86/x86-upgrade-avx2-vbroadcast.ll
 unsupported CodeGen/X86/x86-win64-shrink-wrapping.ll
 unsupported CodeGen/X86/xmm-r64.ll
 unsupported CodeGen/X86/xop-ifma.ll

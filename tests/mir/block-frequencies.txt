@@ -23,7 +23,6 @@ unsupported CodeGen/X86/2011-05-26-UnreachableBlockElim.ll
 unsupported CodeGen/X86/2011-11-30-or.ll
 unsupported CodeGen/X86/2012-10-03-DAGCycle.ll
 unsupported CodeGen/X86/addr-label-difference.ll
-unsupported CodeGen/X86/blend-of-shift.ll
 unsupported CodeGen/X86/catchpad-weight.ll
 unsupported CodeGen/X86/coalescer-dce2.ll
 unsupported CodeGen/X86/copy-propagation.ll
@@ -45,7 +44,6 @@ unsupported CodeGen/X86/pr1505.ll
 unsupported CodeGen/X86/pr26625.ll
 unsupported CodeGen/X86/pr27501.ll
 unsupported CodeGen/X86/pr32659.ll
-unsupported CodeGen/X86/shuffle-of-shift.ll
 unsupported CodeGen/X86/sink-local-value.ll
 unsupported CodeGen/X86/sse-domains.ll
 unsupported CodeGen/X86/stack-protector-vreg-to-vreg-copy.ll
