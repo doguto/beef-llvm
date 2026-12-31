@@ -32,7 +32,7 @@ class PassBuilder
 		"indvars-post-increment-ranges", "unroll-count", "unroll-threshold", "unroll-threshold-default", "unroll-threshold-aggressive",
 		"lvi-per-pred-ranges", "vectorize-loops", "aggressive-instcombine-max-scan-instrs", "enable-loop-distribute", "enable-mem-access-versioning", "max-dependences", "max-forked-scev-depth",
 		"runtime-check-per-loop-load-elim",
-		"inline-priority-mode", "module-inliner-top-priority-threshold", "force-specialization", "funcspec-for-literal-constant", "funcspec-on-address", "funcspec-max-clones", "funcspec-min-function-size", "funcspec-max-codesize-growth",
+		"inline-priority-mode", "strip-global-constants", "module-inliner-top-priority-threshold", "force-specialization", "funcspec-for-literal-constant", "funcspec-on-address", "funcspec-max-clones", "funcspec-min-function-size", "funcspec-max-codesize-growth",
 		"funcspec-min-codesize-savings", "funcspec-min-latency-savings", "funcspec-min-inlining-bonus", "funcspec-max-iters", "funcspec-max-block-predecessors",
 		"funcspec-max-incoming-phi-values", "funcspec-max-discovery-iterations",
 		 "loop-load-elimination-scev-check-threshold", "strncmp-inline-threshold", "memchr-inline-threshold", "vectorize-slp", "vector-combine-max-scan-instrs", "disable-vector-combine", "disable-binop-extract-shuffle", "constraint-elimination-max-rows", "callsite-splitting-duplication-threshold", "enable-nontrivial-unswitch", "unswitch-threshold", "enable-unswitch-cost-multiplier",
@@ -410,6 +410,8 @@ class PassBuilder
 		case "strip": return new StripSymbolsPass(false);
 		case "strip-nondebug": return new StripSymbolsPass(true);
 		case "strip-dead-prototypes": return new StripDeadPrototypesPass();
+		case "strip-dead-debug-info": return new StripDeadDebugInfoPass();
+		case "strip-nonlinetable-debuginfo": return new StripNonLineTableDebugInfoPass();
 		case "strip-dead-cg-profile": return new StripDeadCGProfilePass();
 		// Only removes calls of llvm.dbg.declare, which are records here. annotation2metadata serves remarks only.
 		case "strip-debug-declare", "annotation2metadata": return new NoOpModulePass();

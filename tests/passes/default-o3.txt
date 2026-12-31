@@ -10,7 +10,6 @@ unsupported Transforms/Inline/ARM/loop-memcpy.ll
 unsupported Transforms/Inline/ML/bypass.ll
 unsupported Transforms/Inline/RISCV/inline-target-features.ll
 unsupported Transforms/Inline/alloca-dbgdeclare.ll
-unsupported Transforms/Inline/blockaddress.ll
 unsupported Transforms/Inline/inline-cold-callsite-pgo.ll
 unsupported Transforms/Inline/memprof_inline3.ll
 unsupported Transforms/Inline/prof-update-sample-alwaysinline.ll

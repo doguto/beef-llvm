@@ -5264,7 +5264,10 @@ extension InstCombiner
 				return null;
 
 			dropFlags.Add(inst);
-			worklist.AddRange(inst.Operands);
+			if (let phi = inst as PHINode)
+				worklist.AddRange(phi.IncomingValues);
+			else
+				worklist.AddRange(inst.Operands);
 		}
 
 		for (let inst in dropFlags)

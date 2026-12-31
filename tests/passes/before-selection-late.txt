@@ -2,6 +2,5 @@ glob Transforms/InterleavedAccess/X86/*.ll
 glob Transforms/EntryExitInstrumenter/*.ll
 glob CodeGen/X86/dwarf*eh*prepare*.ll
 passes interleaved-access ee-instrument dwarf-eh-prepare
-diff Transforms/EntryExitInstrumenter/debug-info.ll
 unsupported Transforms/EntryExitInstrumenter/mcount-aix.ll
 unsupported Transforms/EntryExitInstrumenter/mcount.ll

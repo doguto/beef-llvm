@@ -3,5 +3,3 @@ glob Transforms/LoopVectorize/X86/*.ll
 every 8
 pipeline loop-reduce -mtriple=x86_64-linux-gnu
 reprint yes
-unsupported CodeGen/X86/avx512cfmulsh-instrinsics.ll
-unsupported CodeGen/X86/shuffle-of-shift.ll

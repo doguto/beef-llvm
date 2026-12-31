@@ -211,19 +211,24 @@ class AnalysisManager
 			delete dropped.PopBack();
 	}
 
-	/// Drops one result of a function, which must not be in use by others.
+	/// Drops one result of a function and those that used it.
 	public void Abandon<T>(IRFunction func) where T : class
 	{
 		if (!mResults.TryGetValue(func, let entries))
 			return;
+		let dropped = scope List<Entry>();
 		for (let entry in entries)
 		{
-			if (entry.mType != typeof(T))
+			bool keep = entry.mType != typeof(T);
+			for (let gone in dropped)
+				keep &= !entry.mUsed.Contains(gone.mType);
+			if (keep)
 				continue;
+			dropped.Add(entry);
 			@entry.Remove();
-			delete entry;
-			return;
 		}
+		while (!dropped.IsEmpty)
+			delete dropped.PopBack();
 	}
 
 	/// Drops everything. Has to happen while the functions exist, as results may refer to their values.

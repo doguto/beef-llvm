@@ -267,7 +267,7 @@ class CGSCCToFunctionAdaptor : CGSCCPass
 				continue;
 			changed |= mPass.RunAndInvalidate(func, analyses);
 			if (mEagerlyInvalidate)
-				analyses.Clear(func);
+				analyses.Invalidate(func, .None());
 			if (changed)
 				current = CallGraphUpdater.Update(graph, current, node, update);
 		}

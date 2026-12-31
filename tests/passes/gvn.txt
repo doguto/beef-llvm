@@ -2,8 +2,3 @@ glob Transforms/GVN/**/*.ll
 glob Analysis/MemoryDependenceAnalysis/*.ll
 passes gvn
 unsupported Transforms/GVN/PRE/pre-after-rle.ll
-unsupported Transforms/GVN/PRE/pre-load-through-select.ll
-unsupported Transforms/GVN/intrinsics_in_cg.ll
-unsupported Transforms/GVN/memdep-unknown-deadblocks.ll
-unsupported Transforms/GVN/pr24426.ll
-unsupported Transforms/GVN/pr36063.ll

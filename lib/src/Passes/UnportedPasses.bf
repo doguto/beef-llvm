@@ -194,8 +194,7 @@ class InvalidateAAPass : FunctionPass
 
 	public override PreservedAnalyses Run(IRFunction func, AnalysisManager analyses)
 	{
-		// Others may use it.
-		analyses.Clear(func);
+		analyses.Abandon<AAResults>(func);
 		return .All();
 	}
 }

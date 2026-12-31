@@ -24,7 +24,5 @@ unsupported Transforms/Inline/SystemZ/inline-target-attr.ll
 unsupported Transforms/Inline/WebAssembly/inline-target-features.ll
 unsupported Transforms/Inline/alloca-dbgdeclare.ll
 unsupported Transforms/Inline/gvn-inline-iteration.ll
-unsupported Transforms/Inline/inline-retainRV-call.ll
-unsupported Transforms/Inline/inline-strictfp.ll
 unsupported Transforms/Inline/memprof_inline2.ll
 unsupported Transforms/Inline/memprof_inline3.ll

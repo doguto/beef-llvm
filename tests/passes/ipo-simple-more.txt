@@ -6,4 +6,3 @@ glob Transforms/GlobalDCE/**/*.ll
 glob Transforms/ConstantMerge/**/*.ll
 glob Transforms/CalledValuePropagation/**/*.ll
 pipeline called-value-propagation,inferattrs,constmerge,elim-avail-extern,strip-dead-prototypes,globaldce
-diff Transforms/Inline/alloca-dbgdeclare.ll

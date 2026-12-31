@@ -95,10 +95,15 @@ extension LoopUnswitch
 				clone = clone.mNext;
 			}
 		}
+		let assumptions = mContext.mAnalyses.Get<AssumptionCache>(mFunc);
 		for (let block in newBlocks)
 		{
 			for (let inst in block.Instructions)
+			{
 				map.RemapWithRecords(inst);
+				if (inst.IntrinsicID == .Assume)
+					assumptions.Register((CallBase)inst);
+			}
 		}
 		// Edges from blocks without a copy
 		for (let block in mLoop.mBlocks)

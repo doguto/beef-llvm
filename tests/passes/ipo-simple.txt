@@ -8,4 +8,3 @@ glob Transforms/EliminateAvailableExternally/**/*.ll
 glob Transforms/CalledValuePropagation/**/*.ll
 glob Transforms/StripSymbols/**/*.ll
 passes globaldce constmerge strip-dead-prototypes elim-avail-extern forceattrs inferattrs internalize called-value-propagation strip strip-nondebug strip-dead-cg-profile strip-debug-declare annotation2metadata
-unsupported Transforms/GlobalDCE/crash-assertingvh.ll

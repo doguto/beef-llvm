@@ -94,7 +94,7 @@ class FunctionToModuleAdaptor : ModulePass
 				continue;
 			changed |= mPass.RunAndInvalidate(func, analyses);
 			if (mEagerlyInvalidate)
-				analyses.Clear(func);
+				analyses.Invalidate(func, .None());
 		}
 		return .AllFunctions(changed);
 	}

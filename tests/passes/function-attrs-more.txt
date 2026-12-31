@@ -7,4 +7,3 @@ glob Transforms/FunctionAttrs/**/*.ll
 glob Transforms/InstCombine/*.ll
 pipeline function-attrs
 pipeline rpo-function-attrs
-diff Transforms/Inline/alloca-dbgdeclare.ll

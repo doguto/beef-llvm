@@ -1,4 +1,2 @@
 glob Transforms/InstCombine/[j-r]*.ll
 passes instcombine
-unsupported Transforms/InstCombine/no_cgscc_assert.ll
-unsupported Transforms/InstCombine/pr30929.ll

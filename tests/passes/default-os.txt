@@ -9,7 +9,6 @@ unsupported Transforms/Inline/AArch64/ext.ll
 unsupported Transforms/Inline/ARM/loop-memcpy.ll
 unsupported Transforms/Inline/RISCV/inline-target-features.ll
 unsupported Transforms/Inline/alloca-dbgdeclare.ll
-unsupported Transforms/Inline/blockaddress.ll
 unsupported Transforms/Inline/prof-update-sample-alwaysinline.ll
 unsupported Transforms/InstCombine/2007-05-14-Crash.ll
 unsupported Transforms/InstCombine/AArch64/sve-intrinsic-abs-srshl.ll

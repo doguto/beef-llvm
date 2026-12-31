@@ -4,8 +4,4 @@ glob Transforms/ArgumentPromotion/**/*.ll
 glob Transforms/FunctionAttrs/**/*.ll
 glob Transforms/DeadArgElim/**/*.ll
 pipeline forceattrs,always-inline -force-attribute=alwaysinline
-diff Transforms/Inline/alloca-dbgdeclare.ll
-unsupported Transforms/DeadArgElim/deadretval.ll
-unsupported Transforms/Inline/inline-retainRV-call.ll
-unsupported Transforms/Inline/inline-strictfp.ll
 unsupported Transforms/Inline/memprof_inline.ll
