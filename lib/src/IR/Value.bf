@@ -253,6 +253,9 @@ abstract class User : Value
 
 	public void ReplaceUsesOfWith(Value from, Value to)
 	{
+		// The use would move to the front of the list.
+		if (from == to)
+			return;
 		for (int i < mNumOperands)
 		{
 			if (mOperands[i].mValue == from)
