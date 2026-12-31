@@ -23,6 +23,8 @@ extension LLParser
 	Dictionary<uint64, NumberedNode> mNumberedNodes = new .() ~ DeleteDictionaryAndValues!(_);
 	/// Every node of the module, before equal nodes are merged.
 	List<MDNode> mNodes = new .() ~ delete _;
+	/// The types with identifiers.
+	List<MDNode> mIdentifiedTypes = new .() ~ delete _;
 	bool mSeenOldDebugInfo;
 	bool mSeenNewDebugInfo;
 
@@ -337,6 +339,8 @@ extension LLParser
 			return;
 		if (!builder.Finish())
 			Error(pos, builder.mError);
+		else if (!NodeUniquer.GetTypeIdentifier(node).IsEmpty)
+			mIdentifiedTypes.Add(node);
 	}
 
 	void ParseField(MDNode node, DIFieldSpec spec, DINodeBuilder.FieldValue value)
@@ -568,7 +572,7 @@ extension LLParser
 		if (mFailed)
 			return;
 		let replaced = (mSlots != null) ? scope:: Dictionary<MDNode, MDNode>() : null;
-		NodeUniquer.Run(mModule, mNodes, replaced);
+		NodeUniquer.Run(mModule, mNodes, replaced, mIdentifiedTypes);
 		if (mSlots != null)
 			SaveSlots(mSlots, replaced);
 		mContext.UnwrapMetadataValues();

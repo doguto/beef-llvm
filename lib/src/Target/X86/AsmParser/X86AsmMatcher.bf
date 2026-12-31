@@ -32,8 +32,10 @@ class X86AsmMatcher
 
 	Dictionary<StringView, MCRegister> mRegisters = new .() ~ delete _;
 	Dictionary<StringView, StringView> mAliases = new .() ~ delete _;
+	Dictionary<StringView, StringView> mIntelAliases = new .() ~ delete _;
 	/// The instructions of every mnemonic.
 	Dictionary<StringView, StringView> mMnemonics = new .() ~ delete _;
+	Dictionary<StringView, StringView> mIntelMnemonics = new .() ~ delete _;
 	List<OperandClass> mClasses = new .() ~ delete _;
 	/// The registers of all classes one after the other.
 	List<MCRegister> mClassRegisters = new .() ~ delete _;
@@ -55,9 +57,9 @@ class X86AsmMatcher
 			case 'R':
 				let space = rest.LastIndexOf(' ');
 				mRegisters.Add(rest.Substring(0, space), (.)Parse!<int32>(rest.Substring(space + 1)));
-			case 'A':
+			case 'A', 'B':
 				let space = rest.IndexOf(' ');
-				mAliases.Add(rest.Substring(0, space), rest.Substring(space + 1));
+				((line[0] == 'A') ? mAliases : mIntelAliases).Add(rest.Substring(0, space), rest.Substring(space + 1));
 			case 'T':
 				mClasses.Add(.Token(rest));
 			case 'G':
@@ -71,9 +73,9 @@ class X86AsmMatcher
 				mConversions.Add(rest);
 			case 'F':
 				mFeatures.Add(rest);
-			case 'M':
+			case 'M', 'N':
 				let space = rest.IndexOf(' ');
-				mMnemonics.Add(rest.Substring(0, space), rest.Substring(space + 1));
+				((line[0] == 'M') ? mMnemonics : mIntelMnemonics).Add(rest.Substring(0, space), rest.Substring(space + 1));
 			default:
 				Runtime.FatalError(scope $"unexpected line in the matcher table: {line}");
 			}
@@ -145,7 +147,8 @@ class X86AsmMatcher
 	/// The first operand is the mnemonic. isSupported gets a found instruction and can reject it.
 	/// errorInfo is the number of the operand no instruction accepts, or -1; missingFeature describes the mode that is needed.
 	/// inst only changes its opcode and operands, and is not useful unless the result is Success.
-	public Result Match(Span<X86Operand> operands, MCInst inst, delegate bool(MCInst inst) isSupported, out int errorInfo, out StringView missingFeature)
+	public Result Match(Span<X86Operand> operands, MCInst inst, delegate bool(MCInst inst) isSupported, out int errorInfo, out StringView missingFeature,
+		bool isIntel = false)
 	{
 		errorInfo = -1;
 		missingFeature = default;
@@ -155,9 +158,9 @@ class X86AsmMatcher
 			return .InvalidOperand;
 		}
 		var mnemonic = operands[0].mToken;
-		if (mAliases.TryGetValue(mnemonic, let alias))
+		if ((isIntel ? mIntelAliases : mAliases).TryGetValue(mnemonic, let alias))
 			mnemonic = alias;
-		if (!mMnemonics.TryGetValue(mnemonic, let entries))
+		if (!(isIntel ? mIntelMnemonics : mMnemonics).TryGetValue(mnemonic, let entries))
 			return .MnemonicFail;
 
 		var hadOnlyMissingFeatures = false;

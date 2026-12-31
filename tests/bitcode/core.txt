@@ -11,7 +11,6 @@ glob Verifier/*.ll
 glob Transforms/**/*.ll
 read-text Assembler/autoupgrade-invalid-name-mangling.ll
 read-text Verifier/dbg-orphaned-compileunit.ll
-read-text Verifier/disubprogram-declaration-within-struct.ll
 read-unsupported Assembler/asm-path-writer.ll
 read-unsupported Assembler/index-value-order.ll
 read-unsupported Assembler/multi-summary-disassemble.ll

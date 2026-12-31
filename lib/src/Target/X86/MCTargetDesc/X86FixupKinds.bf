@@ -66,8 +66,9 @@ class X86ELFMCAsmInfo : MCAsmInfo
 		(X86.S_TLSCALL, "tlscall"), (X86.S_TLSDESC, "tlsdesc"), (X86.S_TLSGD, "TLSGD"), (X86.S_TLSLD, "TLSLD"), (X86.S_TLSLDM, "TLSLDM"),
 		(X86.S_TPOFF, "TPOFF"));
 
-	public this()
+	public this(bool isIntel = false)
 	{
+		mAssemblerDialect = isIntel ? 1 : 0;
 		for (let (specifier, name) in cSpecifiers)
 			mSpecifierNames[specifier] = name;
 		// The call instruction has pushed the return address.

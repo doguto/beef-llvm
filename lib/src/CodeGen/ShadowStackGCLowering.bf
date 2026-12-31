@@ -171,14 +171,12 @@ class ShadowStackGCLoweringPass : ModulePass
 
 		// For each instruction that escapes... pop the entry from the shadow stack. Don't reuse currentHead from above, since that would make the value live for the
 		// entire function.
-		let exits = scope List<Instruction>();
-		EscapeEnumerator.Run(func, "gc_cleanup", true, exits);
-		for (let exit in exits)
+		EscapeEnumerator.Run(func, "gc_cleanup", true, scope [&] (exit) =>
 		{
 			let atExit = scope FoldingBuilder(exit);
 			let saved = atExit.CreateLoad(pointerType, CreateGEP(atExit, entryType, frame, "gc_frame.next", 0, 0), "gc_savedhead");
 			atExit.CreateStore(saved, mHead);
-		}
+		});
 		// Delete the original allocas (which are no longer used) and the intrinsic calls (which are no longer valid). Doing this last avoids invalidating iterators.
 		for (let (call, alloca) in mRoots)
 		{

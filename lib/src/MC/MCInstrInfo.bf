@@ -65,7 +65,7 @@ class MCInstrDesc
 	public Span<MCRegister> mImplicitUses;
 	public Span<MCRegister> mImplicitDefs;
 	/// Position of the asm string in the text of MCInstrInfo.
-	public int32 mAsmOffset;
+	public int32[2] mAsmOffsets;
 
 	public int NumOperands => mOperands.Length;
 	public bool Has(MCInstrFlag flag) => ((mFlags >> (int)flag) & 1) != 0;
@@ -98,8 +98,8 @@ class MCInstrDesc
 /// All opcodes of a target, read on demand from the texts a generator in scripts/gen wrote. Not thread safe.
 class MCInstrInfo
 {
-	/// Hexadecimal digits of a line: TSFlags, flags, definitions, size, implicit list, operand list, asm offset.
-	const int cLineLength = 41;
+	/// Hexadecimal digits of a line: TSFlags, flags, definitions, size, implicit list, operand list, two asm offsets.
+	const int cLineLength = 46;
 
 	StringView mInstructions;
 	StringView mAsm;
@@ -176,7 +176,8 @@ class MCInstrInfo
 		desc.mImplicitUses = ReadRegisters(implicitParts.Substring(0, space));
 		desc.mImplicitDefs = ReadRegisters(implicitParts.Substring(space + 1));
 		desc.mOperands = ReadOperands((.)ParseHex(ptr + 32, 3));
-		desc.mAsmOffset = (.)ParseHex(ptr + 35, 5);
+		for (int variant < 2)
+			desc.mAsmOffsets[variant] = (.)ParseHex(ptr + 35 + 5 * variant, 5);
 		mDescs[opcode] = desc;
 		return desc;
 	}
@@ -223,9 +224,10 @@ class MCInstrInfo
 	public StringView GetOperandPrintMethod(MCOperandInfo operand) => mKindMethods[operand.mKind];
 
 	/// The text to print, in which '$' starts an operand: a letter for the print method and the operand number added to '0'. "$$" is a dollar sign.
-	public StringView GetAsmString(MCInstrDesc desc)
+	/// variant is the number of the syntax, for x86 0 for that of AT&T and 1 for that of Intel.
+	public StringView GetAsmString(MCInstrDesc desc, int variant = 0)
 	{
-		let start = mAsm.Substring(desc.mAsmOffset);
+		let start = mAsm.Substring(desc.mAsmOffsets[variant]);
 		return start.Substring(0, start.IndexOf('\n'));
 	}
 

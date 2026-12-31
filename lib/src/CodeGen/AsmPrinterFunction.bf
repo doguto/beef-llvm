@@ -494,7 +494,11 @@ extension AsmPrinter
 			if (next == null)
 				return;
 		}
-		mStreamer.EmitCFI(mFunc.mFrameInstructions[inst[0].Index]);
+		let instruction = mFunc.mFrameInstructions[inst[0].Index];
+		// Upstream has a place for a comment on these, which is always empty here.
+		if (instruction.mOperation == .Escape)
+			Comment("");
+		mStreamer.EmitCFI(instruction);
 	}
 }
 

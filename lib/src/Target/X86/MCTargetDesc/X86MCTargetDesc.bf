@@ -22,6 +22,7 @@ static class X86MCTargetDesc
 	static X86RegisterInfo sRegisterInfo ~ delete _;
 	static MCInstrInfo sInstrInfo ~ delete _;
 	static X86ELFMCAsmInfo sAsmInfo ~ delete _;
+	static X86ELFMCAsmInfo sIntelAsmInfo ~ delete _;
 
 	/// Registers and register classes, numbered by X86.RAX and X86RegClass.GR64. Created on first use, like the other tables.
 	public static X86RegisterInfo RegisterInfo => sRegisterInfo ?? (sRegisterInfo = new .(cRegisters, cTargetRegisters));
@@ -29,23 +30,44 @@ static class X86MCTargetDesc
 	public static MCInstrInfo InstrInfo => sInstrInfo ?? (sInstrInfo = new .(cInstructions, cOperands, cAsm, cNames));
 	public static MCAsmInfo AsmInfo => sAsmInfo ?? (sAsmInfo = new .());
 
-	public static MCContext CreateContext() => new .(AsmInfo, RegisterInfo);
-	public static MCInstPrinter CreateInstPrinter() => new X86ATTInstPrinter(AsmInfo, InstrInfo, RegisterInfo);
+	/// For source and output in Intel syntax.
+	public static MCAsmInfo IntelAsmInfo => sIntelAsmInfo ?? (sIntelAsmInfo = new .(true));
+
+	/// isIntel chooses the syntax of assembly, unless a directive changes it.
+	public static MCContext CreateContext(bool isIntel = false) => new .(isIntel ? IntelAsmInfo : AsmInfo, RegisterInfo);
+	/// asmInfo is for expressions in the operands, null for the usual one.
+	public static MCInstPrinter CreateInstPrinter(bool isIntel = false, MCAsmInfo asmInfo = null) => isIntel ?
+		new X86IntelInstPrinter(asmInfo ?? IntelAsmInfo, InstrInfo, RegisterInfo) : new X86ATTInstPrinter(asmInfo ?? AsmInfo, InstrInfo, RegisterInfo);
 	public static MCCodeEmitter CreateCodeEmitter(MCContext context) => new X86MCCodeEmitter(InstrInfo, context);
 
-	/// A streamer that appends assembly text to output.
-	public static MCStreamer CreateAsmStreamer(MCContext context, String output, bool isVerbose = false) =>
-		new MCAsmStreamer(context, CreateInstPrinter(), output, isVerbose);
+	public static MCAsmBackend CreateAsmBackend(MCContext context, int maxNopSize = X86AsmBackend.cDefaultMaxNopSize) => new X86AsmBackend(context, maxNopSize);
+
+	/// A streamer that appends assembly text to output. isVerbose adds comments that explain it, and showsEncoding the bytes of instructions.
+	/// variant is the syntax of instructions, 0 for that of AT&T, 1 for that of Intel, or -1 for that of the context.
+	public static MCStreamer CreateAsmStreamer(MCContext context, String output, bool isVerbose = false, bool showsEncoding = false, int variant = -1)
+	{
+		let printer = CreateInstPrinter(((variant < 0) ? context.mAsmInfo.mAssemblerDialect : variant) == 1, context.mAsmInfo);
+		let streamer = new MCAsmStreamer(context, printer, output, isVerbose);
+		if (showsEncoding)
+			streamer.ShowEncoding(CreateCodeEmitter(context), CreateAsmBackend(context));
+		return streamer;
+	}
+
 	/// A streamer that appends an ELF object to output in Finish. Padding in code consists of instructions of up to maxNopSize bytes.
 	public static MCStreamer CreateObjectStreamer(MCContext context, List<uint8> output, int maxNopSize = X86AsmBackend.cDefaultMaxNopSize) =>
-		new MCObjectStreamer(new MCAssembler(context, new X86AsmBackend(context, maxNopSize), CreateCodeEmitter(context), new X86ELFObjectWriter(context, output)));
+		new MCObjectStreamer(new MCAssembler(context, CreateAsmBackend(context, maxNopSize), CreateCodeEmitter(context), new X86ELFObjectWriter(context, output)));
 
-	/// Assembles source in AT&T syntax. Errors go to the context of streamer; returns true if there were any.
-	/// isInline is for source that is a part of a larger output.
-	public static bool ParseAssembly(StringView sourceName, StringView source, MCStreamer streamer, bool isInline = false)
+	/// Assembles source in the syntax of the context. Errors go to the context of streamer; returns true if there were any.
+	public static bool ParseAssembly(StringView sourceName, StringView source, MCStreamer streamer) =>
+		scope AsmParser(sourceName, source, streamer, scope X86AsmParser(streamer.mContext.mAsmInfo.mAssemblerDialect == 1)).Run();
+
+	/// Assembles source that is a part of a larger output.
+	public static bool ParseInlineAssembly(StringView source, MCStreamer streamer, bool isIntel)
 	{
-		let target = scope X86AsmParser();
-		return scope AsmParser(sourceName, source, streamer, target).Run(isInline);
+		let parser = scope AsmParser("<inline asm>", source, streamer, scope X86AsmParser(isIntel));
+		// Numbers such as 10h and 101b.
+		parser.mLexer.mLexMasmIntegers = isIntel;
+		return parser.Run(true);
 	}
 
 	/// Whether the instruction uses 32-bit addresses.

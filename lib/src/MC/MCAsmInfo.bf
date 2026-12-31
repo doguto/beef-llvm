@@ -16,6 +16,8 @@ class MCAsmInfo
 	public int32 mMinInstAlignment = 1;
 	/// Growth of the stack per slot, the data alignment factor of the unwind tables.
 	public int32 mStackGrowth = -8;
+	/// Number of the assembly syntax. For x86 0 is that of AT&T and 1 that of Intel.
+	public int32 mAssemblerDialect;
 	public String mPrivateGlobalPrefix = new .(".L") ~ delete _;
 	/// The CFI every CIE starts with.
 	public List<MCCFIInstruction> mInitialFrameState = new .() ~ DeleteContainerAndItems!(_);

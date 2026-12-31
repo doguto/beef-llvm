@@ -1,0 +1,6 @@
+glob Transforms/LoopRotate/**/*.ll
+passes loop-rotate
+unsupported Transforms/LoopRotate/RISCV/invalid-cost.ll
+unsupported Transforms/LoopRotate/loopexitinglatch.ll
+unsupported Transforms/LoopRotate/nosimplifylatch.ll
+unsupported Transforms/LoopRotate/pr51981-scev-problem.ll

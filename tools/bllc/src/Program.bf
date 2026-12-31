@@ -46,7 +46,7 @@ class Program
 			case "-filetype=asm": emitObject = false;
 			case "-filetype=obj": emitObject = true;
 			case "-h", "--help":
-				Console.WriteLine("usage: bllc [-emit-llvm | -emit-bc | -filetype=asm|obj] [-passes=pipeline] [-disable-verify] [-preserve-bc-uselistorder] [-o output] [input.ll | input.bc | input.s]\n       bllc [-run-pass=pass,...] [-simplify-mir] [-verify-machineinstrs] [-o output] input.mir\n       options for the target: [-mtriple=triple] [-mcpu=cpu] [-mattr=+feature,...] [-relocation-model=static|pic] [-code-model=small|kernel|medium|large] [-O0..3] [-function-sections] [-data-sections] [-frame-pointer=all|non-leaf|none] [-asm-verbose]");
+				Console.WriteLine("usage: bllc [-emit-llvm | -emit-bc | -filetype=asm|obj] [-passes=pipeline] [-disable-verify] [-preserve-bc-uselistorder] [-o output] [input.ll | input.bc | input.s]\n       bllc [-run-pass=pass,...] [-simplify-mir] [-verify-machineinstrs] [-o output] input.mir\n       options for the target: [-mtriple=triple] [-mcpu=cpu] [-mattr=+feature,...] [-relocation-model=static|pic] [-code-model=small|kernel|medium|large] [-O0..3] [-function-sections] [-data-sections] [-frame-pointer=all|non-leaf|none] [-asm-verbose] [-show-mc-encoding] [-x86-asm-syntax=att|intel] [-output-asm-variant=0|1]");
 				return 0;
 			case "-disable-verify": verify = false;
 			case "-o":
@@ -110,7 +110,10 @@ class Program
 		{
 			if (emitIR || emitBitcode || !passes.IsEmpty)
 				return Fail("assembly input can only be assembled");
-			return EmitCode(emitObject, output, scope (streamer, error) => X86MCTargetDesc.ParseAssembly(input, source, streamer) ? Result<void>.Err : Result<void>.Ok);
+			// The option for the syntax is only that of the source here, as in llvm-mc.
+			if (flags.mOutputVariant < 0)
+				flags.mOutputVariant = 0;
+			return EmitCode(emitObject, output, scope (streamer, error) => X86MCTargetDesc.ParseAssembly(input, source, streamer) ? Result<void>.Err : Result<void>.Ok, flags);
 		}
 
 		if (input.EndsWith(".mir") || machine.mIsMIR)
@@ -118,7 +121,7 @@ class Program
 		if (machine.mHasOptions)
 			return Fail("options for machine passes need machine IR as input");
 
-		let context = scope Context();
+		let context = scope Context() { mMergesDebugTypes = !passes.IsEmpty };
 		let error = scope String();
 		let name = (input == "-") ? "<stdin>" : input;
 		let layout = (emitIR || emitBitcode) ? "" : X86TargetMachine.cDataLayout;
@@ -174,7 +177,7 @@ class Program
 			let target = flags.CreateMachine(module);
 			defer delete target;
 			flags.SetPassOptions(analyses);
-			return EmitCode(emitObject, output, scope (streamer, error) => X86TargetMachine.EmitModule(module, target, analyses, streamer, error), flags.mIsVerbose);
+			return EmitCode(emitObject, output, scope (streamer, error) => X86TargetMachine.EmitModule(module, target, analyses, streamer, error), flags);
 		}
 		let text = scope String();
 		module.ToString(text);
@@ -186,13 +189,14 @@ class Program
 	}
 
 	/// Writes what emit sends to the streamer.
-	static int EmitCode(bool emitObject, StringView output, delegate Result<void>(MCStreamer streamer, String error) emit, bool isVerbose = false)
+	static int EmitCode(bool emitObject, StringView output, delegate Result<void>(MCStreamer streamer, String error) emit, CodeGenFlags flags)
 	{
-		let context = X86MCTargetDesc.CreateContext();
+		let context = X86MCTargetDesc.CreateContext(flags.mIsIntel);
 		defer delete context;
 		let text = scope String();
 		let object = scope System.Collections.List<uint8>();
-		let streamer = emitObject ? X86MCTargetDesc.CreateObjectStreamer(context, object) : X86MCTargetDesc.CreateAsmStreamer(context, text, isVerbose);
+		let streamer = emitObject ? X86MCTargetDesc.CreateObjectStreamer(context, object) :
+			X86MCTargetDesc.CreateAsmStreamer(context, text, flags.mIsVerbose, flags.mShowsEncoding, flags.mOutputVariant);
 		defer delete streamer;
 		let error = scope String();
 		let result = emit(streamer, error);

@@ -47,8 +47,44 @@ static class NodeUniquer
 		}
 	}
 
+	/// Makes one distinct node of all types with the same identifier (DICompositeType::buildODRType).
+	static void MergeTypes(List<MDNode> nodes, Dictionary<MDNode, MDNode> merged)
+	{
+		let types = scope Dictionary<StringView, MDNode>();
+		for (let node in nodes)
+		{
+			let identifier = GetTypeIdentifier(node);
+			if (identifier.IsEmpty)
+				continue;
+			if (types.TryAdd(identifier, node))
+			{
+				node.mDistinct = true;
+				continue;
+			}
+			let type = types[identifier];
+			if (type.GetField("tag").mText != node.GetField("tag").mText)
+				continue;
+			merged[node] = type;
+			// A definition takes the place of a declaration.
+			if (IsForwardDeclaration(type) && !IsForwardDeclaration(node))
+				Swap!(type.mFields, node.mFields);
+		}
+	}
+
+	static bool IsForwardDeclaration(MDNode type) => type.GetField("flags")?.mText?.Contains("DIFlagFwdDecl") ?? false;
+
+	/// Empty for other nodes than types with an identifier.
+	public static StringView GetTypeIdentifier(MDNode node)
+	{
+		if ((node.mKind == null) || (node.mKind.mName != "DICompositeType"))
+			return "";
+		let field = node.GetField("identifier");
+		return (field != null) ? field.mText : "";
+	}
+
 	/// Replaces nodes by their uniqued equals everywhere. All nodes are defined by now. The replacements are added to replaced.
-	public static void Run(Module module, List<MDNode> nodes, Dictionary<MDNode, MDNode> replaced = null)
+	/// types has the types with identifiers in the order of the source, unless that is the order of nodes.
+	public static void Run(Module module, List<MDNode> nodes, Dictionary<MDNode, MDNode> replaced = null, List<MDNode> types = null)
 	{
 		let order = scope List<MDNode>();
 		let state = scope Dictionary<MDNode, bool>();
@@ -94,6 +130,8 @@ static class NodeUniquer
 		}
 
 		let merged = scope Dictionary<MDNode, MDNode>();
+		if (module.mContext.mMergesDebugTypes)
+			MergeTypes(types ?? nodes, merged);
 		Metadata Resolve(Metadata metadata)
 		{
 			var node = metadata as MDNode;

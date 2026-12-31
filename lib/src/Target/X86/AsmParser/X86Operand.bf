@@ -9,7 +9,7 @@ using BeefLLVM.Support;
 
 namespace BeefLLVM.Target;
 
-/// A parsed operand of an instruction of x86-64 in AT&T syntax. The first one is the mnemonic.
+/// A parsed operand of an instruction of x86-64 in either syntax. The first one is the mnemonic.
 struct X86Operand
 {
 	public enum Kind : uint8
@@ -42,6 +42,8 @@ struct X86Operand
 	public int32 mSize;
 	/// The immediate, or the displacement of memory.
 	public MCExpr mExpr;
+	/// Whether an address without registers can be the target of a direct jump.
+	public bool mMayBeBranchTarget = true;
 
 	this(Kind kind, char8* location)
 	{
@@ -73,7 +75,7 @@ struct X86Operand
 	/// Whether the operand is memory of that many bits, as far as is known.
 	public bool IsMemOfSize(int size) => IsMem && ((mSize == 0) || (mSize == size));
 
-	bool IsAbsMem => IsMem && (mSegReg == 0) && (mRegister == 0) && (mIndexReg == 0) && (mScale == 1);
+	bool IsAbsMem => IsMem && (mSegReg == 0) && (mRegister == 0) && (mIndexReg == 0) && (mScale == 1) && mMayBeBranchTarget;
 	bool IsMemOffs(int size) => IsMemOfSize(size) && (mRegister == 0) && (mIndexReg == 0) && (mScale == 1);
 
 	bool HasZeroDisplacement

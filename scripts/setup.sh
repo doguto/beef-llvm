@@ -27,7 +27,7 @@ fetch_ref() {
       https://github.com/llvm/llvm-project llvm-project
   fi
   git -C llvm-project sparse-checkout set --no-cone /llvm/lib /llvm/include /llvm/docs/LangRef.rst \
-    /llvm/test/Assembler /llvm/test/Verifier /llvm/test/CodeGen/{X86,MIR} /llvm/test/TableGen /llvm/utils/TableGen \
+    /llvm/test/Assembler /llvm/test/Verifier /llvm/test/CodeGen/{X86,MIR} /llvm/test/DebugInfo /llvm/test/TableGen /llvm/utils/TableGen \
     "/llvm/tools/*/*.td" "/llvm/unittests/Option/*.td" "/llvm/examples/*/*.td" /llvm/test/Transforms/{Mem2Reg,SROA,InstCombine,SimplifyCFG,GVN,DCE,LICM,SCCP,InstSimplify,ADCE,BDCE,EarlyCSE,Reassociate} \
     /llvm/test/Transforms/{LoopSimplify,LCSSA,LoopDeletion,LoopRotate,LoopUnroll,LoopIdiom,LoopVectorize,IndVarSimplify,JumpThreading,StructurizeCFG} \
     /llvm/test/Transforms/{EntryExitInstrumenter,ExpandIRInsts,SelectOptimize,DeadStoreElimination,MemCpyOpt,PhaseOrdering,Util,BreakCriticalEdges,UnifyLoopExits,CodeGenPrepare,ConstantHoisting,MergeICmps,ExpandMemCmp,LoopStrengthReduce,LowerConstantIntrinsics,InterleavedAccess,PreISelIntrinsicLowering,PartiallyInlineLibCalls,SafeStack,CanonicalizeFreezeInLoops,AtomicExpand/X86,ScalarizeMaskedMemIntrin/X86} \

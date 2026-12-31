@@ -1,6 +1,5 @@
 glob CodeGen/X86/*.ll
 every 6
-flags -asm-verbose=0
 diff CodeGen/X86/code-model-kernel.ll
 diff CodeGen/X86/dbg-line-0-no-discriminator.ll
 diff CodeGen/X86/debug-loclists.ll

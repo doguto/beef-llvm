@@ -60,6 +60,8 @@ class AsmLexer
 
 	public bool mSkipSpace = true;
 	public bool mAllowAtInIdentifier = true;
+	/// Whether numbers can end with their base: 10h, 17o, 101b
+	public bool mLexMasmIntegers;
 	public bool mJustConsumedEOL;
 	/// Describes the last malformed token.
 	public String mError = new .() ~ delete _;
@@ -292,9 +294,60 @@ class AsmLexer
 		return .((high == 0) ? .Integer : .BigNum, text, low, high);
 	}
 
+	/// Reads a number that ends with its base. Returns false if there is none.
+	bool LexMasmInteger(out AsmToken token)
+	{
+		token = default;
+		let start = mPos - 1;
+		var position = start;
+		char8* firstNonBinary = null;
+		char8* firstNonDecimal = null;
+		while (IsHexDigit(*position))
+		{
+			if ((firstNonDecimal == null) && !IsDigit(*position))
+				firstNonDecimal = position;
+			if ((firstNonBinary == null) && (*position != '0') && (*position != '1'))
+				firstNonBinary = position;
+			position++;
+		}
+		if (*position == '.')
+		{
+			mPos = position + 1;
+			token = LexFloatLiteral();
+			return true;
+		}
+		var length = position - start;
+		int radix;
+		StringView name;
+		mPos = position + 1;
+		switch (*position)
+		{
+		case 'h', 'H': (radix, name) = (16, "hexadecimal");
+		case 't', 'T': (radix, name) = (10, "decimal");
+		case 'o', 'O', 'q', 'Q': (radix, name) = (8, "octal");
+		case 'y', 'Y': (radix, name) = (2, "binary");
+		default:
+			mPos = position;
+			length--;
+			if ((firstNonDecimal == position - 1) && (*firstNonDecimal == 'd' || *firstNonDecimal == 'D'))
+				(radix, name) = (10, "decimal");
+			else if ((firstNonBinary == position - 1) && (*firstNonBinary == 'b' || *firstNonBinary == 'B'))
+				(radix, name) = (2, "binary");
+			else
+			{
+				mPos = start + 1;
+				return false;
+			}
+		}
+		token = LexInteger(.(start, length), radix, name);
+		return true;
+	}
+
 	/// Decimal: [1-9][0-9]*, binary: 0b[01]+, hexadecimal: 0x[0-9a-fA-F]+, octal: 0[0-7]*
 	AsmToken LexDigit()
 	{
+		if (mLexMasmIntegers && LexMasmInteger(let token))
+			return token;
 		if ((mPos[-1] != '0') || (*mPos == '.'))
 		{
 			while (IsDigit(*mPos))
@@ -307,7 +360,7 @@ class AsmLexer
 			}
 			return LexInteger(TokenText, 10, "decimal");
 		}
-		if ((*mPos == 'b') || (*mPos == 'B'))
+		if (((*mPos == 'b') || (*mPos == 'B')) && !mLexMasmIntegers)
 		{
 			// "0b" without digits is a reference to a label "0:".
 			if (!IsDigit(mPos[1]))
@@ -328,7 +381,10 @@ class AsmLexer
 				return LexHexFloatLiteral(mPos == start);
 			if (mPos == start)
 				return ReturnError(mPos - 2, "invalid hexadecimal number");
-			return LexInteger(.(start, mPos - start), 16, "hexadecimal");
+			let digits = StringView(start, mPos - start);
+			if (mLexMasmIntegers && ((*mPos == 'h') || (*mPos == 'H')))
+				mPos++;
+			return LexInteger(digits, 16, "hexadecimal");
 		}
 		while (IsDigit(*mPos))
 			mPos++;

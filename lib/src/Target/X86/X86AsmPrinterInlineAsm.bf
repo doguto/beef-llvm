@@ -2,7 +2,7 @@
 // under the Apache License v2.0 with LLVM Exceptions.
 // See LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-// Port of the parts of llvm/lib/Target/X86/X86AsmPrinter.cpp for inline assembly, with AT&T syntax
+// Port of the parts of llvm/lib/Target/X86/X86AsmPrinter.cpp for inline assembly
 using System;
 using BeefLLVM.CodeGen;
 using BeefLLVM.IR;
@@ -12,7 +12,7 @@ namespace BeefLLVM.Target;
 
 extension X86AsmPrinter
 {
-	protected override void EmitAssembly(StringView source, bool isIntel) => X86MCTargetDesc.ParseAssembly("<inline asm>", source, mStreamer, true);
+	protected override void EmitAssembly(StringView source, bool isIntel) => X86MCTargetDesc.ParseInlineAssembly(source, mStreamer, isIntel);
 
 	void PrintRegister(MCRegister register, bool hasPercent, String text)
 	{

@@ -16,19 +16,21 @@ lib/data/x86-operands.txt           shared parts of the instructions, in the ord
   O <kind:class:type:tied to:early clobber> ...                                   operand list
   U <uses,...> <defs,...>                                                        implicit operands
 lib/data/x86-instructions.txt       fixed-width lines of hex fields, so that line N describes instruction N:
-  TSFlags(14) flags(12) defs(1) size(2) implicit operands(3) operand list(3) offset into x86-asm.txt(5)
-lib/data/x86-asm.txt                AT&T assembly strings; an operand is '$', a letter for its print method, and '0' + its number; "$$" is a '$'
+  TSFlags(14) flags(12) defs(1) size(2) implicit operands(3) operand list(3) offsets into x86-asm.txt(5 5)
+lib/data/x86-asm.txt                assembly strings in AT&T and Intel syntax; an operand is '$', a letter for its print method, and '0' + its number; "$$" is a '$'
 lib/data/x86-instruction-names.txt  one per line
-lib/data/x86-asm-matcher.txt        what the assembly parser accepts, in AT&T syntax and 64-bit mode:
+lib/data/x86-asm-matcher.txt        what the assembly parser accepts in 64-bit mode:
   R <name> <register>                                                            register name
-  A <mnemonic> <mnemonic>                                                        mnemonic alias
+  A <mnemonic> <mnemonic>                                                        mnemonic alias in AT&T syntax
+  B <mnemonic> <mnemonic>                                                        mnemonic alias in Intel syntax
   T <text>                                                                       operand class of a token; classes are numbered from 1
   G <registers,...>                                                              operand class of registers
   P <name>                                                                       operand class with a predicate of X86Operand
   V <step> ...                                                                   how parsed operands become those of the instruction, from 0:
       method:operand, reg:register, imm:value or tied:operand of the instruction,parsed operand,parsed operand
   F <text>                                                                       missing feature, from 1
-  M <mnemonic> <opcode:V:F:classes,...> ...                                      instructions of a mnemonic, in the order to try them
+  M <mnemonic> <opcode:V:F:classes,...> ...                                      instructions of a mnemonic, in the order to try them, in AT&T syntax
+  N <mnemonic> <opcode:V:F:classes,...> ...                                      the same in Intel syntax
 """
 import json
 import os
@@ -190,26 +192,28 @@ def matcher(text, register_numbers, opcode_numbers):
 
     features = {"In64BitMode", "Not16BitMode", "NotX32Mode"}
     body = text[text.index("static void applyMnemonicAliases("):text.index("enum {\n  Tie0_1_1")]
-    variant_0 = body[body.index("  case 0:\n"):body.index("\n  case 1:\n")]
-    common = body[body.index("\n  }\n", body.index("\n  case 1:\n")):]
-    aliases = {}
-    for part in (variant_0, common):
-        # An unconditional alias has its name in a comment after it, a conditional one after the first condition.
-        name, wanted, taken = None, None, False
-        for condition, name_1, target, name_2 in re.findall(
-            r'if \(Features\.test\(Feature_(\w+)Bit\)\)(?:\s*// "(.*)")?|Mnemonic = "(.*)";(?:\s*// "(.*)")?', part
-        ):
-            if condition:
-                if name_1:
-                    name, taken = name_1, False
-                wanted = condition in features and not taken
-            elif name_2:
-                aliases.setdefault(name_2, target)
-                wanted = None
-            elif wanted:
-                aliases.setdefault(name, target)
-                taken = True
-    out += ["A %s %s" % item for item in aliases.items()]
+    # The end of the switch over the variants.
+    end = body.index("\n  }\n", body.index("\n  case 1:\n"))
+    variants = body[body.index("  case 0:\n"):body.index("\n  case 1:\n")], body[body.index("\n  case 1:\n"):end]
+    for letter, variant in zip("AB", variants):
+        aliases = {}
+        for part in (variant, body[end:]):
+            # An unconditional alias has its name in a comment after it, a conditional one after the first condition.
+            name, wanted, taken = None, None, False
+            for condition, name_1, target, name_2 in re.findall(
+                r'if \(Features\.test\(Feature_(\w+)Bit\)\)(?:\s*// "(.*)")?|Mnemonic = "(.*)";(?:\s*// "(.*)")?', part
+            ):
+                if condition:
+                    if name_1:
+                        name, taken = name_1, False
+                    wanted = condition in features and not taken
+                elif name_2:
+                    aliases.setdefault(name_2, target)
+                    wanted = None
+                elif wanted:
+                    aliases.setdefault(name, target)
+                    taken = True
+        out += ["%s %s %s" % (letter, *item) for item in aliases.items()]
 
     kinds = [(name, comment) for name, comment in re.findall(r"^  (MCK_\w+), // (.*)$", text, re.M)]
     numbers = {name: index for index, (name, _) in enumerate(kinds, 1)}
@@ -259,19 +263,22 @@ def matcher(text, register_numbers, opcode_numbers):
 
     feature_names = dict(re.findall(r'case Feature_(\w+)Bit: return "(.*)";', text))
     missing = {}
-    mnemonics = {}
-    entries = block(text, "static const MatchEntry MatchTable0[]")
-    for mnemonic, opcode, conversion, feature, classes in re.findall(
-        r"/\* (.*?) \*/, X86::(\w+), (\w+), AMFBS_(\w+), \{ (.*?) \}, \},", entries
-    ):
-        number = 0
-        if feature != "None" and feature not in features:
-            number = missing.setdefault(feature_names[feature], len(missing) + 1)
-        mnemonics.setdefault(mnemonic, []).append("%d:%d:%d:%s" % (
-            opcode_numbers[opcode], conversions[conversion], number, ",".join(str(numbers[name]) for name in classes.split(", ") if name.strip())))
-    assert sum(map(len, mnemonics.values())) == entries.count("AMFBS_")
+    instructions = []
+    for letter, table in zip("MN", ("MatchTable0", "MatchTable1")):
+        mnemonics = {}
+        entries = block(text, "static const MatchEntry %s[]" % table)
+        for mnemonic, opcode, conversion, feature, classes in re.findall(
+            r"/\* (.*?) \*/, X86::(\w+), (\w+), AMFBS_(\w+), \{ (.*?) \}, \},", entries
+        ):
+            number = 0
+            if feature != "None" and feature not in features:
+                number = missing.setdefault(feature_names[feature], len(missing) + 1)
+            mnemonics.setdefault(mnemonic, []).append("%d:%d:%d:%s" % (
+                opcode_numbers[opcode], conversions[conversion], number, ",".join(str(numbers[name]) for name in classes.split(", ") if name.strip())))
+        assert sum(map(len, mnemonics.values())) == entries.count("AMFBS_")
+        instructions += ["%s %s %s" % (letter, mnemonic, " ".join(items)) for mnemonic, items in mnemonics.items()]
     out += ["F " + name for name in missing]
-    out += ["M %s %s" % (mnemonic, " ".join(items)) for mnemonic, items in mnemonics.items()]
+    out += instructions
     return out
 
 
@@ -376,17 +383,20 @@ def main():
             assert number < 64
             return "$%c%c" % (ord("a") + methods.add(method), ord("0") + number)
 
-        asm = flatten_variants(record["AsmString"])
-        assert "\\$" not in asm and ":" not in "".join(re.findall(r"\$\{[^}]*\}", asm)), asm
-        asm = re.sub(r"\$\$|\$(\w+)|\$\{(\w+)\}", operand_code, asm)
-        asm = re.sub(r"\\([{}|])", r"\1", asm).replace("\n", "\x01")
-        assert "\\" not in asm, asm
-        if asm not in asm_strings:
-            asm_strings[asm] = asm_size
-            asm_size += len(asm) + 1
-        instructions.append("%014x%012x%x%02x%03x%03x%05x" % (
+        offsets = []
+        for variant in (0, 1):
+            asm = flatten_variants(record["AsmString"], variant)
+            assert "\\$" not in asm and ":" not in "".join(re.findall(r"\$\{[^}]*\}", asm)), asm
+            asm = re.sub(r"\$\$|\$(\w+)|\$\{(\w+)\}", operand_code, asm)
+            asm = re.sub(r"\\([{}|])", r"\1", asm).replace("\n", "\x01")
+            assert "\\" not in asm, asm
+            if asm not in asm_strings:
+                asm_strings[asm] = asm_size
+                asm_size += len(asm) + 1
+            offsets.append(asm_strings[asm])
+        instructions.append("%014x%012x%x%02x%03x%03x%05x%05x" % (
             ts_flags, flags, def_count, size, implicit_lists.add((tuple(uses), tuple(implicit_defs))),
-            operand_lists.add(tuple((kind, *info) for kind, info in zip(operand_list, infos))), asm_strings[asm],
+            operand_lists.add(tuple((kind, *info) for kind, info in zip(operand_list, infos))), *offsets,
         ))
     assert len(set(map(len, instructions))) == 1
     (data / "x86-instructions.txt").write_text("\n".join(instructions) + "\n")

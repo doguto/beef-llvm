@@ -1,5 +1,4 @@
 glob CodeGen/X86/fast-isel*.ll
-flags -asm-verbose=0
 runs x86_64-unknown-linux-gnu
 diff CodeGen/X86/fast-isel-dbg-value-alloca.ll -fast-isel
 diff CodeGen/X86/fast-isel-prolog-dbgloc.ll -fast-isel

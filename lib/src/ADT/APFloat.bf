@@ -689,10 +689,9 @@ struct APFloat
 	}
 
 	/// The shortest way that upstream has to write a number for people, with enough digits to tell it from others. (APFloat::toString)
-	public void ToDecimalString(String text)
+	/// maxPadding is how many zeros there may be in place of an exponent. With 0 there is always an exponent.
+	public void ToDecimalString(String text, int maxPadding = 3)
 	{
-		// How many zeros there may be in place of an exponent.
-		const int cMaxPadding = 3;
 		if (IsNaN)
 		{
 			text.Append("NaN");
@@ -708,7 +707,7 @@ struct APFloat
 			text.Append('-');
 		if (value.mSig.IsZero)
 		{
-			text.Append('0');
+			text.Append((maxPadding == 0) ? "0.0E+0" : "0");
 			return;
 		}
 		// We use enough digits so the number can be round-tripped back to an APFloat. The formula comes from "How to Print Floating-Point Numbers
@@ -762,7 +761,7 @@ struct APFloat
 		let count = digits.Length;
 		// Power of the most significant digit.
 		let first = exponent + count - 1;
-		if ((exponent >= 0) ? ((exponent > cMaxPadding) || (count + exponent > precision)) : (-first > cMaxPadding))
+		if ((maxPadding == 0) || ((exponent >= 0) ? ((exponent > maxPadding) || (count + exponent > precision)) : (-first > maxPadding)))
 		{
 			text..Append(digits[0])..Append('.').Append((count == 1) ? "0" : digits.Substring(1));
 			text.AppendF($"E{(first >= 0) ? "+" : "-"}{Math.Abs(first)}");

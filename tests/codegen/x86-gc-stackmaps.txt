@@ -60,7 +60,6 @@ glob CodeGen/X86/statepoint-vreg-unlimited-tied-opnds.ll
 glob CodeGen/X86/statepoint-vreg.ll
 glob CodeGen/X86/win64-eh-trailing-statepoint.ll
 glob CodeGen/X86/win64-seh-epilogue-statepoint.ll
-flags -asm-verbose=0
 runs x86_64-unknown-linux-gnu -O0, -max-registers-for-gc-values=4, -max-registers-for-gc-values=30 -fixup-allow-gcptr-in-csr, -use-registers-for-deopt-values -restrict-statepoint-remat, -max-registers-for-gc-values=30 -use-registers-for-gc-values-in-landing-pad
 reject CodeGen/X86/align-branch-boundary-noautopadding.ll -O3 -mcpu=skylake -x86-align-branch-boundary=32 -x86-align-branch=call -O0: unknown option '-x86-align-branch-boundary=N'
 reject CodeGen/X86/align-branch-boundary-noautopadding.ll -O3 -mcpu=skylake -x86-align-branch-boundary=32 -x86-align-branch=call -max-registers-for-gc-values=30 -fixup-allow-gcptr-in-csr: unknown option '-x86-align-branch-boundary=N'

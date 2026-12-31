@@ -1,0 +1,8 @@
+glob CodeGen/X86/*.ll
+every 12
+flags -x86-asm-syntax=intel
+diff CodeGen/X86/debug-loclists.ll
+diff CodeGen/X86/dwo-stats.ll
+diff CodeGen/X86/xray-custom-log.ll
+unsupported CodeGen/X86/huge-stack-offset.ll: stack frames of N GB or more are not supported yet
+unsupported CodeGen/X86/large-displacements.ll: stack frames of N GB or more are not supported yet

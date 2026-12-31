@@ -62,15 +62,15 @@ static class EscapeEnumerator
 		return split;
 	}
 
-	/// Appends each instruction before which the code has to go. With handleExceptions, all calls that may throw become invokes with a new block that cleans up.
-	public static void Run(IRFunction func, StringView cleanupName, bool handleExceptions, List<Instruction> places)
+	/// Calls insert for each instruction before which the code has to go. With handleExceptions, all calls that may throw become invokes with a new block that cleans up.
+	public static void Run(IRFunction func, StringView cleanupName, bool handleExceptions, delegate void(Instruction) insert)
 	{
 		for (let block in func.Blocks)
 		{
 			// Branches and invokes do not escape, only unwind, resume, and return do.
 			let end = block.Terminator;
 			if ((end.mOpcode == .Ret) || (end.mOpcode == .Resume))
-				places.Add(GetTerminatingMustTailCall(block) ?? end);
+				insert(GetTerminatingMustTailCall(block) ?? end);
 		}
 		if (!handleExceptions || func.HasFnAttribute(.NoUnwind))
 			return;
@@ -114,6 +114,6 @@ static class EscapeEnumerator
 		// Transform the 'call' instructions into 'invoke's branching to the cleanup block. Go in reverse order to make prettier BB names.
 		for (int i = calls.Count - 1; i >= 0; i--)
 			ChangeToInvokeAndSplitBasicBlock(calls[i], cleanup);
-		places.Add(resume);
+		insert(resume);
 	}
 }
