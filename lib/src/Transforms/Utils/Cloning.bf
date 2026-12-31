@@ -21,7 +21,7 @@ class ValueMap
 	/// The value itself if it was not copied.
 	public Value Map(Value value) => mValues.TryGetValue(value, let found) ? found : value;
 	public BasicBlock Map(BasicBlock block) => (BasicBlock)Map((Value)block);
-	public void Set(Value from, Value to) => mValues[from] = to;
+	public virtual void Set(Value from, Value to) => mValues[from] = to;
 
 	public void Remove(Value value) => mValues.Remove(value);
 
@@ -149,6 +149,39 @@ static class Cloning
 		if (block.HasName && nameLast)
 			copy.SetName(scope $"{block.Name}{suffix}");
 		return copy;
+	}
+
+	/// Copies the instructions of a block up to stopAt to a new block on the edge from pred.
+	public static BasicBlock DuplicateInSplitEdge(BasicBlock block, BasicBlock pred, Instruction stopAt, ValueMap map)
+	{
+		for (let phi in block.Phis)
+			map.Set(phi, phi.GetValueFor(pred));
+		let symbols = block.mFunc.mSymbols;
+		let first = block.FirstNonPhi;
+		let result = BasicBlockUtils.SplitEdge(pred, block);
+		symbols.SetName(result, scope $"{pred.Name}.split");
+		let end = result.Terminator;
+		for (var inst = first; (inst != stopAt) && (inst != block.Terminator); inst = inst.mNext)
+		{
+			let copy = inst.Clone();
+			copy.InsertBefore(end);
+			if (inst.HasName)
+				symbols.SetName(copy, scope $"{inst.Name}");
+			Cloning.CloneRecords(inst, copy);
+			map.Set(inst, copy);
+			// Local values only
+			for (int i < copy.NumOperands)
+			{
+				if ((copy.GetOperand(i) is Instruction) && (let value = map.Find(copy.GetOperand(i))))
+					copy.SetOperand(i, value);
+			}
+			if (copy.mDbgRecords != null)
+			{
+				for (let record in copy.mDbgRecords)
+					map.Remap(record);
+			}
+		}
+		return result;
 	}
 
 	/// Appends copies of the debug records of an instruction from a position on to those of another one.

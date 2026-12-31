@@ -1,0 +1,2 @@
+glob Transforms/LICM/**/*.ll
+passes loop-sink

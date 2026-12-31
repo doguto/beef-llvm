@@ -1,0 +1,4 @@
+glob Transforms/ArgumentPromotion/**/*.ll
+passes argpromotion
+unsupported Transforms/ArgumentPromotion/BPF/argpromotion.ll
+unsupported Transforms/ArgumentPromotion/invalidation.ll

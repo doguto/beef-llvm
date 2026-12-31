@@ -42,6 +42,8 @@ class AssumptionCache : IAnalysis<AssumptionCache>, IValueHandle
 
 	IRFunction mFunc;
 	List<Assumption> mAssumptions = new .() ~ DeleteContainerAndItems!(_);
+	/// Calls that no pass registered, but that values are known to be affected by after an update.
+	List<Assumption> mUnregistered = new .() ~ DeleteContainerAndItems!(_);
 	Dictionary<Value, List<Element>> mAffected = new .() ~ DeleteDictionaryAndValues!(_);
 	/// The function is only scanned when something is asked for.
 	bool mScanned;
@@ -64,9 +66,15 @@ class AssumptionCache : IAnalysis<AssumptionCache>, IValueHandle
 			if (assumption.mCall != null)
 				context.RemoveHandle(assumption.mCall, this);
 		}
+		for (let assumption in mUnregistered)
+		{
+			if (assumption.mCall != null)
+				context.RemoveHandle(assumption.mCall, this);
+		}
 		for (let value in mAffected.Keys)
 			context.RemoveHandle(value, this);
 		ClearAndDeleteItems!(mAssumptions);
+		ClearAndDeleteItems!(mUnregistered);
 		for (let list in mAffected.Values)
 			delete list;
 		mAffected.Clear();
@@ -84,6 +92,20 @@ class AssumptionCache : IAnalysis<AssumptionCache>, IValueHandle
 		}
 	}
 
+	/// Including calls that were removed since.
+	public int Count
+	{
+		get
+		{
+			if (!mScanned)
+				Scan();
+			return mAssumptions.Count;
+		}
+	}
+
+	/// Null if it was removed.
+	public CallBase GetCall(int index) => mAssumptions[index].mCall;
+
 	void Scan()
 	{
 		mScanned = true;
@@ -99,9 +121,35 @@ class AssumptionCache : IAnalysis<AssumptionCache>, IValueHandle
 
 	void Add(CallBase call)
 	{
-		let assumption = new Assumption() { mCall = call };
-		mAssumptions.Add(assumption);
-		call.Context.AddHandle(call, this);
+		let known = Find(call);
+		if (known != null)
+			mUnregistered.Remove(known);
+		else
+			call.Context.AddHandle(call, this);
+		let assumption = known ?? new Assumption() { mCall = call };
+		if (!mAssumptions.Contains(assumption))
+			mAssumptions.Add(assumption);
+		AddAffectedValues(assumption);
+	}
+
+	Assumption Find(CallBase call)
+	{
+		for (let assumption in mAssumptions)
+		{
+			if (assumption.mCall == call)
+				return assumption;
+		}
+		for (let assumption in mUnregistered)
+		{
+			if (assumption.mCall == call)
+				return assumption;
+		}
+		return null;
+	}
+
+	void AddAffectedValues(Assumption assumption)
+	{
+		let call = assumption.mCall;
 		// This has to agree with computeKnownBitsFromAssume in ValueTracking.
 		void AddAffected(Value value, int index)
 		{
@@ -149,25 +197,27 @@ class AssumptionCache : IAnalysis<AssumptionCache>, IValueHandle
 			Add(call);
 	}
 
-	/// Has to be called when the condition of a known assumption was changed.
+	/// Has to be called when the condition of an assumption was changed. One that was not registered stays so.
 	public void Update(CallBase call)
 	{
 		if (!mScanned)
 			return;
-		Unregister(call);
-		Add(call);
+		var assumption = Find(call);
+		if (assumption == null)
+		{
+			assumption = new .() { mCall = call };
+			mUnregistered.Add(assumption);
+			call.Context.AddHandle(call, this);
+		}
+		AddAffectedValues(assumption);
 	}
 
 	public void Unregister(CallBase call)
 	{
-		for (let assumption in mAssumptions)
+		if (let assumption = Find(call))
 		{
-			if (assumption.mCall == call)
-			{
-				assumption.mCall = null;
-				call.Context.RemoveHandle(call, this);
-				return;
-			}
+			assumption.mCall = null;
+			call.Context.RemoveHandle(call, this);
 		}
 	}
 

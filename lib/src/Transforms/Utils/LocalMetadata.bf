@@ -131,12 +131,24 @@ extension Local
 		}
 	}
 
-	/// A new store takes the place of two others: debug records of either refer to it from now on.
-	public static void MergeDIAssignID(Instruction merged, Instruction a, Instruction b)
+	/// A new store takes the place of others: debug records of any of them refer to it from now on.
+	public static void MergeDIAssignID(Instruction merged, params Span<Instruction> replaced)
 	{
-		let nodeA = a.GetMetadata((.)MDKind.DIAssignID);
-		MergeAssignIDs(b, a);
-		let node = nodeA ?? b.GetMetadata((.)MDKind.DIAssignID);
+		MDNode node = null;
+		Instruction first = null;
+		for (let inst in replaced)
+		{
+			let current = inst.GetMetadata((.)MDKind.DIAssignID);
+			if (current == null)
+				continue;
+			if (node == null)
+			{
+				node = current;
+				first = inst;
+				continue;
+			}
+			MergeAssignIDs(inst, first);
+		}
 		if (node != null)
 			merged.SetMetadata((.)MDKind.DIAssignID, node);
 	}

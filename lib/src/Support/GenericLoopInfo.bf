@@ -23,6 +23,11 @@ class GenericLoop<T> where T : class, IHashable, IGraphNode<T>
 		AddBlockEntry(header);
 	}
 
+	/// For a loop whose blocks are added later, the header first.
+	public this()
+	{
+	}
+
 	public T Header => mBlocks[0];
 	public bool IsInnermost => mSubLoops.IsEmpty;
 	public bool Contains(T block) => mBlockSet.Contains(block);

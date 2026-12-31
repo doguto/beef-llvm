@@ -1,0 +1,5 @@
+glob Transforms/JumpThreading/**/*.ll
+passes jump-threading
+unsupported Transforms/JumpThreading/branch-debug-info.ll
+unsupported Transforms/JumpThreading/divergent-target-test.ll
+unsupported Transforms/JumpThreading/thread-two-bbs-cuda.ll

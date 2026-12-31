@@ -1,0 +1,12 @@
+glob Transforms/GlobalDCE/**/*.ll
+glob Transforms/DeadArgElim/**/*.ll
+glob Transforms/Inline/**/*.ll
+glob Transforms/SCCP/**/*.ll
+glob Transforms/FunctionAttrs/**/*.ll
+glob Transforms/ArgumentPromotion/**/*.ll
+glob Transforms/ConstantMerge/**/*.ll
+glob Transforms/InstCombine/*.ll
+pipeline globalopt
+unsupported Transforms/Inline/ARM/loop-add.ll
+unsupported Transforms/Inline/ARM/loop-memcpy.ll
+unsupported Transforms/Inline/WebAssembly/inline-target-features.ll

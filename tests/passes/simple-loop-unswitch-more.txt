@@ -1,0 +1,14 @@
+glob Transforms/LoopUnroll/**/*.ll
+glob Transforms/LoopSimplify/**/*.ll
+glob Transforms/LICM/**/*.ll
+glob Transforms/IndVarSimplify/**/*.ll
+glob Transforms/LoopRotate/**/*.ll
+glob Transforms/PhaseOrdering/**/*.ll
+glob Transforms/LoopVectorize/*.ll
+pipeline loop-mssa(simple-loop-unswitch<nontrivial>)
+unsupported Transforms/IndVarSimplify/2011-10-27-lftrnull.ll
+unsupported Transforms/LICM/AArch64/speculative-intrinsic-hoisting.ll
+unsupported Transforms/LICM/pr40317.ll
+unsupported Transforms/LoopRotate/loopexitinglatch.ll
+unsupported Transforms/LoopUnroll/pr14167.ll
+unsupported Transforms/PhaseOrdering/AArch64/constraint-elimination-placement.ll

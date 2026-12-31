@@ -2,7 +2,7 @@
 
 ## 現在地
 
-E2(x86-64 ELF のコード生成は機械パスまでほぼ揃った。デバッグ情報の出力と GlobalISel を移植中)、M7 と E3(IPO とインライナを移植中)
+E2(x86-64 ELF のコード生成は機械パスまでほぼ揃った。デバッグ情報の出力と GlobalISel を移植中)、M7 と E3(`default<O1..O3,Os,Oz>` のパイプラインまで。残りはベクトル化)
 
 ## 記録
 
@@ -22,7 +22,7 @@ E2(x86-64 ELF のコード生成は機械パスまでほぼ揃った。デバッ
   - 旧 intrinsic を更新したモジュールの Bitcode は、関数の VALUE_SYMTAB の並びだけが本家と違うことがある(消した名前がハッシュ表に残した跡を再現しない)。
   - データレイアウトの更新(`AutoUpgrade.UpgradeDataLayout`)は本家と同じく .ll では行わない。Bitcode の読み込みで使う。
 - M4: DominatorTree、PostDominatorTree、LoopInfo、AnalysisManager、パイプライン構文(`bllc -passes=...`)。
-  `print<domtree>` などの出力を本家と比べる(`tests/analyses.sh`)。支配木の差分更新は未移植で、辺が変わったら作り直す。
+  `print<domtree>` などの出力を本家と比べる(`tests/analyses.sh`)。支配木の差分更新(`CFGDiff.bf`、`DomTreeUpdater`)は子の順序も本家に合わせる。後のパスの結果がこの順序で変わるため。
   Verifier は `lib/src/IR/Verifier*.bf`。本家 `test/Verifier` の418入力全てで、受理・拒否と違反メッセージの列が `opt -passes=verify` と一致する
   (`tests/verifier.sh`)。`bllc` は読み込み後とパス実行後に検証し、`-disable-verify` で省ける。
   - メッセージに続く値の表示は本家より簡素。メタデータのノードは表示しない。
@@ -68,7 +68,8 @@ E2(x86-64 ELF のコード生成は機械パスまでほぼ揃った。デバッ
   - 本家は自分が表示する `vcmpeqbf16` の形を読めないが、こちらは両方の形を読む。
   - Intel 構文: 出力は `-x86-asm-syntax=intel` か `-output-asm-variant=1`、入力は `-x86-asm-syntax=intel`、`.intel_syntax`、`inteldialect` の
     インラインアセンブリ。`tests/assembler.sh` が、乱数の命令約64,000行と手書きの2本で、両構文の表示・コメント・符号・エラーの文面を `llvm-mc` と比べる。
-    本家 `test/MC/X86` の Intel 構文のファイル(64ビット ELF 向け)は開発時に手元で照合し、違いは COFF 用の `@IMGREL` だけ。
+  - `tests/mc.sh`: 本家 `test/MC/{ELF,AsmParser,X86}` の x86-64 ELF 向けの RUN 行772本を `llvm-mc` と比べる(出力、エラーの行)。702本が一致。
+    残りは `tests/assembler/mc.txt` にあり、多くは下の未対応の機能による。`common-error3.s` では本家が異常終了し、こちらはエラーを出す。
     MASM(`llvm-ml`)と、フロントエンドが識別子を解決する Microsoft 形式のインラインアセンブリは未対応。
   - 未対応: `.code16` / `.code32`、番号つきの `.file` / `.loc`、`.debug_frame`、`.cv_*`、`.seh_*`。
 - E1: Bitcode の読み書き(`lib/src/Bitstream`、`lib/src/Bitcode`)。`bllc` は入力の先頭を見て .bc と .ll を判別し、`-emit-bc` で書き出す。
@@ -101,11 +102,11 @@ E2(x86-64 ELF のコード生成は機械パスまでほぼ揃った。デバッ
     `simplifycfg`、`reassociate`
   - `loop-simplify`、`lcssa`、`licm`、`break-crit-edges`、`mergereturn`
   - ScalarEvolution(`print<scalar-evolution>` と `verify<scalar-evolution>`)と、それを使う `loop-deletion`、`loop-rotate`、`indvars`、
-    `loop-unroll`、`loop-unroll-full`、`loop-idiom`、`print<hash-recognize>`。未移植: ScalarEvolutionDivision、述語付きの展開、
-    最適化の remark、`simple-loop-unswitch`、`loop-simplifycfg`、`print<block-freq>`、`verify<scalar-evolution>` の一部の検査。
+    `loop-unroll`、`loop-unroll-full`、`loop-idiom`、`print<hash-recognize>`。未移植: ScalarEvolutionDivision、
+    最適化の remark、`verify<scalar-evolution>` の一部の検査。
     x86 とターゲット指定なし以外は費用が分からず、エラーになる入力がある
   - `LICM/AMDGPU/buffer-rsrc-ptrs.ll` では、添字がポインタより狭い場合の範囲を本家より広く見積もる(意図した違い)。
-    `LoopVectorize/X86/int128_no_gather.ll` の不一致は原因が分かっていない。本家の出力が実行ごとに変わるファイルは、リストの `varies` に書く
+    `LoopVectorize/X86/int128_no_gather.ll` の不一致は、標準エラー出力に出る `+mpx` の警告だけによる。本家の出力が実行ごとに変わるファイルは、リストの `varies` に書く
   - `loop-reduce`、`loop-term-fold`、`select-optimize`(`tests/passes-loop-reduce.sh`)。`-lsr-*` などの本家のオプションも受け付ける。
     `loop-reduce` はデバッグレコードの救済(SCEV から式を作り直す)を含む。`select-optimize` の remark はない。
     命令選択の前には、本家と同じく `loop-reduce` だけが既定で動く。`select-optimize` は `-disable-select-optimize=false` のときだけ動き、`loop-term-fold` は x86 では動かない。
@@ -118,3 +119,20 @@ E2(x86-64 ELF のコード生成は機械パスまでほぼ揃った。デバッ
   - `instcombine` はライブラリ関数の変形(SimplifyLibCalls)と x86 の intrinsic の変形を含む。ほかのターゲットの intrinsic の変形、
     ヒープの熱さを渡す `operator new` への変形はない
   - 各ターゲットの intrinsic の定数畳み込みがなく、`gvn` と `early-cse<memssa>` の不一致の多くはこれによる
+- E3(途中): IPO と `default<O1..O3,Os,Oz>`。比べる入力は `tests/passes-ipo.sh` と `tests/passes-o2.sh` のリストにある
+  - モジュールのパス: `globaldce`、`constmerge`、`strip*`、`elim-avail-extern`、`forceattrs`、`inferattrs`、`internalize`、
+    `annotation2metadata`、`globalopt`、`ipsccp`(FunctionSpecialization を含む)、`called-value-propagation`、`deadargelim`、`always-inline`
+  - LazyCallGraph とその更新、CGSCC のパスマネージャ、`function-attrs`、`argpromotion`、InlineCost、`inline`、`module-inline`、GlobalsModRef
+  - 関数とループのパス: `jump-threading`、`correlated-propagation`、`tailcallelim`、`simple-loop-unswitch`、`loop-simplifycfg`、
+    `loop-instsimplify`、`libcalls-shrinkwrap`、`speculative-execution`、`float2int`、`div-rem-pairs`、`mldst-motion`、`lower-expect`、
+    `callsite-splitting`、`aggressive-instcombine`、`move-auto-init`、`constraint-elimination`、`loop-sink`、`loop-load-elim`、
+    `loop-distribute`、`loop-versioning`、`vector-combine`、LoopAccessAnalysis
+  - ベクトル化(`loop-vectorize`、`slp-vectorizer`)は未移植で、対象があるとエラーになる。`-vectorize-loops=false -vectorize-slp=false` を付けると
+    既定のパイプラインから外れる。照合もこの指定で行う
+  - 未移植のパスのうちコルーチン、OpenMP、`alloc-token`、`rel-lookup-table-converter`、`chr` は、仕事がないことを確かめて通り過ぎ、あればエラーになる
+  - 未対応: remark、memprof の情報に従うインライン化、`cg-profile` の間接呼び出し、`constraint-elimination` の再現用モジュール、
+    x86 以外の費用、VP と `loop.dependence` のマスクの費用
+  - 乱数で作った入力の照合(ベクトル化を外した `default<O1>`、`<O2>`、`<O3>`): `fuzz-passes.py` の種 4001〜6500 と
+    `fuzz-loops.py` の種 3501〜6000 は、5000入力とも本家と同じ
+  - 既知の不一致: 乱数で作ったループの1つ(`fuzz-loops.py` の種 1233、`default<O3>`)で、`instcombine` の途中で使った名前の数が違い、
+    `loop-unroll` の付ける番号がずれる。原因は分かっていない。LoopPeel が支配木を直す順は本家ではポインタの値で決まり、再現できない

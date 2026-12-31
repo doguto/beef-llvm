@@ -16,6 +16,10 @@ class Loop : GenericLoop<BasicBlock>
 	{
 	}
 
+	public this()
+	{
+	}
+
 	public Loop Parent => (Loop)mParent;
 
 	/// The only block that branches to the header from outside and nowhere else, or null.

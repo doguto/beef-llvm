@@ -211,12 +211,14 @@ class GVNPass : FunctionPass
 		mToSplit = scope .();
 
 		bool changed = false;
+		let treeUpdater = scope:: DomTreeUpdater(mTree);
 		for (var block = func.mFirst; block != null; )
 		{
 			let next = block.mNext;
-			changed |= BasicBlockUtils.MergeBlockIntoPredecessor(block, mTree, mLoops, mUpdater);
+			changed |= BasicBlockUtils.MergeBlockIntoPredecessor(block, null, mLoops, mUpdater, treeUpdater);
 			block = next;
 		}
+		treeUpdater.Flush();
 		if (changed)
 			mDependence?.InvalidatePredecessors();
 		while (Iterate(func))

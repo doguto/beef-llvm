@@ -197,6 +197,20 @@ extension CallBase
 		return copy;
 	}
 
+	/// Adds the bundles of another call.
+	public void CopyBundles(CallBase from)
+	{
+		if (from.mBundles == null)
+			return;
+		for (let bundle in from.mBundles)
+		{
+			let inputs = scope List<Value>();
+			for (int i < bundle.mCount)
+				inputs.Add(from.GetOperand(bundle.mBegin + i));
+			AddBundle(bundle.mTag, inputs);
+		}
+	}
+
 	/// The same without the bundles that have the tag.
 	public CallBase CloneWithoutBundle(StringView tag)
 	{
@@ -303,6 +317,7 @@ extension IRFunction
 		mAttributes.mFn = builder.Build(mModule.mContext);
 	}
 	public void AddRetAttr(AttrKind kind, uint64 value = 0) { mAttributes.mRet = With(mAttributes.mRet, new .(kind, value)); }
+	public void AddRangeRetAttr(ConstantRange range) { mAttributes.mRet = With(mAttributes.mRet, .MakeRange(ReturnType.ScalarType, range)); }
 	public void AddParamAttr(int index, AttrKind kind, uint64 value = 0) =>
 		mAttributes.SetParam(index, With(mAttributes.GetParam(index), new .(kind, value)));
 }

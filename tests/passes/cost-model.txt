@@ -1,0 +1,3 @@
+glob Analysis/CostModel/X86/**/*.ll
+passes cost-model
+output stderr

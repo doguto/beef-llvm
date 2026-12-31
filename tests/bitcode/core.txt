@@ -10,6 +10,7 @@ glob Assembler/*.ll
 glob Verifier/*.ll
 glob Transforms/**/*.ll
 read-text Assembler/autoupgrade-invalid-name-mangling.ll
+read-text Transforms/Inline/inline-strictfp.ll
 read-text Verifier/dbg-orphaned-compileunit.ll
 read-unsupported Assembler/asm-path-writer.ll
 read-unsupported Assembler/index-value-order.ll
@@ -28,7 +29,14 @@ write-bytes+write-orders Transforms/InstCombine/X86/x86-vec_demanded_elts.ll
 write-orders Assembler/alias-use-list-order.ll
 write-orders Assembler/function-operand-uselistorder.ll
 write-orders Assembler/uselistorder_bb.ll
-write-orders Transforms/CodeGenPrepare/X86/gep-unmerging.ll
+write-orders Transforms/GlobalDCE/virtual-functions-nonptr.ll
+write-orders Transforms/GlobalDCE/virtual-functions-relative-pointers-bad.ll
+write-orders Transforms/GlobalDCE/virtual-functions-relative-pointers-gep.ll
+write-orders Transforms/GlobalDCE/virtual-functions-relative-pointers.ll
+write-orders Transforms/GlobalOpt/X86/alias-used-with-asm.ll
+write-orders Transforms/GlobalOpt/alias-used-address-space.ll
+write-orders Transforms/GlobalOpt/alias-used.ll
+write-orders Transforms/GlobalOpt/array-elem-refs.ll
 write-orders Transforms/InstCombine/LandingPadClauses.ll
 write-orders Transforms/InstCombine/load-cmp.ll
 write-orders Transforms/InstCombine/pr83947.ll

@@ -27,7 +27,9 @@ class SCCPSolver
 	}
 
 	DataLayout mLayout;
+	/// Null if functions of more than one kind of library are looked at: then mAnalyses has it.
 	TargetLibraryInfo mLibrary;
+	AnalysisManager mAnalyses;
 	BumpAllocator mAlloc = new .() ~ delete _;
 	HashSet<BasicBlock> mExecutable = new .() ~ delete _;
 	/// Executable blocks that have been gone through at least once.
@@ -52,6 +54,8 @@ class SCCPSolver
 	Dictionary<IRFunction, PredicateInfo> mPredicates = new .() ~ DeleteDictionaryAndValues!(_);
 	/// Instructions that depend on a value without using it.
 	Dictionary<Value, SetVector<Instruction>> mAdditionalUsers = new .() ~ DeleteDictionaryAndValues!(_);
+	/// What followed from the results of calls that go to other functions now.
+	SetVector<Instruction> mInvalidated = new .() ~ delete _;
 	/// What simplification created. Nothing is known about these.
 	HashSet<Value> mInserted = new .() ~ delete _;
 
@@ -61,20 +65,15 @@ class SCCPSolver
 		mLibrary = library;
 	}
 
-	public static bool CanTrackArguments(IRFunction func) => func.mLinkage.IsLocal && !HasAddressTaken(func);
-	public static bool CanTrackReturns(IRFunction func) => func.HasExactDefinition && !func.HasFnAttribute(.Naked);
-
-	/// Something other than a direct call uses the address.
-	public static bool HasAddressTaken(IRFunction func)
+	/// For a whole module.
+	public this(DataLayout layout, AnalysisManager analyses)
 	{
-		for (let use in func.Uses)
-		{
-			let call = use.mUser as CallBase;
-			if ((call == null) || (call.CalledFunction != func) || (use.OperandIndex != call.NumOperands - 1))
-				return true;
-		}
-		return false;
+		mLayout = layout;
+		mAnalyses = analyses;
 	}
+
+	public static bool CanTrackArguments(IRFunction func) => func.mLinkage.IsLocal && !func.HasAddressTaken;
+	public static bool CanTrackReturns(IRFunction func) => func.HasExactDefinition && !func.HasFnAttribute(.Naked);
 
 	/// A call of llvm.scmp or llvm.ucmp.
 	static CallBase AsThreeWayCompare(Instruction inst) => ((inst.IntrinsicID == .Scmp) || (inst.IntrinsicID == .Ucmp)) ? (CallBase)inst : null;
@@ -234,6 +233,105 @@ class SCCPSolver
 				mCurrent = null;
 			}
 		}
+	}
+
+	/// For functions that were called and are not any more.
+	public void MarkFunctionUnreachable(IRFunction func)
+	{
+		for (let block in func.Blocks)
+			mExecutable.Remove(block);
+	}
+
+	public ValueLatticeElement GetValueState(Value value) => *GetState(value);
+
+	/// For a copy of a function that is only called with certain constants. Other arguments are like those of the original.
+	public void SetArguments(IRFunction clone, IRFunction original, Span<(Argument formal, Constant actual)> constants)
+	{
+		int next = 0;
+		for (let argument in clone.mArgs)
+		{
+			let old = original.mArgs[argument.mIndex];
+			let isConstant = (next < constants.Length) && (constants[next].formal == old);
+			let isStruct = argument.mType.IsStruct;
+			for (int i < NumFields(argument.mType))
+			{
+				if (isConstant)
+					GetState(argument, i).MarkConstant(isStruct ? constants[next].actual.GetAggregateElement(i) : constants[next].actual);
+				else
+				{
+					// Looking up the second one may move the table, but not the states.
+					let state = GetState(old, i);
+					*GetState(argument, i) = *state;
+				}
+			}
+			if (isConstant)
+				next++;
+		}
+	}
+
+	/// All that the function returns is constant.
+	public bool IsReturnKnown(IRFunction func)
+	{
+		let states = mReturns[func];
+		for (int i < NumFields(func.ReturnType))
+		{
+			// Of a struct, each field has to be known.
+			if (func.ReturnType.IsStruct ? !IsConstant(states[i]) : IsOverdefined(states[i]))
+				return false;
+		}
+		return true;
+	}
+
+	/// The call goes to another function now, so forgets what followed from its result.
+	public void ResetCall(CallBase call)
+	{
+		let worklist = scope List<Instruction>() { call };
+		while (!worklist.IsEmpty)
+		{
+			let inst = worklist.PopBack();
+			if (!mInvalidated.Add(inst) || !mExecutable.Contains(inst.mParent))
+				continue;
+			Value value = null;
+			if (inst.mOpcode == .Ret)
+			{
+				if (mReturns.TryGetValue(inst.Func, let states))
+				{
+					for (int i < NumFields(inst.Func.ReturnType))
+						states[i] = default;
+					value = inst.Func;
+				}
+			}
+			else if (mStates.TryGetValue(inst, let states))
+			{
+				for (int i < NumFields(inst.mType))
+					states[i] = default;
+				value = inst;
+			}
+			if (value == null)
+				continue;
+			for (let use in value.Uses)
+			{
+				if (let user = use.mUser as Instruction)
+					worklist.Add(user);
+			}
+			if (mAdditionalUsers.TryGetValue(value, let users))
+				worklist.AddRange(users.mItems);
+		}
+		VisitCallResult(call);
+	}
+
+	public void SolveInvalidated()
+	{
+		bool isResolved;
+		repeat
+		{
+			Solve();
+			isResolved = true;
+			for (let inst in mInvalidated.mItems)
+				isResolved &= !ResolveUndef(inst);
+		}
+		while (!isResolved);
+		mInvalidated.Clear();
 	}
 
 	/// Instructions with an undef operand have no result while solving, as undef may still become a certain constant.
@@ -527,7 +625,7 @@ class SCCPSolver
 			}
 			for (int i < feasible.Count)
 			{
-				if (inst.GetSuccessor(i) == (Value)address.GetOperand(1))
+				if (inst.GetSuccessor(i) == address.Block)
 				{
 					feasible[i] = true;
 					return;
@@ -927,7 +1025,7 @@ class SCCPSolver
 				MarkOverdefined(call);
 				return;
 			}
-			if (let folded = ConstantFolding.ConstantFoldCall(call, func, operands, mLibrary))
+			if (let folded = ConstantFolding.ConstantFoldCall(call, func, operands, mLibrary ?? mAnalyses.Get<TargetLibraryInfo>(call.Func)))
 			{
 				MarkConstant(call, folded);
 				return;
@@ -1348,7 +1446,7 @@ class SCCPSolver
 	}
 
 	/// Deletes the ways that are never taken. A switch whose default is never taken gets one that is unreachable, shared by the function.
-	public bool RemoveNonFeasibleEdges(BasicBlock block, ref BasicBlock unreachable)
+	public bool RemoveNonFeasibleEdges(BasicBlock block, ref BasicBlock unreachable, DomTreeUpdater updater = null)
 	{
 		let successors = block.GetSuccessors(.. scope .());
 		let feasible = scope HashSet<BasicBlock>();
@@ -1364,6 +1462,7 @@ class SCCPSolver
 			return false;
 
 		let end = block.Terminator;
+		let updates = scope List<CFGUpdate>();
 		if (feasible.Count <= 1)
 		{
 			// Without any successor the condition is undef or poison, and with one, only that remains.
@@ -1376,7 +1475,10 @@ class SCCPSolver
 				if ((successor == only) && !hasSeen)
 					hasSeen = true;
 				else
+				{
 					successor.RemovePredecessor(block, true);
+					updates.Add(.Delete(block, successor));
+				}
 			}
 			let builder = scope FoldingBuilder(end);
 			if (only == null)
@@ -1384,6 +1486,7 @@ class SCCPSolver
 			else
 				builder.Br(only).DebugLoc = end.DebugLoc;
 			end.EraseFromParent();
+			updater?.ApplyUpdatesPermissive(updates);
 			return true;
 		}
 
@@ -1400,6 +1503,8 @@ class SCCPSolver
 			}
 			defaultBlock.RemovePredecessor(block, true);
 			end.SetOperand(1, unreachable);
+			updates.Add(.Delete(block, defaultBlock));
+			updates.Add(.Insert(block, unreachable));
 		}
 		for (int i = 0; i < end.NumCases; )
 		{
@@ -1411,8 +1516,35 @@ class SCCPSolver
 			}
 			target.RemovePredecessor(block, true);
 			profile.RemoveCase(i);
+			updates.Add(.Delete(block, target));
 		}
+		updater?.ApplyUpdatesPermissive(updates);
 		return true;
+	}
+
+	/// The value may be more than one thing. Of a struct, some field.
+	public bool IsOverdefined(Value value)
+	{
+		for (int i < NumFields(value.mType))
+		{
+			if (IsOverdefined(*GetState(value, i)))
+				return true;
+		}
+		return false;
+	}
+
+	/// Functions whose result is known, so that nobody looks at what they return.
+	public void GetFunctionsWithKnownReturn(List<IRFunction> funcs)
+	{
+		for (let func in mReturnOrder)
+		{
+			let states = mReturns[func];
+			bool isKnown = true;
+			for (int i < NumFields(func.ReturnType))
+				isKnown &= IsConstant(states[i]) || (!func.ReturnType.IsStruct && states[i].IsUnknownOrUndef);
+			if (isKnown)
+				funcs.Add(func);
+		}
 	}
 
 	/// Puts what is known about results of functions in attributes.

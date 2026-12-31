@@ -2,7 +2,7 @@
 // under the Apache License v2.0 with LLVM Exceptions.
 // See LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-// Port of llvm/lib/Target/X86/X86TargetTransformInfo.cpp and of the parts of llvm/include/llvm/CodeGen/BasicTTIImpl.h that it falls back to
+// Port of llvm/lib/Target/X86/X86TargetTransformInfo.cpp
 using System;
 using System.Collections;
 using BeefLLVM.ADT;
@@ -14,11 +14,12 @@ using static BeefLLVM.IR.PatternMatch;
 
 namespace BeefLLVM.Target;
 
-/// The cost model of X86. Complete for the kinds of costs other than throughput, except for vectors that get split into
-/// scalars and for some intrinsics. Throughput is there for scalar integers. What is missing ends in Unsupported.
-class X86TTIImpl : TargetTransformInfo
+/// The cost model of X86.
+class X86TTIImpl : BasicTTIImpl
 {
 	X86Subtarget mSubtarget ~ delete _;
+	/// Created when a query needs it.
+	X86TargetLowering mLowering ~ delete _;
 
 	public this(DataLayout layout, AnalysisManager analyses, X86Subtarget subtarget) : base(layout, analyses)
 	{
@@ -26,7 +27,7 @@ class X86TTIImpl : TargetTransformInfo
 	}
 
 	bool Has(X86Feature feature) => mSubtarget.Has(feature);
-	EVT TypeOf(IRType type) => EVT.Of(type, mLayout);
+	protected override (int cost, EVT type) GetLegalizationCost(EVT type) => mSubtarget.GetLegalizationCost(type);
 
 	static int? Find(Span<X86CostEntry> table, X86CostOp op, EVT type, TargetCostKind kind, EVT from = .Other)
 	{
@@ -45,9 +46,141 @@ class X86TTIImpl : TargetTransformInfo
 			found = Find(table, op, type, kind);
 	}
 
+	protected override TargetLowering Lowering => mLowering ?? (mLowering = new .(mSubtarget));
+
+	public override bool HasDivRemOp(IRType type, bool isSigned) => Lowering.IsOperationLegal(isSigned ? ISD.SDIVREM : ISD.UDIVREM, TypeOf(type));
+	public override bool IsFPOpExpensive(IRType type) => !Lowering.IsOperationLegalOrCustomOrPromote(ISD.FADD, TypeOf(type));
+
+	public override int EstimateCaseClusters(Instruction switchInst, out uint64 jumpTableSize, ProfileSummaryInfo summary, BlockFrequencyInfo frequencies)
+	{
+		jumpTableSize = 0;
+		let count = switchInst.NumCases;
+		let allowsTables = Lowering.AreJTsAllowed(switchInst.Func);
+		let wordBits = mLayout.IndexBits();
+		if ((count < 1) || (!allowsTables && (wordBits < count)))
+			return count;
+		var low = switchInst.GetCaseValue(0).mValue;
+		var high = low;
+		for (int i < count)
+		{
+			let value = switchInst.GetCaseValue(i).mValue;
+			if (value.SGt(high))
+				high = value;
+			if (value.SLt(low))
+				low = value;
+		}
+		if (count <= wordBits)
+		{
+			let comparisons = scope Dictionary<BasicBlock, int>();
+			int most = 0;
+			for (int i < count)
+			{
+				let dest = switchInst.GetCaseBlock(i);
+				let total = comparisons.GetValueOrDefault(dest) + 1;
+				comparisons[dest] = total;
+				most = Math.Max(most, total);
+			}
+			if (Lowering.IsSuitableForBitTests(comparisons.Count, count, most, low, high, mLayout))
+				return 1;
+		}
+		if (allowsTables && (count >= 2) && (count >= Lowering.MinimumJumpTableEntries))
+		{
+			let range = (high - low).LimitedValue(uint64.MaxValue - 1) + 1;
+			let optSize = (summary != null) ? summary.ShouldOptimizeForSize(switchInst.mParent, frequencies) : switchInst.Func.HasOptSize;
+			if (Lowering.IsSuitableForJumpTable(optSize, (uint64)count, range))
+			{
+				jumpTableSize = range;
+				return 1;
+			}
+		}
+		return count;
+	}
+
 	// Queries that are not costs.
 
 	public override InstructionCost BranchMispredictPenalty => 14;
+	/// The convention would use registers that only some of the functions have.
+	public override bool UseFastCCForInternalCall(IRFunction func)
+	{
+		for (let use in func.Uses)
+		{
+			let call = use.mUser as CallBase;
+			if ((call != null) && (call.Callee == func) && ((scope X86Subtarget(call.Func, null, mSubtarget.mTM)).HasEGPR != mSubtarget.HasEGPR))
+				return false;
+		}
+		return true;
+	}
+
+	/// Says nothing about which code can run, or how values are passed.
+	static bool IsIgnoredByInliner(X86Feature feature)
+	{
+		switch (feature)
+		{
+		case .X86_64, .NOPL, .CX16, .LAHFSAHF64, .SSEUnalignedMem, .Fast11ByteNOP, .Fast15ByteNOP, .FastBEXTR, .FastHorizontalOps, .FastLZCNT,
+			.FastScalarFSQRT, .FastSHLDRotate, .FastScalarShiftMasks, .FastVectorShiftMasks, .FastVariableCrossLaneShuffle, .FastVariablePerLaneShuffle,
+			.FastVectorFSQRT, .LEAForSP, .LEAUsesAG, .LZCNTFalseDeps, .BranchFusion, .MacroFusion, .PadShortFunctions, .POPCNTFalseDeps, .MULCFalseDeps,
+			.PERMFalseDeps, .RANGEFalseDeps, .GETMANTFalseDeps, .MULLQFalseDeps, .Slow3OpsLEA, .SlowDivide32, .SlowDivide64, .SlowIncDec, .SlowLEA,
+			.SlowPMADDWD, .SlowPMULLD, .SlowSHLD, .SlowTwoMemOps, .SlowUAMem16, .PreferMaskRegisters, .InsertVZEROUPPER, .UseSLMArithCosts,
+			.UseGLMDivSqrtCosts, .NoDomainDelay, .NoDomainDelayMov, .NoDomainDelayShuffle, .NoDomainDelayBlend, .PreferShiftShuffle, .FastImmVectorShift,
+			.FastDPWSSD, .FastGather, .SlowUAMem32, .AllowLight256Bit, .Prefer128Bit, .Prefer256Bit, .ProcIntelAtom:
+			return true;
+		default: return false;
+		}
+	}
+
+	public override bool AreInlineCompatible(IRFunction caller, IRFunction callee)
+	{
+		let callerTarget = scope X86Subtarget(caller, null, mSubtarget.mTM), calleeTarget = scope X86Subtarget(callee, null, mSubtarget.mTM);
+		bool isSame = true;
+		for (int i < X86Subtarget.cFeatureCount)
+		{
+			let feature = (X86Feature)i;
+			if (IsIgnoredByInliner(feature) || (callerTarget.Has(feature) == calleeTarget.Has(feature)))
+				continue;
+			if (calleeTarget.Has(feature))
+				return false;
+			isSame = false;
+		}
+		if (isSame)
+			return true;
+		// Calls in the callee could pass values in another way when the caller makes them.
+		for (let block in callee.Blocks)
+		{
+			for (let inst in block.Instructions)
+			{
+				let call = inst as CallBase;
+				if ((call == null) || (call.Callee is InlineAsm) || (call.CalledFunction?.mIntrinsic != null))
+					continue;
+				let types = scope List<IRType>();
+				for (int i < call.mNumArgs)
+					types.Add(call.GetOperand(i).mType);
+				if (!call.mType.IsVoid)
+					types.Add(call.mType);
+				if (HasVectorOrAggregate(types) && !AreTypesABICompatible(caller, callee, types))
+					return false;
+			}
+		}
+		return true;
+	}
+
+	static bool HasVectorOrAggregate(Span<IRType> types)
+	{
+		for (let type in types)
+		{
+			if (type.IsVector || type.IsStruct || type.IsArray)
+				return true;
+		}
+		return false;
+	}
+
+	public override bool AreTypesABICompatible(IRFunction caller, IRFunction callee, Span<IRType> types)
+	{
+		if (!base.AreTypesABICompatible(caller, callee, types))
+			return false;
+		return ((scope X86Subtarget(caller, null, mSubtarget.mTM)).UseAVX512Regs == (scope X86Subtarget(callee, null, mSubtarget.mTM)).UseAVX512Regs)
+			|| !HasVectorOrAggregate(types);
+	}
+
 	public override int ScheduledMispredictPenalty => mSubtarget.mMispredictPenalty;
 
 	public override bool IsTypeLegal(IRType type)
@@ -220,8 +353,10 @@ class X86TTIImpl : TargetTransformInfo
 		let valueType = TypeOf(type);
 		if (valueType == .Other)
 			return Unsupported(scope $"arithmetic on {type}");
+		if (type.IsScalableVector)
+			return .Invalid;
 		// Multiplications of bytes are done on words, which small vectors have room for.
-		if ((opcode == .Mul) && valueType.IsVector && (valueType.ScalarBits == 8) && (valueType.Bits <= 64))
+		if ((opcode == .Mul) && type.IsVector && (type.ScalarSizeInBits == 8) && (valueType.Bits <= 64))
 		{
 			let wide = type.ExtendedType;
 			return GetCastInstrCost(.ZExt, wide, type, .None, kind) + GetCastInstrCost(.Trunc, type, wide, .None, kind) +
@@ -229,7 +364,7 @@ class X86TTIImpl : TargetTransformInfo
 		}
 		var (count, legal) = mSubtarget.GetLegalizationCost(valueType);
 		if (opcode == .FRem)
-			return (kind == .RecipThroughput) ? Unsupported("frem") : base.GetArithmeticInstrCost(opcode, type, kind, info1, info2, operands, context);
+			return base.GetArithmeticInstrCost(opcode, type, kind, info1, info2, operands, context);
 		var op = OpOf(opcode).Value;
 
 		if ((op == .MUL) && (operands.Length == 2) && legal.IsVector && (legal.ScalarBits >= 32))
@@ -334,17 +469,14 @@ class X86TTIImpl : TargetTransformInfo
 		if (found != null)
 			return count * found.Value;
 
-		if (kind == .RecipThroughput)
+		if ((kind == .RecipThroughput) && legal.IsVector)
 		{
-			if (!type.IsInteger)
-				return Unsupported(scope $"throughput of '{opcode.Name}' on {type}");
 			switch (op)
 			{
-			case .UDIV, .SDIV: return cBasic;
-			case .UREM, .SREM:
-				return GetArithmeticInstrCost((op == .SREM) ? .SDiv : .UDiv, type, kind, info1, info2) + GetArithmeticInstrCost(.Mul, type, kind) +
-					GetArithmeticInstrCost(.Sub, type, kind);
-			default: return count;
+			case .UDIV, .SDIV, .UREM, .SREM:
+				// Divisions take so long that they should not become vectors.
+				return 20 * count * legal.Count * GetArithmeticInstrCost(opcode, type.ElementType, kind, plain1, plain2);
+			default:
 			}
 		}
 		if (kind == .CodeSize)
@@ -387,6 +519,8 @@ class X86TTIImpl : TargetTransformInfo
 		let fromType = TypeOf(from);
 		if ((toType == .Other) || (fromType == .Other))
 			return Unsupported(scope $"cast from {from} to {to}");
+		if (to.IsScalableVector || from.IsScalableVector)
+			return .Invalid;
 		let op = OpOf(opcode);
 		let (fromCount, legalFrom) = mSubtarget.GetLegalizationCost(fromType);
 		let (toCount, legalTo) = mSubtarget.GetLegalizationCost(toType);
@@ -419,45 +553,9 @@ class X86TTIImpl : TargetTransformInfo
 				return GetCastInstrCost(.FPToSI, wide, from, hint, kind) + GetCastInstrCost(.Trunc, to, wide, .None, kind);
 			}
 		}
-		if ((kind == .RecipThroughput) && !(from.IsInteger && to.IsInteger))
-			return Unsupported(scope $"throughput of '{opcode.Name}' from {from} to {to}");
+		let cost = base.GetCastInstrCost(opcode, to, from, hint, kind, inst);
 		// Upstream knows no finer cost than free or not for the other kinds.
-		if (base.GetCastInstrCost(opcode, to, from, hint, kind, inst) == 0)
-			return 0;
-		let isScalar = !from.IsVector && !to.IsVector;
-		int cost = ((kind == .RecipThroughput) && (fromCount == toCount)) ? fromCount : 1;
-		switch (opcode)
-		{
-		case .Trunc:
-			if (legalFrom.IsScalarInteger && legalTo.IsScalarInteger && (legalFrom.Bits > legalTo.Bits))
-				return 0;
-			return ((fromCount == toCount) && (from.IsInteger == to.IsInteger) && (legalFrom.Bits == legalTo.Bits)) ? 0 : cost;
-		case .BitCast:
-			// Through the elements, which are in registers of their own already if the vectors are not legal.
-			if ((from.IsVector && !to.IsVector && !legalFrom.IsVector) || (to.IsVector && !from.IsVector && !legalTo.IsVector))
-				return 0;
-			return ((fromCount == toCount) && ((from.IsInteger || from.IsPointer) == (to.IsInteger || to.IsPointer)) && (legalFrom.Bits == legalTo.Bits)) ? 0 : cost;
-		case .ZExt, .SExt:
-			// 32-bit instructions clear the upper half of the register.
-			if ((opcode == .ZExt) && (legalFrom == .i32) && (legalTo == .i64) && mSubtarget.mIs64Bit)
-				return 0;
-			// Loads can extend.
-			return ((hint == .Normal) && isScalar && (fromCount == toCount) && (fromType.Bits >= 8) && IsPlainInteger(fromType) && IsPlainInteger(toType)) ? 0 : cost;
-		case .AddrSpaceCast:
-			return ((from.AddressSpace < 256) && (to.AddressSpace < 256) &&
-				(mLayout.PointerBits(from.AddressSpace) == mLayout.PointerBits(to.AddressSpace))) ? 0 : cost;
-		default:
-			return cost;
-		}
-	}
-
-	static bool IsPlainInteger(EVT type)
-	{
-		switch (type)
-		{
-		case .i8, .i16, .i32, .i64, .i128: return true;
-		default: return false;
-		}
+		return ((kind != .RecipThroughput) && (cost != 0)) ? 1 : cost;
 	}
 
 	public override InstructionCost GetCmpSelInstrCost(Opcode opcode, IRType type, IRType conditionType, CmpPredicate? predicate, TargetCostKind kind,
@@ -465,7 +563,7 @@ class X86TTIImpl : TargetTransformInfo
 	{
 		let valueType = TypeOf(type);
 		if (type.IsScalableVector)
-			return Unsupported(scope $"'{opcode.Name}' on {type}");
+			return .Invalid;
 		if (valueType == .Other)
 			return 1;
 		let (count, legal) = mSubtarget.GetLegalizationCost(valueType);
@@ -520,36 +618,18 @@ class X86TTIImpl : TargetTransformInfo
 			if ((kind == .Latency) && (opcode == .Select) && type.IsFPOrFPVector)
 				return 3;
 		}
-		if (type.IsVector && (!legal.IsVector || ((legal.ScalarBits == 1) && (opcode == .Select) && (conditionType != null) && conditionType.IsVector)))
-			return Unsupported(scope $"'{opcode.Name}' on {type}");
-		return count;
-	}
-
-	public override InstructionCost GetMemoryOpCost(Opcode opcode, IRType type, uint64 alignment, int addressSpace, TargetCostKind kind,
-		OperandValueInfo info = default, Instruction inst = null)
-	{
-		if (kind == .RecipThroughput)
-			return Unsupported("throughput of memory accesses");
-		if ((inst != null) && (inst.mOpcode == .Store))
-		{
-			// A store with an index register takes two micro-operations.
-			if (let gep = ((MemoryInst)inst).Pointer as GetElementPtrInst)
-			{
-				for (int i = 1; i < gep.NumOperands; i++)
-				{
-					if (!(gep.GetOperand(i) is Constant))
-						return 2;
-				}
-			}
-		}
-		return cBasic;
+		return base.GetCmpSelInstrCost(opcode, type, conditionType, predicate, kind, info1, info2, inst);
 	}
 
 	public override InstructionCost GetCFInstrCost(Opcode opcode, TargetCostKind kind, Instruction inst = null) =>
 		(kind == .RecipThroughput) ? cFree : ((opcode == .PHI) ? cFree : cBasic);
 
-	public override InstructionCost GetIntrinsicInstrCost(StringView name, IRType type, Span<Value> operands, CallBase call, TargetCostKind kind)
+	protected override InstructionCost GetIntrinsicCost(IntrinsicCostInfo info, TargetCostKind kind)
 	{
+		let name = info.mName;
+		let type = info.mType;
+		let operands = info.mArguments;
+		let call = info.mCall;
 		var operationType = type;
 		X86CostOp? op = null;
 		switch (name)
@@ -562,7 +642,7 @@ class X86TTIImpl : TargetTransformInfo
 		case "llvm.cttz": op = .CTTZ;
 		case "llvm.fshl", "llvm.fshr":
 			op = .FSHL;
-			if (operands[0] == operands[1])
+			if (!operands.IsEmpty && (operands[0] == operands[1]))
 			{
 				APInt amount = ?;
 				if (Match(operands[2], m_APIntAllowPoison(ref amount)))
@@ -571,7 +651,7 @@ class X86TTIImpl : TargetTransformInfo
 					op = (name == "llvm.fshl") ? .ROTL : .ROTR;
 			}
 		case "llvm.lrint", "llvm.llrint":
-			return GetCastInstrCost(.FPToSI, type, operands[0].mType, .None, kind);
+			return GetCastInstrCost(.FPToSI, type, info.mTypes[0], .None, kind);
 		case "llvm.maxnum", "llvm.minnum": op = .FMAXNUM;
 		case "llvm.sadd.sat": op = .SADDSAT;
 		case "llvm.smax": op = .SMAX;
@@ -595,11 +675,13 @@ class X86TTIImpl : TargetTransformInfo
 			let valueType = TypeOf(operationType);
 			if (valueType == .Other)
 				return Unsupported(scope $"{name} on {type}");
+			if (operationType.IsScalableVector)
+				return .Invalid;
 			let (count, legal) = mSubtarget.GetLegalizationCost(valueType);
 			if ((op == .CTTZ) || (op == .CTLZ))
 			{
 				let hasInstruction = Has((op == .CTTZ) ? .BMI : .LZCNT);
-				if (!hasInstruction && !legal.IsVector && ((operands[1] as ConstantInt)?.mValue.IsAllOnes ?? false))
+				if (!hasInstruction && !legal.IsVector && !operands.IsEmpty && ((operands[1] as ConstantInt)?.mValue.IsAllOnes ?? false))
 					op = (op == .CTTZ) ? .CTTZ_ZERO_UNDEF : .CTLZ_ZERO_UNDEF;
 			}
 			if ((op == .FSQRT) && (kind == .CodeSize))
@@ -607,7 +689,7 @@ class X86TTIImpl : TargetTransformInfo
 			if (let cost = FindIntrinsic(op.Value, legal, kind))
 			{
 				// Without NaNs a single instruction does.
-				if ((op == .FMAXNUM) && (call != null) && call.mFlags.HasFlag(.NoNaNs))
+				if ((op == .FMAXNUM) && info.mFlags.HasFlag(.NoNaNs))
 					return count;
 				if ((op == .BSWAP) && legal.IsScalarInteger && Has(.MOVBE) && Has(.FastMOVBE) && (call != null))
 				{
@@ -619,9 +701,14 @@ class X86TTIImpl : TargetTransformInfo
 				return count * cost;
 			}
 		}
-		if (base.GetIntrinsicInstrCost(name, type, operands, call, kind) == 0)
-			return 0;
-		return GetBasicIntrinsicCost(name, type, operands, kind);
+		if (operands.IsEmpty && (op == .FSHL))
+		{
+			let condition = type.WithNewBitWidth(1);
+			return GetArithmeticInstrCost(.Or, type, kind) + GetArithmeticInstrCost(.Sub, type, kind) + GetArithmeticInstrCost(.Shl, type, kind) +
+				GetArithmeticInstrCost(.LShr, type, kind) + GetArithmeticInstrCost(.And, type, kind) +
+				GetCmpSelInstrCost(.ICmp, type, condition, .IEQ, kind) + GetCmpSelInstrCost(.Select, type, condition, .IEQ, kind);
+		}
+		return base.GetIntrinsicCost(info, kind);
 	}
 
 	int? FindIntrinsic(X86CostOp op, EVT legal, TargetCostKind kind)
@@ -654,91 +741,5 @@ class X86TTIImpl : TargetTransformInfo
 		Lookup!(found, is64Bit, X86CostTables.cIntrinsicX64, op, legal, kind);
 		Lookup!(found, true, X86CostTables.cIntrinsicX86, op, legal, kind);
 		return found;
-	}
-
-	/// The part of BasicTTIImpl for operations that are either an instruction, a few or a call.
-	InstructionCost GetBasicIntrinsicCost(StringView name, IRType type, Span<Value> operands, TargetCostKind kind)
-	{
-		if (name.StartsWith("llvm.x86."))
-			return cBasic;
-		bool isScalar = !type.IsVector && !type.IsStruct;
-		for (let operand in operands)
-			isScalar &= !operand.mType.IsVector;
-		let valueType = TypeOf(type);
-		if (valueType.IsFloatingPoint)
-		{
-			let (count, legal) = mSubtarget.GetLegalizationCost(valueType);
-			let isCommon = Has(.SSE2) && legal.IsFloatingPoint && ((legal.ScalarBits == 32) || (legal.ScalarBits == 64));
-			let legalCost = (count > 1) ? count * 2 : count;
-			switch (name)
-			{
-			case "llvm.fabs", "llvm.copysign", "llvm.canonicalize", "llvm.minimum", "llvm.maximum", "llvm.minimumnum", "llvm.maximumnum":
-				if (isCommon)
-					return count * 2;
-			case "llvm.floor", "llvm.ceil", "llvm.trunc", "llvm.rint", "llvm.nearbyint", "llvm.roundeven":
-				if (isCommon && Has(.SSE41))
-					return legalCost;
-				if (isCommon && isScalar)
-					return LibraryCallCost(name, valueType, kind);
-			case "llvm.round":
-				if (isCommon && Has(.SSE41))
-					return count * 2;
-				if (isCommon && isScalar)
-					return LibraryCallCost(name, valueType, kind);
-			case "llvm.fma", "llvm.fmuladd":
-				if (isCommon && (Has(.FMA) || Has(.FMA4) || Has(.AVX512)))
-					return legalCost;
-				// Half is promoted. Vectors of it are not modelled.
-				if (legal == .f16)
-					return cBasic;
-				if ((name == "llvm.fmuladd") && legal.IsFloatingPoint && (legal.ScalarBits != 16))
-					return GetArithmeticInstrCost(.FMul, type, kind) + GetArithmeticInstrCost(.FAdd, type, kind);
-				if (isCommon && isScalar)
-					return LibraryCallCost(name, valueType, kind);
-			case "llvm.sin", "llvm.cos", "llvm.tan", "llvm.asin", "llvm.acos", "llvm.atan", "llvm.atan2", "llvm.sinh", "llvm.cosh", "llvm.tanh",
-				"llvm.exp", "llvm.exp2", "llvm.exp10", "llvm.log", "llvm.log10", "llvm.log2", "llvm.pow", "llvm.ldexp":
-				if (isCommon && isScalar)
-					return LibraryCallCost(name, valueType, kind);
-			default:
-			}
-		}
-		switch (name)
-		{
-		case "llvm.ucmp", "llvm.scmp":
-			// Two comparisons, extended and subtracted.
-			let compared = operands[0].mType;
-			let conditionType = type.WithNewBitWidth(1);
-			let isSigned = name == "llvm.scmp";
-			return GetCmpSelInstrCost(.ICmp, compared, conditionType, isSigned ? .ISGT : .IUGT, kind) +
-				GetCmpSelInstrCost(.ICmp, compared, conditionType, isSigned ? .ISLT : .IULT, kind) +
-				2 * GetCastInstrCost(.ZExt, type, conditionType, .None, kind) + GetArithmeticInstrCost(.Sub, type, kind);
-		case "llvm.memcpy", "llvm.memcpy.inline":
-			return (name == "llvm.memcpy") ? cExpensive : cBasic;
-		case "llvm.masked.load", "llvm.masked.store", "llvm.masked.gather", "llvm.masked.scatter", "llvm.masked.compressstore",
-			"llvm.masked.expandload", "llvm.lround", "llvm.llround", "llvm.fptosi.sat", "llvm.fptoui.sat", "llvm.powi", "llvm.modf", "llvm.sincos",
-			"llvm.sincospi", "llvm.smul.fix", "llvm.umul.fix", "llvm.arithmetic.fence", "llvm.get.active.lane.mask":
-			return Unsupported(scope $"{name} on {type}");
-		}
-		if (isScalar && !valueType.IsFloatingPoint && !name.StartsWith("llvm.vector.") && !name.StartsWith("llvm.vp.") && !name.StartsWith("llvm.experimental.v") &&
-			!name.StartsWith("llvm.experimental.constrained."))
-			return cBasic;
-		return Unsupported(scope $"{name} on {type}");
-	}
-
-	InstructionCost LibraryCallCost(StringView name, EVT type, TargetCostKind kind)
-	{
-		if (kind == .CodeSize)
-			return 1;
-		if ((type == .f32) && mSubtarget.PromotesFloatCalls)
-		{
-			// The 32-bit library of Microsoft only has these functions for double.
-			switch (name)
-			{
-			case "llvm.acos", "llvm.asin", "llvm.atan", "llvm.ceil", "llvm.cos", "llvm.cosh", "llvm.exp", "llvm.floor", "llvm.log", "llvm.log10",
-				"llvm.pow", "llvm.sin", "llvm.sinh", "llvm.tan", "llvm.tanh":
-				return 1;
-			}
-		}
-		return 10;
 	}
 }

@@ -1,0 +1,7 @@
+glob Transforms/CorrelatedValuePropagation/**/*.ll
+glob Transforms/SimplifyCFG/**/*.ll
+glob Transforms/PhaseOrdering/**/*.ll
+glob Transforms/IndVarSimplify/**/*.ll
+glob Transforms/LoopUnroll/**/*.ll
+glob Transforms/LoopVectorize/*.ll
+pipeline constraint-elimination

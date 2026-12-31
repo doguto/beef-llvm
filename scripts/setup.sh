@@ -20,7 +20,7 @@ fetch_llvm() {
     --override-channels -c conda-forge "llvmdev=$LLVM_VER"
 }
 fetch_ref() {
-  [ -d llvm-project/llvm/test/MC/ELF ] && [ -d llvm-project/llvm/test/TableGen ] && return
+  [ -d llvm-project/llvm/test/MC/ELF ] && [ -d llvm-project/llvm/test/Analysis/LazyCallGraph ] && return
   if [ ! -d llvm-project/llvm/lib ]; then
     rm -rf llvm-project
     git clone -q --depth 1 --filter=blob:none --no-checkout -b "llvmorg-$LLVM_VER" \
@@ -31,6 +31,8 @@ fetch_ref() {
     "/llvm/tools/*/*.td" "/llvm/unittests/Option/*.td" "/llvm/examples/*/*.td" /llvm/test/Transforms/{Mem2Reg,SROA,InstCombine,SimplifyCFG,GVN,DCE,LICM,SCCP,InstSimplify,ADCE,BDCE,EarlyCSE,Reassociate} \
     /llvm/test/Transforms/{LoopSimplify,LCSSA,LoopDeletion,LoopRotate,LoopUnroll,LoopIdiom,LoopVectorize,IndVarSimplify,JumpThreading,StructurizeCFG} \
     /llvm/test/Transforms/{EntryExitInstrumenter,ExpandIRInsts,SelectOptimize,DeadStoreElimination,MemCpyOpt,PhaseOrdering,Util,BreakCriticalEdges,UnifyLoopExits,CodeGenPrepare,ConstantHoisting,MergeICmps,ExpandMemCmp,LoopStrengthReduce,LowerConstantIntrinsics,InterleavedAccess,PreISelIntrinsicLowering,PartiallyInlineLibCalls,SafeStack,CanonicalizeFreezeInLoops,AtomicExpand/X86,ScalarizeMaskedMemIntrin/X86} \
+    /llvm/test/Transforms/{AggressiveInstCombine,AlignmentFromAssumptions,ArgumentPromotion,CallSiteSplitting,CalledValuePropagation,ConstantMerge,ConstraintElimination,CorrelatedValuePropagation,DeadArgElim,DivRemPairs,EliminateAvailableExternally,Float2Int,ForcedFunctionAttrs,FunctionAttrs,FunctionSpecialization,GlobalDCE,GlobalOpt,InferAlignment,InferFunctionAttrs,Inline,Internalize,LoopDistribute,LoopInstSimplify,LoopLoadElim,LoopSimplifyCFG,LoopVersioning,LowerExpectIntrinsic,MergedLoadStoreMotion,MoveAutoInit,SimpleLoopUnswitch,Sink,SpeculativeExecution,StripDeadPrototypes,StripSymbols,TailCallElim,VectorCombine} \
+    /llvm/test/Analysis/{CallGraph,LazyCallGraph,LazyValueAnalysis,LoopAccessAnalysis} /llvm/test/Analysis/CostModel/X86 \
     /llvm/test/Analysis/{BasicAA,TypeBasedAliasAnalysis,ScopedNoAliasAA,MemorySSA,AliasSet,MemoryDependenceAnalysis,ScalarEvolution} \
     /llvm/test/Analysis/{Dominators,PostDominators,LoopInfo,ValueTracking,GlobalsModRef,Lint}
   git -C llvm-project checkout -q

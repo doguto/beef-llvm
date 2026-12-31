@@ -205,6 +205,13 @@ class SwitchProfile
 		}
 	}
 
+	/// Erases the switch.
+	public void Erase()
+	{
+		mChanged = false;
+		mSwitch.EraseFromParent();
+	}
+
 	/// The destination and weight of a case become those of the default.
 	public void ReplaceDefault(int caseIndex)
 	{

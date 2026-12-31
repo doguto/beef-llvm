@@ -1,0 +1,4 @@
+glob Transforms/MergedLoadStoreMotion/**/*.ll
+passes mldst-motion
+unsupported Transforms/MergedLoadStoreMotion/exceptions.ll
+unsupported Transforms/MergedLoadStoreMotion/st_sink_check_debug.ll

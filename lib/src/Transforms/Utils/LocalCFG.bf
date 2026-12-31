@@ -34,7 +34,7 @@ extension Local
 	}
 
 	/// Puts the contents of the only predecessor of dest, which must have no other successor, in front of dest and erases it.
-	public static void MergeBasicBlockIntoOnlyPred(BasicBlock dest)
+	public static void MergeBasicBlockIntoOnlyPred(BasicBlock dest, DomTreeUpdater updater = null)
 	{
 		while (dest.mFirst is PHINode)
 		{
@@ -45,13 +45,44 @@ extension Local
 		}
 		let pred = dest.SinglePredecessor;
 		let isEntry = pred.IsEntry;
+		let updates = scope List<CFGUpdate>();
+		if (updater != null)
+		{
+			let preds = GetUniquePredecessors(pred, .. scope .());
+			for (let other in preds)
+			{
+				if (other != pred)
+					updates.Add(.Insert(other, dest));
+			}
+			for (let other in preds)
+				updates.Add(.Delete(other, pred));
+			updates.Add(.Delete(pred, dest));
+		}
 		BasicBlockUtils.ForgetAddress(dest);
 		pred.Terminator.EraseFromParent();
 		pred.ReplaceAllUsesWith(dest);
 		pred.SpliceBefore(dest.mFirst);
 		if (isEntry)
 			BasicBlockUtils.MoveAfter(dest, pred);
-		pred.EraseFromParent();
+		if (updater == null)
+		{
+			pred.EraseFromParent();
+			return;
+		}
+		pred.Insert(new Instruction(.Unreachable, pred.Context.VoidType));
+		updater.ApplyUpdatesPermissive(updates);
+		updater.DeleteBlock(pred);
+		if (isEntry)
+			updater.Recalculate(dest.mFunc);
+	}
+
+	static void GetUniquePredecessors(BasicBlock block, List<BasicBlock> result)
+	{
+		for (let pred in block.GetPredecessors(.. scope .()))
+		{
+			if (!result.Contains(pred))
+				result.Add(pred);
+		}
 	}
 
 	// Empty blocks
@@ -185,7 +216,7 @@ extension Local
 	}
 
 	/// Block holds nothing but phi nodes and a branch without condition. Lets the predecessors jump to its successor.
-	public static bool TryToSimplifyUncondBranchFromEmptyBlock(BasicBlock block)
+	public static bool TryToSimplifyUncondBranchFromEmptyBlock(BasicBlock block, DomTreeUpdater updater = null)
 	{
 		let successor = block.Terminator.GetSuccessor(0);
 		if (block == successor)
@@ -227,6 +258,25 @@ extension Local
 			}
 		}
 
+		let updates = scope List<CFGUpdate>();
+		if (updater != null)
+		{
+			let known = successor.GetPredecessors(.. scope .());
+			let unique = GetUniquePredecessors(block, .. scope .());
+			for (let pred in unique)
+			{
+				if (!known.Contains(pred))
+					updates.Add(.Insert(pred, successor));
+			}
+			for (let pred in unique)
+			{
+				if (pred != commonPred)
+					updates.Add(.Delete(pred, block));
+			}
+			if (killable)
+				updates.Add(.Delete(block, successor));
+		}
+
 		for (let phi in successor.Phis)
 			RedirectValuesToPhi(block, predList, phi, commonPred);
 
@@ -254,7 +304,14 @@ extension Local
 				TakeName(successor, block);
 			while (block.mLast != null)
 				block.mLast.EraseFromParent();
-			block.EraseFromParent();
+			if (updater == null)
+			{
+				block.EraseFromParent();
+				return true;
+			}
+			block.Insert(new Instruction(.Unreachable, block.Context.VoidType));
+			updater.ApplyUpdates(updates);
+			updater.DeleteBlock(block);
 			return true;
 		}
 		for (let use in block.Uses)
@@ -263,6 +320,7 @@ extension Local
 			if ((user != null) && !(user is PHINode) && (user.mParent != commonPred) && preds.Contains(user.mParent))
 				use.Set(successor);
 		}
+		updater?.ApplyUpdates(updates);
 		return true;
 	}
 
@@ -384,10 +442,10 @@ extension Local
 			let dead = end.mNext;
 			if (dead.HasUses)
 				dead.ReplaceAllUsesWith(PoisonValue.Get(dead.mType));
-			dead.DropDbgRecords();
 			dead.EraseFromParent();
 			count++;
 		}
+		block.FlushTrailingRecords();
 		return count;
 	}
 

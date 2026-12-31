@@ -28,9 +28,7 @@ extension ShuffleVectorInst
 	public void Commute()
 	{
 		CommuteMask(mMask, NumSourceElements);
-		let first = GetOperand(0);
-		SetOperand(0, GetOperand(1));
-		SetOperand(1, first);
+		SwapOperands(0, 1);
 	}
 
 	/// Changes a mask for swapped inputs.

@@ -133,7 +133,13 @@ static class CriticalEdges
 			}
 		}
 
-		options.mTree?.SplitBlock(block);
+		if (options.mTree != null)
+		{
+			let updates = scope List<CFGUpdate>() { .Insert(source, block), .Insert(block, dest) };
+			if (!source.GetSuccessors(.. scope .()).Contains(dest))
+				updates.Add(.Delete(source, dest));
+			options.mTree.ApplyUpdates(updates);
+		}
 		options.mMemory?.WireOldPredecessorsToNewBlock(dest, block, scope BasicBlock[](source), options.mMergeIdenticalEdges);
 		if (sourceLoop == null)
 			return block;

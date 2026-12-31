@@ -263,21 +263,31 @@ class ConstantExpr : Constant
 	public override Constant WithOperands(Span<Constant> operands)
 	{
 		if (mOpcode == .GetElementPtr)
-			return Context.GetGEPExpr(mSourceType, operands, mFlags, mHasInRange, mInRangeLow, mInRangeHigh);
+			return ConstantFold.GetGEP(mSourceType, operands, mFlags, mHasInRange, mInRangeLow, mInRangeHigh);
+		switch (mOpcode)
+		{
+		case .ExtractElement: return ConstantFold.GetExtractElement(operands[0], operands[1]);
+		case .InsertElement: return ConstantFold.GetInsertElement(operands[0], operands[1], operands[2]);
+		case .ShuffleVector: return ConstantFold.GetShuffleVector(operands[0], operands[1], mMask);
+		default:
+			if (mOpcode.IsCast)
+				return ConstantFold.GetCast(mOpcode, operands[0], mType);
+			if (operands.Length == 2)
+				return ConstantFold.GetBinary(mOpcode, operands[0], operands[1], mFlags);
+		}
 		return Context.GetExpr(mOpcode, mType, operands, mFlags, (mMask != null) ? mMask : default(Span<int32>));
 	}
 }
 
 class BlockAddress : Constant
 {
-	public this(IRType type, IRFunction func, BasicBlock block) : base(type)
+	public this(IRType type, BasicBlock block) : base(type)
 	{
-		AddOperand(func);
 		AddOperand(block);
 	}
 
-	public IRFunction Func => (IRFunction)GetOperand(0);
-	public BasicBlock Block => (BasicBlock)mOperands[1].mValue;
+	public IRFunction Func => Block.mFunc;
+	public BasicBlock Block => (BasicBlock)mOperands[0].mValue;
 
 	/// There is one address for each block.
 	public override void HandleOperandChange(Value from, Value to)
@@ -295,11 +305,7 @@ class BlockAddress : Constant
 				return;
 			}
 		}
-		for (int i < 2)
-		{
-			if (GetOperand(i) == from)
-				SetOperand(i, to);
-		}
+		SetOperand(0, to);
 	}
 }
 

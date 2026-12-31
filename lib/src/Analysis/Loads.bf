@@ -300,6 +300,88 @@ static class Loads
 		return available;
 	}
 
+	/// Scans backwards from position, or from the end if it is null, for a value at the location. Afterwards position is where
+	/// the scan stopped: the first instruction of the block if there was nothing in the way.
+	public static Value FindAvailablePtrLoadStore(MemoryLocation location, IRType accessType, bool atLeastAtomic, BasicBlock block, ref Instruction position,
+		int maxInstsToScan, AAQuery analysis, ref bool isLoadCSE, ref int numScanned)
+	{
+		static bool IsObject(Value value) => (value is AllocaInst) || (value is GlobalVariable);
+
+		let layout = block.mFunc.DataLayout;
+		let pointer = location.mPtr.StripPointerCasts();
+		int left = maxInstsToScan;
+		while (position != block.mFirst)
+		{
+			let inst = (position != null) ? position.mPrev : block.mLast;
+			if (inst.IsDebugOrPseudoInst)
+			{
+				position = inst;
+				continue;
+			}
+			numScanned++;
+			if (left-- == 0)
+				return null;
+			let available = GetAvailableLoadStore(inst, pointer, accessType, atLeastAtomic, layout, ref isLoadCSE);
+			if (available != null)
+			{
+				position = inst;
+				return available;
+			}
+			if (inst.mOpcode == .Store)
+			{
+				let target = ((MemoryInst)inst).Pointer.StripPointerCasts();
+				let areDifferent = IsObject(pointer) && IsObject(target) && (pointer != target);
+				if (!areDifferent && analysis.GetModRefInfo(inst, location).IsMod)
+					return null;
+			}
+			else if (inst.MayWriteMemory && analysis.GetModRefInfo(inst, location).IsMod)
+				return null;
+			position = inst;
+		}
+		return null;
+	}
+
+	/// Whether accesses at constant distances from the same object do not touch the same bytes.
+	static bool AreDisjoint(Value load, IRType loadType, Value store, IRType storeType, DataLayout layout)
+	{
+		var loadOffset = APInt(layout.IndexBits(load.mType.AddressSpace), 0);
+		var storeOffset = APInt(layout.IndexBits(store.mType.AddressSpace), 0);
+		if (load.StripAndAccumulateConstantOffsets(layout, ref loadOffset, false) != store.StripAndAccumulateConstantOffsets(layout, ref storeOffset, false))
+			return false;
+		let loadRange = ConstantRange(loadOffset, loadOffset + APInt(loadOffset.Width, layout.StoreSize(loadType)));
+		return loadRange.IntersectWith(.(storeOffset, storeOffset + APInt(storeOffset.Width, layout.StoreSize(storeType)))).IsEmptySet;
+	}
+
+	/// The same in the whole block, and with only simple rules about aliases.
+	public static Value FindLoadedValueSimply(MemoryInst load)
+	{
+		if (load.IsVolatile || (load.mOrdering > .Unordered))
+			return null;
+		let layout = load.DataLayout;
+		let pointer = load.Pointer.StripPointerCasts();
+		static bool IsObject(Value value) => (value is AllocaInst) || (value is GlobalVariable);
+		for (var inst = load.mPrev; inst != null; inst = inst.mPrev)
+		{
+			if (inst.IsDebugOrPseudoInst)
+				continue;
+			bool isLoadCSE = false;
+			if (let available = GetAvailableLoadStore(inst, pointer, load.mType, load.IsAtomic, layout, ref isLoadCSE))
+				return available;
+			if (inst.mOpcode == .Store)
+			{
+				let store = (MemoryInst)inst;
+				let target = store.Pointer.StripPointerCasts();
+				if (IsObject(pointer) && IsObject(target) && (pointer != target))
+					continue;
+				if (!AreDisjoint(load.Pointer, load.mType, store.Pointer, store.GetOperand(0).mType, layout))
+					return null;
+			}
+			else if (inst.MayWriteMemory)
+				return null;
+		}
+		return null;
+	}
+
 	/// Pointer = base + index * scale + offset. The index is null when there is none.
 	public struct LinearExpression
 	{

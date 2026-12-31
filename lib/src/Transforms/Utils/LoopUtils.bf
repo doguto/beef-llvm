@@ -13,7 +13,7 @@ namespace BeefLLVM.Transforms.Utils;
 static class LoopUtils
 {
 	/// Makes sure that the exits of a loop are only entered from inside.
-	public static bool FormDedicatedExitBlocks(Loop loop, DominatorTree tree, LoopInfo loops, bool preserveLCSSA)
+	public static bool FormDedicatedExitBlocks(Loop loop, DominatorTree tree, LoopInfo loops, bool preserveLCSSA, MemorySSAUpdater memory = null)
 	{
 		bool changed = false;
 		let visited = scope HashSet<BasicBlock>();
@@ -23,7 +23,7 @@ static class LoopUtils
 			for (let exit in block.GetSuccessors(.. scope .()))
 			{
 				if (!loop.Contains(exit) && visited.Add(exit))
-					changed |= DedicateExit(loop, exit, tree, loops, preserveLCSSA);
+					changed |= DedicateExit(loop, exit, tree, loops, preserveLCSSA, memory);
 			}
 		}
 		return changed;
@@ -191,7 +191,7 @@ static class LoopUtils
 			tree.DeleteEdge(block, successor);
 	}
 
-	static bool DedicateExit(Loop loop, BasicBlock exit, DominatorTree tree, LoopInfo loops, bool preserveLCSSA)
+	static bool DedicateExit(Loop loop, BasicBlock exit, DominatorTree tree, LoopInfo loops, bool preserveLCSSA, MemorySSAUpdater memory)
 	{
 		let inside = scope List<BasicBlock>();
 		bool isDedicated = true;
@@ -208,7 +208,7 @@ static class LoopUtils
 		}
 		if (isDedicated)
 			return false;
-		BasicBlockUtils.SplitBlockPredecessors(exit, inside, ".loopexit", tree, loops, preserveLCSSA);
+		BasicBlockUtils.SplitBlockPredecessors(exit, inside, ".loopexit", tree, loops, preserveLCSSA, memory);
 		return true;
 	}
 }

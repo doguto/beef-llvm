@@ -91,6 +91,44 @@ class TargetTransformInfo : IAnalysis<TargetTransformInfo>
 		mAnalyses = analyses;
 	}
 
+	/// Functions that only this module calls may use the fast calling convention.
+	public virtual bool UseFastCCForInternalCall(IRFunction func) => true;
+
+	/// The caller may take in the code of the callee, which was written for the target features of that one.
+	public virtual bool AreInlineCompatible(IRFunction caller, IRFunction callee) => HaveSameTargetAttributes(caller, callee);
+
+	/// Caller and callee agree on how values of these types are passed.
+	public virtual bool AreTypesABICompatible(IRFunction caller, IRFunction callee, Span<IRType> types) => HaveSameTargetAttributes(caller, callee);
+
+	static bool HaveSameTargetAttributes(IRFunction a, IRFunction b)
+	{
+		for (let key in StringView[2]("target-cpu", "target-features"))
+		{
+			let first = a.GetFnAttribute(key), second = b.GetFnAttribute(key);
+			if (((first == null) != (second == null)) || ((first != null) && (StringView(first.mString) != second.mString)))
+				return false;
+		}
+		return true;
+	}
+
+	/// Added to the threshold of the inliner when the callee has many vector instructions, in percent.
+	public virtual int InlinerVectorBonusPercent => 150;
+	/// What a call costs less to inline when the callee goes away with it.
+	public virtual int LastCallToStaticBonus => 15000;
+	/// How much the cycles saved by inlining count: where they decide for it, and where they decide against it if there are too few.
+	public virtual int InlineSavingsMultiplier => 8;
+	public virtual int InlineSavingsProfitableMultiplier => 8;
+
+	/// Whether operations on a floating point type take a library call.
+	public virtual bool IsFPOpExpensive(IRType type) => false;
+
+	/// How many comparisons a switch takes about, or 1 and the size of the table for a jump table.
+	public virtual int EstimateCaseClusters(Instruction switchInst, out uint64 jumpTableSize, ProfileSummaryInfo summary, BlockFrequencyInfo frequencies)
+	{
+		jumpTableSize = 0;
+		return switchInst.NumSuccessors - 1;
+	}
+
 	public static TargetTransformInfo Run(IRFunction func, AnalysisManager analyses)
 	{
 		let module = func.mModule;
@@ -149,6 +187,9 @@ class TargetTransformInfo : IAnalysis<TargetTransformInfo>
 	/// For the address global + offset + base register + scale * index register.
 	public virtual bool IsLegalAddressingMode(IRType accessType, GlobalValue global, int offset, bool hasBase, int scale, int addressSpace) =>
 		(global == null) && (offset == 0) && ((scale == 0) || (scale == 1));
+
+	/// The target has an instruction that gives quotient and remainder.
+	public virtual bool HasDivRemOp(IRType type, bool isSigned) => false;
 
 	/// Whether a call of the function becomes a call, not a few instructions.
 	public virtual bool IsLoweredToCall(IRFunction func)
@@ -264,6 +305,26 @@ class TargetTransformInfo : IAnalysis<TargetTransformInfo>
 			return 1;
 		}
 	}
+
+	/// An intrinsic of which only the types are known.
+	public virtual InstructionCost GetIntrinsicTypeCost(IntrinsicID id, IRType type, Span<IRType> arguments, TargetCostKind kind) =>
+		GetIntrinsicInstrCost(Intrinsic.Get(id).mName, type, default, null, kind);
+
+	// Vectors
+
+	/// Whether there are registers for vectors.
+	public virtual bool HasVectorRegisters => true;
+	public virtual int VectorRegisterBitWidth => 32;
+	public virtual int MinVectorRegisterBitWidth => 128;
+	/// To insert or extract the demanded elements one by one.
+	public virtual InstructionCost GetScalarizationOverhead(IRType type, APInt demandedElements, bool isInsert, bool isExtract, TargetCostKind kind) => 0;
+	/// Flags are given if the order matters without permission to reassociate.
+	public virtual InstructionCost GetArithmeticReductionCost(Opcode opcode, IRType type, TargetCostKind kind, InstFlags? flags = null) => 1;
+	/// Of extended elements.
+	public virtual InstructionCost GetExtendedReductionCost(Opcode opcode, bool isUnsigned, IRType result, IRType type, TargetCostKind kind) => 1;
+	/// Of the products of extended elements.
+	public virtual InstructionCost GetMulAccReductionCost(bool isUnsigned, Opcode opcode, IRType result, IRType type, TargetCostKind kind) => 1;
+	public virtual InstructionCost GetAddressComputationCost(IRType pointerType, TargetCostKind kind) => 0;
 
 	/// For a getelementptr whose result is used to access the type, if that is known.
 	public virtual InstructionCost GetGEPCost(User gep, Span<Value> operands, IRType accessType, TargetCostKind kind)

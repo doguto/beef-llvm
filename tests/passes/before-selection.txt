@@ -8,4 +8,3 @@ pipeline atomic-expand,scalarize-masked-mem-intrin -mtriple=x86_64-linux-gnu
 pipeline atomic-expand,scalarize-masked-mem-intrin -mtriple=x86_64-linux-gnu -mattr=+cx16
 pipeline atomic-expand,scalarize-masked-mem-intrin -mtriple=x86_64-linux-gnu -mattr=+avx2
 pipeline atomic-expand,scalarize-masked-mem-intrin -mtriple=x86_64-linux-gnu -mcpu=skx
-diff CodeGen/X86/masked_gather_scatter.ll

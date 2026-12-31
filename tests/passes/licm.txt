@@ -1,13 +1,5 @@
 glob Transforms/LICM/**/*.ll
 passes licm
-diff Transforms/LICM/sink-foldable.ll
-unsupported Transforms/LICM/2004-09-14-AliasAnalysisInvalidate.ll
-unsupported Transforms/LICM/2007-07-30-AliasSet.ll
-unsupported Transforms/LICM/PR116813-memoryssa-outdated.ll
-unsupported Transforms/LICM/Preserve-LCSSA.ll
 unsupported Transforms/LICM/explicit_guards.ll
-unsupported Transforms/LICM/hoist-bitcast-load.ll
-unsupported Transforms/LICM/hoist-deref-load.ll
-unsupported Transforms/LICM/pr32129.ll
+unsupported Transforms/LICM/sink-foldable.ll
 unsupported Transforms/LICM/sinking-debugify.ll
-unsupported Transforms/LICM/strlen.ll

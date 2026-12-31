@@ -1,0 +1,2 @@
+glob Transforms/MoveAutoInit/**/*.ll
+passes move-auto-init

@@ -70,6 +70,13 @@ struct Use
 	}
 }
 
+/// Keeps facts about values that do not hold any more for a value that is replaced, or whose memory may be reused after it is
+/// erased.
+interface IValueWatcher
+{
+	public void Forget(Value value);
+}
+
 /// Anything an instruction can refer to.
 ///
 /// Values belong to their Context and are freed with it, all at once and without unlinking. Code that removes
@@ -82,6 +89,8 @@ abstract class Value
 	public Use* mUseList;
 	/// Some metadata refers to this value. Such references are not part of the use list.
 	public bool mHasMetadata;
+	/// The watchers of the context want to know when all uses are replaced or the value is erased.
+	public bool mIsWatched;
 
 	public this(IRType type)
 	{
@@ -114,6 +123,8 @@ abstract class Value
 	public void ReplaceAllUsesWith(Value value)
 	{
 		Debug.Assert(value != this);
+		if (mIsWatched)
+			Context.NotifyWatchers(this);
 		if (mHasMetadata)
 			Context.ReplaceValueMetadata(this, value);
 		while (mUseList != null)
@@ -193,6 +204,7 @@ abstract class User : Value
 	}
 
 	public int NumOperands => mNumOperands;
+	protected int OperandCapacity => mCapacity;
 
 	public Value GetOperand(int index)
 	{

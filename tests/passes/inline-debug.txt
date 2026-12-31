@@ -1,0 +1,3 @@
+glob DebugInfo/Generic/assignment-tracking/**/*.ll
+glob DebugInfo/Generic/*.ll
+pipeline inliner-wrapper

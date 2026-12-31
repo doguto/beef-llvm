@@ -21,6 +21,8 @@ class IndVarSimplifyPass : LoopPass
 	bool mWiden;
 
 	Loop mLoop;
+	LoopPassContext mContext;
+	bool mMakesUnswitchable;
 	LoopInfo mLoops;
 	ScalarEvolution mSE;
 	DominatorTree mTree;
@@ -44,6 +46,7 @@ class IndVarSimplifyPass : LoopPass
 		if (!loop.IsSimplifyForm)
 			return false;
 		mLoop = loop;
+		mContext = context;
 		mLoops = context.mLoops;
 		mSE = context.mEvolution;
 		mTree = context.mTree;
@@ -52,6 +55,7 @@ class IndVarSimplifyPass : LoopPass
 		mTarget = mAnalyses.Get<TargetTransformInfo>(context.mFunc);
 		mBudget = mAnalyses.GetOption("scev-cheap-expansion-budget", InductionUserSimplifier.cCheapExpansionBudget);
 		mDead = scope WeakValueList();
+		mMakesUnswitchable = false;
 
 		bool changed = RewriteFloatInductions();
 		{
@@ -107,6 +111,8 @@ class IndVarSimplifyPass : LoopPass
 			if (let phi = phis.PopBack() as PHINode)
 				changed |= Local.RecursivelyDeleteDeadPHINode(phi, mLibrary, aboutToDelete);
 		}
+		if (changed && mMakesUnswitchable)
+			context.MarkUnswitchable();
 		return changed;
 	}
 
@@ -314,6 +320,7 @@ class IndVarSimplifyPass : LoopPass
 				simplifier.mVisitCast = scope (cast) => { VisitCast(cast, info); };
 				simplifier.SimplifyUsers(info.mNarrow);
 				changed |= simplifier.mChanged;
+				mMakesUnswitchable |= simplifier.mMakesUnswitchable;
 				if (info.mWideType != null)
 					wide.Add(info);
 				else
@@ -742,6 +749,7 @@ class IndVarSimplifyPass : LoopPass
 				condition = builder.CreateICmp(goesOnIfTrue ? CmpPredicate.INE : CmpPredicate.IEQ, a, b);
 			}
 			ReplaceCondition(branch, condition);
+			mMakesUnswitchable = true;
 			changed = true;
 		}
 		return changed;

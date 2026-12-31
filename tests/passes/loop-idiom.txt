@@ -1,7 +1,6 @@
 glob Transforms/LoopIdiom/**/*.ll
 glob Transforms/PhaseOrdering/**/*.ll
 passes loop-idiom
-diff Transforms/LoopIdiom/X86/ctlz.ll
 unsupported Transforms/LoopIdiom/AArch64/ctlz.ll
 unsupported Transforms/LoopIdiom/AMDGPU/popcnt.ll
 unsupported Transforms/LoopIdiom/ARM/ctlz.ll
@@ -14,4 +13,3 @@ unsupported Transforms/LoopIdiom/X86/left-shift-until-bittest.ll
 unsupported Transforms/LoopIdiom/X86/logical-right-shift-until-zero-debuginfo.ll
 unsupported Transforms/LoopIdiom/ctpop-multiple-users-crash.ll
 unsupported Transforms/LoopIdiom/dbginfo-cost.ll
-unsupported Transforms/LoopIdiom/scev-invalidation_topmostloop.ll

@@ -224,11 +224,11 @@ class MCAsmStreamer : MCStreamer
 		mOutput.Append("\t.section\t");
 		PrintSectionName(section.mName);
 		mOutput.Append(",\"");
-		const (uint32, char8)[?] cFlags = .((ELF.SHF_ALLOC, 'a'), (ELF.SHF_EXCLUDE, 'e'), (ELF.SHF_EXECINSTR, 'x'), (ELF.SHF_WRITE, 'w'),
+		(uint32, char8)[?] flags = .((ELF.SHF_ALLOC, 'a'), (ELF.SHF_EXCLUDE, 'e'), (ELF.SHF_EXECINSTR, 'x'), (ELF.SHF_WRITE, 'w'),
 			(ELF.SHF_MERGE, 'M'), (ELF.SHF_STRINGS, 'S'), (ELF.SHF_TLS, 'T'), (ELF.SHF_LINK_ORDER, 'o'), (ELF.SHF_GROUP, 'G'),
 			(mContext.IsSolaris ? ELF.SHF_SUNW_NODISCARD : ELF.SHF_GNU_RETAIN, 'R'), (ELF.SHF_X86_64_LARGE, 'l'));
 		var rest = section.mFlags;
-		for (let (flag, letter) in cFlags)
+		for (let (flag, letter) in flags)
 		{
 			if ((section.mFlags & flag) != 0)
 				mOutput.Append(letter);

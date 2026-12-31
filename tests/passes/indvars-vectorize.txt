@@ -234,5 +234,4 @@ unsupported Transforms/LoopVectorize/WebAssembly/induction-branch-cost.ll
 unsupported Transforms/LoopVectorize/WebAssembly/int-mac-reduction-costs.ll
 unsupported Transforms/LoopVectorize/WebAssembly/memory-interleave.ll
 unsupported Transforms/LoopVectorize/WebAssembly/partial-reduce-accumulate.ll
-unsupported Transforms/LoopVectorize/X86/cost-model.ll
 unsupported Transforms/LoopVectorize/XCore/no-vector-registers.ll

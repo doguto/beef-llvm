@@ -66,10 +66,16 @@ extension Loop
 	/// Replaces the options about unrolling by one that turns it off.
 	public void SetAlreadyUnrolled()
 	{
+		ReplaceOptions("llvm.loop.unroll.", "llvm.loop.unroll.disable");
+	}
+
+	/// Replaces all options whose names start with prefix by one without a value. (makePostTransformationMetadata)
+	public void ReplaceOptions(StringView prefix, StringView name)
+	{
 		let context = Header.Context;
 		let options = scope List<Metadata>();
-		GetOptions(options, scope (option) => !GetOptionName(option).StartsWith("llvm.loop.unroll."));
-		options.Add(context.GetTuple(context.GetMDString("llvm.loop.unroll.disable")));
+		GetOptions(options, scope (option) => !GetOptionName(option).StartsWith(prefix));
+		options.Add(context.GetTuple(context.GetMDString(name)));
 		SetLoopID(CreateLoopID(context, options));
 	}
 
@@ -99,6 +105,37 @@ extension Loop
 		// Every option of the old node is dropped, among them the one found.
 		SetLoopID(options.IsEmpty ? null : CreateLoopID(old.mContext, options));
 		return true;
+	}
+
+	/// Gives the loop those options of the old node that do not start with prefix, and those that it had for the result of a transformation. (makeFollowupLoopID with
+	/// AlwaysNew)
+	public void SetFollowupExcept(MDNode old, StringView prefix, params Span<StringView> names)
+	{
+		if (old == null)
+		{
+			SetLoopID(null);
+			return;
+		}
+		let options = scope List<Metadata>();
+		for (int i = 1; i < old.mOperands.Count; i++)
+		{
+			let option = old.mOperands[i] as MDNode;
+			if ((option == null) || !GetOptionName(option).StartsWith(prefix))
+				options.Add(old.mOperands[i]);
+		}
+		for (let name in names)
+		{
+			for (int i = 1; i < old.mOperands.Count; i++)
+			{
+				let option = old.mOperands[i] as MDNode;
+				if ((option == null) || (GetOptionName(option) != name))
+					continue;
+				for (int j = 1; j < option.mOperands.Count; j++)
+					options.Add(option.mOperands[j]);
+				break;
+			}
+		}
+		SetLoopID(options.IsEmpty ? null : CreateLoopID(old.mContext, options));
 	}
 
 	public bool DisablesUnforcedTransforms => HasTrueOption("llvm.loop.disable_nonforced");

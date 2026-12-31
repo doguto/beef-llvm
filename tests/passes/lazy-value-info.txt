@@ -1,0 +1,8 @@
+glob Analysis/LazyValueAnalysis/**/*.ll
+glob Transforms/CorrelatedValuePropagation/**/*.ll
+glob Transforms/JumpThreading/**/*.ll
+pipeline function(jump-threading,print<lazy-value-info>)
+output stderr
+unsupported Transforms/CorrelatedValuePropagation/srem.ll
+unsupported Transforms/CorrelatedValuePropagation/srem_missing_debugloc.ll
+unsupported Transforms/JumpThreading/thread-two-bbs-cuda.ll

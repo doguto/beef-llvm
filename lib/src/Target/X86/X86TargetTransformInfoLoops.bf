@@ -8,6 +8,7 @@ using System;
 using System.Collections;
 using BeefLLVM.ADT;
 using BeefLLVM.Analysis;
+using BeefLLVM.CodeGen;
 using BeefLLVM.IR;
 using BeefLLVM.Support;
 using static BeefLLVM.IR.PatternMatch;
@@ -118,6 +119,13 @@ extension X86TTIImpl
 	}
 
 	/// The square root is available for every type that has registers.
+	public override bool AllowsMisalignedMemoryAccesses(int bits, int addressSpace, uint64 alignment, out bool isFast)
+	{
+		let result = Lowering.AllowsMisalignedMemoryAccesses(EVT.Integer(bits), addressSpace, alignment, .None, let fast);
+		isFast = fast != 0;
+		return result;
+	}
+
 	public override bool HaveFastSqrt(IRType type) => IsTypeLegal(type);
 	public override bool IsFCmpOrdCheaperThanFCmpZero(IRType type) => false;
 

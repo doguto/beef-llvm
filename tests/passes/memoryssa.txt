@@ -1,5 +1,3 @@
 glob Analysis/MemorySSA/*.ll
 passes memoryssa memoryssa-walker
 output stderr
-unsupported Analysis/MemorySSA/pr116227.ll
-unsupported Analysis/MemorySSA/pr139103.ll

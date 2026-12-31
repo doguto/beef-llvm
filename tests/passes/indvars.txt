@@ -1,7 +1,6 @@
 glob Transforms/IndVarSimplify/**/*.ll
 passes indvars
 unsupported Transforms/IndVarSimplify/2011-10-27-lftrnull.ll
-unsupported Transforms/IndVarSimplify/2014-06-21-congruent-constant.ll
 unsupported Transforms/IndVarSimplify/AArch64/fold-ext-add.ll
 unsupported Transforms/IndVarSimplify/AArch64/loop-guards.ll
 unsupported Transforms/IndVarSimplify/AMDGPU/addrspace-7-doesnt-crash.ll

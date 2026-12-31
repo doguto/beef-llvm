@@ -184,6 +184,8 @@ class Instruction : User
 	public void EraseFromParent()
 	{
 		Debug.Assert(!HasUses);
+		if (mIsWatched)
+			Context.NotifyWatchers(this);
 		DropAllReferences();
 		if (mHasMetadata)
 			Context.ReplaceValueMetadata(this, null);
@@ -292,7 +294,7 @@ class Instruction : User
 			switch (mOpcode)
 			{
 			case .Load, .VAArg, .Fence, .AtomicCmpXchg, .AtomicRMW, .CatchPad, .CatchRet: return true;
-			case .Store: return ((MemoryInst)this).mOrdering > .Unordered;
+			case .Store: return IsVolatile || (((MemoryInst)this).mOrdering > .Unordered);
 			case .Call, .Invoke, .CallBr: return (((CallBase)this).MemoryEffects & 0x555) != 0;
 			default: return false;
 			}

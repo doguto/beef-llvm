@@ -264,7 +264,7 @@ class AAResults : IAnalysis<AAResults>
 	public void Add(AliasAnalysis analysis) { mAnalyses.Add(analysis); }
 
 	/// Names for AnalysisManager.mAliasAnalyses.
-	public static bool IsKnownName(StringView name) => (name == "basic-aa") || (name == "scoped-noalias-aa") || (name == "tbaa");
+	public static bool IsKnownName(StringView name) => (name == "basic-aa") || (name == "scoped-noalias-aa") || (name == "tbaa") || (name == "globals-aa");
 
 	public static AAResults Run(IRFunction func, AnalysisManager analyses)
 	{
@@ -279,6 +279,10 @@ class AAResults : IAnalysis<AAResults>
 			// The type sanitizer looks for accesses that break its rules.
 			case "tbaa" when func.mAttributes.HasFn(.SanitizeType): break;
 			case "tbaa": results.Add(new TypeBasedAA());
+			// Used only if it was computed for the module already.
+			case "globals-aa":
+				if (analyses.mGlobalsAA != null)
+					results.Add(new GlobalsAAReference(analyses.mGlobalsAA));
 			default: Runtime.FatalError(scope $"Unknown alias analysis {name}");
 			}
 		}
@@ -292,6 +296,7 @@ class AAResults : IAnalysis<AAResults>
 			Add("basic-aa");
 			Add("scoped-noalias-aa");
 			Add("tbaa");
+			Add("globals-aa");
 		}
 		return results;
 	}

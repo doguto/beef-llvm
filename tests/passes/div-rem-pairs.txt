@@ -1,0 +1,11 @@
+glob Transforms/DivRemPairs/**/*.ll
+passes div-rem-pairs
+unsupported Transforms/DivRemPairs/AArch64/div-rem-pairs.ll
+unsupported Transforms/DivRemPairs/AMDGPU/div-rem-pairs.ll
+unsupported Transforms/DivRemPairs/MSP430/div-rem-pairs.ll
+unsupported Transforms/DivRemPairs/Mips/div-expanded-rem-pair.ll
+unsupported Transforms/DivRemPairs/Mips/div-rem-pairs.ll
+unsupported Transforms/DivRemPairs/PowerPC/div-expanded-rem-pair.ll
+unsupported Transforms/DivRemPairs/PowerPC/div-rem-pairs.ll
+unsupported Transforms/DivRemPairs/PowerPC/pr45885.ll
+unsupported Transforms/DivRemPairs/RISCV/div-rem-pairs.ll

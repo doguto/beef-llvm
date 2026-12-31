@@ -103,7 +103,7 @@ class FoldingBuilder
 
 	// Arithmetic
 
-	public Value Binary(Opcode opcode, Value a, Value b, StringView name = default, InstFlags flags = .None)
+	public virtual Value Binary(Opcode opcode, Value a, Value b, StringView name = default, InstFlags flags = .None)
 	{
 		if (CanFold(a) && (b is Constant))
 		{
@@ -118,7 +118,7 @@ class FoldingBuilder
 	public Value Binary(Opcode opcode, Value a, uint64 b, StringView name = default, InstFlags flags = .None) =>
 		Binary(opcode, a, mContext.GetInt(a.mType, b), name, flags);
 
-	public Value Compare(CmpPredicate predicate, Value a, Value b, StringView name = default)
+	public virtual Value Compare(CmpPredicate predicate, Value a, Value b, StringView name = default)
 	{
 		if (CanFold(a) && (b is Constant))
 		{
@@ -129,7 +129,7 @@ class FoldingBuilder
 		return Insert(new CmpInst(predicate, a.mType.WithScalarType(mContext.Int1Type), a, b), name);
 	}
 
-	public Value Cast(Opcode opcode, Value value, IRType type, StringView name = default, InstFlags flags = .None)
+	public virtual Value Cast(Opcode opcode, Value value, IRType type, StringView name = default, InstFlags flags = .None)
 	{
 		if (value.mType == type)
 			return value;
@@ -146,7 +146,7 @@ class FoldingBuilder
 		Cast((value.mType.AddressSpace == type.AddressSpace) ? .BitCast : .AddrSpaceCast, value, type, name);
 
 	/// Branch weights and !unpredictable are taken from metadataFrom.
-	public Value Select(Value condition, Value ifTrue, Value ifFalse, StringView name = default, Instruction metadataFrom = null)
+	public virtual Value Select(Value condition, Value ifTrue, Value ifFalse, StringView name = default, Instruction metadataFrom = null)
 	{
 		if (CanFold(condition) && (ifTrue is Constant) && (ifFalse is Constant))
 		{
@@ -183,7 +183,7 @@ class FoldingBuilder
 	public MemoryInst Store(Value value, Value pointer, uint64 align, bool isVolatile = false) =>
 		Insert(new MemoryInst(.Store, mContext.VoidType, value, pointer) { mAlign = align, mFlags = isVolatile ? .Volatile : .None });
 
-	public Value GEP(IRType sourceType, Value pointer, Span<Value> indices, StringView name = default, InstFlags flags = .None)
+	public virtual Value GEP(IRType sourceType, Value pointer, Span<Value> indices, StringView name = default, InstFlags flags = .None)
 	{
 		let operands = scope List<Value>();
 		operands.Add(pointer);
@@ -206,14 +206,14 @@ class FoldingBuilder
 
 	// Vectors and aggregates
 
-	public Value ExtractElement(Value vector, Value index, StringView name = default)
+	public virtual Value ExtractElement(Value vector, Value index, StringView name = default)
 	{
 		if (CanFold(vector) && (index is Constant))
 			return FoldExpression(ConstantFold.GetExtractElement((.)vector, (.)index));
 		return Insert(new Instruction(.ExtractElement, vector.mType.ElementType, vector, index), name);
 	}
 
-	public Value InsertElement(Value vector, Value element, Value index, StringView name = default)
+	public virtual Value InsertElement(Value vector, Value element, Value index, StringView name = default)
 	{
 		if (CanFold(vector) && (element is Constant) && (index is Constant))
 			return FoldExpression(ConstantFold.GetInsertElement((.)vector, (.)element, (.)index));
@@ -221,7 +221,7 @@ class FoldingBuilder
 	}
 
 	/// Null for b means poison.
-	public Value Shuffle(Value a, Value b, Span<int32> mask, StringView name = default)
+	public virtual Value Shuffle(Value a, Value b, Span<int32> mask, StringView name = default)
 	{
 		let second = b ?? mContext.GetPoison(a.mType);
 		if (CanFold(a) && (second is Constant))

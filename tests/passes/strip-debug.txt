@@ -1,0 +1,9 @@
+glob Transforms/StripSymbols/**/*.ll
+glob Transforms/SROA/*.ll
+glob Transforms/Util/*.ll
+glob Transforms/Inline/**/*.ll
+glob Transforms/SimplifyCFG/*.ll
+glob Transforms/LoopStrengthReduce/**/*.ll
+glob Transforms/GlobalOpt/*.ll
+pipeline strip-dead-debug-info
+pipeline strip-nonlinetable-debuginfo

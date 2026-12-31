@@ -1,6 +1,5 @@
 from MC/ELF MC/AsmParser MC/X86
 diff MC/ELF/cfi-sections-empty.s -filetype=obj
-diff MC/ELF/section-gnu.s -filetype=obj
 errors MC/ELF/cfi-label.s -filetype=obj -defsym=ERR=1
 errors MC/ELF/common-error3.s -filetype=obj
 errors MC/ELF/debug-loc-label.s -filetype=obj -defsym=ERR2=1

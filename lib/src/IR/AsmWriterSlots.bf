@@ -56,6 +56,31 @@ extension AsmWriter
 		mOut = saved;
 	}
 
+	/// Appends an instruction of the current function.
+	public void WriteNumbered(Instruction inst, String text)
+	{
+		mOut = text;
+		WriteInstruction(inst);
+		mOut = null;
+	}
+
+	/// Appends the definition of a global value or the constant with its type.
+	public void WriteDefinition(Constant constant, String text)
+	{
+		mOut = text;
+		if (let global = constant as GlobalVariable)
+			WriteGlobal(global);
+		else if (let func = constant as IRFunction)
+			WriteFunction(func);
+		else if (let indirect = constant as GlobalIndirect)
+			WriteIndirect(indirect);
+		else
+			WriteOperand(constant, true);
+		if (text.EndsWith('\n'))
+			text.RemoveFromEnd(1);
+		mOut = null;
+	}
+
 	public void WriteReference(Metadata metadata) => WriteMetadata(metadata);
 
 	/// The number of an unnamed argument, block or instruction, -1 if it has none.

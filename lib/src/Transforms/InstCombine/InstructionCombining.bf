@@ -5264,7 +5264,10 @@ extension InstCombiner
 				return null;
 
 			dropFlags.Add(inst);
-			worklist.AddRange(inst.Operands);
+			if (let phi = inst as PHINode)
+				worklist.AddRange(phi.IncomingValues);
+			else
+				worklist.AddRange(inst.Operands);
 		}
 
 		for (let inst in dropFlags)
@@ -6012,8 +6015,12 @@ class InstCombinePass : FunctionPass
 
 	public override PreservedAnalyses Run(IRFunction func, AnalysisManager analyses)
 	{
+		let runs = analyses.Get<LastRunTracking>(func);
+		if ((analyses.GetOption("disable-last-run-tracking", 0) == 0) && !analyses.HasFlag("disable-last-run-tracking") && runs.ShouldSkip(typeof(InstCombinePass)))
+			return .All();
 		let changed = InstCombiner.CombineFunction(func, analyses.Get<AAResults>(func), analyses.Get<AssumptionCache>(func),
 			analyses.Get<TargetLibraryInfo>(func), analyses.Get<DominatorTree>(func), mMaxIterations, mVerifyFixpoint);
-		return changed ? .CFG() : .All();
+		runs.Update(typeof(InstCombinePass), changed);
+		return changed ? PreservedAnalyses.CFG().Preserve<LastRunTracking>() : .All();
 	}
 }

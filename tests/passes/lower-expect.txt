@@ -1,0 +1,2 @@
+glob Transforms/LowerExpectIntrinsic/**/*.ll
+passes lower-expect

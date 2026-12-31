@@ -80,13 +80,15 @@ class GenericDomTree<T> where T : class, IHashable, IGraphNode<T>
 	class Builder
 	{
 		public bool mIsPostDom;
+		GraphDiff<T> mView;
 		public List<T> mNodes = new .() ~ delete _;
 		public Dictionary<T, Info> mInfos = new .() ~ DeleteDictionaryAndValues!(_);
 		public Info mVirtualInfo = new .() ~ delete _;
 
-		public this(bool isPostDom)
+		public this(bool isPostDom, GraphDiff<T> view = null)
 		{
 			mIsPostDom = isPostDom;
+			mView = view;
 			mNodes.Add(null);
 		}
 
@@ -131,12 +133,9 @@ class GenericDomTree<T> where T : class, IHashable, IGraphNode<T>
 
 				next.Clear();
 				if (reverse != mIsPostDom)
-					node.GetPredecessors(next);
+					GetPredecessors(node, next, mView);
 				else
-				{
-					node.GetSuccessors(next);
-					GraphUtils.Reverse(next);
-				}
+					GetSuccessors(node, next, mView);
 				if ((order != null) && (next.Count > 1))
 				{
 					// Insertion sort: stable and short lists.
@@ -222,7 +221,25 @@ class GenericDomTree<T> where T : class, IHashable, IGraphNode<T>
 		}
 	}
 
+	static void GetPredecessors(T node, List<T> result, GraphDiff<T> view)
+	{
+		node.GetPredecessors(result);
+		view?.AdjustPredecessors(node, result);
+	}
+
+	/// The last ones first.
+	static void GetSuccessors(T node, List<T> result, GraphDiff<T> view)
+	{
+		node.GetSuccessors(result);
+		GraphUtils.Reverse(result);
+		view?.AdjustSuccessors(node, result);
+	}
+
 	public readonly bool mIsPostDom;
+	/// The graph at the current one of several updates, or null.
+	GraphDiff<T> mView;
+	/// The length of the array of nodes upstream, which has blocks at their numbers. It decides when to compute everything again.
+	int mStorageSize;
 	public List<T> mRoots = new .() ~ delete _;
 	public DomTreeNode<T> mRootNode;
 	Dictionary<T, DomTreeNode<T>> mNodes = new .() ~ DeleteDictionaryAndValues!(_);
@@ -248,7 +265,12 @@ class GenericDomTree<T> where T : class, IHashable, IGraphNode<T>
 		if (block == null)
 			mVirtualNode = node;
 		else
+		{
 			mNodes[block] = node;
+			let number = block.GetNumber(let end);
+			if (number + 1 >= mStorageSize)
+				mStorageSize = Math.Max(end, number + 2);
+		}
 		if (idom != null)
 			idom.mChildren.Add(node);
 		return node;
@@ -322,6 +344,7 @@ class GenericDomTree<T> where T : class, IHashable, IGraphNode<T>
 		for (let node in mNodes.Values)
 			delete node;
 		mNodes.Clear();
+		mStorageSize = 0;
 		DeleteAndNullify!(mVirtualNode);
 		mRoots.Clear();
 		mRootNode = null;
@@ -520,6 +543,45 @@ class GenericDomTree<T> where T : class, IHashable, IGraphNode<T>
 
 	// Incremental updates, for dominators only. The graph must already have the change.
 
+	/// Follows several changes. Each edge can appear only once, and all of them must be true.
+	public void ApplyUpdates(Span<GraphDiff<T>.Update> updates)
+	{
+		let view = scope GraphDiff<T>(updates);
+		int count = view.Count;
+		if (count == 0)
+			return;
+		if (count == 1)
+		{
+			Apply(view.Pop());
+			return;
+		}
+		if (count > ((mStorageSize <= 100) ? mStorageSize : mStorageSize / 40))
+		{
+			RebuildAll();
+			return;
+		}
+		mView = view;
+		// Computing the whole tree uses the graph with all changes.
+		while ((view.Count > 0) && (mView != null))
+			Apply(view.Pop());
+		mView = null;
+	}
+
+	void Apply(GraphDiff<T>.Update update)
+	{
+		if (update.mIsInsert)
+			InsertEdge(update.mFrom, update.mTo);
+		else
+			DeleteEdge(update.mFrom, update.mTo);
+	}
+
+	void RebuildAll()
+	{
+		mView = null;
+		var root = mRoots[0];
+		Calculate(.(&root, 1));
+	}
+
 	public void InsertEdge(T from, T to)
 	{
 		Debug.Assert(!mIsPostDom);
@@ -551,26 +613,23 @@ class GenericDomTree<T> where T : class, IHashable, IGraphNode<T>
 		visited.Add(to);
 		while (!bucket.IsEmpty)
 		{
-			int deepest = 0;
-			for (int i = 1; i < bucket.Count; i++)
-			{
-				if (bucket[i].mLevel > bucket[deepest].mLevel)
-					deepest = i;
-			}
-			var node = bucket[deepest];
-			bucket.RemoveAt(deepest);
+			var node = PopDeepest(bucket);
 			affected.Add(node);
 			let level = node.mLevel;
 			while (true)
 			{
 				successors.Clear();
-				node.mBlock.GetSuccessors(successors);
+				GetSuccessors(node.mBlock, successors, mView);
 				for (let successor in successors)
 				{
 					let next = GetNode(successor);
-					if ((next.mLevel <= commonLevel + 1) || !visited.Add(next))
+					// Other new edges may lead to blocks that are not in the tree yet.
+					if ((next == null) || (next.mLevel <= commonLevel + 1) || !visited.Add(next))
 						continue;
-					((next.mLevel > level) ? unaffected : bucket).Add(next);
+					if (next.mLevel > level)
+						unaffected.Add(next);
+					else
+						PushByLevel(bucket, next);
 				}
 				if (unaffected.IsEmpty)
 					break;
@@ -581,10 +640,55 @@ class GenericDomTree<T> where T : class, IHashable, IGraphNode<T>
 			node.SetIDom(common);
 	}
 
+	// A heap with the deepest node on top. Which one of several on the same level comes first is up to the C++ library upstream; this is
+	// what std::push_heap and std::pop_heap of libstdc++ do.
+
+	static void PushByLevel(List<DomTreeNode<T>> heap, DomTreeNode<T> node)
+	{
+		heap.Add(node);
+		RaiseInHeap(heap, heap.Count - 1, node);
+	}
+
+	static void RaiseInHeap(List<DomTreeNode<T>> heap, int position, DomTreeNode<T> node)
+	{
+		int hole = position;
+		while ((hole > 0) && (heap[(hole - 1) / 2].mLevel < node.mLevel))
+		{
+			heap[hole] = heap[(hole - 1) / 2];
+			hole = (hole - 1) / 2;
+		}
+		heap[hole] = node;
+	}
+
+	static DomTreeNode<T> PopDeepest(List<DomTreeNode<T>> heap)
+	{
+		let top = heap[0];
+		let moved = heap.PopBack();
+		int count = heap.Count;
+		if (count == 0)
+			return top;
+		int hole = 0;
+		while (2 * hole + 2 < count)
+		{
+			int child = 2 * hole + 2;
+			if (heap[child].mLevel < heap[child - 1].mLevel)
+				child--;
+			heap[hole] = heap[child];
+			hole = child;
+		}
+		if (2 * hole + 2 == count)
+		{
+			heap[hole] = heap[2 * hole + 1];
+			hole = 2 * hole + 1;
+		}
+		RaiseInHeap(heap, hole, moved);
+		return top;
+	}
+
 	void InsertUnreachable(DomTreeNode<T> from, T to)
 	{
 		let connecting = scope List<(T from, DomTreeNode<T> to)>();
-		let builder = scope Builder(false);
+		let builder = scope Builder(false, mView);
 		builder.RunDFS(to, 0, false, 0, null, scope [&](start, end) =>
 			{
 				let node = GetNode(end);
@@ -620,7 +724,7 @@ class GenericDomTree<T> where T : class, IHashable, IGraphNode<T>
 	/// Whether the node can be reached without passing through itself.
 	bool HasProperSupport(DomTreeNode<T> node)
 	{
-		for (let pred in node.mBlock.GetPredecessors(.. scope .()))
+		for (let pred in GetPredecessors(node.mBlock, .. scope .(), mView))
 		{
 			if (IsReachable(pred) && (FindNearestCommonDominator(node.mBlock, pred) != node.mBlock))
 				return true;
@@ -628,23 +732,28 @@ class GenericDomTree<T> where T : class, IHashable, IGraphNode<T>
 		return false;
 	}
 
-	/// Computes the subtree of top again. All its nodes must still be reachable.
+	/// Computes the subtree of top again. If a node is no longer reachable, as the graph has changes that come later, that is done for the
+	/// whole tree.
 	void RebuildBelow(DomTreeNode<T> top)
 	{
 		let above = top.mIDom;
 		if (above == null)
 		{
-			var root = mRoots[0];
-			Calculate(.(&root, 1));
+			RebuildAll();
 			return;
 		}
 		let level = top.mLevel;
-		let builder = scope Builder(false);
+		let builder = scope Builder(false, mView);
 		builder.RunDFS(top.mBlock, 0, false, 0, null, scope [&](start, end) =>
 			{
 				let node = GetNode(end);
 				return (node != null) && (node.mLevel > level);
 			});
+		if (builder.mNodes.Count - 1 != GetDescendants(top.mBlock, .. scope .()).Count)
+		{
+			RebuildAll();
+			return;
+		}
 		builder.RunSemiNCA();
 		builder.GetInfo(top.mBlock).mIDom = above.mBlock;
 		for (int i = 1; i < builder.mNodes.Count; i++)
@@ -656,7 +765,7 @@ class GenericDomTree<T> where T : class, IHashable, IGraphNode<T>
 		// What the lost region leads to may get a dominator further down.
 		let affected = scope List<T>();
 		let level = to.mLevel;
-		let builder = scope Builder(false);
+		let builder = scope Builder(false, mView);
 		let last = builder.RunDFS(to.mBlock, 0, false, 0, null, scope [&](start, end) =>
 			{
 				if (GetNode(end).mLevel > level)
@@ -665,6 +774,12 @@ class GenericDomTree<T> where T : class, IHashable, IGraphNode<T>
 					affected.Add(end);
 				return false;
 			});
+		// Something below may have lost its way there before this was told.
+		if (last != GetDescendants(to.mBlock, .. scope .()).Count)
+		{
+			RebuildAll();
+			return;
+		}
 		var top = to;
 		for (let block in affected)
 		{

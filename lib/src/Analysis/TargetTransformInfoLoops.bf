@@ -147,6 +147,13 @@ extension TargetTransformInfo
 	/// Fills options, which leave memcmp alone if they stay as they are. isZeroCmp tells that only equality matters.
 	public virtual void EnableMemCmpExpansion(bool optSize, bool isZeroCmp, MemCmpExpansionOptions options) {}
 
+	/// Whether integers of this size may be accessed with this alignment, and at full speed.
+	public virtual bool AllowsMisalignedMemoryAccesses(int bits, int addressSpace, uint64 alignment, out bool isFast)
+	{
+		isFast = false;
+		return false;
+	}
+
 	/// Return true if the hardware has a fast square-root instruction.
 	public virtual bool HaveFastSqrt(IRType type) => false;
 	/// Return true if it is faster to check if a floating-point value is NaN (or not-NaN) versus a comparison against a constant

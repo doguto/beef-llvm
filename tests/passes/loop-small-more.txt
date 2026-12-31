@@ -1,0 +1,7 @@
+glob Transforms/LoopUnroll/**/*.ll
+glob Transforms/LoopSimplify/**/*.ll
+glob Transforms/LICM/**/*.ll
+glob Transforms/IndVarSimplify/**/*.ll
+glob Transforms/SimpleLoopUnswitch/**/*.ll
+glob Transforms/PhaseOrdering/**/*.ll
+pipeline loop-mssa(loop-instsimplify,loop-simplifycfg),loop-sink

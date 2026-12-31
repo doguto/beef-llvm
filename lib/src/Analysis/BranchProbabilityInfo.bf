@@ -193,6 +193,28 @@ class BranchProbabilityInfo : IAnalysis<BranchProbabilityInfo>
 	/// Whether at least four of five times the edge is taken.
 	public bool IsEdgeHot(BasicBlock source, BasicBlock dest) => GetEdgeProbability(source, dest).Numerator > BranchProbability.Get(4, 5).Numerator;
 
+	/// For passes that change the graph.
+	public void SetEdgeProbabilities(BasicBlock block, Span<BranchProbability> probabilities)
+	{
+		EraseBlock(block);
+		mProbabilities[block] = new List<BranchProbability>(probabilities);
+	}
+
+	public void EraseBlock(BasicBlock block)
+	{
+		if (mProbabilities.GetAndRemove(block) case .Ok(let pair))
+			delete pair.value;
+	}
+
+	/// to ends like from.
+	public void CopyEdgeProbabilities(BasicBlock from, BasicBlock to)
+	{
+		if (mProbabilities.TryGetValue(from, let probabilities))
+			SetEdgeProbabilities(to, scope List<BranchProbability>(probabilities));
+		else
+			EraseBlock(to);
+	}
+
 	void SetProbabilities(BasicBlock block, params BranchProbability[] probabilities)
 	{
 		let list = new List<BranchProbability>();
