@@ -253,7 +253,8 @@ extension X86TargetLowering
 		case ISD.SRL:
 			return (0x0102040810204080UL << amt) & (0x0101010101010101UL &* ((0xFFUL << amt) & 0xFF));
 		case ISD.SRA:
-			return GetGFNICtrlImm(ISD.SRL, amt) | (0x8080808080808080UL >> (64 - (8 * amt)));
+			// Upstream shifts by 64 for amounts of 0, which has no defined result and gives a wrong matrix on x86.
+			return GetGFNICtrlImm(ISD.SRL, amt) | ((amt == 0) ? 0 : (0x8080808080808080UL >> (64 - (8 * amt))));
 		case ISD.ROTL:
 			return GetGFNICtrlImm(ISD.SRL, 8 - amt) | GetGFNICtrlImm(ISD.SHL, amt);
 		case ISD.ROTR:

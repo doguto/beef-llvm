@@ -459,9 +459,19 @@ class X86LoweringFuzz
 		return mDAG.GetNode(ISD.CONCAT_VECTORS, .(), type, elements);
 	}
 
-	/// Shuffles of the bits of mask registers.
+	/// Shuffles of the bits of mask registers, or elements picked by them.
 	SDValue MaskShuffle(X86Subtarget features)
 	{
+		if (Chance(20))
+		{
+			let vectorType = RandomType(features);
+			if ((vectorType.ScalarBits >= 32) || features.HasVBMI2)
+			{
+				let isGiven = Chance(50) && (vectorType != .v2f64) && (vectorType != .v2i64);
+				return mDAG.GetNode(ISD.VECTOR_COMPRESS, .(), vectorType, Register(vectorType), Register(.Vector(.i1, vectorType.Count)),
+					isGiven ? Register(vectorType) : mDAG.GetUndef(vectorType));
+			}
+		}
 		let count = features.HasBWI ? Pick(8, 16, 32, 64) : Pick(8, 16);
 		let type = MVT.Vector(.i1, count);
 		SDValue Bits() => Chance(20) ? Zero(type) : Register(type);

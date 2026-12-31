@@ -16,7 +16,7 @@ namespace BeefLLVM.Target;
 static class X86SelectDAGTests
 {
 	/// Blocks are separated by a bar.
-	static void Check(StringView body, StringView expected)
+	public static void Check(StringView body, StringView expected)
 	{
 		let context = scope Context();
 		let error = scope String();
