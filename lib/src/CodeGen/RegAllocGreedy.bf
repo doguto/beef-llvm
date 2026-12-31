@@ -102,8 +102,7 @@ class RegAllocGreedy : ILiveRangeEditOwner
 	/// Runs the allocator. The registers stay virtual, and the map says where they belong.
 	public static void Run(MachineFunction func, MachinePassManager manager) => Run(func, manager, null);
 
-	/// Leaves registers of other classes alone if there is a class.
-	public static void Run(MachineFunction func, MachinePassManager manager, TargetRegisterClass onlyClass)
+	public static void CheckSupported(MachineFunction func)
 	{
 		if (func.mRegInfo.mTracksSubRegLiveness)
 			CodeGenError.Fatal("allocating registers whose parts are live separately is not supported yet");
@@ -117,6 +116,21 @@ class RegAllocGreedy : ILiveRangeEditOwner
 					CodeGenError.Fatal("allocating registers in bundles is not supported yet");
 			}
 		}
+	}
+
+	public static void ReportFailure(MachineFunction func, LiveInterval interval, String error)
+	{
+		bool isAsm = false;
+		for (let inst in func.mRegInfo.Instructions(interval.mRegister))
+			isAsm |= inst.IsInlineAsm;
+		error.Append(isAsm ? "inline assembly requires more registers than available" : "ran out of registers during register allocation");
+		error.AppendF($" in function '{func.mSource.mName}'");
+	}
+
+	/// Leaves registers of other classes alone if there is a class.
+	public static void Run(MachineFunction func, MachinePassManager manager, TargetRegisterClass onlyClass)
+	{
+		CheckSupported(func);
 		func.mProperties &= ~.IsSSA;
 		func.mProperties |= .TracksDebugUserValues;
 		let allocator = scope RegAllocGreedy(func, manager);
@@ -194,11 +208,7 @@ class RegAllocGreedy : ILiveRangeEditOwner
 			let physical = SelectOrSplit(interval, created, scope .(), scope .(), 0);
 			if (physical == cFailed)
 			{
-				bool isAsm = false;
-				for (let inst in mRegInfo.Instructions(interval.mRegister))
-					isAsm |= inst.IsInlineAsm;
-				error.Append(isAsm ? "inline assembly requires more registers than available" : "ran out of registers during register allocation");
-				error.AppendF($" in function '{mFunc.mSource.mName}'");
+				ReportFailure(mFunc, interval, error);
 				return false;
 			}
 			if (physical != 0)

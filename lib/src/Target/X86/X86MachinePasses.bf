@@ -41,7 +41,17 @@ static class X86MachinePasses
 		{
 			for (let pass in part.Split(' ', .RemoveEmptyEntries))
 			{
-				if (!manager.Add(pass))
+				var name = pass;
+				let allocator = machine.mOptions.mRegisterAllocator;
+				if (!allocator.IsEmpty)
+				{
+					// Don't support tile RA when RA is specified by command line "-regalloc".
+					if ((name == "greedy<tile-reg>") || (name == "x86-tile-config"))
+						continue;
+					if (name == "greedy")
+						name = allocator;
+				}
+				if (!manager.Add(name))
 					return false;
 			}
 		}

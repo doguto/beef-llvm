@@ -89,6 +89,7 @@ class MachinePassManager
 		Register("register-coalescer", => RegisterCoalescer.Run, .CFG | .SlotIndexes | .LiveIntervals);
 		Register("machine-scheduler", => MachineScheduler.Run, .CFG | .SlotIndexes | .LiveIntervals);
 		Register("regallocfast", => RegAllocFast.Run, .CFG);
+		Register("regallocbasic", => RegAllocBasic.Run, .CFG | .SlotIndexes | .LiveIntervals | .RegAllocation | .LiveStacks);
 		Register("greedy", => RegAllocGreedy.Run, .CFG | .SlotIndexes | .LiveIntervals | .RegAllocation | .LiveStacks);
 		Register("virtregrewriter", => VirtRegRewriter.Run, .CFG | .SlotIndexes | .LiveIntervals | .LiveStacks);
 		Register("stack-slot-coloring", => StackSlotColoring.Run, .CFG | .SlotIndexes | .LiveIntervals);

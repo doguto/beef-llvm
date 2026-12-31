@@ -39,9 +39,12 @@ class VirtRegAuxInfo
 	VirtRegMap mMap;
 	MachineLoopInfo mLoops;
 	MachineBlockFrequencyInfo mFrequencies;
+	/// Whether spills only count by the size of their code.
+	bool mOptimizesForSize;
 
-	public this(MachineFunction func, LiveIntervals intervals, VirtRegMap map, MachineLoopInfo loops, MachineBlockFrequencyInfo frequencies)
+	public this(MachineFunction func, LiveIntervals intervals, VirtRegMap map, MachineLoopInfo loops, MachineBlockFrequencyInfo frequencies, bool optimizesForSize = false)
 	{
+		mOptimizesForSize = optimizesForSize;
 		mFunc = func;
 		mRegInfo = func.mRegInfo;
 		mInstrInfo = func.mInstrInfo;
@@ -66,7 +69,7 @@ class VirtRegAuxInfo
 	public static float Normalize(float frequency, int size) => frequency / (size + 25 * SlotIndex.cInstrDistance);
 
 	/// The cost of accesses to memory in a block.
-	public float GetSpillWeight(bool isDef, bool isUse, MachineBasicBlock block) => ((isDef ? 1 : 0) + (isUse ? 1 : 0)) * mFrequencies.GetRelative(block);
+	public float GetSpillWeight(bool isDef, bool isUse, MachineBasicBlock block) => ((isDef ? 1 : 0) + (isUse ? 1 : 0)) * (mOptimizesForSize ? 1 : mFrequencies.GetRelative(block));
 
 	/// The register that saves a copy to or from another one, or none.
 	Register GetCopyHint(MachineInstr copy, Register register)

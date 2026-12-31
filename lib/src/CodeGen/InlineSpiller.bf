@@ -239,6 +239,8 @@ class InlineSpiller
 	bool HasFreeRegister(MachineInstr inst)
 	{
 		let use = mIntervals.mIndexes[inst].GetRegSlot(true);
+		if (mOrder == null)
+			return false;
 		for (let physical in mOrder)
 		{
 			if (!mMatrix.Check(use.PrevSlot, use, physical))

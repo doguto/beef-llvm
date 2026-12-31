@@ -84,6 +84,8 @@ class TargetOptions
 
 	/// Whether registers are allocated for whole functions. Null for the choice of the optimization level.
 	public bool? mOptimizeRegisterAllocation;
+	/// The pass that allocates registers after optimizing passes, or empty for the usual one.
+	public StringView mRegisterAllocator;
 	/// Whether inline assembly is parsed here. Otherwise it goes into the output as it is, for another assembler.
 	public bool mUsesIntegratedAssembler = true;
 	/// The version of the assembler and the linker times 100, so that 2.26 is 226.

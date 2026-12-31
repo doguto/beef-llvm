@@ -32,7 +32,7 @@ class CodeGenFlags
 	bool mUseRegistersForDeoptValues, mUseRegistersForGCPointersInLandingPad, mPassGCPointersInCSR, mRestrictStatepointRemat, mEnablePatchPointLiveness = true, mEnableImplicitNullChecks;
 	int mMaxRegistersForGCPointers;
 	int? mMaxCSRStatepoints;
-	enum Allocator { case Default, Greedy, Fast; }
+	enum Allocator { case Default, Greedy, Basic, Fast; }
 
 	Allocator mAllocator;
 	bool? mDisableTailCalls, mOptimizeRegisterAllocation, mNoNaNs, mNoSignedZeros;
@@ -166,6 +166,7 @@ class CodeGenFlags
 			{
 			case "default": mAllocator = .Default;
 			case "greedy": mAllocator = .Greedy;
+			case "basic": mAllocator = .Basic;
 			case "fast": mAllocator = .Fast;
 			default: return false;
 			}
@@ -298,12 +299,11 @@ class CodeGenFlags
 		options.mEnablePatchPointLiveness = mEnablePatchPointLiveness;
 		options.mMaxRegistersForGCPointers = mMaxRegistersForGCPointers;
 		options.mMaxCSRStatepoints = mMaxCSRStatepoints;
+		options.mRegisterAllocator = (mAllocator == .Basic) ? "regallocbasic" : (mAllocator == .Greedy) ? "greedy" : (mAllocator == .Fast) ? "regallocfast" : "";
 		options.mOptimizeRegisterAllocation = mOptimizeRegisterAllocation;
 		let optimizesAllocation = mOptimizeRegisterAllocation ?? (mOptLevel != .None);
-		if ((mAllocator == .Greedy) && !optimizesAllocation)
+		if ((mAllocator == .Greedy || mAllocator == .Basic) && !optimizesAllocation)
 			CodeGenError.Fatal("must use fast (default) register allocator for unoptimized regalloc");
-		if ((mAllocator == .Fast) && optimizesAllocation)
-			CodeGenError.Fatal("the fast register allocator behind the passes for the other one is not supported yet");
 		options.mEnableTLSDESC = mEnableTLSDESC;
 		options.mEmitStackSizeSection = mEmitStackSizes;
 		options.mX86RelaxRelocations = mRelaxRelocations;
