@@ -249,6 +249,7 @@ struct EVT : IHashable, IEquatable<EVT>
 		case .f80: return context.X86FP80Type;
 		case .f128: return context.FP128Type;
 		case .ppcf128: return context.GetSimple(.PPCFP128);
+		case .x86mmx: return context.GetVector(context.Int64Type, 1);
 		case .x86amx: return context.GetSimple(.X86AMX);
 		case .Metadata: return context.MetadataType;
 		default: Runtime.FatalError(scope $"no IR type for {this}");
