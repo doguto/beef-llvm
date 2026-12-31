@@ -162,7 +162,9 @@ def compare(path, settings, show):
                     if check[0] != 0:
                         result = "invalid"
                         report.append(check[2][:1500])
-                report.extend(difflib.unified_diff(want.split("\n"), got.split("\n"), "upstream", "bllc", lineterm=""))
+                # This can take gigabytes.
+                if show:
+                    report.extend(difflib.unified_diff(want.split("\n"), got.split("\n"), "upstream", "bllc", lineterm=""))
         if result != "same":
             report.append("--- %s with %s" % (result, " ".join((pipeline,) + options)))
         worst = max(worst, result, key=SEVERITY.index)
