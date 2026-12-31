@@ -312,11 +312,29 @@ extension SelectionDAGISel
 		if (mOptLevel != .None)
 			ComputeLiveOutVRegInfo();
 		DoInstructionSelection();
-		let scheduler = scope ScheduleDAGRRList(mMF);
+		let scheduler = CreateScheduler();
+		defer delete scheduler;
 		scheduler.Run(mDAG, mFuncInfo.mBlock);
 		// Pseudo instructions that need more blocks are expanded in a later pass, so the block stays the same.
 		scheduler.EmitSchedule(mFuncInfo.mInsertPoint);
 		mDAG.Clear();
+	}
+
+	/// The scheduler that an option asks for, or that for targets which let the MachineScheduler do the real work.
+	ScheduleDAGSDNodes CreateScheduler()
+	{
+		switch (CodeGenTuning.sPreRAScheduler)
+		{
+		case .RegPressure: return new ScheduleDAGRRList(mMF, .RegReduction);
+		case .Hybrid: return new ScheduleDAGRRList(mMF, .Hybrid);
+		case .ILP: return new ScheduleDAGRRList(mMF, .ILP);
+		case .Fast: return new ScheduleDAGFast(mMF);
+		case .Linearize: return new ScheduleDAGLinearize(mMF);
+		case .VLIW:
+			// This needs an automaton for the units of the processor, which no target here has.
+			CodeGenError.Fatal("the scheduler 'vliw-td' is not supported");
+		case .None, .Source: return new ScheduleDAGRRList(mMF);
+		}
 	}
 
 	/// The label and the copies of registers at the start of a landing pad.

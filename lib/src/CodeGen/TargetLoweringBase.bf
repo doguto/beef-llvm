@@ -421,6 +421,42 @@ abstract class TargetLoweringBase
 		return regClass;
 	}
 
+	/// The class that stands for the pressure on registers that values of the type make, and by how much. The class is null if there are no registers.
+	public virtual (MCRegisterClass regClass, int cost) FindRepresentativeClass(MVT type)
+	{
+		var best = mRegClassForVT[(int)type];
+		if (best == null)
+			return (null, 0);
+		// Find the first legal register class with the largest spill size, of those that have registers of this one as parts.
+		let supers = scope BitVector(mRegisterInfo.NumRegClasses);
+		for (let classes in best.mSuperRegClasses)
+		{
+			for (int i < mRegisterInfo.NumRegClasses)
+			{
+				if (((classes.mClasses[i >> 6] >> (i & 63)) & 1) != 0)
+					supers.Add(i);
+			}
+		}
+		for (int i < mRegisterInfo.NumRegClasses)
+		{
+			let regClass = mRegisterInfo.GetRegClass(i);
+			if (supers[i] && (regClass.mSpillSize > best.mSpillSize) && IsLegalClass(regClass))
+				best = regClass;
+		}
+		return (best, 1);
+	}
+
+	/// Whether the class has a type that fits into registers.
+	bool IsLegalClass(MCRegisterClass regClass)
+	{
+		for (int i < cTypes)
+		{
+			if ((mRegClassForVT[i] != null) && TargetRegisterInfo.HasType(regClass, (.)i))
+				return true;
+		}
+		return false;
+	}
+
 	public virtual bool UseSoftFloat => false;
 
 	/// TargetSubtargetInfo::useAA: whether the combiner asks alias analysis. X86 doesn't.

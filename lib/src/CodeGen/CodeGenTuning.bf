@@ -24,6 +24,8 @@ static class CodeGenTuning
 
 	// Selection
 
+	/// None for the choice of the target.
+	public static SchedPreference sPreRAScheduler;
 	public static bool? sIsJumpExpensive;
 	public static int sMinJumpTableEntries = 4;
 	public static int sJumpTableDensity = 10, sJumpTableDensityForSize = 40;
@@ -60,6 +62,14 @@ static class CodeGenTuning
 	/// Intervals with more segments aren't split around regions if their value can be computed again.
 	public static int sHugeSizeForSplit = 5000;
 	public static bool sEraseEmptyBlocks;
+	public static bool sUsesSectionsForPrefix = true, sDetectSourceDrift = true;
+	public static String sColdTextPrefix = new .(".text.split.") ~ delete _;
+	/// Blocks are cold that are not among those with this share of all counts, in millionths. 0 for the count alone.
+	public static int sSplitterCutoff = 999950;
+	public static int sSplitterColdCount = 1;
+	public static bool sSplitsExceptionCode;
+	/// What the address map has besides the addresses.
+	public static bool sMapsEntryCount, sMapsFrequencies, sMapsProbabilities, sMapsProfile, sSkipsBlocksInMap, sAsksForProfileInMap;
 	public static bool sFixupBWInstructions = true, sUseVZEROUPPER = true, sConvertCMOV = true, sConvertAllCMOV;
 	public static bool sDisableCallFrameOptimization, sDisableStoreForwardingBlocks, sDisableLEAOptimization;
 	public static bool sUseBasePointer = true;
@@ -106,6 +116,19 @@ static class CodeGenTuning
 		case "enable-selectiondag-sp": sEnableSelectionDAGStackProtector = Flag();
 		case "disable-check-noreturn-call": sDisableNoReturnCheck = Flag();
 		case "safestack-use-pointer-address": sSafeStackUsesPointerAddress = Flag();
+		case "pre-RA-sched":
+			switch (value)
+			{
+			case "default": sPreRAScheduler = .None;
+			case "source": sPreRAScheduler = .Source;
+			case "list-burr": sPreRAScheduler = .RegPressure;
+			case "list-hybrid": sPreRAScheduler = .Hybrid;
+			case "list-ilp": sPreRAScheduler = .ILP;
+			case "vliw-td": sPreRAScheduler = .VLIW;
+			case "fast": sPreRAScheduler = .Fast;
+			case "linearize": sPreRAScheduler = .Linearize;
+			default: return false;
+			}
 		case "jump-is-expensive": sIsJumpExpensive = Flag();
 		case "min-jump-table-entries": sMinJumpTableEntries = Number();
 		case "jump-table-density": sJumpTableDensity = Number();
@@ -122,6 +145,30 @@ static class CodeGenTuning
 		case "enable-shrink-wrap": sEnableShrinkWrap = Flag();
 		case "no-stack-coloring": sDisableStackColoring = Flag();
 		case "stackcoloring-lifetime-start-on-first-use": sStartLifetimeOnFirstUse = Flag();
+		case "bbsections-guided-section-prefix": sUsesSectionsForPrefix = Flag();
+		case "bbsections-detect-source-drift": sDetectSourceDrift = Flag();
+		case "bbsections-cold-text-prefix": sColdTextPrefix.Set(value);
+		case "mfs-psi-cutoff": sSplitterCutoff = Number();
+		case "mfs-count-threshold": sSplitterColdCount = Number();
+		case "mfs-split-ehcode": sSplitsExceptionCode = Flag();
+		case "basic-block-address-map-skip-bb-entries": sSkipsBlocksInMap = Flag();
+		case "pgo-analysis-map-emit-bb-sections-cfg": sMapsProfile = Flag();
+		case "pgo-analysis-map":
+			for (let feature in value.Split(','))
+			{
+				sAsksForProfileInMap = true;
+				switch (feature)
+				{
+				case "none", "all":
+					if (value != feature)
+						CodeGenError.Fatal("-pgo-anaylsis-map can accept only all or none with no additional values.");
+					sMapsEntryCount = sMapsFrequencies = sMapsProbabilities = feature == "all";
+				case "func-entry-count": sMapsEntryCount = true;
+				case "bb-freq": sMapsFrequencies = true;
+				case "br-prob": sMapsProbabilities = true;
+				default: return false;
+				}
+			}
 		case "enable-tail-merge": sEnableTailMerge = Flag();
 		case "tail-merge-threshold": sTailMergeThreshold = Number();
 		case "tail-dup-size": sTailDuplicateSize = Number();

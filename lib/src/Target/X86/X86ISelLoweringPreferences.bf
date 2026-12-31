@@ -7,6 +7,7 @@ using System;
 using System.Collections;
 using BeefLLVM.ADT;
 using BeefLLVM.CodeGen;
+using BeefLLVM.MC;
 using BeefLLVM.IR;
 using BeefLLVM.Support;
 using static BeefLLVM.CodeGen.SDPatternMatch;
@@ -15,6 +16,19 @@ namespace BeefLLVM.Target;
 
 extension X86TargetLowering
 {
+	public override (MCRegisterClass regClass, int cost) FindRepresentativeClass(MVT type)
+	{
+		switch (type)
+		{
+		case .i8, .i16, .i32, .i64: return (mRegisterInfo.GetRegClass(mSubtarget.Is64Bit ? X86RegClass.GR64 : X86RegClass.GR32), 1);
+		case .x86mmx: return (mRegisterInfo.GetRegClass(X86RegClass.VR64), 1);
+		case .f32, .f64, .v16i8, .v8i16, .v4i32, .v2i64, .v4f32, .v2f64, .v32i8, .v16i16, .v8i32, .v4i64, .v8f32, .v4f64, .v64i8, .v32i16, .v16i32, .v8i64,
+			.v16f32, .v8f64:
+			return (mRegisterInfo.GetRegClass(X86RegClass.VR128X), 1);
+		default: return base.FindRepresentativeClass(type);
+		}
+	}
+
 	public override LegalizeTypeAction GetPreferredVectorAction(MVT type)
 	{
 		if (((type == MVT.v32i1) || (type == MVT.v64i1)) && mSubtarget.HasAVX512 && !mSubtarget.HasBWI)

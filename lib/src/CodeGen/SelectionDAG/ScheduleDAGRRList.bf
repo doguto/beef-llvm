@@ -11,12 +11,28 @@ using BeefLLVM.MC;
 
 namespace BeefLLVM.CodeGen;
 
-/// Bottom-up list scheduling of the units of a basic block that keeps the order of the source where it can.
-/// Upstream has more kinds of queues. This one is for targets that let the MachineScheduler do the real work, and for -O0. It does not need
-/// latencies, so that there is neither a recognizer of hazards nor a queue of pending units.
+/// What a queue prefers.
+enum RegReductionKind : uint8
+{
+	/// Few registers.
+	case RegReduction;
+	/// The order of the source. This is for targets that let the MachineScheduler do the real work, and for -O0.
+	case Source;
+	/// A balance of latency and pressure on registers.
+	case Hybrid;
+	/// A balance of parallel instructions and pressure on registers.
+	case ILP;
+
+	public bool NeedsLatency => (this == .Hybrid) || (this == .ILP);
+}
+
+/// Bottom-up list scheduling of the units of a basic block.
+/// No target here has itineraries, so that there is no recognizer of hazards. As no kind of queue has a filter for units that are ready, there is no
+/// queue of pending units either.
 class ScheduleDAGRRList : ScheduleDAGSDNodes
 {
-	readonly SourceOrderQueue mAvailable = new .(this) ~ delete _;
+	readonly RegReductionQueue mAvailable ~ delete _;
+	readonly bool mNeedsLatency;
 	/// The current scheduler state corresponds to this cycle.
 	int32 mCurCycle;
 	/// Set of physical registers which are being used, with the unit that defines each and the one that needs it. Another entry at the end
@@ -31,14 +47,16 @@ class ScheduleDAGRRList : ScheduleDAGSDNodes
 	/// Hack to keep track of the inverse of FindCallSeqStart without more crazy DAG crawling.
 	Dictionary<SUnit, SUnit> mCallSeqEndForStart = new .() ~ delete _;
 
-	public this(MachineFunction func) : base(func)
+	public this(MachineFunction func, RegReductionKind kind = .Source) : base(func)
 	{
+		mNeedsLatency = kind.NeedsLatency;
+		mAvailable = new .(this, kind);
 		mOrder = new .(mUnits, null);
 		mLiveRegDefs = new SUnit[mTRI.NumRegisters + 1];
 		mLiveRegGens = new SUnit[mTRI.NumRegisters + 1];
 	}
 
-	protected override bool ForceUnitLatencies => true;
+	protected override bool ForceUnitLatencies => !mNeedsLatency;
 	/// The index that stands for the resource of a calling sequence.
 	int CallResource => mTRI.NumRegisters;
 
@@ -59,7 +77,7 @@ class ScheduleDAGRRList : ScheduleDAGSDNodes
 	}
 
 	/// The edge is queued for the topological order.
-	void AddPredQueued(SUnit unit, SDep dep)
+	public void AddPredQueued(SUnit unit, SDep dep)
 	{
 		mOrder.AddPredQueued(unit, dep.mUnit);
 		unit.AddPred(dep);
@@ -95,12 +113,17 @@ class ScheduleDAGRRList : ScheduleDAGSDNodes
 		ReleaseInterferences(register);
 	}
 
-	/// One successor of the predecessor is scheduled. If it was the last one, the predecessor is available.
-	void ReleasePred(SDep edge)
+	public bool IsReachable(SUnit unit, SUnit target) => mOrder.IsReachable(unit, target);
+
+	/// The unit is scheduled, which is a successor of the predecessor. If it was the last one, the predecessor is available.
+	void ReleasePred(SUnit unit, SDep edge)
 	{
 		let pred = edge.mUnit;
 		Runtime.Assert(pred.mNumSuccsLeft > 0, "a unit has been released too many times!");
 		pred.mNumSuccsLeft--;
+		if (mNeedsLatency)
+			// Updating predecessors' height. This is now the cycle when the predecessor can be scheduled without causing a pipeline stall.
+			pred.SetHeightToAtLeast(unit.Height + edge.mLatency);
 		// If all the node's successors are scheduled, this node is ready
 		// to be scheduled. Ignore the special EntrySU node.
 		if ((pred.mNumSuccsLeft == 0) && (pred != mEntry))
@@ -225,7 +248,7 @@ class ScheduleDAGRRList : ScheduleDAGSDNodes
 	{
 		for (let pred in unit.mPreds)
 		{
-			ReleasePred(pred);
+			ReleasePred(unit, pred);
 			if (pred.IsAssignedRegDep)
 			{
 				// This is a physical register dependency and it's impossible or
@@ -306,7 +329,7 @@ class ScheduleDAGRRList : ScheduleDAGSDNodes
 					SetDead(CallResource);
 			}
 		}
-		SourceOrderQueue.ResetVRegCycle(unit);
+		RegReductionQueue.ResetVRegCycle(unit);
 		unit.mIsScheduled = true;
 	}
 
@@ -668,30 +691,6 @@ class ScheduleDAGRRList : ScheduleDAGSDNodes
 		return (copyFrom, copyTo);
 	}
 
-	/// The type of the physical register definition of the specified node.
-	MVT GetPhysicalRegisterVT(SDNode node, int register)
-	{
-		int result;
-		if (node.mOpcode == ISD.CopyFromReg)
-		{
-			// CopyFromReg has: "chain, Val, glue" so operand 1 gives the type.
-			result = 1;
-		}
-		else
-		{
-			let desc = mTII.Get(node.MachineOpcode);
-			Runtime.Assert(!desc.mImplicitDefs.IsEmpty, "Physical reg def must be in implicit def list!");
-			result = desc.mNumDefs;
-			for (let def in desc.mImplicitDefs)
-			{
-				if (def == register)
-					break;
-				result++;
-			}
-		}
-		return node.GetSimpleType(result);
-	}
-
 	/// Finds the live registers that a definition of the register clobbers.
 	void CheckForLiveRegDef(SUnit unit, MCRegister register, List<int> clobbered, SDNode node = null)
 	{
@@ -727,25 +726,8 @@ class ScheduleDAGRRList : ScheduleDAGSDNodes
 			if ((node.mOpcode == ISD.INLINEASM) || (node.mOpcode == ISD.INLINEASM_BR))
 			{
 				// Inline asm can clobber physical defs.
-				int count = node.NumOperands;
-				if (node[count - 1].Type == MVT.Glue)
-					count--;
-				for (int i = 4; i < count;)
-				{
-					let flag = InlineAsmFlag((int64)node.GetConstantOperand(i));
-					let end = i + 1 + flag.mCount;
-					if (flag.IsRegDef || (flag.mKind == .Clobber))
-					{
-						// Check for def of register or earlyclobber register.
-						for (int j = i + 1; j < end; j++)
-						{
-							let register = ((RegisterSDNode)node[j].mNode).mRegister;
-							if (register.IsPhysical)
-								CheckForLiveRegDef(unit, register.Physical, clobbered);
-						}
-					}
-					i = end;
-				}
+				for (let register in AssemblyDefs(node, .. scope .()))
+					CheckForLiveRegDef(unit, register, clobbered);
 				continue;
 			}
 
@@ -965,9 +947,8 @@ class ScheduleDAGRRList : ScheduleDAGSDNodes
 	}
 }
 
-/// Takes the units in the order of the source, from the end. Where that says nothing, it uses Sethi Ullman numbers to reduce register
-/// pressure.
-class SourceOrderQueue : SchedulingPriorityQueue
+/// Takes the best unit of a kind from the end of the block. Where the kind says nothing, it uses Sethi Ullman numbers to reduce register pressure.
+class RegReductionQueue : SchedulingPriorityQueue
 {
 	readonly ScheduleDAGRRList mSchedule;
 	List<SUnit> mQueue = new .() ~ delete _;
@@ -976,10 +957,25 @@ class SourceOrderQueue : SchedulingPriorityQueue
 	List<int32> mSethiUllmanNumbers = new .() ~ delete _;
 	List<SUnit> mUnits;
 
-	public this(ScheduleDAGRRList schedule)
+	readonly RegReductionKind mKind;
+	/// By class: how many registers are live, and how many may be. Null if the kind does not care.
+	int[] mPressure ~ delete _;
+	int[] mLimits ~ delete _;
+
+	public this(ScheduleDAGRRList schedule, RegReductionKind kind)
 	{
 		mSchedule = schedule;
+		mKind = kind;
+		if (!kind.NeedsLatency)
+			return;
+		let registers = schedule.mTRI;
+		mPressure = new .[registers.NumRegClasses];
+		mLimits = new .[registers.NumRegClasses];
+		for (int i < registers.NumRegClasses)
+			mLimits[i] = registers.GetRegPressureLimit((.)registers.GetRegClass(i), schedule.mMF);
 	}
+
+	public override bool TracksRegPressure => mPressure != null;
 
 	public override bool IsBottomUp => true;
 	public override bool IsEmpty => mQueue.IsEmpty;
@@ -987,6 +983,8 @@ class SourceOrderQueue : SchedulingPriorityQueue
 	public override void InitNodes(List<SUnit> units)
 	{
 		mUnits = units;
+		if (mKind == .RegReduction)
+			PrescheduleNodesWithMultipleUses();
 		mSethiUllmanNumbers.Clear();
 		mSethiUllmanNumbers.Resize(units.Count);
 		for (let unit in units)
@@ -1016,6 +1014,8 @@ class SourceOrderQueue : SchedulingPriorityQueue
 	{
 		mUnits = null;
 		mSethiUllmanNumbers.Clear();
+		if (mPressure != null)
+			mPressure.SetAll(0);
 	}
 
 	public override void Push(SUnit unit)
@@ -1218,22 +1218,30 @@ class SourceOrderQueue : SchedulingPriorityQueue
 	}
 
 	/// Negative if the first unit has higher priority, positive if the second one has. 0 if latency-based priority is equivalent.
-	int CompareLatency(SUnit left, SUnit right)
+	/// If checksPreference is set, only units count for which the target wants instructions in parallel.
+	int CompareLatency(SUnit left, SUnit right, bool checksPreference = false)
 	{
+		let isLeftParallel = !checksPreference || (left.mSchedulingPref == .ILP);
+		let isRightParallel = !checksPreference || (right.mSchedulingPref == .ILP);
 		// Scheduling an instruction that uses a VReg whose postincrement has not yet
 		// been scheduled will induce a copy. Model this as an extra cycle of latency.
 		let leftPenalty = HasVRegCycleUse(left) ? 1 : 0;
 		let rightPenalty = HasVRegCycleUse(right) ? 1 : 0;
 		let leftHeight = left.Height + leftPenalty;
 		let rightHeight = right.Height + rightPenalty;
-		let isLeftStalled = mCurCycle < leftHeight;
-		let isRightStalled = mCurCycle < rightHeight;
+		let isLeftStalled = isLeftParallel && (mCurCycle < leftHeight);
+		let isRightStalled = isRightParallel && (mCurCycle < rightHeight);
 
 		// If scheduling one of the node will cause a pipeline stall, delay it.
 		// If scheduling either one of the node will cause a pipeline stall, sort
 		// them according to their height.
 		if (isLeftStalled != isRightStalled)
 			return isLeftStalled ? 1 : -1;
+		if (isLeftStalled && (leftHeight != rightHeight))
+			return leftHeight - rightHeight;
+		// If either node is scheduling for latency, sort them by height/depth and latency.
+		if (!isLeftParallel && !isRightParallel)
+			return 0;
 		if (leftHeight != rightHeight)
 			return leftHeight - rightHeight;
 		let leftDepth = left.Depth - leftPenalty;
@@ -1261,7 +1269,13 @@ class SourceOrderQueue : SchedulingPriorityQueue
 		// This pushes TokenFactor nodes down.
 		if (left.mIsScheduleLow != right.mIsScheduleLow)
 			return right.mIsScheduleLow;
-		return CompareOrder(left, right) ?? CompareRegisters(left, right);
+		switch (mKind)
+		{
+		case .RegReduction: return CompareRegisters(left, right);
+		case .Source: return CompareOrder(left, right) ?? CompareRegisters(left, right);
+		case .Hybrid: return CompareHybrid(left, right);
+		case .ILP: return CompareParallel(left, right);
+		}
 	}
 
 	/// The order that reduces register pressure.

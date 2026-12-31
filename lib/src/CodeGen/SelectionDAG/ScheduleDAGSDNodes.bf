@@ -532,6 +532,54 @@ abstract class ScheduleDAGSDNodes : ScheduleDAG
 		Runtime.Assert(count == expected, "The number of nodes scheduled doesn't match the expected number!");
 	}
 
+	/// The type of the physical register definition of the specified node.
+	protected MVT GetPhysicalRegisterVT(SDNode node, int register)
+	{
+		int result;
+		if (node.mOpcode == ISD.CopyFromReg)
+		{
+			// CopyFromReg has: "chain, Val, glue" so operand 1 gives the type.
+			result = 1;
+		}
+		else
+		{
+			let desc = mTII.Get(node.MachineOpcode);
+			Runtime.Assert(!desc.mImplicitDefs.IsEmpty, "Physical reg def must be in implicit def list!");
+			result = desc.mNumDefs;
+			for (let def in desc.mImplicitDefs)
+			{
+				if (def == register)
+					break;
+				result++;
+			}
+		}
+		return node.GetSimpleType(result);
+	}
+
+	/// Adds the physical registers that inline assembly writes or destroys.
+	protected static void AssemblyDefs(SDNode node, List<MCRegister> registers)
+	{
+		int count = node.NumOperands;
+		if (node[count - 1].Type == MVT.Glue)
+			count--;
+		for (int i = 4; i < count;)
+		{
+			let flag = InlineAsmFlag((int64)node.GetConstantOperand(i));
+			let end = i + 1 + flag.mCount;
+			if (flag.IsRegDef || (flag.mKind == .Clobber))
+			{
+				// Check for def of register or earlyclobber register.
+				for (int j = i + 1; j < end; j++)
+				{
+					let register = ((RegisterSDNode)node[j].mNode).mRegister;
+					if (register.IsPhysical)
+						registers.Add(register.Physical);
+				}
+			}
+			i = end;
+		}
+	}
+
 	// Instructions
 
 	void EmitPhysRegCopy(SUnit unit, Dictionary<SUnit, Register> registers, MachineInstr insertPos)
@@ -601,7 +649,7 @@ abstract class ScheduleDAGSDNodes : ScheduleDAG
 	}
 
 	/// Makes the instructions in the order of the schedule in front of the given one.
-	public void EmitSchedule(MachineInstr insertPos)
+	public virtual void EmitSchedule(MachineInstr insertPos)
 	{
 		let emitter = scope InstrEmitter(mDAG.mTLI, mBlock, insertPos);
 		let copyRegisters = scope Dictionary<SUnit, Register>();
