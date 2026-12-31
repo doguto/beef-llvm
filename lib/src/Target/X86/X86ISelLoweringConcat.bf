@@ -34,7 +34,7 @@ extension X86TargetLowering
 	/// Helper that combines an array of subvector ops as if they were the operands
 	/// of a ISD::CONCAT_VECTORS node, but may have come from another source (e.g.
 	/// ISD::INSERT_SUBVECTOR). The ops are assumed to be of the same type.
-	static SDValue CombineConcatVectorOps(SDLoc loc, MVT type, Span<SDValue> ops, SelectionDAG dag, X86Subtarget subtarget, int depth)
+	static SDValue CombineConcatVectorOps(SDLoc loc, MVT type, Span<SDValue> ops, SelectionDAG dag, X86Subtarget subtarget, int depth = 0)
 	{
 		var ops;
 		int eltSizeInBits = type.ScalarBits;

@@ -103,6 +103,14 @@ extension APInt
 		return (a.Width > b.Width) ? (a == b.ZExt(a.Width)) : (a.ZExt(b.Width) == b);
 	}
 
+	/// The nearest signed value that a narrower number holds.
+	public APInt TruncSSat(int width)
+	{
+		if (NumSignBits > Width - width)
+			return Trunc(width);
+		return IsNegative ? SignedMin(width) : SignedMax(width);
+	}
+
 	public APInt UMulSat(APInt rhs)
 	{
 		let result = UMulOv(rhs, let overflow);

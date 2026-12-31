@@ -8,6 +8,8 @@
 In templates, {0} is the object or the first argument, {1} the first argument of a method, and {*} all of them.
 """
 
+import pathlib
+
 # C++ class: our type. A type that is missing keeps its name.
 TYPES = {
     "StringRef": "StringView", "Type": "IRType", "Function": "IRFunction", "Module": "Module", "LLVMContext": "Context", "BasicBlock": "BasicBlock",
@@ -130,6 +132,10 @@ METHODS = {
     "Function.hasMinSize": "{0}.HasMinSize", "Function.hasOptSize": "{0}.HasOptSize", "Function.getCallingConv": "{0}.mCallingConv", "Function.hasFnAttribute": "{0}.HasFnAttribute({1})",
     "GlobalValue.getParent": "{0}.mModule", "Function.getParent": "{0}.mModule", "TargetMachine.getCodeModel": "{0}.mCodeModel", "TargetMachine.getOptLevel": "{0}.mOptLevel",
     "TargetMachine.isPositionIndependent": "{0}.IsPositionIndependent", "TargetLoweringBase.getTargetMachine": "{0}.mTM", "TargetLoweringBase.getPointerTy": "{0}.GetPointerTy({*})",
+    "TargetLoweringBase.getTypeToTransformTo": "{0}.GetTypeToTransformTo({2})", "TargetLoweringBase.getTypeAction": "{0}.GetTypeAction({rest})",
+    "TargetLoweringBase.getSetCCResultType": "{0}.GetSetCCResultType({1}, {3})", "SDNode.op_values": "{0}.Operands",
+    "MachineFunction.getMachineMemOperand": "{0}.CreateMemOperand({*})", "MemSDNode.getSuccessOrdering": "{0}.mMemOperand.mOrdering", "MemSDNode.getSyncScopeID": "{0}.mMemOperand.mSyncScope",
+    "SDNode.user_begin": "{0}.FirstUser", "X86Subtarget.hasAVX10_2": "{0}.HasAVX10_2", "X86Subtarget.getRegisterInfo": "{0}.mRegisterInfo", "X86Subtarget.getInstrInfo": "{0}.mInstrInfo",
     "TargetLoweringBase.isTypeLegal": "{0}.IsTypeLegal({1})", "MachineMemOperand.isLoad": "{0}.IsLoad", "MachineMemOperand.isStore": "{0}.IsStore",
     "MachinePointerInfo.getAddrSpace": "{0}.mAddressSpace", "MCInstrDesc.TSFlags": "{0}.mTSFlags", "TargetInstrInfo.get": "{0}.Get({1})",
 }
@@ -157,7 +163,10 @@ FUNCTIONS = {
     "ISD.getSetCCOrOperation": "CondCode.Or({*})", "ISD.getSetCCAndOperation": "CondCode.And({*})",
     "SDPatternMatch.sd_match": "SDMatch({*})", "SDPatternMatch.sd_context_match": "SDContextMatch({*})",
     "ISD.matchUnaryPredicate": "SDPattern.MatchUnaryPredicate({*})", "ISD.matchBinaryPredicate": "SDPattern.MatchBinaryPredicate({*})",
-    "MachinePointerInfo.getFixedStack": "MachinePointerInfo.FixedStack({*})",
+    "MachinePointerInfo.getFixedStack": "MachinePointerInfo.FixedStack({*})", "APFloatBase.IEEEsingle": "FloatKind.Single", "APFloatBase.IEEEdouble": "FloatKind.Double",
+    "APFloatBase.x87DoubleExtended": "FloatKind.X87", "Log2_64_Ceil": "MathExtras.Log2Ceil({*})", "has_single_bit": "MathExtras.IsPowerOf2({*})",
+    "ISD.isBuildVectorOfConstantSDNodes": "SDPattern.IsBuildVectorOfConstants({*})", "X86.mayFoldLoad": "X86ISelHelpers.MayFoldLoad({*})",
+    "getIntrinsicWithChain": "X86IntrinsicData.GetWithChain({*})", "getIntrinsicWithoutChain": "X86IntrinsicData.GetWithoutChain({*})",
 }
 del FUNCTIONS["isNullConstant"], FUNCTIONS["isSafeToCoalesce"], FUNCTIONS["bitwise"]
 
@@ -166,6 +175,7 @@ ENUMS = {
     "ISD.CondCode": "CondCode", "ISD.LoadExtType": "LoadExtType", "ISD.MemIndexedMode": "MemIndexedMode", "ISD.MemIndexType": "MemIndexType", "ISD.NodeType": "ISD",
     "CodeGenOptLevel": "CodeGenOptLevel", "CodeModel.Model": "CodeModel", "TargetLoweringBase.LegalizeAction": "LegalizeAction", "TargetLoweringBase.LegalizeTypeAction": "LegalizeTypeAction",
     "TargetLoweringBase.BooleanContent": "BooleanContent", "MVT.SimpleValueType": "MVT", "CombineLevel": "CombineLevel",
+    "X86.CondCode": "int", "IntrinsicType": "X86IntrinsicType",
 }
 ENUMERATORS = {
     "LoadExtType.NON_EXTLOAD": "NonExtLoad", "LoadExtType.EXTLOAD": "ExtLoad", "LoadExtType.SEXTLOAD": "SExtLoad", "LoadExtType.ZEXTLOAD": "ZExtLoad",
@@ -176,3 +186,16 @@ ENUMERATORS = {
     "LegalizeTypeAction.TypeSoftenFloat": "SoftenFloat", "LegalizeTypeAction.TypeExpandFloat": "ExpandFloat", "LegalizeTypeAction.TypeScalarizeVector": "ScalarizeVector",
     "LegalizeTypeAction.TypeSplitVector": "SplitVector", "LegalizeTypeAction.TypeWidenVector": "WidenVector", "LegalizeTypeAction.TypeSoftPromoteHalf": "SoftPromoteHalf",
 }
+
+
+def x86_intrinsic(name):
+    """The name in IR of an intrinsic of x86."""
+    if not X86_INTRINSICS:
+        for line in (pathlib.Path(__file__).resolve().parents[2] / "lib/data/intrinsics.txt").read_text().splitlines():
+            if line.startswith("I llvm.x86."):
+                full = line.split()[1]
+                X86_INTRINSICS[full[5:].replace(".", "_")] = full
+    return X86_INTRINSICS[name]
+
+
+X86_INTRINSICS = {}

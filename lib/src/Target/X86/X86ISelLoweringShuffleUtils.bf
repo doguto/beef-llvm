@@ -5,6 +5,7 @@
 // Port of llvm/lib/Target/X86/X86ISelLowering.cpp (functions of LLVM's and C++'s libraries that work on masks)
 using System;
 using System.Collections;
+using BeefLLVM.ADT;
 using BeefLLVM.CodeGen;
 using BeefLLVM.IR;
 
@@ -33,6 +34,86 @@ extension X86TargetLowering
 				return false;
 		}
 		return true;
+	}
+
+	static bool AllOf(SDUserEnumerator values, delegate bool(SDNode) condition)
+	{
+		for (let value in values)
+		{
+			if (!condition(value))
+				return false;
+		}
+		return true;
+	}
+
+	static bool AnyOf(SDUserEnumerator values, delegate bool(SDNode) condition) => !AllOf(values, scope (value) => !condition(value));
+	static bool NoneOf(SDUserEnumerator values, delegate bool(SDNode) condition) => !AnyOf(values, condition);
+
+	static bool AllOf(SDOperandEnumerator values, delegate bool(SDValue) condition)
+	{
+		for (let value in values)
+		{
+			if (!condition(value))
+				return false;
+		}
+		return true;
+	}
+
+	static bool AnyOf(SDOperandEnumerator values, delegate bool(SDValue) condition) => !AllOf(values, scope (value) => !condition(value));
+	static bool NoneOf(SDOperandEnumerator values, delegate bool(SDValue) condition) => !AnyOf(values, condition);
+
+	static bool AllOf(SDUseEnumerator values, delegate bool(SDUse*) condition)
+	{
+		for (let value in values)
+		{
+			if (!condition(value))
+				return false;
+		}
+		return true;
+	}
+
+	static bool AnyOf(SDUseEnumerator values, delegate bool(SDUse*) condition) => !AllOf(values, scope (value) => !condition(value));
+	static bool NoneOf(SDUseEnumerator values, delegate bool(SDUse*) condition) => !AnyOf(values, condition);
+
+	static bool AllOf(Span<SDNode> values, delegate bool(SDNode) condition)
+	{
+		for (let value in values)
+		{
+			if (!condition(value))
+				return false;
+		}
+		return true;
+	}
+
+	static bool AnyOf(Span<SDNode> values, delegate bool(SDNode) condition) => !AllOf(values, scope (value) => !condition(value));
+	static bool NoneOf(Span<SDNode> values, delegate bool(SDNode) condition) => !AnyOf(values, condition);
+
+	static bool AllOf(Span<APInt> values, delegate bool(APInt) condition)
+	{
+		for (let value in values)
+		{
+			if (!condition(value))
+				return false;
+		}
+		return true;
+	}
+
+	static bool AnyOf(Span<APInt> values, delegate bool(APInt) condition) => !AllOf(values, scope (value) => !condition(value));
+	static bool NoneOf(Span<APInt> values, delegate bool(APInt) condition) => !AnyOf(values, condition);
+
+	static int CountIf(Span<SDNode> values, delegate bool(SDNode) condition)
+	{
+		int count = 0;
+		for (let value in values)
+			count += condition(value) ? 1 : 0;
+		return count;
+	}
+
+	/// Fills a part of a mask with increasing numbers.
+	static void Iota(Span<int32> values, int begin, int end, int first)
+	{
+		for (int i = begin; i < end; ++i)
+			values[i] = (int32)(first + i - begin);
 	}
 
 	static bool AnyOf(Span<int32> values, delegate bool(int) condition) => FindIf(values, condition) != values.Length;

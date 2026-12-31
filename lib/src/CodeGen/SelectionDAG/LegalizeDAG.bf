@@ -785,7 +785,7 @@ class SelectionDAGLegalize
 		case ISD.EXPERIMENTAL_VECTOR_HISTOGRAM:
 			action = mTLI.GetOperationAction(node.mOpcode, ((MaskedHistogramSDNode)node).Index.Type);
 		default:
-			if (node.mOpcode >= ISD.BUILTIN_OP_END)
+			if ((node.mOpcode >= ISD.BUILTIN_OP_END) || (node.mOpcode < 0))
 				action = mTLI.GetCustomOperationAction(node);
 			else
 				action = mTLI.GetOperationAction(node.mOpcode, node.GetType(0));

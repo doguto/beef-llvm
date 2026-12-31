@@ -12,7 +12,7 @@ A test is compiled with the options of the first of its RUN lines that is for x8
 the LLVM IR that reaches upstream's instruction selector, so that no other pass matters. The machine IR right after selection
 has to be the same. -O0 is left out, where upstream uses another selector.
 
-The expectation file has lines "glob <pattern>", relative to llvm/test, and "<file> <same> of <functions>[, <reason>...]" for
+The expectation file has lines "glob <pattern>", relative to llvm/test, maybe "every <n>" to take one of n files, and "<file> <same> of <functions>[, <reason>...]" for
 each file with functions that are not the same. The check fails when the results differ in either direction; --update rewrites
 the file. --show prints the differences. random compares what random-ir.py makes, see there.
 """
@@ -94,7 +94,7 @@ def compare(path, options, show):
                 reasons["crash"] += 1
             else:
                 # Registers and numbers of nodes are not part of the reason.
-                message = re.sub(r"LLVM ERROR: |bllc: |^\S*\.ll:[\d:]* ", "", message)
+                message = re.sub(r"^(LLVM ERROR: |bllc: )?(\S*\.ll:[\d:]* )?| in the function '.*'| at line .*", "", message)
                 lowering = re.match(r"(custom lowering of|cannot select:?) '?t\d+: [^=]*= ([\w:]+)", message)
                 reasons[" ".join(lowering.groups()) if lowering else re.sub(r"\bt?\d+\b", "N", message)[:80]] += 1
             first += 1
@@ -122,9 +122,10 @@ def main():
         else:
             expectation = pathlib.Path(arguments[-1])
             for line in expectation.read_text().splitlines():
-                (header if line.startswith("glob ") else expected).append(line)
-            files = sorted(file for line in header for file in glob.glob(graphs.TESTS + line[5:], recursive=True))
+                (header if line.startswith(("glob ", "every ")) else expected).append(line)
+            files = sorted(file for line in header if line.startswith("glob ") for file in glob.glob(graphs.TESTS + line[5:], recursive=True))
             files = [file for file in files if "-O0" not in (graphs.options_of(file) or ["-O0"])]
+            files = files[::next((int(line[6:]) for line in header if line.startswith("every ")), 1)]
             results = list(executor.map(lambda file: compare(file, graphs.options_of(file), show), files))
     assert files
     actual, total, reasons = [], collections.Counter(), collections.Counter()

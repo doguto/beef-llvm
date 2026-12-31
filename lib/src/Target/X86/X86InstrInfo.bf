@@ -432,6 +432,26 @@ class X86InstrInfo : TargetInstrInfo
 	public static bool IsJCC(int opcode) => (opcode == X86.JCC_1) || (opcode == X86.JCC_2) || (opcode == X86.JCC_4);
 	public static int GetBranchCondition(MachineInstr inst) => IsJCC(inst.Opcode) ? GetCondition(inst) : X86.COND_INVALID;
 
+	/// The flags that a conditional compare sets when its condition is false, so that the given condition does not hold then.
+	public static int GetCCMPCondFlagsFromCondCode(int condition)
+	{
+		const int cCF = 1;
+		const int cZF = 2;
+		const int cSF = 4;
+		const int cOF = 8;
+		const int cPF = cCF;
+		switch (condition)
+		{
+		case X86.COND_NO, X86.COND_NE, X86.COND_GE, X86.COND_G, X86.COND_AE, X86.COND_A, X86.COND_NS, X86.COND_NP: return 0;
+		case X86.COND_O: return cOF;
+		case X86.COND_B, X86.COND_BE: return cCF;
+		case X86.COND_E, X86.COND_LE: return cZF;
+		case X86.COND_S, X86.COND_L: return cSF;
+		case X86.COND_P: return cPF;
+		default: Runtime.FatalError("Illegal condition code!");
+		}
+	}
+
 	public static int GetOppositeCondition(int condition)
 	{
 		if (condition < 16)
