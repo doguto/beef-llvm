@@ -69,6 +69,16 @@ abstract class TargetMachine
 	/// Whether the linker cannot put the symbol into another module. For ELF; the driver refuses other object formats.
 	public virtual bool ShouldAssumeDSOLocal(GlobalValue global) => (global != null) && (global.mDSOLocal || global.ImpliesDSOLocal);
 	/// Whether the global may be more than 2 GB away.
+	/// How to address a thread-local variable: the best model that is possible here, or the one that the variable asks for if it is better.
+	public ThreadLocalMode GetTLSModel(GlobalValue global)
+	{
+		let level = global.mModule.GetModuleFlag("PIE Level") as ConstantInt;
+		let isShared = (mRelocModel == .PIC) && ((level == null) || level.mValue.IsZero);
+		let isLocal = ShouldAssumeDSOLocal(global);
+		let model = isShared ? (isLocal ? ThreadLocalMode.LocalDynamic : ThreadLocalMode.GeneralDynamic) : (isLocal ? ThreadLocalMode.LocalExec : ThreadLocalMode.InitialExec);
+		return ((int)global.mThreadLocal > (int)model) ? global.mThreadLocal : model;
+	}
+
 	public bool IsLargeGlobalValue(GlobalValue global)
 	{
 		let triple = Triple(mTriple);

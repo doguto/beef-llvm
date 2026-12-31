@@ -121,6 +121,7 @@ class Converter:
                          for match in re.finditer(rb"//[^\n]*|/\*.*?\*/|\"(?:\\.|[^\"\\\n])*\"|'(?:\\.|[^'\\\n])*'", self.source, re.S)
                          if match[0][:2] in (b"//", b"/*")]
         self.written = set()
+        self.opcodes = set()
         self.lambdas = {}
 
     # ---- Types
@@ -155,11 +156,16 @@ class Converter:
         if kind == T.ENUM:
             return self.enum_type(type)
         if kind in (T.CONSTANTARRAY, T.INCOMPLETEARRAY):
-            return f"{self.type(type.get_array_element_type())}[{type.element_count if kind == T.CONSTANTARRAY else '?'}]"
+            element = type.get_array_element_type()
+            return f"{'int32' if element.get_canonical().kind == T.INT else self.type(element)}[{type.element_count if kind == T.CONSTANTARRAY else '?'}]"
         name = class_name(type)
         count = type.get_num_template_arguments()
         arguments = [type.get_template_argument_type(i) for i in range(max(count, 0))]
+        plain = [argument.get_canonical().kind == T.INT for argument in arguments if argument.kind != T.INVALID]
         arguments = [self.type(argument) for argument in arguments if argument.kind != T.INVALID]
+        if name in LISTS | SPANS and plain and plain[0]:
+            # These are masks of shuffles.
+            arguments[0] = "int32"
         if name in LISTS:
             return f"List<{arguments[0]}>" if arguments else "List<var>"
         if name in SPANS:
@@ -630,10 +636,12 @@ class Converter:
             ours = ".".join(path[:-1]) if type.spelling and "unnamed" not in type.spelling and not type.is_scoped_enum() and len(path) > 1 else ".".join(path)
             if path and path[0] in ("X86ISD", "X86II"):
                 ours = path[0]
-            if ours == "TargetOpcode":
-                ours = "TargetOpcode"
         if path and path[0] == "Intrinsic":
+            if name.startswith("x86_"):
+                return f'"{names.x86_intrinsic(name)}"'
             return "IntrinsicID." + "".join(part[:1].upper() + part[1:] for part in name.split("_"))
+        if ours == "int":
+            ours = path[0]
         name = names.ENUMERATORS.get(f"{ours}.{name}", name)
         return f"{ours}.{name}" if ours else name
 
@@ -790,7 +798,7 @@ class Converter:
             return "literal"
         if cursor.kind == K.CALL_EXPR and cursor.spelling in self.SIZES and type in ("uint64", "int"):
             return "int"
-        if cursor.kind == K.CALL_EXPR and type == "int" and re.search(r"Opcode$", cursor.spelling or "") or cursor.kind == K.DECL_REF_EXPR and re.search(r"Opc(ode)?\d*$|^Opc", cursor.spelling):
+        if cursor.kind == K.CALL_EXPR and type == "int" and re.search(r"Opcode$", cursor.spelling or "") or cursor.kind == K.DECL_REF_EXPR and (re.search(r"Opc(ode)?\d*$|^Opc", cursor.spelling) or cursor.referenced is not None and cursor.referenced.hash in self.opcodes):
             return "int32" if type == "int" else type
         if cursor.kind == K.UNARY_OPERATOR and unary_operator(cursor) in ("-", "+", "~"):
             return self.own_type(self.children(cursor)[0])
@@ -1077,7 +1085,7 @@ class Converter:
                 return None
         type = self.type(cursor.type)
         kind = class_name(cursor.type)
-        opcode = re.search(r"Opc(ode)?\d*$|^Opc", cursor.spelling) and strip_type(cursor.type).kind == T.UINT
+        opcode = self.is_opcode(cursor) and strip_type(cursor.type).kind == T.UINT
         if opcode:
             type = "int32"
         if kind in LISTS | SETS | MAPS | {"SmallSetVector", "SetVector", "BitVector", "SmallBitVector"} and "&" not in spelled:
@@ -1166,9 +1174,22 @@ class Converter:
             return f"let ({', '.join(camel(name.strip()) for name in match[1].split(','))}) = {self.expression(values[-1])};"
         return self.raw(cursor)
 
+    def collect_opcodes(self, function):
+        """Finds the variables that hold opcodes of nodes, which are int32 here."""
+        self.opcodes = set()
+        for node in function.walk_preorder():
+            if node.kind == K.CALL_EXPR and node.spelling in ("getNode", "getMemIntrinsicNode", "getStrictFPNode"):
+                arguments = self.arguments(node)
+                bare = self.bare(arguments[0]) if arguments else None
+                if bare is not None and bare.kind == K.DECL_REF_EXPR and bare.referenced is not None:
+                    self.opcodes.add(bare.referenced.hash)
+
+    def is_opcode(self, cursor):
+        return bool(re.search(r"Opc(ode)?\d*$|^Opc", cursor.spelling)) or cursor.hash in self.opcodes
+
     def parameter(self, cursor):
         type = self.type(cursor.type)
-        if re.search(r"Opc(ode)?\d*$|^Opc", cursor.spelling) and strip_type(cursor.type).kind == T.UINT:
+        if self.is_opcode(cursor) and strip_type(cursor.type).kind == T.UINT:
             type = "int32"
         text = f"{'ref ' if self.wants_ref(cursor.type) else ''}{type} {camel(cursor.spelling) if cursor.spelling else '_'}"
         spelled = self.source[cursor.location.offset:cursor.extent.end.offset].decode(errors="replace")
@@ -1416,6 +1437,7 @@ class Converter:
         body = body[-1]
         self.modified_cache = {}
         self.collect_modified(cursor)
+        self.collect_opcodes(cursor)
         result = "" if cursor.kind == K.CONSTRUCTOR else self.type(cursor.result_type) + " "
         if cursor.kind == K.CXX_METHOD and re.search(r"(Opc|Opcode)\w*$", cursor.spelling) and result == "int ":
             result = "int32 "
