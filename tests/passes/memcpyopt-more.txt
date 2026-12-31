@@ -11,4 +11,3 @@ glob Transforms/Inline/**/*.ll
 glob Transforms/Coroutines/**/*.ll
 glob Analysis/**/*.ll
 pipeline memcpyopt,verify<memoryssa>
-diff Transforms/SROA/dbg-single-piece.ll

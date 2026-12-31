@@ -123,8 +123,7 @@ extension SelectionDAGISel
 		flags.mIsSRet = arg.HasAttribute(.StructRet);
 		flags.mIsSwiftSelf = arg.HasAttribute(.SwiftSelf);
 		flags.mIsSwiftAsync = arg.HasAttribute(.SwiftAsync);
-		if (arg.HasAttribute(.SwiftError))
-			CodeGenError.Fatal(scope $"argument with 'swifterror' in the function '{mMF.mSource.Name}'");
+		flags.mIsSwiftError = arg.HasAttribute(.SwiftError);
 		flags.mIsInAlloca = arg.HasAttribute(.InAlloca);
 		flags.mIsPreallocated = arg.HasAttribute(.Preallocated);
 		// Assignments that do not know the other two then still know how many bytes there are.
@@ -239,7 +238,9 @@ extension SelectionDAGISel
 					count += mTLI.GetNumRegistersForCallingConv(convention, type);
 				TryToElideArgumentCopy(chains, candidates[arg], .(&inValues[next], count));
 			}
-			if (!hasUses)
+			// Even an apparent 'unused' swifterror argument needs to be returned. So we do generate a copy for it that can be used on return from the function.
+			let isSwiftError = arg == mSwiftError.mArgument;
+			if (!hasUses && !isSwiftError)
 			{
 				mSDB.SetUnusedArgValue(arg, inValues[next]);
 				if (let address = inValues[next].mNode as FrameIndexSDNode)
@@ -249,7 +250,7 @@ extension SelectionDAGISel
 			{
 				let partVT = mTLI.GetRegisterTypeForCallingConv(convention, type);
 				let count = mTLI.GetNumRegistersForCallingConv(convention, type);
-				if (hasUses)
+				if (hasUses || isSwiftError)
 				{
 					let assertOpcode = arg.HasAttribute(.SExt) ? ISD.AssertSext : (arg.HasAttribute(.ZExt) ? ISD.AssertZext : 0);
 					var value = mDAG.GetCopyFromParts(loc, .(&inValues[next], count), partVT, type, null, root, convention, assertOpcode);
@@ -277,6 +278,12 @@ extension SelectionDAGISel
 			}
 			if (result.Opcode == ISD.AssertZext)
 				result = result[0];
+			if (isSwiftError && (result.Opcode == ISD.CopyFromReg))
+			{
+				let register = ((RegisterSDNode)result[1].mNode).mRegister;
+				if (register.IsVirtual)
+					mSwiftError.SetCurrent(mFuncInfo.mBlock, arg, register);
+			}
 			// If the argument is in a virtual register already, other blocks can use that one.
 			if (result.Opcode == ISD.CopyFromReg)
 			{

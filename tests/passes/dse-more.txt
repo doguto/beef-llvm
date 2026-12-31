@@ -32,4 +32,3 @@ glob Transforms/LoopFlatten/**/*.ll
 glob Transforms/LoopPredication/**/*.ll
 glob Transforms/LCSSA/**/*.ll
 pipeline dse,verify<memoryssa>
-diff Transforms/SROA/dbg-single-piece.ll

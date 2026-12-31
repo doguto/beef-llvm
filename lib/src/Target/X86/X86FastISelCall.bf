@@ -68,7 +68,7 @@ extension X86FastISel
 	{
 		let func = mMF.mSource;
 		let info = (X86MachineFunctionInfo)mMF.mInfo;
-		if (!mFuncInfo.mCanLowerReturn)
+		if (!mFuncInfo.mCanLowerReturn || mTLI.SupportsSplitCSR(mMF))
 			return false;
 		for (let arg in func.mArgs)
 		{

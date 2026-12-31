@@ -15,10 +15,18 @@ namespace BeefLLVM.CodeGen;
 
 extension SelectionDAGBuilder
 {
-	static void FailForSwiftError(Value pointer)
+	void VisitStoreToSwiftError(MemoryInst inst)
 	{
-		if (((pointer as AllocaInst)?.mSwiftError == true) || (((pointer as Argument)?.HasAttribute(.SwiftError)) == true))
-			CodeGenError.Fatal("swifterror in the code generator");
+		let value = GetValue(inst.GetOperand(0));
+		// Create a virtual register, then update the virtual register.
+		let register = mSwiftError.GetDef(inst, mFuncInfo.mBlock, inst.Pointer);
+		mDAG.SetRoot(mDAG.GetCopyToReg(GetRoot(), Loc, register, value));
+	}
+
+	void VisitLoadFromSwiftError(MemoryInst inst)
+	{
+		let register = mSwiftError.GetUse(inst, mFuncInfo.mBlock, inst.Pointer);
+		SetValue(inst, mDAG.GetCopyFromReg(GetRoot(), Loc, register, TLI.GetValueType(Layout, inst.mType)));
 	}
 
 	/// Combines chains, but only so many in one node. The next accesses depend on the ones before then.
@@ -59,7 +67,11 @@ extension SelectionDAGBuilder
 			return;
 		}
 		let pointer = inst.Pointer;
-		FailForSwiftError(pointer);
+		if (TLI.SupportSwiftError && SwiftErrorValueTracking.IsSwiftError(pointer))
+		{
+			VisitLoadFromSwiftError(inst);
+			return;
+		}
 		let address = GetValue(pointer);
 		let types = scope List<EVT>(), memoryTypes = scope List<EVT>();
 		let offsets = scope List<uint64>();
@@ -121,7 +133,11 @@ extension SelectionDAGBuilder
 			return;
 		}
 		let stored = inst.GetOperand(0), pointer = inst.Pointer;
-		FailForSwiftError(pointer);
+		if (TLI.SupportSwiftError && SwiftErrorValueTracking.IsSwiftError(pointer))
+		{
+			VisitStoreToSwiftError(inst);
+			return;
+		}
 		let types = scope List<EVT>(), memoryTypes = scope List<EVT>();
 		let offsets = scope List<uint64>();
 		CodeGenAnalysis.ComputeValueVTs(TLI, Layout, stored.mType, types, memoryTypes, offsets);

@@ -52,6 +52,8 @@ class SelectionDAGBuilder
 	public MachineFunction MF => mDAG.mMF;
 	/// Where nodes for the current instruction come from.
 	public SDLoc Loc => .(mCurInst, mOrder);
+	/// Belongs to the selector.
+	public SwiftErrorValueTracking mSwiftError;
 
 	public this(SelectionDAG dag, FunctionLoweringInfo funcInfo)
 	{

@@ -895,5 +895,6 @@ extension X86TargetLowering
 	/// X86 supports extremely general addressing modes.
 	public override bool IsLegalAddressingMode(DataLayout layout, AddrMode mode, IRType type, int addressSpace, Instruction inst = null) =>
 		mSubtarget.IsLegalAddressForMachine(mode.mBaseGlobal, mode.mBaseOffset, mode.mHasBaseReg, mode.mScale);
+	public override bool SupportSwiftError => mSubtarget.Is64Bit;
 	public override bool MayBeEmittedAsTailCall(CallBase call) => call.IsTailCall && MayTailCallThisCC(call.mCallingConv);
 }

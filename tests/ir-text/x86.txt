@@ -1,4 +1,1 @@
 glob CodeGen/X86/*.ll
-diff CodeGen/X86/dwarf-comp-dir.ll
-diff CodeGen/X86/dwarf-split-line-2.ll
-diff CodeGen/X86/label-heapallocsite.ll

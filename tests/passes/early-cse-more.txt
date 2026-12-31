@@ -46,4 +46,3 @@ diff Transforms/InstSimplify/const-fold-nvvm-fmin-fmax.ll
 diff Transforms/InstSimplify/const-fold-nvvm-mul.ll
 diff Transforms/InstSimplify/const-fold-nvvm-unary-arithmetic.ll
 diff Transforms/InstSimplify/disable_folding.ll
-diff Transforms/SROA/dbg-single-piece.ll

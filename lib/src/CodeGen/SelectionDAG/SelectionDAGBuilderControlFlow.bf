@@ -115,6 +115,17 @@ extension SelectionDAGBuilder
 				}
 			}
 		}
+		// Push in swifterror virtual register as the last element of Outs. This makes
+		// sure swifterror virtual register will be returned in the swifterror
+		// physical register.
+		if (mSwiftError.mArgument != null)
+		{
+			let pointerVT = TLI.GetPointerTy(Layout);
+			var flags = ArgFlags();
+			flags.mIsSwiftError = true;
+			outs.Add(.(flags, pointerVT, pointerVT, mDAG.mContext.GetPointer(0), 1, 0));
+			outValues.Add(mDAG.GetRegister(mSwiftError.GetUse(inst, mFuncInfo.mBlock, mSwiftError.mArgument), pointerVT));
+		}
 		chain = TLI.LowerReturn(chain, func.mCallingConv, func.FunctionType.mVarArg, outs, outValues, Loc, mDAG);
 		Runtime.Assert(chain.IsValid && (chain.Type == MVT.Other), "LowerReturn did not return a chain");
 		mDAG.SetRoot(chain);

@@ -21,6 +21,11 @@ extension SelectionDAGBuilder
 		// Attributes do not hinder musttail.
 		if (!call.IsMustTailCall && (call.Func.GetFnAttribute("disable-tail-calls")?.mString == "true"))
 			return false;
+		// We can't tail call inside a function with a swifterror argument. Lowering
+		// does not support this yet. It would have to move into the swifterror
+		// register before the call.
+		if (mSwiftError.mArgument != null)
+			return false;
 		return CodeGenAnalysis.IsInTailCallPosition(call, TLI);
 	}
 
@@ -30,6 +35,7 @@ extension SelectionDAGBuilder
 		var isTailCall;
 		if (isTailCall)
 			isTailCall = CanTailCall(call);
+		Value swiftError = null;
 		for (int i < call.mNumArgs)
 		{
 			let arg = call.GetOperand(i);
@@ -37,8 +43,12 @@ extension SelectionDAGBuilder
 				continue;
 			var entry = ArgListEntry(GetValue(arg), arg.mType, arg);
 			entry.SetAttributes(call, i);
-			if (entry.mIsSwiftError)
-				CodeGenError.Fatal("swifterror in the code generator");
+			if (entry.mIsSwiftError && TLI.SupportSwiftError)
+			{
+				swiftError = arg;
+				// We find the virtual register for the actual swifterror argument. Instead of using the Value, we use the virtual register instead.
+				entry.mNode = mDAG.GetRegister(mSwiftError.GetUse(call, mFuncInfo.mBlock, arg), TLI.GetPointerTy(Layout));
+			}
 			info.mArgs.Add(entry);
 			// The memory of a result cannot be one that lives in this frame.
 			if (entry.mIsSRet && (arg is Instruction))
@@ -61,13 +71,17 @@ extension SelectionDAGBuilder
 		info.SetCallee(call.mType, call.mFunctionType, callee, call);
 		info.mIsTailCall = isTailCall;
 		info.mIsConvergent = call.IsConvergent;
-		var result = LowerInvokable(info, ehPad).result;
+		let lowered = LowerInvokable(info, ehPad);
+		var result = lowered.result;
 		if (result.IsValid)
 		{
 			result = LowerRangeToAssertZExt(call, result);
 			result = LowerNoFPClassToAssertNoFPClass(call, result);
 			SetValue(call, result);
 		}
+		// The new value comes back after the results.
+		if (swiftError != null)
+			mDAG.SetRoot(mDAG.GetCopyToReg(lowered.chain, info.mLoc, mSwiftError.GetDef(call, mFuncInfo.mBlock, swiftError), info.mInValues.Back));
 	}
 
 	SDValue LowerNoFPClassToAssertNoFPClass(CallBase call, SDValue value)

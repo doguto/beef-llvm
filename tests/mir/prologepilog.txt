@@ -23,8 +23,6 @@ unsupported CodeGen/X86/early-ifcvt-crash.ll
 unsupported CodeGen/X86/fast-isel-abort-warm.ll
 unsupported CodeGen/X86/fast-isel-dbg-value-alloca.ll
 unsupported CodeGen/X86/fp-stack-O0.ll
-unsupported CodeGen/X86/hipe-prologue.ll
-unsupported CodeGen/X86/huge-stack-offset.ll
 unsupported CodeGen/X86/i386-shrink-wrapping.ll
 unsupported CodeGen/X86/illegal-vector-args-return.ll
 unsupported CodeGen/X86/interval-update-remat.ll
@@ -40,9 +38,6 @@ unsupported CodeGen/X86/pr3522.ll
 unsupported CodeGen/X86/prolog-push-seq.ll
 unsupported CodeGen/X86/seh-exception-code.ll
 unsupported CodeGen/X86/shift-codegen.ll
-unsupported CodeGen/X86/statepoint-call-lowering.ll
-unsupported CodeGen/X86/statepoint-stack-usage.ll
-unsupported CodeGen/X86/statepoint-vreg.ll
 unsupported CodeGen/X86/vec_align_i256.ll
 unsupported CodeGen/X86/win-catchpad-varargs.ll
 unsupported CodeGen/X86/win32-seh-nested-finally.ll

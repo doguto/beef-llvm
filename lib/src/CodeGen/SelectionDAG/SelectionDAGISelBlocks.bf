@@ -39,6 +39,7 @@ extension SelectionDAGISel
 		public BlockFrequencyInfo mFrequencies;
 	}
 
+	SwiftErrorValueTracking mSwiftError ~ delete _;
 	ProfileSummaryInfo mProfile;
 	BlockFrequencyInfo mFrequencies;
 
@@ -61,6 +62,9 @@ extension SelectionDAGISel
 		dag.mFuncInfo = mFuncInfo;
 		mFuncInfo.Set(func, dag);
 		mSDB = new .(dag, mFuncInfo);
+		delete mSwiftError;
+		mSwiftError = new .(func, mTLI);
+		mSDB.mSwiftError = mSwiftError;
 		mSDB.mAA = analyses.mAliases;
 		mSDB.mAC = analyses.mAssumptions;
 		mSDB.mLibInfo = analyses.mLibrary;
@@ -184,6 +188,7 @@ extension SelectionDAGISel
 	Instruction SelectFast(BasicBlock block, FastISel fast)
 	{
 		let begin = block.FirstNonPHI;
+		mSwiftError.Preassign(mFuncInfo.mBlock, begin);
 		Instruction end = null;
 		while (end != begin)
 		{
@@ -379,6 +384,9 @@ extension SelectionDAGISel
 			fast.LastLocalValue = (mFuncInfo.mInsertPoint != null) ? mFuncInfo.mInsertPoint.mPrev : mFuncInfo.mBlock.mLast;
 		}
 
+		if (mSwiftError.CreateEntries(mSDB.Loc.mDebugLoc) && (fast != null))
+			fast.LastLocalValue = (mFuncInfo.mInsertPoint != null) ? mFuncInfo.mInsertPoint.mPrev : mFuncInfo.mBlock.mLast;
+
 		let order = scope List<BasicBlock>(), predecessors = scope List<BasicBlock>();
 		GraphUtils.GetReversePostOrder(func.mFirst, order);
 		for (let block in order)
@@ -435,6 +443,7 @@ extension SelectionDAGISel
 			mElidedArgCopyInstrs.Clear();
 		}
 		mStackProtector?.CopyToFrame(mMF.mFrame);
+		mSwiftError.Propagate();
 	}
 
 	static void AddIncoming(MachineInstr phi, Register register, MachineBasicBlock block)

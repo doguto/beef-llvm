@@ -34,4 +34,3 @@ glob Transforms/LCSSA/**/*.ll
 pipeline loop-mssa(licm),verify<memoryssa>
 diff Transforms/LICM/sink-foldable.ll
 diff Transforms/LoopVectorize/AArch64/scalable-avoid-scalarization.ll
-diff Transforms/SROA/dbg-single-piece.ll
