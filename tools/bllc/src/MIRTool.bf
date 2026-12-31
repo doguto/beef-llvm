@@ -10,6 +10,7 @@ using BeefLLVM.Analysis;
 using BeefLLVM.CodeGen;
 using BeefLLVM.IR;
 using BeefLLVM.Target;
+using BeefLLVM.TargetParser;
 
 namespace bllc;
 
@@ -93,6 +94,7 @@ class MIRTool
 	{
 		if (!mHasPasses)
 			return Program.Fail("machine IR as input needs -run-pass");
+		X86MachinePasses.Register();
 		for (let pass in mPassNames.Split(','))
 		{
 			if (!mPasses.Add(pass))
@@ -106,12 +108,7 @@ class MIRTool
 		if (!mTriple.IsEmpty)
 		{
 			module.mTargetTriple.Clear();
-			for (let part in mTriple.Split('-'))
-			{
-				if (@part.MatchIndex > 0)
-					module.mTargetTriple.Append('-');
-				module.mTargetTriple.Append(part.IsEmpty ? "unknown" : part);
-			}
+			TripleNormalizer.Normalize(mTriple, module.mTargetTriple);
 		}
 		if (!X86TargetMachine.IsSupported(module.mTargetTriple))
 			return Program.Fail(scope $"target '{module.mTargetTriple}' is not supported yet");

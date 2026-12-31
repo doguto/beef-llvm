@@ -183,6 +183,19 @@ struct PressureDiff
 	}
 	public PressureChange this[int index] => mChanges[index];
 
+	public this()
+	{
+		mChanges = default;
+	}
+
+	public this(RegisterOperands operands, MachineRegisterInfo regInfo) : this()
+	{
+		for (let def in operands.mDefs)
+			Add(def, true, regInfo);
+		for (let use in operands.mUses)
+			Add(use, false, regInfo);
+	}
+
 	/// Takes a definition or a use into account.
 	public void Add(Register register, bool isDef, MachineRegisterInfo regInfo) mut
 	{
@@ -229,6 +242,13 @@ class RegisterOperands
 	public List<Register> mUses = new .() ~ delete _;
 	public List<Register> mDefs = new .() ~ delete _;
 	public List<Register> mDeadDefs = new .() ~ delete _;
+
+	public void Clear()
+	{
+		mUses.Clear();
+		mDefs.Clear();
+		mDeadDefs.Clear();
+	}
 
 	public void Collect(MachineInstr inst, MachineRegisterInfo regInfo, bool ignoresDead = false)
 	{
@@ -291,7 +311,8 @@ class RegisterOperands
 		register.IsVirtual ? intervals[register] : intervals.GetCachedUnit((.)register.mID);
 }
 
-/// Goes over instructions of a block, in either direction, and keeps track of the pressure.
+/// Goes over instructions of a block from the last to the first, and keeps track of the pressure. The other direction is only for schedulers that
+/// start at the top, which no supported target has.
 class RegPressureTracker
 {
 	MachineRegisterInfo mRegInfo;
@@ -508,58 +529,6 @@ class RegPressureTracker
 		}
 	}
 
-	/// Goes over the instruction at the current place, down.
-	public void Advance()
-	{
-		let operands = scope RegisterOperands();
-		operands.Collect(mPos, mRegInfo);
-		Advance(operands);
-	}
-
-	public void Advance(RegisterOperands operands)
-	{
-		if (!mPressure.mIsTopClosed)
-			CloseTop();
-		let slot = (mIntervals != null) ? CurrentSlot : SlotIndex();
-		if (mPressure.mIsBottomClosed && ((mIntervals != null) ? (mPressure.mBottomIndex <= slot) : (mPressure.mBottom == mPos)))
-		{
-			// The region grows. Upstream clears the values that are live in here, too.
-			mPressure.mIsBottomClosed = false;
-			mPressure.mLiveIns.Clear();
-		}
-		for (let use in operands.mUses)
-		{
-			let isLive = mLive.Contains(use);
-			if (!isLive)
-			{
-				Discover(use, mPressure.mLiveIns);
-				Increase(use);
-				mLive.Add(use);
-			}
-			if ((mIntervals != null) && IsLastUse(use, slot))
-			{
-				mLive.Remove(use);
-				// Upstream does not take it back if the register has only been found here.
-				if (isLive)
-					Decrease(use);
-			}
-		}
-		for (let def in operands.mDefs)
-		{
-			if (!mLive.Add(def))
-				Increase(def);
-		}
-		BumpDeadDefs(operands.mDeadDefs);
-		mPos = MachineBasicBlock.SkipDebugForward(mPos.NextBundle);
-	}
-
-	/// Whether the value of a register ends at an instruction. False if nothing is known.
-	bool IsLastUse(Register register, SlotIndex index)
-	{
-		let segment = RegisterOperands.GetRange(mIntervals, register)?.GetSegment(index.BaseIndex);
-		return (segment != null) && (segment.mEnd == index.GetRegSlot());
-	}
-
 	bool IsLiveThrough(Register register, SlotIndex index)
 	{
 		let segment = RegisterOperands.GetRange(mIntervals, register)?.GetSegment(index);
@@ -603,98 +572,5 @@ class RegPressureTracker
 			if (!delta.mCurrentMax.IsValid && (max > limits[set]))
 				delta.mCurrentMax = .(set, max - oldMax);
 		}
-	}
-
-	/// The delta if an instruction is scheduled at the current place, for scheduling from the top.
-	public void GetDownwardDelta(MachineInstr inst, ref RegPressureDelta delta, Span<PressureChange> critical, Span<int32> limits)
-	{
-		let oldCurrent = scope List<int32>()..AddRange(mCurrent);
-		let oldMax = scope List<int32>()..AddRange(mPressure.mMax);
-		BumpDownward(inst);
-		SetExcess(oldCurrent, ref delta);
-		SetMax(oldMax, ref delta, critical, limits);
-		oldCurrent.CopyTo(mCurrent);
-		oldMax.CopyTo(mPressure.mMax);
-	}
-
-	void SetExcess(List<int32> oldPressure, ref RegPressureDelta delta)
-	{
-		delta.mExcess = .();
-		for (int i < oldPressure.Count)
-		{
-			let old = oldPressure[i], added = mCurrent[i];
-			if (old == added)
-				continue;
-			var limit = mClassInfo.GetPressureSetLimit(i);
-			if (!mLiveThrough.IsEmpty)
-				limit += mLiveThrough[i];
-			let excess = (limit > old) ? ((limit > added) ? 0 : added - limit) : (limit > added) ? limit - old : added - old;
-			if (excess == 0)
-				continue;
-			delta.mExcess = .(i, excess);
-			break;
-		}
-	}
-
-	void SetMax(List<int32> oldMax, ref RegPressureDelta delta, Span<PressureChange> critical, Span<int32> limits)
-	{
-		delta.mCriticalMax = .();
-		delta.mCurrentMax = .();
-		int nextCritical = 0;
-		for (int i < oldMax.Count)
-		{
-			let old = oldMax[i], added = mPressure.mMax[i];
-			if (old == added)
-				continue;
-			if (!delta.mCriticalMax.IsValid)
-			{
-				while ((nextCritical < critical.Length) && (critical[nextCritical].Set < i))
-					nextCritical++;
-				if ((nextCritical < critical.Length) && (critical[nextCritical].Set == i) && (added > critical[nextCritical].mIncrease))
-					delta.mCriticalMax = .(i, added - critical[nextCritical].mIncrease);
-			}
-			if (!delta.mCurrentMax.IsValid && (added > limits[i]))
-			{
-				delta.mCurrentMax = .(i, added - old);
-				if ((nextCritical == critical.Length) || delta.mCriticalMax.IsValid)
-					break;
-			}
-		}
-	}
-
-	void BumpDownward(MachineInstr inst)
-	{
-		let operands = scope RegisterOperands();
-		operands.Collect(inst, mRegInfo);
-		if (mIntervals != null)
-		{
-			let slot = mIntervals.mIndexes[inst].GetRegSlot();
-			for (let use in operands.mUses)
-			{
-				// The interval ends here, but so far the instruction may be in front of other uses.
-				if (mLive.Contains(use) && IsLastUse(use, slot) && !HasUseBetween(use, CurrentSlot, slot))
-					Decrease(use);
-			}
-		}
-		for (let def in operands.mDefs)
-		{
-			if (!mLive.Contains(def))
-				Increase(def);
-		}
-		BumpDeadDefs(operands.mDeadDefs);
-	}
-
-	/// For a unit, upstream asks for the register with its number.
-	bool HasUseBetween(Register register, SlotIndex start, SlotIndex end)
-	{
-		for (let use in mRegInfo.UsesNoDebug(register))
-		{
-			if (use.IsUndef)
-				continue;
-			let slot = mIntervals.mIndexes[use.mParent].GetRegSlot();
-			if ((slot >= start) && (slot < end))
-				return true;
-		}
-		return false;
 	}
 }

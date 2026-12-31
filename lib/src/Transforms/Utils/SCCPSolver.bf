@@ -65,7 +65,7 @@ class SCCPSolver
 	public static bool CanTrackReturns(IRFunction func) => func.HasExactDefinition && !func.HasFnAttribute(.Naked);
 
 	/// Something other than a direct call uses the address.
-	static bool HasAddressTaken(IRFunction func)
+	public static bool HasAddressTaken(IRFunction func)
 	{
 		for (let use in func.Uses)
 		{

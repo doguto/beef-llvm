@@ -351,7 +351,7 @@ struct X86FrameBuilder
 	}
 
 	/// Calls the function that touches the pages of the frame. rax has the size of the frame.
-	public void ProbeCall(StringView symbol)
+	public void ProbeCall(StringView symbol, MachineInstr.Flags flags = .FrameSetup)
 	{
 		let name = mFunc.CreateSymbolName(symbol);
 		let isLarge = mFunc.TargetMachine.mCodeModel == .Large;
@@ -360,13 +360,13 @@ struct X86FrameBuilder
 		MachineInstr call;
 		if (isLarge)
 		{
-			Build(X86.MOV64ri).Def(X86.R11).Add(.External(name)).With(.FrameSetup);
+			Build(X86.MOV64ri).Def(X86.R11).Add(.External(name)).With(flags);
 			call = Build(X86.CALL64r).Use(X86.R11);
 		}
 		else
 			call = Build(X86.CALL64pcrel32).Add(.External(name));
-		call.ImplicitUse(X86.RAX).ImplicitUse(cRSP).ImplicitDef(X86.RAX).ImplicitDef(cRSP).ImplicitDef(X86.EFLAGS).With(.FrameSetup);
-		Build(X86.SUB64rr).Def(cRSP).Use(cRSP).Use(X86.RAX).With(.FrameSetup);
+		call.ImplicitUse(X86.RAX).ImplicitUse(cRSP).ImplicitDef(X86.RAX).ImplicitDef(cRSP).ImplicitDef(X86.EFLAGS).With(flags);
+		Build(X86.SUB64rr).Def(cRSP).Use(cRSP).Use(X86.RAX).With(flags);
 	}
 
 	/// Moves the stack pointer down and touches every page on the way. Below that the caller has touched the first one except for alignOffset.
@@ -379,7 +379,7 @@ struct X86FrameBuilder
 			ProbeBlock(size, (.)alignOffset, probeSize);
 	}
 
-	bool NeedsCfaOffset => !mLowering.HasFP(mFunc) && X86FrameLowering.NeedsFrameMoves(mFunc);
+	bool NeedsCfaOffset => !mLowering.HasFP(mFunc) && mFunc.NeedsFrameMoves;
 
 	void ProbeBlock(int64 size, int64 alignOffset, int64 probeSize)
 	{
@@ -467,7 +467,7 @@ struct X86FrameBuilder
 		let count = (savesFP ? 1 : 0) + (savesBP ? 1 : 0);
 		// The stack stays aligned for calls.
 		let gap = (int64)MathExtras.AlignTo((.)(count * cSlotSize), lowering.mStackAlign) - count * cSlotSize;
-		let needsCFI = savesFP && X86FrameLowering.NeedsFrameMoves(func);
+		let needsCFI = savesFP && func.NeedsFrameMoves;
 		var before = Self(lowering, first.mParent, first, first.mDebugLoc);
 		if (savesFP)
 			before.Build(push).Use(X86RegisterInfo.cFramePointer);

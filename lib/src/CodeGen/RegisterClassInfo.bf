@@ -29,8 +29,12 @@ class RegisterClassInfo
 	MCRegister[] mCalleeSavedAliases ~ delete _;
 	int32[] mPressureLimits ~ delete _;
 
-	public this(MachineFunction func)
+	/// Whether to prefer registers that the allocator avoids.
+	readonly bool mIsReversed;
+
+	public this(MachineFunction func, bool isReversed = false)
 	{
+		mIsReversed = isReversed;
 		mFunc = func;
 		mRegisterInfo = func.mRegisterInfo;
 		mClasses = new .[mRegisterInfo.NumRegClasses];
@@ -58,7 +62,7 @@ class RegisterClassInfo
 		info.mMinCost = 255;
 		// Registers that must be saved come last.
 		let saved = scope List<MCRegister>();
-		for (let register in regClass.GetRawAllocationOrder())
+		for (let register in regClass.GetRawAllocationOrder(mIsReversed))
 		{
 			if (mFunc.mRegInfo.IsReserved(register))
 				continue;

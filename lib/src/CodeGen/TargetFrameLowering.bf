@@ -41,6 +41,10 @@ abstract class TargetFrameLowering
 	public virtual bool CanSimplifyCallFramePseudos(MachineFunction func) => HasReservedCallFrame(func) || HasFP(func);
 	public virtual bool NeedsFrameIndexResolution(MachineFunction func) => func.mFrame.HasObjects;
 
+	/// The canonical frame address on entry to a function is this far from a register.
+	public abstract int64 InitialCFAOffset { get; }
+	public abstract MCRegister InitialCFARegister { get; }
+
 	/// What saves registers around calls and inline assembly that destroy frame or base pointer.
 	public virtual void SpillFramePointers(MachineFunction func)
 	{

@@ -1,0 +1,6 @@
+from CodeGen/X86/lea-opt*.ll
+from CodeGen/X86/atomic*.ll
+from CodeGen/X86/gather*.ll
+before x86-optimize-leas
+run x86-optimize-leas
+unsupported CodeGen/X86/lea-opt-memop-check-1.ll

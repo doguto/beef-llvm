@@ -1,0 +1,6 @@
+from CodeGen/X86/*cmov*.ll
+from CodeGen/X86/select*.ll
+before x86-cmov-conversion
+run x86-cmov-conversion
+unsupported CodeGen/X86/selectiondag-cse.ll
+unsupported CodeGen/X86/selectiondag-debug-loc.ll

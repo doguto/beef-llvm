@@ -591,8 +591,10 @@ class MachineRegisterInfo
 
 	public void FreezeReservedRegs()
 	{
-		mReserved.Clear();
-		mRegisterInfo.GetReservedRegs(mFunc, mReserved);
+		// The target asks CanReserve, which needs the old ones if there are any.
+		let reserved = scope BitVector(mReserved.Count);
+		mRegisterInfo.GetReservedRegs(mFunc, reserved);
+		mReserved.Set(reserved);
 		mReservedFrozen = true;
 	}
 

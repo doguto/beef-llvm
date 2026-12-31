@@ -1,0 +1,9 @@
+from CodeGen/X86/*alloca*.ll
+before x86-dyn-alloca-expander
+run x86-dyn-alloca-expander
+unsupported CodeGen/X86/catchpad-dynamic-alloca.ll
+unsupported CodeGen/X86/cleanuppad-inalloca.ll
+unsupported CodeGen/X86/dynamic-alloca-lifetime.ll
+unsupported CodeGen/X86/force-align-stack-alloca.ll
+unsupported CodeGen/X86/musttail-inalloca.ll
+unsupported CodeGen/X86/windows-itanium-alloca.ll

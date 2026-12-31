@@ -568,6 +568,21 @@ abstract class TargetInstrInfo
 	public virtual bool VerifyInstruction(MachineInstr inst, String error) => true;
 	public virtual void InsertNoop(MachineBasicBlock block, MachineInstr before) => Runtime.FatalError("the target has no noop");
 
+	// Execution domains and dependencies
+
+	/// The domain in which the instruction is executed, 0 for no matter, and a bit mask of those in which there are instructions that do the same.
+	public virtual (int, uint32) GetExecutionDomain(MachineInstr inst) => (0, 0);
+	/// Changes the instruction to the one for a domain from that mask.
+	public virtual void SetExecutionDomain(MachineInstr inst, int domain) => Runtime.FatalError("the target has no execution domains");
+	/// How many instructions before this one the register of an undefined operand should not have been written, or 0 if that does not matter.
+	public virtual int GetUndefRegClearance(MachineInstr inst, int operand) => 0;
+	/// The same for a result of which the instruction writes only a part.
+	public virtual int GetPartialRegUpdateClearance(MachineInstr inst, int operand) => 0;
+	/// Clears the register in front of the instruction.
+	public virtual void BreakPartialRegDependency(MachineInstr inst, int operand)
+	{
+	}
+
 	// Names in MIR
 
 	/// Flags that exclude each other in mask, and others of which each is a bit.

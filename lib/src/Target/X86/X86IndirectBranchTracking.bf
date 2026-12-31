@@ -1,0 +1,55 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+// Port of llvm/lib/Target/X86/X86IndirectBranchTracking.cpp
+using System;
+using BeefLLVM.CodeGen;
+using BeefLLVM.IR;
+using BeefLLVM.Transforms.Utils;
+
+namespace BeefLLVM.Target;
+
+/// Marks the places to which indirect branches may go, if the module asks for such a protection.
+static class X86IndirectBranchTracking
+{
+	static void Mark(MachineBasicBlock block, MachineInstr before)
+	{
+		if ((before == null) || (before.Opcode != X86.ENDBR64))
+			block.mFunc.Build(block, before, X86.ENDBR64, MachineBasicBlock.FindDebugLoc(before));
+	}
+
+	static bool ReturnsTwice(MachineInstr call) =>
+		(call.NumOperands > 0) && call[0].IsGlobal && ((call[0].Global as IRFunction)?.HasFnAttribute(.ReturnsTwice) == true);
+
+	public static void Run(MachineFunction func, MachinePassManager manager)
+	{
+		let source = func.mSource;
+		if (source.mModule.GetModuleFlag("cf-protection-branch") == null)
+			return;
+		// Large code calls everything through registers.
+		if (!source.HasFnAttribute(.NoCfCheck) && ((func.TargetMachine?.mCodeModel == .Large) || !source.mLinkage.IsLocal || SCCPSolver.HasAddressTaken(source)))
+			Mark(func.FirstBlock, func.FirstBlock.mFirst);
+		for (let block in func.Blocks)
+		{
+			if (block.mIsMachineBlockAddressTaken || block.IsIRBlockAddressTaken)
+				Mark(block, block.mFirst);
+			// Such functions return a second time by an indirect branch.
+			for (let inst in block.Instructions)
+			{
+				if (inst.IsCall && ReturnsTwice(inst))
+					Mark(block, inst.NextBundle);
+			}
+			if (!block.mIsEHPad)
+				continue;
+			for (let inst in block.Instructions)
+			{
+				if (inst.IsEHLabel)
+				{
+					Mark(block, inst.NextBundle);
+					break;
+				}
+			}
+		}
+	}
+}

@@ -1445,8 +1445,11 @@ extension ConstantExpr
 
 extension Module
 {
-	/// The value of a module flag, or null.
-	public Value GetModuleFlag(StringView name)
+	/// The value of a module flag, or null if there is none or it is not a constant.
+	public Value GetModuleFlag(StringView name) => (GetModuleFlagMetadata(name) as ValueAsMetadata)?.Value;
+
+	/// What a module flag holds, or null.
+	public Metadata GetModuleFlagMetadata(StringView name)
 	{
 		for (let named in mNamedMetadata)
 		{
@@ -1455,7 +1458,7 @@ extension Module
 			for (let flag in named.mOperands)
 			{
 				if ((flag.mOperands.Count >= 3) && (let key = flag.mOperands[1] as MDString) && (key.mString == name))
-					return (flag.mOperands[2] as ValueAsMetadata)?.Value;
+					return flag.mOperands[2];
 			}
 		}
 		return null;

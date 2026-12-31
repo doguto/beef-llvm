@@ -1,0 +1,11 @@
+from CodeGen/X86/*eflags*.ll
+from CodeGen/X86/cmpxchg*.ll
+from CodeGen/X86/peephole-na*.ll
+from CodeGen/X86/*overflow*.ll
+from CodeGen/X86/*setcc*.ll
+from CodeGen/X86/apx/*.ll
+before x86-flags-copy-lowering
+run x86-flags-copy-lowering
+unsupported CodeGen/X86/dagcombine-and-setcc.ll
+unsupported CodeGen/X86/vastart-defs-eflags.ll
+unsupported CodeGen/X86/x86-repmov-copy-eflags.ll

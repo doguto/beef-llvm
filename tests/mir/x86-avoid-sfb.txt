@@ -1,0 +1,5 @@
+from CodeGen/X86/avoid-sfb*.ll
+from CodeGen/X86/mem*.ll
+before x86-avoid-sfb
+run x86-avoid-sfb
+unsupported CodeGen/X86/mem-intrin-base-reg.ll

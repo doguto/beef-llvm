@@ -1,0 +1,3 @@
+from CodeGen/X86/*thunk*.ll
+before x86-return-thunks
+run x86-return-thunks

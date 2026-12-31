@@ -68,7 +68,6 @@ class LivePhysRegs
 	/// Removes everything that shares bits with the register.
 	public void Remove(MCRegister register)
 	{
-		RemoveOne(register);
 		for (let alias in mRegisterInfo.Aliases(register))
 			RemoveOne(alias);
 	}
