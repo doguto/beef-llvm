@@ -182,14 +182,16 @@ static class X86SelectDAG
 		Require("safe-stack", scope X86LoweringPass(=> X86LoweringPass.RunSafeStack));
 	}
 
-	/// Turns a function into machine instructions with virtual registers and hands them to consume. number tells the symbols of functions apart.
+	/// Turns a function into machine instructions with virtual registers and hands them to consume. They are gone afterwards unless there is an owner. number tells the symbols of functions apart.
 	public static void Run(IRFunction source, MCContext context, TargetMachine machine, AnalysisManager analyses, delegate void(MachineFunction) consume,
-		delegate bool(SelectionDAG dag, MachineBasicBlock block) inspector = null, int number = 0)
+		delegate bool(SelectionDAG dag, MachineBasicBlock block) inspector = null, int number = 0,
+		MachineModuleInfo owner = null)
 	{
 		machine.ResetTargetOptions(source);
-		let features = scope X86Subtarget(source, analyses, machine);
-		let func = scope MachineFunction(source, context, scope X86CodeGenSubtarget(features)) { mNumber = number };
-		if (source.mGC != null)
+		let func = (owner != null) ? owner.GetOrCreate(source) : scope:: MachineFunction(source, context, scope:: X86CodeGenSubtarget(scope:: X86Subtarget(source, analyses, machine)));
+		func.mNumber = number;
+		let features = ((X86CodeGenSubtarget)func.mSubtarget).mFeatures;
+		if ((source.mGC != null) && (func.mGCInfo == null))
 			func.mGCInfo = new .();
 		let lowering = scope X86TargetLowering(features);
 		// This may add blocks, so it comes before the analyses.

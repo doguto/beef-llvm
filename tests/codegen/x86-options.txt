@@ -341,7 +341,6 @@ unsupported CodeGen/X86/GlobalISel/x86_64-select-inttoptr.mir -mtriple=x86_64-un
 unsupported CodeGen/X86/GlobalISel/x86_64-select-ptrtoint.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
 unsupported CodeGen/X86/GlobalISel/x86_64-select-sitofp.mir -mtriple=x86_64-unknown-linux-gnu -global-isel -run-pass=instruction-select -verify-machineinstrs
 unsupported CodeGen/X86/GlobalISel/x86_64-select-zext.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/MachineBranchProb.ll -mtriple=x86_64-unknown-linux-gnu -print-after=finalize-isel
 unsupported CodeGen/X86/O0-pipeline.ll -mtriple=x86_64-unknown-linux-gnu -O0 -debug-pass=Structure
 unsupported CodeGen/X86/addrsig.ll -mtriple=x86_64-unknown-linux-gnu -addrsig
 unsupported CodeGen/X86/align-branch-boundary-noautopadding.ll -verify-machineinstrs -O3 -mcpu=skylake -x86-align-branch-boundary=32 -x86-align-branch=call -filetype=obj
@@ -358,9 +357,6 @@ unsupported CodeGen/X86/call-graph-section-addrtaken.ll -mtriple=x86_64-unknown-
 unsupported CodeGen/X86/call-graph-section-assembly.ll -mtriple=x86_64-unknown-linux-gnu -call-graph-section
 unsupported CodeGen/X86/call-graph-section-tailcall.ll -mtriple=x86_64-unknown-linux-gnu -call-graph-section -filetype=obj
 unsupported CodeGen/X86/call-graph-section.ll -mtriple=x86_64-unknown-linux-gnu -call-graph-section -filetype=obj
-unsupported CodeGen/X86/callbr-asm-outputs-indirect-isel-m32.ll -mtriple=x86_64-unknown-linux-gnu -stop-after=finalize-isel -verify-machineinstrs=0 -start-before=x86-isel
-unsupported CodeGen/X86/callbr-asm-outputs-indirect-isel.ll -mtriple=x86_64-unknown-linux-gnu -stop-after=finalize-isel -verify-machineinstrs=0 -start-before=x86-isel
-unsupported CodeGen/X86/callbr-asm-outputs-pred-succ.ll -stop-after=finalize-isel -print-after=finalize-isel -mtriple=x86_64-unknown-linux-gnu
 unsupported CodeGen/X86/calleetypeid-directcall-mismatched.ll -call-graph-section -mtriple=x86_64-unknown-linux-gnu -stop-after=finalize-isel
 unsupported CodeGen/X86/callsite-emit-calleetypeid-tailcall.ll -call-graph-section -mtriple=x86_64-unknown-linux-gnu -stop-after=finalize-isel
 unsupported CodeGen/X86/callsite-emit-calleetypeid.ll -call-graph-section -mtriple=x86_64-unknown-linux-gnu -stop-after=finalize-isel
@@ -538,8 +534,6 @@ unsupported CodeGen/X86/machine-region-info.mir -mtriple=x86_64-unknown-linux-gn
 unsupported CodeGen/X86/machine-sink.ll -mtriple=x86_64-unknown-linux-gnu -check-bfi-unknown-block-queries=true
 unsupported CodeGen/X86/machine-trace-metrics-entryBB-critpath.ll -mtriple=x86_64-unknown-linux-gnu -x86-early-ifcvt
 unsupported CodeGen/X86/machinesink-debug-inv-0.mir -mtriple=x86_64-unknown-linux-gnu -machine-sink-load-instrs-threshold=2 -run-pass=mir-debugify,machine-sink,mir-strip-debug
-unsupported CodeGen/X86/materialize.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+cmov -print-after postrapseudos -filter-print-funcs one64_minsize
-unsupported CodeGen/X86/materialize.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+cmov -print-after postrapseudos -filter-print-funcs pr26023
 unsupported CodeGen/X86/misched-aa-mmos.ll -enable-misched -enable-aa-sched-mi
 unsupported CodeGen/X86/misched-ilp.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+sse2 -enable-misched -misched=ilpmax
 unsupported CodeGen/X86/misched-ilp.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+sse2 -enable-misched -misched=ilpmin
@@ -566,7 +560,6 @@ unsupported CodeGen/X86/powi.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -
 unsupported CodeGen/X86/pr114360.ll -mtriple=x86_64-unknown-linux-gnu -debug-counter=dagcombine=0
 unsupported CodeGen/X86/pr131389.ll -mtriple=x86_64-unknown-linux-gnu -use-constant-fp-for-fixed-length-splat
 unsupported CodeGen/X86/pr20020.ll -mtriple=x86_64-unknown-linux-gnu -disable-lsr -post-RA-scheduler=1 -break-anti-dependencies=critical
-unsupported CodeGen/X86/pr28560.ll -mtriple=x86_64-unknown-linux-gnu -print-after=postrapseudos
 unsupported CodeGen/X86/pr38952.mir -passes=postra-machine-sink
 unsupported CodeGen/X86/pr38952.mir -run-pass=postra-machine-sink
 unsupported CodeGen/X86/pr57673.ll -mtriple=x86_64-unknown-linux-gnu -mcpu=x86-64 -stop-after=x86-optimize-leas -experimental-debug-variable-locations
@@ -590,36 +583,14 @@ unsupported CodeGen/X86/sjlj-eh-musttail.ll -mtriple=x86_64-unknown-linux-gnu -e
 unsupported CodeGen/X86/sjlj-eh.ll -mtriple=x86_64-unknown-linux-gnu -exception-model sjlj -filetype asm -verify-machineinstrs=0
 unsupported CodeGen/X86/sjlj-unwind-inline-asm-codegen.ll -exception-model=sjlj -verify-machineinstrs=0
 unsupported CodeGen/X86/slot-indexes.ll -mtriple=x86_64-unknown-linux-gnu -stop-after=slotindexes
-unsupported CodeGen/X86/speculative-load-hardening-call-and-ret.ll -mtriple=x86_64-unknown-linux-gnu -x86-speculative-load-hardening
-unsupported CodeGen/X86/speculative-load-hardening-call-and-ret.ll -mtriple=x86_64-unknown-linux-gnu -x86-speculative-load-hardening -code-model medium
-unsupported CodeGen/X86/speculative-load-hardening-call-and-ret.ll -mtriple=x86_64-unknown-linux-gnu -x86-speculative-load-hardening -relocation-model pic
 unsupported CodeGen/X86/speculative-load-hardening-indirect.ll -debug-entry-values -mtriple=x86_64-unknown-linux-gnu -x86-speculative-load-hardening -stop-after=machineverifier
-unsupported CodeGen/X86/speculative-load-hardening-indirect.ll -mtriple=x86_64-unknown-linux-gnu -x86-speculative-load-hardening -data-sections
-unsupported CodeGen/X86/speculative-load-hardening-indirect.ll -mtriple=x86_64-unknown-linux-gnu -x86-speculative-load-hardening -data-sections -mattr=+retpoline
-unsupported CodeGen/X86/speculative-load-hardening-indirect.ll -mtriple=x86_64-unknown-linux-gnu -x86-speculative-load-hardening -relocation-model pic -data-sections -verify-machineinstrs=0
-unsupported CodeGen/X86/speculative-load-hardening-no-spill.ll -mtriple=x86_64-unknown-linux-gnu -x86-speculative-load-hardening
-unsupported CodeGen/X86/speculative-load-hardening.ll -mtriple=x86_64-unknown-linux-gnu -x86-slh-lfence
 unsupported CodeGen/X86/splitkit-remat-broken-subreg-constraint.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=greedy -verify-regalloc -stress-regalloc=2
 unsupported CodeGen/X86/sse2.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+sse2 -use-constant-int-for-fixed-length-splat -use-constant-fp-for-fixed-length-splat
 unsupported CodeGen/X86/sse_reload_fold.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+64bit,+sse3 -print-failed-fuse-candidates -regalloc=basic
-unsupported CodeGen/X86/stack-protector-trap-unreachable.ll -enable-selectiondag-sp -mtriple=x86_64-unknown-linux-gnu -fast-isel=false -global-isel=false -verify-machineinstrs -print-after=finalize-isel -trap-unreachable -no-trap-after-noreturn
-unsupported CodeGen/X86/stack-protector-trap-unreachable.ll -enable-selectiondag-sp -mtriple=x86_64-unknown-linux-gnu -fast-isel=false -global-isel=false -verify-machineinstrs -print-after=finalize-isel -trap-unreachable -no-trap-after-noreturn=false
-unsupported CodeGen/X86/stack-protector-trap-unreachable.ll -enable-selectiondag-sp -mtriple=x86_64-unknown-linux-gnu -fast-isel=false -global-isel=false -verify-machineinstrs -print-after=finalize-isel -trap-unreachable=false
-unsupported CodeGen/X86/stack-protector-trap-unreachable.ll -enable-selectiondag-sp=false -mtriple=x86_64-unknown-linux-gnu -fast-isel=false -global-isel=false -verify-machineinstrs -print-after=finalize-isel -trap-unreachable -no-trap-after-noreturn
-unsupported CodeGen/X86/stack-protector-trap-unreachable.ll -enable-selectiondag-sp=false -mtriple=x86_64-unknown-linux-gnu -fast-isel=false -global-isel=false -verify-machineinstrs -print-after=finalize-isel -trap-unreachable -no-trap-after-noreturn=false
-unsupported CodeGen/X86/stack-protector-trap-unreachable.ll -enable-selectiondag-sp=false -mtriple=x86_64-unknown-linux-gnu -fast-isel=false -global-isel=false -verify-machineinstrs -print-after=finalize-isel -trap-unreachable=false
-unsupported CodeGen/X86/stack-protector-trap-unreachable.ll -mtriple=x86_64-unknown-linux-gnu -fast-isel -global-isel=false -verify-machineinstrs -print-after=finalize-isel -trap-unreachable -no-trap-after-noreturn
-unsupported CodeGen/X86/stack-protector-trap-unreachable.ll -mtriple=x86_64-unknown-linux-gnu -fast-isel -global-isel=false -verify-machineinstrs -print-after=finalize-isel -trap-unreachable -no-trap-after-noreturn=false
-unsupported CodeGen/X86/stack-protector-trap-unreachable.ll -mtriple=x86_64-unknown-linux-gnu -fast-isel -global-isel=false -verify-machineinstrs -print-after=finalize-isel -trap-unreachable=false
-unsupported CodeGen/X86/stack-protector-weight.ll -mtriple=x86_64-unknown-linux-gnu -print-after=finalize-isel -enable-selectiondag-sp=false
-unsupported CodeGen/X86/stack-protector-weight.ll -mtriple=x86_64-unknown-linux-gnu -print-after=finalize-isel -enable-selectiondag-sp=true
 unsupported CodeGen/X86/statepoint-allocas.ll -verify-machineinstrs -debug-entry-values
 unsupported CodeGen/X86/subreg-fail.mir -mtriple=x86_64-unknown-linux-gnu -verify-coalescing -enable-subreg-liveness -run-pass=register-coalescer
 unsupported CodeGen/X86/swap.ll -mtriple=x86_64-unknown-linux-gnu -mcpu=haswell -combiner-global-alias-analysis=1
-unsupported CodeGen/X86/switch-bit-test-unreachable-default.ll -mtriple=x86_64-unknown-linux-gnu -global-isel=0 -print-after=finalize-isel -stop-after=finalize-isel
 unsupported CodeGen/X86/switch-bit-test-unreachable-default.ll -mtriple=x86_64-unknown-linux-gnu -global-isel=1 -print-after=finalize-isel -stop-after=finalize-isel
-unsupported CodeGen/X86/switch-edge-weight.ll -mtriple=x86_64-unknown-linux-gnu -print-after=finalize-isel
-unsupported CodeGen/X86/switch-jump-table.ll -mtriple=x86_64-unknown-linux-gnu -print-after=finalize-isel
 unsupported CodeGen/X86/tail-dup-repeat.ll -mtriple=x86_64-unknown-linux-gnu -debug-entry-values
 unsupported CodeGen/X86/testb-je-fusion.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+macrofusion,-branchfusion -enable-misched=0 -misched-postra=1 -enable-post-misched
 unsupported CodeGen/X86/testb-je-fusion.ll -mtriple=x86_64-unknown-linux-gnu -mattr=-macrofusion,+branchfusion -enable-misched=0 -misched-postra=1 -enable-post-misched

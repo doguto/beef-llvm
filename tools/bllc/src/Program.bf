@@ -66,8 +66,9 @@ class Program
 			case "-preserve-bc-uselistorder": keepUseLists = true;
 			case "-filetype=asm": emitObject = false;
 			case "-filetype=obj": emitObject = true;
+			case "-filetype=null": flags.mDropsOutput = true;
 			case "-h", "--help":
-				Console.WriteLine("usage: bllc [-emit-llvm | -emit-bc | -filetype=asm|obj] [-passes=pipeline] [-disable-verify] [-preserve-bc-uselistorder] [-o output] [input.ll | input.bc | input.s]\n       bllc [-run-pass=pass,...] [-simplify-mir] [-verify-machineinstrs] [-o output] input.mir\n       options for the target: [-mtriple=triple] [-mcpu=cpu] [-mattr=+feature,...] [-relocation-model=static|pic] [-code-model=small|kernel|medium|large] [-O0..3] [-function-sections] [-data-sections] [-frame-pointer=all|non-leaf|none] [-asm-verbose] [-show-mc-encoding] [-x86-asm-syntax=att|intel] [-output-asm-variant=0|1]");
+				Console.WriteLine("usage: bllc [-emit-llvm | -emit-bc | -filetype=asm|obj|null] [-passes=pipeline] [-disable-verify] [-preserve-bc-uselistorder] [-o output] [input.ll | input.bc | input.s]\n       bllc [-run-pass=pass,...] [-simplify-mir] [-verify-machineinstrs] [-o output] input.mir\n       options for the target: [-mtriple=triple] [-mcpu=cpu] [-mattr=+feature,...] [-relocation-model=static|pic] [-code-model=small|kernel|medium|large] [-O0..3] [-function-sections] [-data-sections] [-frame-pointer=all|non-leaf|none] [-asm-verbose] [-show-mc-encoding] [-x86-asm-syntax=att|intel] [-output-asm-variant=0|1]");
 				return 0;
 			case "-disable-verify": verify = false;
 			case "-o":
@@ -227,6 +228,9 @@ class Program
 				Fail(message);
 			return 1;
 		}
+		// Everything has been done to find errors.
+		if (flags.mDropsOutput)
+			return 0;
 		let bytes = emitObject ? Span<uint8>(object.Ptr, object.Count) : Span<uint8>((uint8*)text.Ptr, text.Length);
 		if (output == "-")
 		{

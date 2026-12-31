@@ -108,6 +108,11 @@ class ScheduleDAGInstrs : ScheduleDAG
 	/// A debug value at the start of the region, or null.
 	protected MachineInstr mFirstDebugValue;
 
+	/// Null if only simple rules say what does not alias.
+	AAQuery mAliases ~ delete _;
+
+	public void UseAliases(AAResults results) => mAliases = new .(results);
+
 	public this(MachineFunction func, bool removesKills = false) : base(func)
 	{
 		mSchedModel = new .(func.mSubtarget);
@@ -345,7 +350,7 @@ class ScheduleDAGInstrs : ScheduleDAG
 			return;
 		for (let other in others)
 		{
-			if (!unit.mInstr.MayAlias(null, other.mInstr, true))
+			if (!unit.mInstr.MayAlias(mAliases, other.mInstr, true))
 				continue;
 			var dep = SDep(unit, SDep.OrderKind.MayAliasMem);
 			dep.mLatency = latency;
@@ -596,5 +601,32 @@ class ScheduleDAGInstrs : ScheduleDAG
 		mVirtualDefs.Clear();
 		mVirtualUses.Clear();
 		mOrder.MarkDirty();
+	}
+
+	/// Kill flags may be on the wrong instruction after a move.
+	public void FixKills(MachineBasicBlock block, LiveRegUnits live)
+	{
+		live.Clear();
+		live.AddLiveOuts(block);
+		for (var inst = block.LastBundle; inst != null; inst = inst.PrevBundle)
+		{
+			if (inst.IsDebugOrPseudoInstr)
+				continue;
+			for (let operand in ref inst.mOperands)
+			{
+				if (operand.IsRegMask)
+					live.RemoveClobbered(operand.Mask);
+				else if (operand.IsReg && operand.IsDef && operand.Reg.IsValid)
+					live.Remove(operand.Reg.Physical);
+			}
+			for (var operand in ref inst.mOperands)
+			{
+				if (!operand.IsReg || !operand.ReadsReg || !operand.Reg.IsValid)
+					continue;
+				let register = operand.Reg.Physical;
+				operand.IsKill = live.IsAvailable(register) && !mRegInfo.IsReserved(register);
+				live.Add(register);
+			}
+		}
 	}
 }

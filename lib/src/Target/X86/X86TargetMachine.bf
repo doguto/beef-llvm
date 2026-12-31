@@ -88,16 +88,34 @@ static class X86TargetMachine
 		int number = 0;
 		// Selection may declare functions of the library.
 		let functions = scope List<IRFunction>(module.mFunctions.GetEnumerator());
-		// The numbers of functions that passes add, which follow in functions.
+		// The functions that passes add, with their numbers.
 		let added = scope List<IRFunction>();
 		let addedNumbers = scope List<int>();
-		for (int index = 0; index < functions.Count + added.Count; index++)
+		// If the outliner runs, all functions stay until it is finished, together with the passes behind it.
+		let outlines = (machine.mOptLevel != .None) && (CodeGenTuning.sOutlinerMode != .Default) && (CodeGenTuning.sOutlinerMode != .Never);
+		let owner = scope MachineModuleInfo(module, context, new (func) => new X86CodeGenSubtarget(func, machine));
+		let waiting = scope List<(MachineFunction mFunc, MachinePassManager mPasses)>();
+		defer
 		{
-			let isAdded = index >= functions.Count;
-			let source = isAdded ? added[index - functions.Count] : functions[index];
-			let sourceNumber = isAdded ? addedNumbers[index - functions.Count] : number;
-			if ((source.mFirst == null) || (source.mLinkage == .AvailableExternally))
-				continue;
+			for (let entry in waiting)
+				delete entry.mPasses;
+		}
+		bool runsOutliner = false;
+
+		void Complete(MachineFunction func, MachinePassManager passes)
+		{
+			if (!passes.Run(func))
+				CodeGenError.Fatal(passes.mError);
+			if (passes.Contains("x86-indirect-thunks"))
+				X86IndirectThunks.AddFunctions(func, added);
+			while (addedNumbers.Count < added.Count)
+				addedNumbers.Add(number++);
+			if (!context.HadError)
+				consume(func);
+		}
+
+		void Generate(IRFunction source, int sourceNumber, bool isAdded)
+		{
 			machine.mPassRange?.Begin();
 			X86SelectDAG.PrepareIR(source, analyses, machine);
 			void Finish(MachineFunction func)
@@ -106,14 +124,24 @@ static class X86TargetMachine
 				if (!X86MachinePasses.AddPipeline(passes, machine))
 					CodeGenError.Fatal(passes.mError);
 				passes.Limit(machine);
-				if (!passes.Run(func))
-					CodeGenError.Fatal(passes.mError);
 				// The output does not ask, but others may be up to this.
 				machine.RunsPass("x86-asm-printer");
-				if (passes.Contains("x86-indirect-thunks"))
-					X86IndirectThunks.AddFunctions(func, added);
-				if (!context.HadError)
-					consume(func);
+				if (outlines)
+				{
+					let rest = new MachinePassManager();
+					let runs = passes.SplitAtOutliner(rest);
+					if (!isAdded)
+					{
+						runsOutliner = runs ?? false;
+						waiting.Add((func, rest));
+						if (!passes.Run(func))
+							CodeGenError.Fatal(passes.mError);
+						return;
+					}
+					passes.CopyPasses(rest);
+					delete rest;
+				}
+				Complete(func, passes);
 			}
 			if (let known = machineInfo?.Get(source))
 			{
@@ -125,15 +153,46 @@ static class X86TargetMachine
 				Finish(known);
 			}
 			else
-				X86SelectDAG.Run(source, context, machine, analyses, scope (func) => { MachinePassPrinting.PrintSelected(func); Finish(func); }, null, sourceNumber);
-			if (!isAdded)
-				number++;
-			while (addedNumbers.Count < added.Count)
-				addedNumbers.Add(number++);
+			{
+				X86SelectDAG.Run(source, context, machine, analyses, scope [&] (func) => { MachinePassPrinting.PrintSelected(func); Finish(func); }, null, sourceNumber,
+					outlines ? owner : null);
+			}
 			analyses.Clear();
+		}
+
+		for (let source in functions)
+		{
+			if ((source.mFirst == null) || (source.mLinkage == .AvailableExternally))
+				continue;
+			Generate(source, number++, false);
 			if (context.HadError)
 				break;
 		}
+		if (outlines && !context.HadError)
+		{
+			let all = scope List<MachineFunction>();
+			for (let entry in waiting)
+				all.Add(entry.mFunc);
+			if (runsOutliner)
+				MachineOutliner.Run(module, all, scope [&] (source) =>
+					{
+						let func = owner.GetOrCreate(source);
+						func.mNumber = number++;
+						return func;
+					}, CodeGenTuning.sOutlinerMode, analyses);
+			for (int i = waiting.Count; i < all.Count; i++)
+				waiting.Add((all[i], new MachinePassManager()..CopyPasses(waiting[0].mPasses)));
+			for (let entry in waiting)
+			{
+				machine.ResetTargetOptions(entry.mFunc.mSource);
+				Complete(entry.mFunc, entry.mPasses);
+				analyses.Clear();
+				if (context.HadError)
+					break;
+			}
+		}
+		for (int i = 0; (i < added.Count) && !context.HadError; i++)
+			Generate(added[i], addedNumbers[i], true);
 		if (let missing = machine.mPassRange?.Missing)
 			CodeGenError.Fatal(scope $"the pass '{missing}' is not part of code generation");
 	}

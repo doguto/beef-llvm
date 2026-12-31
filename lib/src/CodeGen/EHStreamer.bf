@@ -390,8 +390,67 @@ class EHStreamer
 		}
 	}
 
+	/// Emits the offset of the type table and the length of the call-site table, which the assembler computes.
+	void EmitLengthsAsDifferences(MCSymbol typeBase, MCSymbol sitesEnd)
+	{
+		EmitEncoding((typeBase != null) ? mObjectFile.mTypeEncoding : MCDwarf.DW_EH_PE_omit, "@TType");
+		if (typeBase != null)
+		{
+			// N.B.: There is a dependency loop between the size of the TTBase uleb128 here and the amount of padding before the aligned type table. The
+			// assembler must sometimes pad this uleb128 or insert extra padding before the type table.
+			let reference = mContext.CreateTempSymbol("ttbaseref");
+			EmitDifference(typeBase, reference);
+			mStreamer.EmitLabel(reference);
+		}
+		let sitesBegin = mContext.CreateTempSymbol("cst_begin");
+		EmitEncoding(MCDwarf.DW_EH_PE_uleb128, "Call site");
+		EmitDifference(sitesEnd, sitesBegin);
+		mStreamer.EmitLabel(sitesBegin);
+	}
+
+	/// The same for assemblers that cannot do that.
+	void EmitComputedLengths(MachineFunction func, List<Action> actions, List<CallSite> sites)
+	{
+		var sitesSize = 0;
+		// Each entry has 3 fields of 4 bytes and the action.
+		for (let site in sites)
+			sitesSize += 12 + GetULEB128Size((.)site.mAction);
+		let hasTypes = HasTypes(func);
+		EmitEncoding(hasTypes ? mObjectFile.mTypeEncoding : MCDwarf.DW_EH_PE_omit, "@TType");
+		if (hasTypes)
+		{
+			var actionsSize = 0;
+			for (let action in actions)
+				actionsSize += GetSLEB128Size(action.mTypeID) + GetSLEB128Size(action.mNextAction);
+			let sizeBeforeTypes = 1 + GetULEB128Size((.)sitesSize) + sitesSize + actionsSize;
+			let size = sizeBeforeTypes + GetEncodedSize(mObjectFile.mTypeEncoding) * func.mTypeInfos.Count;
+			let sizeBytes = GetULEB128Size((.)size);
+			// The types start at a multiple of 4.
+			let place = 2 + sizeBytes + sizeBeforeTypes;
+			var alignedSize = size + (4 - place % 4) % 4;
+			let alignedBytes = GetULEB128Size((.)alignedSize);
+			// If the length itself takes a byte more, there is a byte less to fill.
+			if (alignedBytes > sizeBytes)
+				alignedSize--;
+			mStreamer.EmitULEB128IntValue((.)alignedSize, alignedBytes);
+		}
+		EmitEncoding(MCDwarf.DW_EH_PE_udata4, "Call site");
+		mStreamer.EmitULEB128IntValue((.)sitesSize);
+	}
+
+	static bool HasTypes(MachineFunction func) => !func.mTypeInfos.IsEmpty || !func.mFilterIDs.IsEmpty;
+
+	/// Emits an offset in the table of call sites.
+	void EmitSiteOffset(MCSymbol hi, MCSymbol lo)
+	{
+		if (CodeGenTuning.sUsesLEB128Directives)
+			EmitDifference(hi, lo);
+		else
+			mStreamer.EmitAbsoluteSymbolDiff(hi, lo, 4);
+	}
+
 	/// Emits the table for the calls of a section. The start of the landing pads is null if it is that of the function, or if there are none.
-	void EmitCallSites(CallSiteRange part, List<CallSite> sites, MCSymbol typeBase, MCSymbol sitesEnd, MCSymbol explicitPadBegin, MCSymbol padBegin)
+	void EmitCallSites(MachineFunction func, List<Action> actions, CallSiteRange part, List<CallSite> sites, MCSymbol typeBase, MCSymbol sitesEnd, MCSymbol explicitPadBegin, MCSymbol padBegin)
 	{
 		let isVerbose = mStreamer.IsVerboseAsm;
 		let (sectionBegin, sectionEnd) = mPrinter.mSectionRanges[part.mSection];
@@ -414,19 +473,10 @@ class EHStreamer
 			mStreamer.EmitLabel(place);
 			mStreamer.EmitValue(MCBinaryExpr.CreateSub(explicitPadBegin, place, mContext), 8);
 		}
-		EmitEncoding((typeBase != null) ? mObjectFile.mTypeEncoding : MCDwarf.DW_EH_PE_omit, "@TType");
-		if ((typeBase != null))
-		{
-			// N.B.: There is a dependency loop between the size of the TTBase uleb128 here and the amount of padding before the aligned type table. The
-			// assembler must sometimes pad this uleb128 or insert extra padding before the type table.
-			let reference = mContext.CreateTempSymbol("ttbaseref");
-			EmitDifference(typeBase, reference);
-			mStreamer.EmitLabel(reference);
-		}
-		let sitesBegin = mContext.CreateTempSymbol("cst_begin");
-		EmitEncoding(MCDwarf.DW_EH_PE_uleb128, "Call site");
-		EmitDifference(sitesEnd, sitesBegin);
-		mStreamer.EmitLabel(sitesBegin);
+		if (!CodeGenTuning.sUsesLEB128Directives)
+			EmitComputedLengths(func, actions, sites);
+		else
+			EmitLengthsAsDifferences(typeBase, sitesEnd);
 		for (int index = part.mFirst; index < part.mEnd; index++)
 		{
 			let site = sites[index];
@@ -434,21 +484,21 @@ class EHStreamer
 			// Offset of the call site relative to the start of the procedure.
 			if (isVerbose)
 				Comment(scope $">> Call Site {index + 1} <<");
-			EmitDifference(begin, sectionBegin);
+			EmitSiteOffset(begin, sectionBegin);
 			if (isVerbose)
 				Comment(scope $"  Call between {begin.mName} and {end.mName}");
-			EmitDifference(end, begin);
+			EmitSiteOffset(end, begin);
 			// Offset of the landing pad relative to the start of the landing pad fragment.
 			if (site.mPad == null)
 			{
 				Comment("    has no landing pad");
-				mStreamer.EmitIntValue(0, 1);
+				mStreamer.EmitIntValue(0, CodeGenTuning.sUsesLEB128Directives ? 1 : 4);
 			}
 			else
 			{
 				if (isVerbose)
 					Comment(scope $"    jumps to {site.mPad.mLabel.mName}");
-				EmitDifference(site.mPad.mLabel, padBegin);
+				EmitSiteOffset(site.mPad.mLabel, padBegin);
 			}
 			// Offset of the first associated action record, relative to the start of the action table. This value is biased by 1 (1 indicates the start of
 			// the action table), and 0 indicates that there are no actions.
@@ -464,7 +514,9 @@ class EHStreamer
 	void EmitTable(MachineFunction func, List<Action> actions, List<CallSite> sites, List<CallSiteRange> parts)
 	{
 		let isVerbose = mStreamer.IsVerboseAsm;
-		let hasTypes = !func.mTypeInfos.IsEmpty || !func.mFilterIDs.IsEmpty;
+		if (!CodeGenTuning.sUsesLEB128Directives && (parts.Count > 1))
+			CodeGenError.Fatal("-fbasic-block-sections is not yet supported on platforms that do not have general LEB128 directive support.");
+		let hasTypes = HasTypes(func);
 		mStreamer.SwitchSection(mObjectFile.GetLSDASection(func.mSource));
 		mStreamer.EmitValueToAlignment(4);
 		mStreamer.EmitLabel(mContext.GetOrCreateSymbol(scope $"GCC_except_table{func.mNumber}"));
@@ -479,7 +531,7 @@ class EHStreamer
 		}
 		let padBegin = (padPart >= 0) ? mPrinter.mSectionRanges[parts[padPart].mSection].mBegin : null;
 		for (let part in parts)
-			EmitCallSites(part, sites, typeBase, sitesEnd, (parts.Count > 1) ? padBegin : null, padBegin);
+			EmitCallSites(func, actions, part, sites, typeBase, sitesEnd, (parts.Count > 1) ? padBegin : null, padBegin);
 		mStreamer.EmitLabel(sitesEnd);
 		for (let action in actions)
 		{

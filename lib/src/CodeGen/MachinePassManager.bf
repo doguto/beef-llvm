@@ -112,9 +112,12 @@ class MachinePassManager
 		Register("implicit-null-checks", => ImplicitNullChecks.Run, .None);
 		Register("optional-implicit-null-checks", => ImplicitNullChecks.RunIfEnabled, .None);
 		Register("post-RA-sched", => PostRASchedulerList.Run, .CFG);
+		Register("postmisched", => MachineScheduler.RunPostRA, .CFG);
 		Register("break-false-deps", => BreakFalseDeps.Run, .CFG);
 		Register("block-placement", => MachineBlockPlacement.Run, .None);
 		Register("cfi-instr-inserter", => CFIInstrInserter.Run, .All);
+		Register(cOutliner, (func, manager) => manager.mError.Append("the outliner cannot run on a single function"), .All);
+		Register("early-ifcvt", => EarlyIfConversion.Run, .CFG);
 		Register("machine-combiner", => MachineCombiner.Run, .CFG);
 		Register("postrapseudos", => ExpandPostRAPseudos.Run, .CFG);
 		Register("slotindexes", (func, manager) => { let indexes = manager.Indexes; }, .All);
@@ -168,6 +171,37 @@ class MachinePassManager
 		return true;
 	}
 
+	/// It works on all functions at once, so others have to split the pipeline there.
+	public const String cOutliner = "machine-outliner";
+
+	/// Moves the passes behind the outliner into another manager, and removes the outliner. Tells whether it should run, or returns null if there is none.
+	public bool? SplitAtOutliner(MachinePassManager rest)
+	{
+		for (int i < mPasses.Count)
+		{
+			if (mPasses[i].mName != cOutliner)
+				continue;
+			let runs = mPasses[i].mPass != null;
+			for (int j = i + 1; j < mPasses.Count; j++)
+				rest.mPasses.Add(mPasses[j]);
+			mPasses.RemoveRange(i, mPasses.Count - i);
+			rest.mSourceAnalyses = mSourceAnalyses;
+			rest.mVerify = mVerify;
+			return runs;
+		}
+		return null;
+	}
+
+	public void ClearPasses() => mPasses.Clear();
+
+	/// Takes over the passes of another manager.
+	public void CopyPasses(MachinePassManager other)
+	{
+		mPasses.AddRange(other.mPasses);
+		mSourceAnalyses = other.mSourceAnalyses;
+		mVerify = other.mVerify;
+	}
+
 	/// Removes passes that do not run.
 	public void Limit(TargetMachine machine)
 	{
@@ -175,6 +209,9 @@ class MachinePassManager
 		{
 			if (machine.RunsPass(mPasses[i].mName))
 				i++;
+			// It stays the border between two parts.
+			else if (mPasses[i].mName == cOutliner)
+				mPasses[i++].mPass = null;
 			else
 				mPasses.RemoveAt(i);
 		}

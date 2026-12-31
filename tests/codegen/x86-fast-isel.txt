@@ -2,7 +2,3 @@ glob CodeGen/X86/fast-isel*.ll
 runs x86_64-unknown-linux-gnu
 diff CodeGen/X86/fast-isel-dbg-value-alloca.ll -fast-isel
 diff CodeGen/X86/fast-isel-prolog-dbgloc.ll -fast-isel
-reject CodeGen/X86/fast-isel-x86-64.ll -mattr=+avx -fast-isel -mcpu=core2 -O0 -regalloc=fast: unknown option '-regalloc=fast'
-reject CodeGen/X86/fast-isel-x86-64.ll -mattr=-avx -fast-isel -mcpu=core2 -O0 -regalloc=fast: unknown option '-regalloc=fast'
-reject CodeGen/X86/fast-isel.ll -fast-isel -mattr=sse2 -no-integrated-as: unknown option '-no-integrated-as'
-reject CodeGen/X86/fast-isel.ll -fast-isel -no-integrated-as: unknown option '-no-integrated-as'

@@ -48,6 +48,7 @@ static class MachinePassPrinting
 		("machine-latecleanup", "Machine Late Instructions Cleanup Pass"),
 		("machine-outliner", "Machine Outliner"),
 		("machine-sanmd", "Machine Sanitizer Binary Metadata"),
+		("postmisched", "PostRA Machine Instruction Scheduler"),
 		("machine-scheduler", "Machine Instruction Scheduler"),
 		("machine-sink", "Machine code sinking"),
 		("machinelicm", "Machine Loop Invariant Code Motion"),

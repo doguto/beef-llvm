@@ -2,7 +2,8 @@
 // under the Apache License v2.0 with LLVM Exceptions.
 // See LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-// Port of llvm/lib/CodeGen/MachineScheduler.cpp, as far as targets need it that only schedule from the bottom, which is the default
+// Port of llvm/lib/CodeGen/MachineScheduler.cpp without the clusters of memory operations, windows and hazard recognizers, which no supported target
+// has here. The choices are in GenericScheduler.bf and ILPScheduler.bf.
 using System;
 using System.Collections;
 using BeefLLVM.ADT;
@@ -10,43 +11,26 @@ using BeefLLVM.MC;
 
 namespace BeefLLVM.CodeGen;
 
-/// Puts the instructions of a region into a new order that needs fewer registers, before they are allocated.
-class ScheduleDAGMILive : ScheduleDAGInstrs
+/// Puts the instructions of a region into the order that a strategy chooses.
+class ScheduleDAGMI : ScheduleDAGInstrs
 {
+	/// Null after register allocation.
 	public readonly LiveIntervals mIntervals;
-	readonly RegisterClassInfo mClassInfo;
+	protected readonly RegisterClassInfo mClassInfo;
+	protected readonly MachineSchedStrategy mStrategy;
 	/// The instructions that are left lie between these.
-	MachineInstr mTop, mBottom;
+	public MachineInstr mTop, mBottom;
 
-	// Pressure
-	bool mTracksPressure;
-	/// Of all of the region, with the instruction behind it.
-	RegPressureTracker mRegion = new .() ~ delete _;
-	/// Of the part that is scheduled.
-	RegPressureTracker mScheduled = new .() ~ delete _;
-	/// By unit, for scheduling it in the current state.
-	List<PressureDiff> mDiffs = new .() ~ delete _;
-	/// The sets that exceed their limit somewhere in the region, with the highest pressure in the scheduled part.
-	List<PressureChange> mCritical = new .() ~ delete _;
-	/// Units that read a virtual register.
-	SUnitMultiMap mReaders = new .() ~ delete _;
-
-	// Choice
-	SchedBoundary mBoundary = new .() ~ delete _;
-	/// Whether the region is a loop that has so much latency that its iterations do not fit into the buffer of the processor.
-	bool mIsLatencyLimited;
-
-	struct Candidate
-	{
-		public SUnit mUnit;
-		public RegPressureDelta mDelta = .();
-	}
-
-	public this(MachineFunction func, RegisterClassInfo classInfo, LiveIntervals intervals) : base(func)
+	public this(MachineFunction func, RegisterClassInfo classInfo, LiveIntervals intervals, MachineSchedStrategy strategy, bool removesKills = true)
+		: base(func, removesKills)
 	{
 		mClassInfo = classInfo;
 		mIntervals = intervals;
+		mStrategy = strategy;
 	}
+
+	/// Whether the strategy knows the pressure on registers.
+	public virtual bool TracksPressure => false;
 
 	/// The instruction in front of one that is not for debugging, but not beyond the first one.
 	public MachineInstr GetPreviousReal(MachineInstr inst, MachineInstr first)
@@ -57,48 +41,78 @@ class ScheduleDAGMILive : ScheduleDAGInstrs
 		return result;
 	}
 
+	/// The first instruction from one on that is not for debugging, but not beyond the end.
+	static MachineInstr GetNextReal(MachineInstr inst, MachineInstr end)
+	{
+		var result = inst;
+		while ((result != end) && result.IsDebugOrPseudoInstr)
+			result = result.NextBundle;
+		return result;
+	}
+
+	protected virtual void BuildGraph() => Build();
+
+	protected virtual void ChangeGraph() => MacroFusion.Apply(this);
+
 	public void Schedule()
 	{
-		// Small regions do not run out of registers.
-		let largest = mMF.mSubtarget.LargestIntClass;
-		mTracksPressure = (largest == null) || (mNumRegionInstrs > mClassInfo.GetNumAllocatable(largest) / 2);
-		mCritical.Clear();
-		if (mTracksPressure)
-			BuildWithPressure();
-		else
-			Build();
-		CopyConstrain.Apply(this);
-		MacroFusion.Apply(this);
-
-		mBoundary.Init(mSchedModel);
+		mStrategy.InitPolicy(this);
+		BuildGraph();
+		ChangeGraph();
 		for (let unit in mUnits)
 			unit.BiasCriticalPath();
 		mExit.BiasCriticalPath();
-		for (int i = mUnits.Count - 1; i >= 0; i--)
+		mStrategy.Initialize(this);
+		if (mStrategy.StartsAtTop)
 		{
-			if (mUnits[i].mNumSuccsLeft == 0)
-				mBoundary.Release(mUnits[i]);
+			for (let unit in mUnits)
+			{
+				if (unit.mNumPredsLeft == 0)
+					mStrategy.ReleaseTop(unit);
+			}
 		}
+		if (mStrategy.StartsAtBottom)
+		{
+			for (int i = mUnits.Count - 1; i >= 0; i--)
+			{
+				if (mUnits[i].mNumSuccsLeft == 0)
+					mStrategy.ReleaseBottom(mUnits[i]);
+			}
+		}
+		ReleaseSuccessors(mEntry);
 		ReleasePredecessors(mExit);
-		mIsLatencyLimited = IsLatencyLimited();
+		mStrategy.RegisterRoots();
 
-		mTop = mRegionBegin;
-		while ((mTop != mRegionEnd) && mTop.IsDebugOrPseudoInstr)
-			mTop = mTop.NextBundle;
+		mTop = GetNextReal(mRegionBegin, mRegionEnd);
 		mBottom = mRegionEnd;
 		while (mTop != mBottom)
 		{
-			let unit = PickUnit();
-			mBoundary.Remove(unit);
-			Schedule(unit);
-			unit.mBotReadyCycle = Math.Max(unit.mBotReadyCycle, mBoundary.mCycle);
-			mBoundary.Bump(unit);
-			if (unit.mHasPhysRegDefs)
-				MoveCopiesTo(unit);
-			ReleasePredecessors(unit);
+			let unit = mStrategy.PickUnit(let isAtTop);
+			Move(unit, isAtTop);
+			mStrategy.Scheduled(unit, isAtTop);
+			if (isAtTop)
+				ReleaseSuccessors(unit);
+			else
+				ReleasePredecessors(unit);
 			unit.mIsScheduled = true;
 		}
 		PlaceDebugValues();
+	}
+
+	void ReleaseSuccessors(SUnit unit)
+	{
+		for (let edge in unit.mSuccs)
+		{
+			let succ = edge.mUnit;
+			if (edge.IsWeak)
+			{
+				succ.mWeakPredsLeft--;
+				continue;
+			}
+			succ.mTopReadyCycle = Math.Max(succ.mTopReadyCycle, unit.mTopReadyCycle + edge.mLatency);
+			if ((--succ.mNumPredsLeft == 0) && (succ != mExit) && mStrategy.StartsAtTop)
+				mStrategy.ReleaseTop(succ);
+		}
 	}
 
 	void ReleasePredecessors(SUnit unit)
@@ -112,68 +126,50 @@ class ScheduleDAGMILive : ScheduleDAGInstrs
 				continue;
 			}
 			pred.mBotReadyCycle = Math.Max(pred.mBotReadyCycle, unit.mBotReadyCycle + edge.mLatency);
-			if ((--pred.mNumSuccsLeft == 0) && (pred != mEntry))
-				mBoundary.Release(pred);
+			if ((--pred.mNumSuccsLeft == 0) && (pred != mEntry) && mStrategy.StartsAtBottom)
+				mStrategy.ReleaseBottom(pred);
 		}
 	}
 
 	// Moves
 
-	void Move(MachineInstr inst, MachineInstr before)
+	public void Move(MachineInstr inst, MachineInstr before)
 	{
 		if (mRegionBegin == inst)
 			mRegionBegin = inst.NextBundle;
 		mBlock.Splice(before, mBlock, inst, inst.NextBundle);
-		mIntervals.HandleMove(inst, true);
+		mIntervals?.HandleMove(inst, true);
 		if (mRegionBegin == before)
 			mRegionBegin = inst;
 	}
 
-	void Schedule(SUnit unit)
+	/// Moves the instruction of a unit to an end of what is left. Returns false if it is there already.
+	protected bool MoveTo(MachineInstr inst, bool isAtTop)
 	{
-		let inst = unit.mInstr;
-		let previous = GetPreviousReal(mBottom, mTop);
-		if (previous == inst)
-			mBottom = inst;
-		else
+		if (isAtTop)
 		{
 			if (mTop == inst)
 			{
-				mTop = inst.NextBundle;
-				while ((mTop != previous) && mTop.IsDebugOrPseudoInstr)
-					mTop = mTop.NextBundle;
+				mTop = GetNextReal(mTop.NextBundle, mBottom);
+				return false;
 			}
-			Move(inst, mBottom);
-			mBottom = inst;
-			mScheduled.mPos = inst;
+			Move(inst, mTop);
+			return true;
 		}
-		if (!mTracksPressure)
-			return;
-		let operands = scope RegisterOperands();
-		operands.Collect(inst, mRegInfo);
-		operands.DetectDeadDefs(inst, mIntervals);
-		if (mScheduled.mPos != inst)
-			mScheduled.RecedeSkipDebugValues();
-		let uses = scope List<Register>();
-		mScheduled.Recede(operands, uses);
-		UpdateCritical(unit);
-		for (let use in uses)
-			UpdateDiffs(use);
+		let previous = GetPreviousReal(mBottom, mTop);
+		if (previous == inst)
+		{
+			mBottom = inst;
+			return false;
+		}
+		if (mTop == inst)
+			mTop = GetNextReal(mTop.NextBundle, previous);
+		Move(inst, mBottom);
+		mBottom = inst;
+		return true;
 	}
 
-	/// Puts copies to or from physical registers next to the unit that uses them.
-	void MoveCopiesTo(SUnit unit)
-	{
-		let next = unit.mInstr.NextBundle;
-		for (let succ in unit.mSuccs)
-		{
-			if ((succ.mKind != .Data) || !succ.Register.IsPhysical || (succ.mUnit.mPreds.Count > 1))
-				continue;
-			let copy = succ.mUnit.mInstr;
-			if (copy.IsCopy || copy.IsMoveImmediate)
-				Move(copy, next);
-		}
-	}
+	protected virtual void Move(SUnit unit, bool isAtTop) => MoveTo(unit.mInstr, isAtTop);
 
 	void PlaceDebugValues()
 	{
@@ -187,6 +183,75 @@ class ScheduleDAGMILive : ScheduleDAGInstrs
 			let (value, previous) = mDebugValues[i];
 			mBlock.Splice(previous.NextBundle, mBlock, value, value.NextBundle);
 		}
+	}
+}
+
+/// Schedules before registers are allocated, and keeps track of how many are needed.
+class ScheduleDAGMILive : ScheduleDAGMI
+{
+	bool mTracksPressure;
+	/// Of all of the region, with the instruction behind it.
+	public RegPressureTracker mRegion = new .() ~ delete _;
+	/// Of the parts that are scheduled.
+	public RegPressureTracker mAbove = new .() ~ delete _;
+	public RegPressureTracker mBelow = new .() ~ delete _;
+	/// By unit, for scheduling it at the bottom in the current state.
+	public List<PressureDiff> mDiffs = new .() ~ delete _;
+	/// The sets that exceed their limit somewhere in the region, with the highest pressure in the scheduled part.
+	public List<PressureChange> mCritical = new .() ~ delete _;
+	/// Units that read a virtual register.
+	SUnitMultiMap mReaders = new .() ~ delete _;
+
+	public this(MachineFunction func, RegisterClassInfo classInfo, LiveIntervals intervals, MachineSchedStrategy strategy)
+		: base(func, classInfo, intervals, strategy, false)
+	{
+	}
+
+	public override bool TracksPressure => mTracksPressure;
+
+	protected override void BuildGraph()
+	{
+		mTracksPressure = mStrategy.NeedsPressure;
+		mCritical.Clear();
+		if (mTracksPressure)
+			BuildWithPressure();
+		else
+			Build();
+	}
+
+	protected override void ChangeGraph()
+	{
+		// Strategies from the command line work with the plain graph.
+		if (!mStrategy.WantsChangedGraph)
+			return;
+		CopyConstrain.Apply(this);
+		MacroFusion.Apply(this);
+	}
+
+	protected override void Move(SUnit unit, bool isAtTop)
+	{
+		let inst = unit.mInstr;
+		let tracker = isAtTop ? mAbove : mBelow;
+		if (MoveTo(inst, isAtTop))
+			tracker.mPos = inst;
+		if (!mTracksPressure)
+			return;
+		let operands = scope RegisterOperands();
+		operands.Collect(inst, mRegInfo);
+		operands.DetectDeadDefs(inst, mIntervals);
+		if (isAtTop)
+		{
+			mAbove.Advance(operands);
+			UpdateCritical(unit, mAbove);
+			return;
+		}
+		if (mBelow.mPos != inst)
+			mBelow.RecedeSkipDebugValues();
+		let uses = scope List<Register>();
+		mBelow.Recede(operands, uses);
+		UpdateCritical(unit, mBelow);
+		for (let use in uses)
+			UpdateDiffs(use);
 	}
 
 	// Pressure
@@ -203,17 +268,25 @@ class ScheduleDAGMILive : ScheduleDAGInstrs
 		mReaders.Init(mRegInfo.NumVirtual);
 		for (let unit in mUnits)
 			AddReads(unit);
-		mScheduled.Init(mMF, mClassInfo, mIntervals, mBlock, end, false);
+		mBelow.Init(mMF, mClassInfo, mIntervals, mBlock, end, false);
+		if (mStrategy.StartsAtTop)
+			mAbove.Init(mMF, mClassInfo, mIntervals, mBlock, mRegionBegin, false);
 		mRegion.CloseRegion();
-		mScheduled.AddLive(mRegion.mPressure.mLiveOuts);
-		mScheduled.CloseBottom();
-		mScheduled.InitLiveThrough(mRegion);
+		mBelow.AddLive(mRegion.mPressure.mLiveOuts);
+		mBelow.CloseBottom();
+		mBelow.InitLiveThrough(mRegion);
+		if (mStrategy.StartsAtTop)
+		{
+			mAbove.AddLive(mRegion.mPressure.mLiveIns);
+			mAbove.CloseTop();
+			mAbove.InitLiveThrough(mBelow.mLiveThrough);
+		}
 		for (let register in mRegion.mPressure.mLiveOuts)
 			UpdateDiffs(register);
 		if (mRegionEnd != null)
 		{
 			let uses = scope List<Register>();
-			mScheduled.Recede(uses);
+			mBelow.Recede(uses);
 			for (let use in uses)
 				UpdateDiffs(use);
 		}
@@ -240,7 +313,7 @@ class ScheduleDAGMILive : ScheduleDAGInstrs
 	}
 
 	/// Takes the highest pressure after scheduling a unit into account.
-	void UpdateCritical(SUnit unit)
+	void UpdateCritical(SUnit unit, RegPressureTracker tracker)
 	{
 		let diff = ref mDiffs[unit.mNodeNum];
 		int next = 0;
@@ -249,7 +322,7 @@ class ScheduleDAGMILive : ScheduleDAGInstrs
 			let set = diff[i].Set;
 			while ((next < mCritical.Count) && (mCritical[next].Set < set))
 				next++;
-			let max = mScheduled.mPressure.mMax[set];
+			let max = tracker.mPressure.mMax[set];
 			if ((next < mCritical.Count) && (mCritical[next].Set == set) && (max > mCritical[next].mIncrease) && (max <= int16.MaxValue))
 				mCritical[next].mIncrease = (.)max;
 		}
@@ -261,7 +334,7 @@ class ScheduleDAGMILive : ScheduleDAGInstrs
 		if (!register.IsVirtual)
 			return;
 		let interval = mIntervals[register];
-		let next = MachineBasicBlock.SkipDebugForward(mScheduled.mPos);
+		let next = MachineBasicBlock.SkipDebugForward(mBelow.mPos);
 		let value = (next == null) ? interval.GetValueBefore(mIntervals.mIndexes.GetEnd(mBlock)) : interval.Query(mIntervals.mIndexes[next]).ValueIn;
 		for (var place = mReaders.First(register.VirtualIndex); place >= 0; place = mReaders[place].mNext)
 		{
@@ -271,10 +344,8 @@ class ScheduleDAGMILive : ScheduleDAGInstrs
 		}
 	}
 
-	// Loops
-
 	/// The latency of the longest path that goes once around a loop of a single block.
-	int32 GetCyclicCriticalPath()
+	public int32 GetCyclicCriticalPath()
 	{
 		int32 result = 0;
 		if (!mBlock.IsSuccessor(mBlock))
@@ -304,132 +375,9 @@ class ScheduleDAGMILive : ScheduleDAGInstrs
 		}
 		return result;
 	}
-
-	bool IsLatencyLimited()
-	{
-		if (!mTracksPressure || (mSchedModel.mModel.mMicroOpBufferSize == 0))
-			return false;
-		let cyclic = (uint32)GetCyclicCriticalPath();
-		var critical = (uint32)mExit.Depth;
-		for (let unit in mBoundary.mAvailable)
-			critical = Math.Max(critical, (uint32)unit.Depth);
-		if ((cyclic == 0) || (cyclic >= critical))
-			return false;
-		uint32 microOps = 0;
-		if (mSchedModel.mModel.HasClasses)
-		{
-			for (let unit in mUnits)
-				microOps += (.)(mSchedModel.GetNumMicroOps(unit.mInstr, unit.mSchedClass) * mSchedModel.mMicroOpFactor);
-		}
-		let factor = (uint32)mSchedModel.mLatencyFactor;
-		// How many micro operations are on their way at the same time.
-		let iteration = Math.Max(cyclic * factor, microOps);
-		let inFlight = (critical * factor &* microOps &+ iteration &- 1) / iteration;
-		return inFlight > (uint32)(mSchedModel.mModel.mMicroOpBufferSize * mSchedModel.mMicroOpFactor);
-	}
-
-	// Choice
-
-	SUnit PickUnit()
-	{
-		if (let only = mBoundary.PickOnlyChoice())
-			return only;
-		var best = Candidate();
-		for (let unit in mBoundary.mAvailable)
-		{
-			var candidate = Candidate();
-			candidate.mUnit = unit;
-			if (mTracksPressure)
-				mScheduled.GetUpwardDelta(mDiffs[unit.mNodeNum], ref candidate.mDelta, mCritical, mRegion.mPressure.mMax);
-			if ((best.mUnit == null) || (Compare(candidate, best) > 0))
-				best = candidate;
-		}
-		return best.mUnit;
-	}
-
-	/// 1 if a should come next rather than b, and otherwise -1.
-	int Compare(Candidate a, Candidate b)
-	{
-		// Copies of physical registers belong next to what they are for.
-		var result = GetPhysicalBias(a.mUnit) <=> GetPhysicalBias(b.mUnit);
-		if (result != 0)
-			return result;
-		if (mTracksPressure)
-		{
-			result = ComparePressure(a.mDelta.mExcess, b.mDelta.mExcess);
-			if (result != 0)
-				return result;
-			result = ComparePressure(a.mDelta.mCriticalMax, b.mDelta.mCriticalMax);
-			if (result != 0)
-				return result;
-		}
-		// For loops with a lot of latency, schedule for latency whenever a cycle starts.
-		if (mIsLatencyLimited && (mBoundary.mMicroOps == 0))
-		{
-			result = CompareLatency(a.mUnit, b.mUnit);
-			if (result != 0)
-				return result;
-		}
-		result = mBoundary.GetStallCycles(b.mUnit) <=> mBoundary.GetStallCycles(a.mUnit);
-		if (result != 0)
-			return result;
-		result = b.mUnit.mWeakSuccsLeft <=> a.mUnit.mWeakSuccsLeft;
-		if (result != 0)
-			return result;
-		if (mTracksPressure)
-		{
-			result = ComparePressure(a.mDelta.mCurrentMax, b.mDelta.mCurrentMax);
-			if (result != 0)
-				return result;
-		}
-		return a.mUnit.mNodeNum <=> b.mUnit.mNodeNum;
-	}
-
-	static int ComparePressure(PressureChange a, PressureChange b)
-	{
-		if ((a.mIncrease < 0) != (b.mIncrease < 0))
-			return (a.mIncrease < 0) ? 1 : -1;
-		if (a.SetOrMax == b.SetOrMax)
-			return b.mIncrease <=> a.mIncrease;
-		// It is best to relieve the set with the lowest number, and to burden the one with the highest.
-		let rank = a.SetOrMax <=> b.SetOrMax;
-		return (a.mIncrease < 0) ? -rank : rank;
-	}
-
-	int CompareLatency(SUnit a, SUnit b)
-	{
-		if (Math.Max(a.Height, b.Height) > mBoundary.ScheduledLatency)
-		{
-			let result = b.Height <=> a.Height;
-			if (result != 0)
-				return result;
-		}
-		return a.Depth <=> b.Depth;
-	}
-
-	static int GetPhysicalBias(SUnit unit)
-	{
-		let inst = unit.mInstr;
-		if (inst.IsCopy)
-		{
-			if (inst[0].Reg.IsPhysical)
-				return 1;
-			// A copy from a physical register should go to the top, if there is nothing left before it.
-			if (inst[1].Reg.IsPhysical)
-				return (unit.mNumPredsLeft == 0) ? -1 : 1;
-		}
-		if (!inst.IsMoveImmediate)
-			return 0;
-		for (int i < inst.NumExplicitDefs)
-		{
-			if (inst[i].IsReg && !inst[i].Reg.IsPhysical)
-				return 0;
-		}
-		return 1;
-	}
 }
 
-/// Schedules all blocks before the registers are allocated.
+/// Schedules all blocks before the registers are allocated, and maybe again after that.
 static class MachineScheduler
 {
 	struct Region
@@ -444,9 +392,48 @@ static class MachineScheduler
 	{
 		if (func.SkipsOptimizations)
 			return;
-		let intervals = manager.Intervals;
-		let classInfo = scope RegisterClassInfo(func);
-		let graph = scope ScheduleDAGMILive(func, classInfo, intervals);
+		let strategy = CreateStrategy();
+		defer delete strategy;
+		let graph = scope ScheduleDAGMILive(func, scope RegisterClassInfo(func), manager.Intervals, strategy);
+		if (CodeGenTuning.sUsesAliasesForScheduling)
+			graph.UseAliases(manager.Aliases);
+		ScheduleRegions(func, graph);
+	}
+
+	/// The PostMachineScheduler, which takes the place of the PostRAScheduler if that is asked for.
+	public static void RunPostRA(MachineFunction func, MachinePassManager manager)
+	{
+		if (func.SkipsOptimizations || !(CodeGenTuning.sEnablePostMachineScheduler ?? func.mSubtarget.SchedModel.mPostRAScheduler))
+			return;
+		for (let block in func.Blocks)
+		{
+			for (let inst in block.AllInstructions)
+			{
+				if (inst.IsBundled)
+					CodeGenError.Fatal("postmisched: bundles are not supported yet");
+			}
+		}
+		let graph = scope ScheduleDAGMI(func, scope RegisterClassInfo(func), null, scope PostGenericScheduler());
+		if (CodeGenTuning.sUsesAliasesForScheduling)
+			graph.UseAliases(manager.Aliases);
+		ScheduleRegions(func, graph);
+		let live = scope LiveRegUnits(func.mRegisterInfo);
+		for (let block in func.Blocks)
+			graph.FixKills(block, live);
+	}
+
+	static MachineSchedStrategy CreateStrategy()
+	{
+		switch (CodeGenTuning.sMachineScheduler)
+		{
+		case .Default: return new GenericScheduler();
+		case .ILPMax: return new ILPScheduler(true);
+		case .ILPMin: return new ILPScheduler(false);
+		}
+	}
+
+	static void ScheduleRegions(MachineFunction func, ScheduleDAGMI graph)
+	{
 		let regions = scope List<Region>();
 		for (let block in func.Blocks)
 		{

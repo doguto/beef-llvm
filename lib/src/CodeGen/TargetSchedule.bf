@@ -44,10 +44,12 @@ class TargetSchedModel
 
 	static int32 GreatestCommonDivisor(int32 a, int32 b) => (b == 0) ? a : GreatestCommonDivisor(b, a % b);
 
+	public bool HasClasses => mModel.HasClasses && CodeGenTuning.sUsesSchedModel;
+
 	/// Null if the model does not know the instruction.
 	public MCSchedClass GetClass(MachineInstr inst)
 	{
-		if (!mModel.HasClasses)
+		if (!HasClasses)
 			return null;
 		var result = mModel.GetClass(mModel.mOpcodeClasses[inst.Opcode]);
 		while (result?.mVariants != null)

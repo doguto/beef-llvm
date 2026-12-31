@@ -294,6 +294,9 @@ class CodeGenFlags
 			analyses.SetFlag(option);
 	}
 
+	/// Whether the output is only checked.
+	public bool mDropsOutput;
+
 	/// Whether CreateMachine chose the target, which the output of a module does not mention.
 	public bool mIsDefaultTriple;
 

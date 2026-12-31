@@ -579,6 +579,30 @@ class MachineTraceMetrics
 			ComputeHeights(block);
 	}
 
+	/// In cycles.
+	public uint32 GetCriticalPath(MachineBasicBlock block) => mInfos[block.mNumber].mCriticalPath;
+
+	/// When the value of a PHI is ready that comes from a block, for which the trace was computed.
+	public uint32 GetPHIDepth(MachineInstr phi, MachineBasicBlock pred)
+	{
+		let dependencies = scope List<Dependency>();
+		GetPHIDependency(phi, pred, dependencies);
+		return GetCycles(dependencies[0].mDef).mDepth + GetLatency(dependencies[0], phi);
+	}
+
+	/// How long the trace through a block takes if only resources count, with the instructions of another block, which can be null.
+	public uint32 GetResourceLengthWith(MachineBasicBlock block, MachineBasicBlock extra)
+	{
+		let info = mInfos[block.mNumber];
+		let other = (extra != null) ? GetResources(extra) : null;
+		uint32 result = 0;
+		for (int i < info.mDepths.Count)
+			result = Math.Max(result, info.mDepths[i] + info.mHeights[i] + (other?.mCycles[i] ?? 0));
+		result = (result + (uint32)mModel.mLatencyFactor - 1) / (uint32)mModel.mLatencyFactor;
+		let count = info.mInstrDepth + info.mInstrHeight + (other?.mInstrCount ?? 0);
+		return Math.Max(result, count / (uint32)mModel.mModel.mIssueWidth);
+	}
+
 	public InstrCycles GetCycles(MachineInstr inst) => mInstrCycles.GetValueOrDefault(inst);
 
 	/// How much later the instruction could start without making the trace longer. For one of the block that the trace was computed for.
@@ -607,7 +631,7 @@ class MachineTraceMetrics
 					length[write.mResource] = length[write.mResource] &+ sign &* (uint32)(write.mRelease * mModel.mResourceFactors[write.mResource]);
 			}
 		}
-		if (mModel.mModel.HasClasses)
+		if (mModel.HasClasses)
 		{
 			Change(added, 1);
 			Change(removed, uint32.MaxValue);

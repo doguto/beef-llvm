@@ -722,7 +722,7 @@ class MachineBlockPlacement
 				}
 				let exitFrequency = GetFrequency(block, successor);
 				if ((exiting == null) || (depth > bestDepth) || (exitFrequency > bestFrequency) ||
-					(block.IsLayoutSuccessor(successor) && (exitFrequency >= bestFrequency)))
+					(block.IsLayoutSuccessor(successor) && (exitFrequency >= bestFrequency * BranchProbability.Get(100 - CodeGenTuning.sExitBlockBias, 100))))
 				{
 					bestFrequency = exitFrequency;
 					exiting = block;
@@ -790,10 +790,87 @@ class MachineBlockPlacement
 		// The rotation would break one way that falls through without creating another one.
 		if (hasFallThrough && exiting.IsSuccessor(chain.mBlocks[index + 1]) && !bottom.IsSuccessor(top))
 			return;
+		RotateTo(chain, index + 1);
+	}
+
+	static void RotateTo(BlockChain chain, int index)
+	{
 		let moved = scope List<MachineBasicBlock>();
-		moved.AddRange(chain.mBlocks.GetRange(0, index + 1));
-		chain.mBlocks.RemoveRange(0, index + 1);
+		moved.AddRange(chain.mBlocks.GetRange(0, index));
+		chain.mBlocks.RemoveRange(0, index);
 		chain.mBlocks.AddRange(moved);
+	}
+
+	static BlockFrequency ScaleUp(BlockFrequency frequency, uint32 scale) => (scale == 0) ? .(0) : frequency / BranchProbability.Get(1, scale);
+
+	/// Puts the block at the top that makes the jumps the cheapest.
+	void RotateByCost(BlockChain chain, BlockFilter loop)
+	{
+		let first = chain.First;
+		// The entry has to stay the first block.
+		if (first == mFunc.FirstBlock)
+			return;
+		let misfetch = CodeGenTuning.sMisfetchCost, jump = CodeGenTuning.sJumpCost;
+		// What it costs if the first block does not follow what comes before the loop.
+		var headerCost = BlockFrequency(0);
+		for (let pred in first.mPredecessors)
+		{
+			if (loop.Contains(pred) || !IsLast(pred))
+				continue;
+			let frequency = GetFrequency(pred, first);
+			var cost = ScaleUp(frequency, misfetch);
+			if (pred.mSuccessors.Count == 1)
+				cost = cost + ScaleUp(frequency, jump);
+			if (cost > headerCost)
+				headerCost = cost;
+		}
+		// The most frequent way out of each block.
+		let exits = scope List<(MachineBasicBlock mBlock, BlockFrequency mFrequency)>();
+		for (let block in chain.mBlocks)
+		{
+			var largest = BranchProbability.Zero;
+			for (let successor in block.mSuccessors)
+			{
+				if (!loop.Contains(successor) && IsFirst(successor) && (GetProbability(block, successor) > largest))
+					largest = GetProbability(block, successor);
+			}
+			if (largest > .Zero)
+				exits.Add((block, mFrequencies[block] * largest));
+		}
+
+		var bestCost = BlockFrequency.Max;
+		int best = -1;
+		for (int i < chain.mBlocks.Count)
+		{
+			let top = chain.mBlocks[i], bottom = chain.mBlocks[(i == 0) ? chain.mBlocks.Count - 1 : i - 1];
+			var cost = (i == 0) ? BlockFrequency(0) : headerCost;
+			for (let exit in exits)
+			{
+				if (exit.mBlock != bottom)
+					cost = cost + exit.mFrequency;
+			}
+			// The way from the bottom to the top needs a jump, and maybe another one behind it.
+			if (bottom.IsSuccessor(top))
+			{
+				let frequency = mFrequencies[bottom];
+				if (bottom.mSuccessors.Count == 1)
+					cost = cost + ScaleUp(frequency, misfetch + jump);
+				else if (bottom.mSuccessors.Count == 2)
+				{
+					let probability = GetProbability(bottom, top);
+					let toTop = frequency * probability;
+					let colder = (probability > BranchProbability.Get(1, 2)) ? frequency * probability.Complement : toTop;
+					cost = cost + (ScaleUp(toTop, misfetch) + ScaleUp(colder, jump));
+				}
+			}
+			if (cost < bestCost)
+			{
+				bestCost = cost;
+				best = i;
+			}
+		}
+		if (best > 0)
+			RotateTo(chain, best);
 	}
 
 	/// The blocks of the loop. With a profile those are left out that hardly ever run.
@@ -833,7 +910,8 @@ class MachineBlockPlacement
 		let top = FindTop(loop, filter);
 		mPreferredExit = null;
 		var exitFrequency = BlockFrequency(0);
-		if (top == loop.Header)
+		let comparesCosts = CodeGenTuning.sForcePreciseRotationCost || (CodeGenTuning.sPreciseRotationCost && mHasProfile);
+		if (!comparesCosts && (top == loop.Header))
 			mPreferredExit = FindExit(loop, filter, out exitFrequency);
 		let chain = GetChain(top);
 		let counted = scope HashSet<BlockChain>();
@@ -841,7 +919,10 @@ class MachineBlockPlacement
 		for (let block in filter.mBlocks)
 			CountPredecessors(block, counted, filter);
 		BuildChain(top, chain, filter);
-		Rotate(chain, mPreferredExit, exitFrequency, filter);
+		if (comparesCosts)
+			RotateByCost(chain, filter);
+		else
+			Rotate(chain, mPreferredExit, exitFrequency, filter);
 		mWork.Clear();
 		mEHPadWork.Clear();
 	}

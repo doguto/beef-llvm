@@ -106,7 +106,7 @@ class MachineCombiner
 			oldDepth + (uint32)mModel.GetLatency(root) &+ (isSlackAccurate ? mTraces.GetSlack(root) : 0);
 	}
 
-	bool KeepsResourceLength(MachineBasicBlock block, List<MachineInstr> added, List<MachineInstr> removed) => !mModel.mModel.HasClasses ||
+	bool KeepsResourceLength(MachineBasicBlock block, List<MachineInstr> added, List<MachineInstr> removed) => !mModel.HasClasses ||
 		(mTraces.GetResourceLength(block, added, removed) <= mTraces.GetResourceLength(block));
 
 	static bool IsLarge(MachineBasicBlock block)

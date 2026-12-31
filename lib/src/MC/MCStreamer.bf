@@ -202,10 +202,11 @@ abstract class MCStreamer
 	public abstract void EmitULEB128Value(MCExpr value);
 	public abstract void EmitSLEB128Value(MCExpr value);
 
-	public void EmitULEB128IntValue(uint64 value)
+	/// With zeros at the end if there are fewer bytes than asked for.
+	public void EmitULEB128IntValue(uint64 value, int minBytes = 0)
 	{
 		let bytes = scope List<uint8>();
-		LEB128.EncodeULEB128(value, bytes);
+		LEB128.EncodeULEB128(value, bytes, minBytes);
 		EmitBytes((Span<uint8>)bytes);
 	}
 

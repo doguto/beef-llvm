@@ -14,7 +14,8 @@ namespace BeefLLVM.CodeGen;
 /// processor that the port knows has an itinerary.
 class PostRASchedulerList : ScheduleDAGInstrs
 {
-	readonly CriticalAntiDepBreaker mBreaker ~ delete _;
+	/// Null if nothing is to be changed.
+	readonly AntiDepBreaker mBreaker ~ delete _;
 	/// Units that could go into this cycle.
 	List<SUnit> mAvailable = new .() ~ delete _;
 	/// Units that wait for the latency of others only.
@@ -25,7 +26,12 @@ class PostRASchedulerList : ScheduleDAGInstrs
 
 	this(MachineFunction func, RegisterClassInfo classInfo) : base(func)
 	{
-		mBreaker = new .(func, classInfo);
+		switch (CodeGenTuning.sAntiDepMode)
+		{
+		case .Critical: mBreaker = new CriticalAntiDepBreaker(func, classInfo);
+		case .All: mBreaker = new AggressiveAntiDepBreaker(func, classInfo);
+		case .None: mBreaker = null;
+		}
 	}
 
 	// Queue
@@ -150,7 +156,7 @@ class PostRASchedulerList : ScheduleDAGInstrs
 			return;
 		SetRegion(block, begin, end, count);
 		Build();
-		if (mBreaker.Break(this, endIndex, mDebugValues))
+		if ((mBreaker != null) && mBreaker.Break(this, endIndex, mDebugValues))
 			Build();
 		MacroFusion.Apply(this);
 		mSequence.Clear();
@@ -165,33 +171,6 @@ class PostRASchedulerList : ScheduleDAGInstrs
 			block.Splice(previous.NextBundle, block, value, value.NextBundle);
 	}
 
-	/// Kill flags may be on the wrong instruction after a move.
-	void FixKills(MachineBasicBlock block, LiveRegUnits live)
-	{
-		live.Clear();
-		live.AddLiveOuts(block);
-		for (var inst = block.LastBundle; inst != null; inst = inst.PrevBundle)
-		{
-			if (inst.IsDebugOrPseudoInstr)
-				continue;
-			for (let operand in ref inst.mOperands)
-			{
-				if (operand.IsRegMask)
-					live.RemoveClobbered(operand.Mask);
-				else if (operand.IsReg && operand.IsDef && operand.Reg.IsValid)
-					live.Remove(operand.Reg.Physical);
-			}
-			for (var operand in ref inst.mOperands)
-			{
-				if (!operand.IsReg || !operand.ReadsReg || !operand.Reg.IsValid)
-					continue;
-				let register = operand.Reg.Physical;
-				operand.IsKill = live.IsAvailable(register) && !mRegInfo.IsReserved(register);
-				live.Add(register);
-			}
-		}
-	}
-
 	void ScheduleBlock(MachineBasicBlock block)
 	{
 		int count = 0;
@@ -201,7 +180,7 @@ class PostRASchedulerList : ScheduleDAGInstrs
 				CodeGenError.Fatal("post-RA-sched: bundles are not supported yet");
 			count++;
 		}
-		mBreaker.StartBlock(block, count);
+		mBreaker?.StartBlock(block, count);
 		MachineInstr end = null;
 		int endIndex = count;
 		for (var inst = block.LastBundle; inst != null;)
@@ -214,7 +193,7 @@ class PostRASchedulerList : ScheduleDAGInstrs
 				end = inst;
 				let observedEnd = endIndex;
 				endIndex = count;
-				mBreaker.Observe(inst, count, observedEnd);
+				mBreaker?.Observe(inst, count, observedEnd);
 			}
 			inst = previous;
 		}
@@ -226,6 +205,8 @@ class PostRASchedulerList : ScheduleDAGInstrs
 		if (func.SkipsOptimizations || !(CodeGenTuning.sEnablePostRAScheduler ?? func.mSubtarget.SchedModel.mPostRAScheduler))
 			return;
 		let graph = scope PostRASchedulerList(func, scope:: RegisterClassInfo(func));
+		if (CodeGenTuning.sUsesAliasesForScheduling)
+			graph.UseAliases(manager.Aliases);
 		let live = scope LiveRegUnits(func.mRegisterInfo);
 		for (let block in func.Blocks)
 		{
