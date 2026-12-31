@@ -137,7 +137,7 @@ class EHStreamer
 		{
 			// If a landing-pad has an associated label, but the label wasn't ever emitted, then skip it. (This can occur if the landingpad's MBB was
 			// deleted).
-			if ((pad.mLabel != null) && pad.mLabel.IsDefined)
+			if ((pad.mLabel == null) || pad.mLabel.IsDefined)
 				pads.Add(pad);
 		}
 		// Sort the landing pads in order of their type ids. This is used to fold duplicate actions.
@@ -321,6 +321,12 @@ class EHStreamer
 					previousIsInvoke = false;
 				}
 				lastLabel = pad.mRanges[place.mRange].mEnd;
+				if (pad.mLabel == null)
+				{
+					// Leave a gap: the runtime ends the program there.
+					previousIsInvoke = false;
+					continue;
+				}
 				let action = firstActions[place.mPad];
 				// Try to merge with the previous call-site.
 				if (previousIsInvoke && (sites.Back.mPad == pad) && (sites.Back.mAction == action))
