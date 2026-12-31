@@ -44,7 +44,7 @@ class Program
 			case "-filetype=asm": emitObject = false;
 			case "-filetype=obj": emitObject = true;
 			case "-h", "--help":
-				Console.WriteLine("usage: bllc [-emit-llvm | -emit-bc | -filetype=asm|obj] [-passes=pipeline] [-disable-verify] [-preserve-bc-uselistorder] [-o output] [input.ll | input.bc | input.s]\n       bllc [-run-pass=pass,...] [-simplify-mir] [-verify-machineinstrs] [-mcpu=cpu] [-mattr=+feature,...] [-o output] input.mir");
+				Console.WriteLine("usage: bllc [-emit-llvm | -emit-bc | -filetype=asm|obj] [-passes=pipeline] [-disable-verify] [-preserve-bc-uselistorder] [-o output] [input.ll | input.bc | input.s]\n       bllc [-run-pass=pass,...] [-simplify-mir] [-verify-machineinstrs] [-mtriple=triple] [-mcpu=cpu] [-mattr=+feature,...] [-o output] input.mir");
 				return 0;
 			case "-disable-verify": verify = false;
 			case "-o":

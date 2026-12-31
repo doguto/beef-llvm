@@ -771,7 +771,8 @@ class SelectionDAG
 	}
 
 	/// Turns a node into another one, with an opcode as in SDNode.mOpcode. If there is an equal node already, returns that one and
-	/// leaves this one as it is. The class of the node stays, so this is only for opcodes without data of their own.
+	/// leaves this one as it is. For a machine opcode the node becomes a MachineSDNode; otherwise its class stays, so that this is only for
+	/// opcodes without data of their own.
 	public SDNode MorphNodeTo(SDNode node, int32 opcode, SDVTList types, Span<SDValue> operands)
 	{
 		bool canInsert = false;
@@ -798,8 +799,14 @@ class SelectionDAG
 			if (used.UseEmpty && !unused.Contains(used))
 				unused.Add(used);
 		}
-		if (let machine = node as MachineSDNode)
-			machine.mMemOperands = default;
+		node.mMemOperands = default;
+		if (node.IsMachineOpcode && !(node is MachineSDNode))
+		{
+			// Upstream finds out the class from the opcode. Here it is in the header of the object, and a MachineSDNode has no fields of its own.
+			Compiler.Assert(typeof(MachineSDNode).InstanceSize == typeof(SDNode).InstanceSize);
+			let sample = scope MachineSDNode(opcode, .(), types);
+			*(int*)Internal.UnsafeCastToPtr(node) = *(int*)Internal.UnsafeCastToPtr(sample);
+		}
 		node.mOperands = null;
 		node.mNumOperands = 0;
 		CreateOperands(node, operands);
@@ -860,6 +867,8 @@ class SelectionDAG
 		return node;
 	}
 
+	public MachineSDNode GetMachineNode(int opcode, SDLoc loc, EVT type, Span<SDValue> operands) => GetMachineNode(opcode, loc, GetVTList(type), operands);
+	public MachineSDNode GetMachineNode(int opcode, SDLoc loc, EVT a, EVT b, Span<SDValue> operands) => GetMachineNode(opcode, loc, GetVTList(a, b), operands);
 	public MachineSDNode GetMachineNode(int opcode, SDLoc loc, EVT type, params SDValue[] operands) => GetMachineNode(opcode, loc, GetVTList(type), (Span<SDValue>)operands);
 	public MachineSDNode GetMachineNode(int opcode, SDLoc loc, EVT a, EVT b, params SDValue[] operands) => GetMachineNode(opcode, loc, GetVTList(a, b), (Span<SDValue>)operands);
 	public MachineSDNode GetMachineNode(int opcode, SDLoc loc, EVT a, EVT b, EVT c, params SDValue[] operands) =>
@@ -1222,6 +1231,8 @@ class SelectionDAG
 	/// Moves a node before another one, or to the end.
 	public void RepositionNode(SDNode before, SDNode node)
 	{
+		if (before == node)
+			return;
 		Unlink(node);
 		LinkBefore(node, before);
 	}

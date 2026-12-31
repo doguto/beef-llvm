@@ -241,7 +241,7 @@ class Verifier
 	static bool IsDeclarationForLinker(GlobalValue global) => (global.mLinkage == .AvailableExternally) || global.IsDeclaration;
 
 	/// The global object an address refers to, or null.
-	static GlobalObject FindBaseObject(Constant constant, HashSet<Constant> visited)
+	public static GlobalObject FindBaseObject(Constant constant, HashSet<Constant> visited)
 	{
 		if (let alias = constant as GlobalIndirect)
 		{

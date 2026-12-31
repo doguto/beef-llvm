@@ -310,6 +310,8 @@ struct SDOperandEnumerator : IEnumerator<SDValue>, IEnumerable<SDValue>
 /// A node of the graph. Lives in the memory of the SelectionDAG, as do its operands.
 class SDNode : IHashable
 {
+	/// Of a machine node, in the memory of the graph. It is here so that any node has room for a MachineSDNode, see SelectionDAG.MorphNodeTo.
+	public Span<MachineMemOperand> mMemOperands;
 	/// One of ISD, one of the target's, or the complement of the opcode of a machine instruction.
 	public int32 mOpcode;
 	public SDNodeFlags mFlags;
@@ -407,6 +409,24 @@ class SDNode : IHashable
 		}
 	}
 	public SDOperandEnumerator Operands => .(this);
+	public bool AnyOperand(delegate bool(SDValue) condition)
+	{
+		for (let operand in Operands)
+		{
+			if (condition(operand))
+				return true;
+		}
+		return false;
+	}
+	public bool AllOperands(delegate bool(SDValue) condition)
+	{
+		for (let operand in Operands)
+		{
+			if (!condition(operand))
+				return false;
+		}
+		return true;
+	}
 	/// Fails unless the operand is a constant.
 	public uint64 GetConstantOperand(int index) => ((ConstantSDNode)this[index].mNode).ZExtValue;
 	public APInt GetConstantOperandAPInt(int index) => ((ConstantSDNode)this[index].mNode).APIntValue;
@@ -1464,9 +1484,6 @@ class FPStateAccessSDNode : MemSDNode
 /// What selection makes: a machine instruction.
 class MachineSDNode : SDNode
 {
-	/// In the memory of the graph.
-	public Span<MachineMemOperand> mMemOperands;
-
 	/// The complement of the opcode of the instruction.
 	public this(int32 opcode, SDLoc loc, SDVTList types) : base(opcode, loc, types)
 	{

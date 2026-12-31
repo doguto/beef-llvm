@@ -591,10 +591,11 @@ class Converter:
             if operator == "!":
                 return self.condition(cursor)
             if operator in ("++", "--"):
-                return self.step(arguments[0], operator)
+                # An overloaded operator with one argument is the prefix form.
+                return self.step(arguments[0], operator, True)
             return operator + text
         if len(arguments) == 2 and operator in ("++", "--"):
-            return self.step(arguments[0], operator)
+            return self.step(arguments[0], operator, False)
         left, right = self.operand(arguments[0]), self.operand(arguments[1])
         if operator == "=":
             return f"{left} = {self.expression(arguments[1])}"
@@ -606,9 +607,11 @@ class Converter:
         bundles = "MachineInstrBundleIterator" in spelling
         return ("NextBundle" if forward else "PrevBundle") if bundles else "mNext" if forward else "mPrev"
 
-    def step(self, cursor, operator):
+    def step(self, cursor, operator, is_prefix):
         text = self.operand(cursor)
-        return f"{text} = {text}.{self.neighbour(cursor, operator == '++')}" if class_name(cursor.type) in ITERATORS else text + operator
+        if class_name(cursor.type) in ITERATORS:
+            return f"{text} = {text}.{self.neighbour(cursor, operator == '++')}"
+        return operator + text if is_prefix else text + operator
 
     def enumerator(self, cursor):
         referenced = cursor.referenced
@@ -717,7 +720,8 @@ class Converter:
                 return self.condition(cursor)
             text = self.operand(inner)
             if operator in ("++", "--"):
-                return text + operator
+                # 3 and 4 are the prefix forms. As a statement of its own, the postfix one is the style here.
+                return operator + text if lib.clang_getCursorUnaryOperatorKind(cursor) in (3, 4) else text + operator
             if operator in ("&", "*"):
                 return text if self.is_class(self.type(inner.type).rstrip("*")) else operator + text
             return operator + text
@@ -1076,7 +1080,7 @@ class Converter:
         if opcode:
             type = "int32"
         if kind in LISTS | SETS | MAPS | {"SmallSetVector", "SetVector", "BitVector", "SmallBitVector"} and "&" not in spelled:
-            constructor = initial if initial is not None else None
+            constructor = self.unwrapped(initial) if initial is not None else None
             arguments = self.arguments(constructor) if constructor is not None and constructor.kind == K.CALL_EXPR else []
             text = f"let {name} = scope {type}()"
             if arguments and not self.is_copy(constructor):
@@ -1274,7 +1278,7 @@ class Converter:
             touched = [node for node in body.walk_preorder() if (node.kind == K.COMPOUND_ASSIGNMENT_OPERATOR or node.kind == K.BINARY_OPERATOR and binary_operator(node) == "="
                                                                 or node.kind == K.UNARY_OPERATOR and unary_operator(node) in ("++", "--"))
                        and self.bare(self.children(node)[0]).kind == K.DECL_REF_EXPR and self.bare(self.children(node)[0]).referenced.hash == counter.hash]
-            if step == f"{name}++" and test.kind == K.BINARY_OPERATOR and binary_operator(test) in ("!=", "<") and not touched:
+            if step in (f"{name}++", f"++{name}") and test.kind == K.BINARY_OPERATOR and binary_operator(test) in ("!=", "<") and not touched:
                 left, right = self.children(test)
                 if self.expression(left) == name:
                     limit = self.expression(right)

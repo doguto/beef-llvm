@@ -886,19 +886,23 @@ class MIRPrinter
 		if (index == InlineAsmFlag.cExtraInfo)
 		{
 			let extra = inst[index].Imm;
-			mOut.Append(" /* ");
-			void Flag(int bit, StringView name)
+			bool any = false;
+			void Flag(bool isSet, StringView name)
 			{
-				if ((extra & bit) != 0)
-					mOut.Append(name, " ");
+				if (isSet)
+					mOut.Append(any ? " " : " /* ", name);
+				any |= isSet;
 			}
-			Flag(InlineAsmFlag.cExtraHasSideEffects, "sideeffect");
-			Flag(InlineAsmFlag.cExtraMayLoad, "mayload");
-			Flag(InlineAsmFlag.cExtraMayStore, "maystore");
-			Flag(InlineAsmFlag.cExtraIsConvergent, "isconvergent");
-			Flag(InlineAsmFlag.cExtraIsAlignStack, "alignstack");
-			Flag(InlineAsmFlag.cExtraMayUnwind, "unwind");
-			mOut.Append(((extra & InlineAsmFlag.cExtraIntelDialect) != 0) ? "inteldialect" : "attdialect", " */");
+			Flag((extra & InlineAsmFlag.cExtraHasSideEffects) != 0, "sideeffect");
+			Flag((extra & InlineAsmFlag.cExtraMayLoad) != 0, "mayload");
+			Flag((extra & InlineAsmFlag.cExtraMayStore) != 0, "maystore");
+			Flag((extra & InlineAsmFlag.cExtraIsConvergent) != 0, "isconvergent");
+			Flag((extra & InlineAsmFlag.cExtraIsAlignStack) != 0, "alignstack");
+			Flag((extra & InlineAsmFlag.cExtraMayUnwind) != 0, "unwind");
+			// Upstream compares the flag with the number of the dialect, which never is the one of Intel's.
+			Flag((extra & InlineAsmFlag.cExtraIntelDialect) == 0, "attdialect");
+			if (any)
+				mOut.Append(" */");
 			return;
 		}
 		if ((index < InlineAsmFlag.cFirstOperand) || (inst.FindInlineAsmFlag(index) != index))

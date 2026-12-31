@@ -349,6 +349,12 @@ extension SelectionDAG
 	}
 
 	public SDValue GetNegative(SDValue value, SDLoc loc, EVT type) => GetNode(ISD.SUB, loc, type, GetConstant(0, loc, type), value);
+	/// The part of a register that an index names.
+	public SDValue GetTargetExtractSubreg(int index, SDLoc loc, EVT type, SDValue value) =>
+		.(GetMachineNode(TargetOpcode.EXTRACT_SUBREG, loc, type, value, GetTargetConstant((uint64)index, loc, MVT.i32)), 0);
+	/// The value with another part.
+	public SDValue GetTargetInsertSubreg(int index, SDLoc loc, EVT type, SDValue value, SDValue part) =>
+		.(GetMachineNode(TargetOpcode.INSERT_SUBREG, loc, type, value, part, GetTargetConstant((uint64)index, loc, MVT.i32)), 0);
 	public SDValue GetNot(SDLoc loc, SDValue value, EVT type) => GetNode(ISD.XOR, loc, type, value, GetAllOnesConstant(loc, type));
 	/// Of a boolean as the target represents it.
 	public SDValue GetLogicalNot(SDLoc loc, SDValue value, EVT type) => GetNode(ISD.XOR, loc, type, value, GetBoolConstant(true, loc, type, type));
@@ -434,6 +440,8 @@ extension SelectionDAG
 		GetConstant((uint64)count, loc, type);
 	/// Bytes or bits, like GetElementCount.
 	public SDValue GetTypeSize(SDLoc loc, EVT type, int size, bool isScalable) => GetElementCount(loc, type, size, isScalable);
+	/// How many bytes a value of storedType takes in memory.
+	public SDValue GetStoreSize(SDLoc loc, EVT type, EVT storedType) => GetTypeSize(loc, type, storedType.StoreSize, storedType.IsScalableVector);
 	public SDValue GetMaskFromElementCount(SDLoc loc, EVT dataType, int count, bool isScalable)
 	{
 		let indexType = mTLI.GetVectorIdxTy(mDataLayout);

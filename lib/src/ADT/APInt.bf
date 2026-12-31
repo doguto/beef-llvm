@@ -126,6 +126,7 @@ struct APInt : IHashable
 	}
 
 	public static APInt LowBitsSet(int width, int count) => BitsSet(width, 0, count);
+	public static APInt BitsSetFrom(int width, int lo) => BitsSet(width, lo, width);
 	public static APInt HighBitsSet(int width, int count) => BitsSet(width, width - count, width);
 
 	/// Repeats val across the width, which must be a multiple of val's width.
@@ -213,6 +214,8 @@ struct APInt : IHashable
 	public int NumSignBits => IsNegative ? CountLeadingOnes() : CountLeadingZeros();
 	/// Floor of log2, or -1 for zero.
 	public int LogBase2 => ActiveBits - 1;
+	/// -1 if this is no power of two.
+	public int ExactLogBase2 => IsPowerOf2 ? LogBase2 : -1;
 
 	public bool IsIntN(int bits) => ActiveBits <= bits;
 	public bool IsSignedIntN(int bits) => SignificantBits <= bits;
@@ -349,6 +352,9 @@ struct APInt : IHashable
 	/// Values of different widths are unequal, so APInt can key a dictionary.
 	public static bool operator==(APInt a, APInt b) => (a.mWidth == b.mWidth) && (a.UCompare(b) == 0);
 	public static bool operator!=(APInt a, APInt b) => !(a == b);
+	/// Like upstream's, these compare with the number that is not cut to the width.
+	public static bool operator==(APInt a, uint64 b) => (a.ActiveBits <= 64) && (a.ZExtValue == b);
+	public static bool operator!=(APInt a, uint64 b) => !(a == b);
 
 	public int GetHashCode()
 	{
@@ -539,6 +545,13 @@ struct APInt : IHashable
 		return (this & ~mask) | part.ZExt(Width).Shl(lo);
 	}
 
+	/// Like Insert, but changes this number.
+	public void InsertBits(APInt part, int lo) mut => this = Insert(part, lo);
+	public void SetBit(int bit) mut => this = this | OneBit(mWidth, bit);
+	public void ClearBit(int bit) mut => this = this & ~OneBit(mWidth, bit);
+	/// Sets the bits from lo up to hi, without hi.
+	public void SetBits(int lo, int hi) mut => this = this | BitsSet(mWidth, lo, hi);
+
 	public APInt Concat(APInt low) => ZExt(Width + low.Width).Shl(low.Width) | low.ZExt(Width + low.Width);
 
 	// ---- Arithmetic ----
@@ -588,6 +601,9 @@ struct APInt : IHashable
 	}
 
 	public static APInt operator-(APInt a) => ~a + APInt(a.Width, 1);
+	public static APInt operator+(APInt a, uint64 b) => a + APInt(a.Width, b);
+	public static APInt operator-(APInt a, uint64 b) => a - APInt(a.Width, b);
+	public static APInt operator<<(APInt a, int amount) => a.Shl(amount);
 
 	public static APInt operator*(APInt a, APInt b)
 	{

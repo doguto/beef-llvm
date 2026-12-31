@@ -89,6 +89,9 @@ class MachineFunction
 	public MachineFunctionObserver mObserver;
 	public uint64 mAlign;
 
+	/// The label of a jump table.
+	public MCSymbol GetJTISymbol(int index) => mContext.GetOrCreateSymbol(scope $"{mContext.mAsmInfo.mPrivateGlobalPrefix}JTI{mNumber}_{index}");
+
 	MachineBasicBlock mFirst;
 	MachineBasicBlock mLast;
 	/// By number; null for blocks that are gone.
@@ -104,6 +107,7 @@ class MachineFunction
 	public int32 mDebugInstrCount;
 	public bool mUseDebugInstrRef;
 	public bool mHasInlineAsm;
+	/// Calls of llvm.fake.use.
 	public bool mHasFakeUses;
 	/// Calls whose target the linker needs to know, with its target flags.
 	public List<(MachineInstr mCall, GlobalValue mCallee, uint32 mFlags)> mCalledGlobals = new .() ~ delete _;
@@ -169,6 +173,11 @@ class MachineFunction
 
 	public TargetMachine TargetMachine => mSubtarget.TargetMachine;
 	public DataLayout DataLayout => mSource.mModule.mDataLayout;
+
+	/// Whether passes that are not needed for correct code leave the function alone.
+	public bool SkipsOptimizations => mSource.mAttributes.HasFn(.OptimizeNone);
+	/// The level is that of -O2 unless the target machine says otherwise.
+	public CodeGenOptLevel OptLevel => (TargetMachine != null) ? TargetMachine.mOptLevel : .Default;
 
 	public bool Has(MachineFunctionProperties property) => (mProperties & property) == property;
 	public void SetProperty(MachineFunctionProperties property, bool value = true)
@@ -380,6 +389,10 @@ class MachineFunction
 	public MachineMemOperand CreateMemOperand(MachinePointerInfo pointer, MachineMemOperand.Flags flags, LLT type, uint64 baseAlign, AAMDNodes aaInfo = default,
 		MDNode ranges = null, String syncScope = null, AtomicOrdering ordering = .NotAtomic, AtomicOrdering failureOrdering = .NotAtomic) =>
 		new:mAlloc MachineMemOperand(pointer, flags, type, baseAlign, aaInfo, ranges, syncScope, ordering, failureOrdering);
+
+	/// The same access with other flags.
+	public MachineMemOperand CreateMemOperand(MachineMemOperand memory, MachineMemOperand.Flags flags) => CreateMemOperand(memory.mPointer, flags, memory.mType,
+		memory.mBaseAlign, memory.mAAInfo, memory.mRanges, memory.mSyncScope, memory.mOrdering, memory.mFailureOrdering);
 
 	/// A part of an access: at an offset, and with another type.
 	public MachineMemOperand CreateMemOperand(MachineMemOperand memory, int64 offset, LLT type)

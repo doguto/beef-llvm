@@ -44,6 +44,7 @@ extension Triple
 	public bool IsMSVCRT => IsWindows && !IsCygwin && !IsMinGW && !mEnvironment.StartsWith("itanium");
 
 	public bool IsGNUEnvironment => mEnvironment.StartsWith("gnu") || mEnvironment.StartsWith("gnueabi");
+	public bool IsOSGlibc => (IsLinux || mOS.StartsWith("kfreebsd") || mOS.StartsWith("hurd")) && !IsAndroid && !IsMusl && (mEnvironment != "pauthtest");
 	public bool IsMusl => mEnvironment.StartsWith("musl") || mEnvironment.StartsWith("ohos") || mOS.StartsWith("liteos");
 	public bool IsAndroid => mEnvironment.StartsWith("android");
 

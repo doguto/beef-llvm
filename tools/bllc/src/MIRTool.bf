@@ -21,6 +21,8 @@ class MIRTool
 	bool mWithCallSites;
 	bool mHasPasses;
 	StringView mCPU;
+	/// Replaces the triple of the module.
+	StringView mTriple;
 	String mFeatures = new .() ~ delete _;
 	String mPassNames = new .() ~ delete _;
 	MachinePassManager mPasses = new .() ~ delete _;
@@ -42,6 +44,8 @@ class MIRTool
 				mHasPasses = true;
 				mPassNames.Append(mPassNames.IsEmpty ? "" : ",", arg.Substring(10));
 			}
+			else if (arg.StartsWith("-mtriple="))
+				mTriple = arg.Substring(9);
 			else if (arg.StartsWith("-mcpu="))
 				mCPU = arg.Substring(6);
 			else if (arg.StartsWith("-mattr="))
@@ -89,9 +93,19 @@ class MIRTool
 		}
 		let context = scope Context() { mMergesDebugTypes = false };
 		let error = scope String();
-		let parser = scope MIRParser(context, source, (name == "-") ? "<stdin>" : name, error) { mWithCallSites = mWithCallSites };
+		let parser = scope MIRParser(context, source, (name == "-") ? "<stdin>" : name, error) { mWithCallSites = mWithCallSites, mOnCreateFunction = new => SetAttributes };
 		if (!(parser.ParseModule(X86TargetMachine.cDataLayout) case .Ok(let module)))
 			return Program.Fail(error);
+		if (!mTriple.IsEmpty)
+		{
+			module.mTargetTriple.Clear();
+			for (let part in mTriple.Split('-'))
+			{
+				if (@part.MatchIndex > 0)
+					module.mTargetTriple.Append('-');
+				module.mTargetTriple.Append(part.IsEmpty ? "unknown" : part);
+			}
+		}
 		if (!X86TargetMachine.IsSupported(module.mTargetTriple))
 			return Program.Fail(scope $"target '{module.mTargetTriple}' is not supported yet");
 		for (let func in module.mFunctions)

@@ -173,6 +173,8 @@ extension Value
 	{
 		/// Casts and GEPs with only zero indices.
 		ZeroIndices,
+		/// The same, and what an alias stands for.
+		ZeroIndicesAndAliases,
 		/// The same without address space casts.
 		ZeroIndicesSameRepresentation,
 		/// Also phi nodes with one entry and invariant group intrinsics.
@@ -212,6 +214,8 @@ extension Value
 			}
 			else if ((opcode == .AddrSpaceCast) && (kind != .ZeroIndicesSameRepresentation))
 				value = ((User)value).GetOperand(0);
+			else if ((kind == .ZeroIndicesAndAliases) && (value is GlobalIndirect) && !((GlobalIndirect)value).mIsIFunc)
+				value = ((User)value).GetOperand(0);
 			else if ((kind == .ForAliasAnalysis) && (opcode == .PHI) && (((PHINode)value).NumIncoming == 1))
 				value = ((PHINode)value).GetIncomingValue(0);
 			else
@@ -233,6 +237,7 @@ extension Value
 	}
 
 	public Value StripPointerCasts() => Strip(.ZeroIndices);
+	public Value StripPointerCastsAndAliases() => Strip(.ZeroIndicesAndAliases);
 	public Value StripPointerCastsSameRepresentation() => Strip(.ZeroIndicesSameRepresentation);
 	public Value StripPointerCastsForAliasAnalysis() => Strip(.ForAliasAnalysis);
 	public Value StripInBoundsConstantOffsets() => Strip(.InBoundsConstantIndices);

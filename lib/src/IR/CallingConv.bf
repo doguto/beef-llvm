@@ -12,9 +12,28 @@ static class CallingConv
 	public const uint32 cC = 0;
 	public const uint32 cFast = 8;
 	public const uint32 cCold = 9;
+	public const uint32 cGHC = 10;
+	public const uint32 cHiPE = 11;
+	public const uint32 cAnyReg = 13;
+	public const uint32 cPreserveMost = 14;
+	public const uint32 cPreserveAll = 15;
+	public const uint32 cSwift = 16;
+	public const uint32 cCXXFastTLS = 17;
 	public const uint32 cTail = 18;
+	public const uint32 cCFGuardCheck = 19;
+	public const uint32 cSwiftTail = 20;
+	public const uint32 cPreserveNone = 21;
+	public const uint32 cX86StdCall = 64;
+	public const uint32 cX86FastCall = 65;
+	public const uint32 cX86ThisCall = 70;
+	public const uint32 cSPIRFunc = 75;
+	public const uint32 cSPIRKernel = 76;
+	public const uint32 cIntelOCLBI = 77;
 	public const uint32 cX86_64SysV = 78;
 	public const uint32 cWin64 = 79;
+	public const uint32 cX86VectorCall = 80;
+	public const uint32 cX86Intr = 83;
+	public const uint32 cX86RegCall = 92;
 
 	const (uint32, StringView)[?] cNames = .(
 		(8, "fastcc"), (9, "coldcc"), (10, "ghccc"), (13, "anyregcc"), (14, "preserve_mostcc"), (15, "preserve_allcc"), (16, "swiftcc"),

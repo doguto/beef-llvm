@@ -432,7 +432,7 @@ class MachineVerifier
 				mErrors.AppendF($"MBB is not in the successor list of the predecessor {predecessor}.\n");
 			}
 		}
-		if (landingPads > 1)
+		if ((landingPads > 1) && !EHPersonality.Classify(mFunc.mSource.Personality).IsScoped)
 			Report("MBB has more than one landing pad successor", block);
 		VerifyBranches(block);
 

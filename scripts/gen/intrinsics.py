@@ -13,6 +13,7 @@ One record per line:
 
 The enum IntrinsicID in lib/src/IR/IntrinsicID.bf comes from the same table. It has all intrinsics that do not belong to a
 target, those of x86, and the others that target-independent passes of upstream mention.
+The numbers are those of upstream, because the generated tables of instruction selection contain them.
 """
 import os
 import pathlib
@@ -107,11 +108,14 @@ def write_enum(names):
     ]
     row = ""
     seen = set()
-    for name in names:
-        item = enum_name(name) + ", "
+    last = 0
+    for number, name in names:
+        item = enum_name(name)
         if item in seen:
-            item = name[:1].upper() + name[1:] + ", "
+            item = name[:1].upper() + name[1:]
         seen.add(item)
+        item += ", " if number == last + 1 else f" = {number}, "
+        last = number
         if len(row) + len(item) > 140:
             lines.append("\t" + row.rstrip())
             row = ""
@@ -166,14 +170,14 @@ def main():
         identifier = name.removeprefix("llvm.").replace(".", "_")
         has_number = identifier in used or identifier.split("_")[0] not in TARGETS
         if has_number:
-            numbered.append(identifier)
+            numbered.append((index + 1, identifier))
         out.append("I %s %s %s %d %d%s" % (
             name,
             bytes(signature(signatures[index])).hex(),
             "-" if function == NO_ATTRIBUTES else function,
             argument,
             overloaded[number // 8] >> (number % 8) & 1,
-            " %d" % len(numbered) if has_number else "",
+            " %d" % (index + 1) if has_number else "",
         ))
     write_enum(numbered)
     path = ROOT / "lib/data/intrinsics.txt"

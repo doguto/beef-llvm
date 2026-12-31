@@ -30,6 +30,8 @@ class MIRParser
 
 	/// Whether the target wants information about call sites. Without it a file must not have any.
 	public bool mWithCallSites;
+	/// Called for functions that the parser makes because the file has no IR for them.
+	public delegate void(IRFunction func) mOnCreateFunction ~ delete _;
 
 	/// source has to live until the functions are read.
 	public this(Context context, StringView source, StringView name, String errors)
@@ -158,6 +160,7 @@ class MIRParser
 	{
 		let func = module.AddFunction(name, mContext.GetFunction(mContext.VoidType, .()));
 		func.AddBlock("entry").Insert(Instruction.CreateUnreachable(mContext));
+		mOnCreateFunction?.Invoke(func);
 		return func;
 	}
 

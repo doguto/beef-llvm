@@ -287,6 +287,26 @@ abstract class TargetInstrInfo
 		return false;
 	}
 
+	/// Replaces an instruction whose result has to be in the register of an operand by one that can put it anywhere. The new instructions are in front
+	/// of the old one, which stays. Returns null if there is no such instruction.
+	public virtual MachineInstr ConvertToThreeAddress(MachineInstr inst, LiveVariables liveVariables) => null;
+
+	// Memory operands
+
+	/// The opcode that is left after a load or store inside of an instruction becomes one of its own, or 0. loadIndex is the operand that gets the loaded value.
+	public virtual int GetOpcodeAfterMemoryUnfold(int opcode, bool unfoldsLoad, bool unfoldsStore, out int loadIndex)
+	{
+		loadIndex = 0;
+		return 0;
+	}
+
+	/// Splits off a load or store, of which register gets the value, and lists the new instructions. They are not in a block yet.
+	public virtual bool UnfoldMemoryOperand(MachineFunction func, MachineInstr inst, Register register, bool unfoldLoad, bool unfoldStore, List<MachineInstr> added) =>
+		false;
+
+	/// Cycles until the result can be used.
+	public virtual int GetInstrLatency(MachineInstr inst) => inst.MayLoad ? 2 : 1;
+
 	// Branches
 
 	/// Finds out where a block goes. Without a condition there is an unconditional branch to target, or none if that is null. With one, the block
@@ -478,6 +498,22 @@ abstract class TargetInstrInfo
 	public virtual bool IsBasicBlockPrologue(MachineInstr inst, Register register = .None) => false;
 	public virtual bool IsSafeToMoveRegClassDefs(TargetRegisterClass regClass) => true;
 	public virtual bool IsHighLatencyDef(int opcode) => false;
+
+	// For the scheduler of selected nodes
+
+	/// Whether both nodes load from the same base pointer. If so, gives the offsets of the addresses.
+	public virtual bool AreLoadsFromSameBasePtr(SDNode load1, SDNode load2, out int64 offset1, out int64 offset2)
+	{
+		offset1 = 0;
+		offset2 = 0;
+		return false;
+	}
+	/// Whether to keep the two loads together. Offset2 is higher than offset1, and there are count loads between them already.
+	public virtual bool ShouldScheduleLoadsNear(SDNode load1, SDNode load2, int64 offset1, int64 offset2, int count) => false;
+	/// Splits a node that folds a load or a store into nodes for each. Returns false if that is not possible.
+	public virtual bool UnfoldMemoryOperand(SelectionDAG dag, SDNode node, List<SDNode> newNodes) => false;
+	public virtual bool CanCopyGluedNodeDuringSchedule(SDNode node) => false;
+
 	public virtual bool AreMemAccessesTriviallyDisjoint(MachineInstr a, MachineInstr b) => false;
 	/// Above this number of pairs of memory operands nobody asks alias analysis.
 	public virtual int MemOperandAACheckLimit => 16;

@@ -257,6 +257,8 @@ class MachineInstr
 	public MachineInstr Def(Register register, RegState state, int subReg = 0) => Add(.Def(register, state, subReg));
 	public MachineInstr Use(Register register, int subReg = 0) => Add(.Use(register, subReg));
 	public MachineInstr Use(Register register, RegState state, int subReg = 0) => Add(.Use(register, state, subReg));
+	/// Adds a definition or a use, as state says.
+	public MachineInstr Reg(Register register, RegState state = .None, int subReg = 0) => Add(.Reg(register, state, subReg));
 	public MachineInstr Imm(int64 value) => Add(.Imm(value));
 	public MachineInstr Block(MachineBasicBlock block) => Add(.Block(block));
 	public MachineInstr Frame(int index, int64 offset = 0) => Add(.Frame(index, offset));
@@ -897,6 +899,36 @@ class MachineInstr
 		}
 	}
 
+	/// Whether the instruction has no effect: nobody reads what it defines. units has the physical registers that are live after it;
+	/// without them, definitions of physical registers count as read.
+	public bool IsDead(LiveRegUnits units)
+	{
+		let regInfo = RegInfo;
+		for (let operand in ref mOperands)
+		{
+			if (!operand.IsDef)
+				continue;
+			let register = operand.Reg;
+			if (register.IsPhysical)
+			{
+				if ((units == null) || !units.IsAvailable(register.Physical) || regInfo.IsReserved(register))
+					return false;
+			}
+			else if (register.IsValid && !operand.IsDead)
+			{
+				for (let user in regInfo.UseInstructionsNoDebug(register))
+				{
+					if (user != this)
+						return false;
+				}
+			}
+		}
+		// Much inline assembly does not say all that it does.
+		if (IsInlineAsm)
+			return false;
+		return IsLifetimeMarker || WouldBeTriviallyDead;
+	}
+
 	// Registers
 
 	/// The first use that overlaps the register, or -1. Without register information only the register itself counts.
@@ -1404,4 +1436,18 @@ class MachineInstr
 	public void MoveBefore(MachineInstr position) => position.mParent.Splice(position, mParent, this, NextBundle);
 	/// Behind the whole bundle of the position.
 	public void MoveAfter(MachineInstr position) => position.mParent.Splice(position.NextBundle, mParent, this, NextBundle);
+}
+
+/// Compares instructions without the virtual registers that they define.
+struct MachineInstrExpression : IHashable
+{
+	public MachineInstr mInst;
+
+	public this(MachineInstr inst)
+	{
+		mInst = inst;
+	}
+
+	public int GetHashCode() => mInst.ExpressionHash;
+	public static bool operator==(Self a, Self b) => (a.mInst == b.mInst) || a.mInst.IsIdenticalTo(b.mInst, .IgnoreVirtualDefs);
 }

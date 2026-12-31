@@ -613,9 +613,11 @@ namespace BeefLLVM.CodeGen
 		public virtual bool IsArgumentRegister(MachineFunction func, MCRegister register) => false;
 		public virtual bool IsFixedRegister(MachineFunction func, MCRegister register) => false;
 		/// The registers in which a landing pad gets the exception and its type, or 0.
-	public virtual MCRegister GetExceptionPointer(BeefLLVM.IR.IRFunction func) => 0;
-	public virtual MCRegister GetExceptionSelector(BeefLLVM.IR.IRFunction func) => 0;
-	public virtual bool IsConstantPhysReg(MCRegister register) => false;
+		public virtual MCRegister GetExceptionPointer(BeefLLVM.IR.IRFunction func) => 0;
+		public virtual MCRegister GetExceptionSelector(BeefLLVM.IR.IRFunction func) => 0;
+		/// Whether definitions of the register decide if it is the same throughout a loop.
+		public virtual bool ShouldAnalyzePhysRegInLoops(MCRegister register) => false;
+		public virtual bool IsConstantPhysReg(MCRegister register) => false;
 		public virtual bool IsCallerPreservedPhysReg(MCRegister register, MachineFunction func) => false;
 		public virtual bool IsGeneralPurposeClass(TargetRegisterClass regClass) => false;
 		public abstract TargetRegisterClass GetPointerRegClass(int kind = 0);

@@ -5,6 +5,7 @@
 // Port of llvm/include/llvm/Target/TargetMachine.h, llvm/include/llvm/Target/TargetOptions.h and llvm/include/llvm/Support/CodeGen.h
 using System;
 using BeefLLVM.IR;
+using BeefLLVM.TargetParser;
 
 namespace BeefLLVM.CodeGen;
 
@@ -61,10 +62,57 @@ abstract class TargetMachine
 	public TargetOptions mOptions = new .() ~ delete _;
 	public RelocModel mRelocModel = .Static;
 	public CodeModel mCodeModel = .Small;
+	public uint64 mLargeDataThreshold = 0;
 	public CodeGenOptLevel mOptLevel = .Default;
 
 	public bool IsPositionIndependent => mRelocModel == .PIC;
 	/// Whether the linker cannot put the symbol into another module. For ELF; the driver refuses other object formats.
 	public virtual bool ShouldAssumeDSOLocal(GlobalValue global) => (global != null) && (global.mDSOLocal || global.ImpliesDSOLocal);
+	/// Whether the global may be more than 2 GB away.
+	public bool IsLargeGlobalValue(GlobalValue global)
+	{
+		let triple = Triple(mTriple);
+		if (triple.mArch != "x86_64")
+			return false;
+		if (!triple.IsOSBinFormatELF)
+			return mCodeModel == .Large;
+		// Be conservative if we can't find an underlying GlobalObject.
+		let object = global.AliaseeObject;
+		if (object == null)
+			return true;
+		bool HasPrefix(StringView prefix) => object.mSection.StartsWith(prefix) && ((object.mSection.Length == prefix.Length) || (object.mSection[prefix.Length] == '.'));
+		let hasSection = (object.mSection != null) && !object.mSection.IsEmpty;
+		let variable = object as GlobalVariable;
+		// Functions/GlobalIFuncs are only large under the large code model.
+		if (variable == null)
+			return hasSection ? HasPrefix(".ltext") : (mCodeModel == .Large);
+		if ((variable.mThreadLocal != .None))
+			return false;
+		// For x86-64, we treat an explicit GlobalVariable small code model to mean that the global should be placed in a small section, and ditto for
+		// large.
+		if (variable.mCodeModel != null)
+		{
+			if (variable.mCodeModel == "small")
+				return false;
+			if (variable.mCodeModel == "large")
+				return true;
+		}
+		// Treat all globals in explicit sections as small, except for the standard large sections of .lbss, .ldata, .lrodata.
+		if (hasSection)
+			return HasPrefix(".lbss") || HasPrefix(".ldata") || HasPrefix(".lrodata");
+		// Respect large data threshold for medium and large code models.
+		if ((mCodeModel != .Medium) && (mCodeModel != .Large))
+			return false;
+		if (!variable.mValueType.IsSized)
+			return true;
+		// Linker defined start/stop symbols can point to arbitrary points in the binary, so treat them as large.
+		if (variable.IsDeclaration && ((variable.Name == "__ehdr_start") || variable.Name.StartsWith("__start_") || variable.Name.StartsWith("__stop_")))
+			return true;
+		if (!variable.IsDeclaration && (variable.mLinkage != .AvailableExternally) && variable.mIsConstant && (mRelocModel != .Static) &&
+			TargetLoweringObjectFile.NeedsRelocation(variable.Initializer))
+			return false;
+		let size = global.mModule.mDataLayout.AllocSize(variable.mValueType);
+		return (size == 0) || (size > mLargeDataThreshold);
+	}
 	public virtual bool IsNoopAddrSpaceCast(int from, int to) => from == to;
 }
