@@ -400,6 +400,9 @@ extension SelectionDAGBuilder
 	{
 		// What the declaration says matters, not attributes of the call.
 		let func = call.CalledFunction;
+		// They would all have the same number.
+		if (call.IntrinsicID == .None)
+			CodeGenError.Fatal(scope $"intrinsic '{func.mName}' in the code generator");
 		let effects = func.GetFnAttribute(.Memory)?.mInt ?? IRAttribute.UniformMemory(3);
 		let hasChain = (effects & 0xFFF) != 0;
 		let onlyReads = hasChain && ((effects & 0xAAA) == 0) && func.HasFnAttribute(.WillReturn) && func.HasFnAttribute(.NoUnwind);
