@@ -60,6 +60,8 @@ class MCFragment
 	public bool mIsSigned;
 	/// Pads with nops rather than with mValue.
 	public bool mEmitNops;
+	/// The longest no-op that the processor decodes fast, or 0 for the default of the backend.
+	public uint8 mMaxNopSize;
 	public uint64 mAlignment;
 	public uint64 mMaxBytesToEmit;
 	/// Size of the padding of Align.

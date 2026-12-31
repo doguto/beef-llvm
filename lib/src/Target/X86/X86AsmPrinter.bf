@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/Target/X86/{X86AsmPrinter,X86MCInstLower}.cpp
 using System;
+using System.Collections;
 using BeefLLVM.BinaryFormat;
 using BeefLLVM.CodeGen;
 using BeefLLVM.IR;
@@ -244,6 +245,28 @@ class X86AsmPrinter : AsmPrinter
 			X86.TAILJMPr64_REX:
 			Comment("TAILCALL");
 		case X86.CALL64pcrel32: EmitIndirectPrefix(inst);
+		case X86.ENDBR64:
+			// The place to patch is behind this one.
+			if ((mPatchableEntry == null) || (mPatchableEntry != mFunctionBegin) || (inst != mFunc.FirstBlock.mFirst))
+				break;
+			Emit(X86.ENDBR64);
+			mPatchableEntry = mContext.CreateTempSymbol("patch");
+			mStreamer.EmitLabel(mPatchableEntry);
+			return;
+		case X86.FENTRY_CALL:
+			Emit(scope MCInst(X86.CALL64pcrel32)..AddExpr(MCSymbolRefExpr.Create(mContext.GetOrCreateSymbol("__fentry__"), mContext)));
+			return;
+		case X86.PATCHABLE_OP:
+			EmitPatchableOp(inst);
+			return;
+		case X86.PATCHABLE_FUNCTION_ENTER:
+			var count = GetCount("patchable-function-entry");
+			while (count > 0)
+				count -= EmitNop(count);
+			return;
+		case X86.KCFI_CHECK:
+			EmitKCFICheck(inst);
+			return;
 		case X86.TLS_addr64, X86.TLS_base_addr64, X86.TLS_desc64:
 			EmitTLSAddress(inst);
 			return;
@@ -259,13 +282,181 @@ class X86AsmPrinter : AsmPrinter
 			Emit(scope MCInst(X86.UD1Lm)..AddReg(X86.EAX)..AddReg(X86.EAX)..AddImm(1)..AddReg(0)..AddImm(inst[0].Imm)..AddReg(0));
 			return;
 		case X86.TLS_addr32, X86.TLS_addrX32, X86.TLS_base_addr32, X86.TLS_base_addrX32, X86.TLS_desc32, X86.MOVPC32r, X86.CLEANUPRET, X86.CATCHRET,
-			X86.KCFI_CHECK, X86.ASAN_CHECK_MEMACCESS, X86.STATEPOINT, X86.FAULTING_OP, X86.FENTRY_CALL, X86.PATCHABLE_OP, X86.STACKMAP, X86.PATCHPOINT,
-			X86.PATCHABLE_FUNCTION_ENTER, X86.PATCHABLE_RET, X86.PATCHABLE_TAIL_CALL, X86.PATCHABLE_EVENT_CALL, X86.PATCHABLE_TYPED_EVENT_CALL:
+			X86.ASAN_CHECK_MEMACCESS, X86.STATEPOINT, X86.FAULTING_OP, X86.STACKMAP, X86.PATCHPOINT, X86.PATCHABLE_RET, X86.PATCHABLE_TAIL_CALL, X86.PATCHABLE_EVENT_CALL, X86.PATCHABLE_TYPED_EVENT_CALL:
 			CodeGenError.Fatal(scope $"'{mFunc.mSource.Name}': output for {mFunc.mInstrInfo.GetName(opcode)} is not supported yet");
 		}
 		let lowered = scope MCInst();
 		Lower(inst, lowered);
 		Emit(lowered);
+	}
+
+	protected override int MaxNopSize
+	{
+		get
+		{
+			let features = Features;
+			return features.Has(.Fast7ByteNOP) ? 7 : (features.Has(.Fast15ByteNOP) ? 15 : (features.Has(.Fast11ByteNOP) ? 11 : 10));
+		}
+	}
+
+	/// Writes a no-op of at most count bytes that the processor decodes fast, and returns its size.
+	int EmitNop(int count)
+	{
+		let size = Math.Min(count, MaxNopSize);
+		if (size == 1)
+		{
+			Emit(X86.NOOP);
+			return 1;
+		}
+		if (size == 2)
+		{
+			Emit(scope MCInst(X86.XCHG16ar)..AddReg(X86.AX)..AddReg(X86.AX));
+			return 2;
+		}
+		for (int i = 10; i < size; i++)
+			mStreamer.EmitBytes("\x66");
+		let isWide = (size == 6) || (size >= 9);
+		let hasIndex = (size == 5) || (size == 6) || (size >= 8);
+		Emit(scope MCInst(isWide ? X86.NOOPW : X86.NOOPL)..AddReg(X86.RAX)..AddImm(1)..AddReg(hasIndex ? X86.RAX : 0)
+			..AddImm((size >= 7) ? 512 : ((size >= 4) ? 8 : 0))..AddReg((size >= 10) ? X86.CS : 0));
+		return size;
+	}
+
+	protected override void EmitNops(int count)
+	{
+		for (int i < count)
+			Emit(X86.NOOP);
+	}
+
+	/// Makes sure that the first instruction has enough bytes to be overwritten at once.
+	void EmitPatchableOp(MachineInstr inst)
+	{
+		var next = inst.mNext;
+		while ((next != null) && next.IsMetaInstruction)
+			next = next.mNext;
+		let minSize = (int)inst[0].Imm;
+		if ((next != null) && !next.IsInlineAsm)
+		{
+			let lowered = scope MCInst();
+			Lower(next, lowered);
+			let bytes = scope List<uint8>();
+			let emitter = X86MCTargetDesc.CreateCodeEmitter(mContext);
+			defer delete emitter;
+			emitter.EncodeInstruction(lowered, bytes, scope .());
+			if (bytes.Count >= minSize)
+				return;
+		}
+		EmitNop(minSize);
+	}
+
+	// Checks of the types of functions
+
+	/// The code for a type must not look like an instruction where indirect jumps can go.
+	static uint32 MaskKCFIType(uint32 value)
+	{
+		// ENDBR64 and ENDBR32
+		for (let invalid in uint32[?](0xFA1E0FF3, 0xFB1E0FF3))
+		{
+			// The check uses the negated value, so mask that as well.
+			if ((invalid == value) || ((0 &- invalid) == value))
+				return value + 1;
+		}
+		return value;
+	}
+
+	/// Keeps the entry of the function aligned behind size bytes and the no-ops for patching.
+	void EmitKCFIPadding(int size)
+	{
+		let alignment = (int)mFunc.mAlign;
+		let rest = (size + GetCount("patchable-function-prefix")) % alignment;
+		EmitNops((rest == 0) ? 0 : (alignment - rest));
+	}
+
+	protected override void EmitKCFIType()
+	{
+		let source = mFunc.mSource;
+		if (source.mModule.GetModuleFlag("kcfi") == null)
+			return;
+		ConstantInt type = null;
+		if (source.mMetadata != null)
+		{
+			for (let attachment in source.mMetadata)
+			{
+				if (attachment.mKind == (.)MDKind.KCFIType)
+					type = (ConstantInt)((ValueAsMetadata)attachment.mNode.mOperands[0]).Value;
+			}
+		}
+		if (type == null)
+		{
+			EmitKCFIPadding(0);
+			return;
+		}
+		// Emit a function symbol for the type data to avoid unreachable instruction warnings from binary validation tools, and use the same
+		// linkage as the parent function. Note that using local linkage would result in duplicate symbols for weak parent functions.
+		let symbol = mContext.GetOrCreateSymbol(scope $"__cfi_{source.Name}");
+		EmitLinkage(source, symbol);
+		mStreamer.EmitSymbolAttribute(symbol, .TypeFunction);
+		mStreamer.EmitLabel(symbol);
+		// Embed the type hash in an instruction to avoid special casing object file parsers.
+		EmitKCFIPadding(5);
+		MCRegister target = X86.EAX;
+		if (source.mModule.GetModuleFlag("kcfi-arity") != null)
+		{
+			// The register tells the number of arguments in registers, or 7 if some are on the stack.
+			int arity = 0;
+			if (((X86MachineFunctionInfo)mFunc.mInfo).mArgumentStackSize > 0)
+				arity = 7;
+			else
+			{
+				for (let liveIn in mFunc.mRegInfo.mLiveIns)
+				{
+					for (let regClass in int[?](X86RegClass.GR8, X86RegClass.GR16, X86RegClass.GR32, X86RegClass.GR64))
+					{
+						if (mFunc.mRegisterInfo.GetRegClass(regClass).Contains(liveIn.mPhysical))
+						{
+							arity++;
+							break;
+						}
+					}
+				}
+			}
+			MCRegister[8] registers = .(X86.EAX, X86.ECX, X86.EDX, X86.EBX, X86.ESP, X86.EBP, X86.ESI, X86.EDI);
+			target = registers[arity];
+		}
+		Emit(scope MCInst(X86.MOV32ri)..AddReg(target)..AddImm(MaskKCFIType((.)type.mValue.ZExtValue)));
+		let end = mContext.CreateTempSymbol("cfi_func_end");
+		mStreamer.EmitLabel(end);
+		mStreamer.EmitELFSize(symbol, MCBinaryExpr.CreateSub(end, symbol, mContext));
+	}
+
+	void EmitKCFICheck(MachineInstr inst)
+	{
+		let address = inst[0].Reg.Physical;
+		let type = MaskKCFIType((.)inst[1].Imm);
+		// The check is immediately before the call. If the call target is in R10, we can clobber R11 for the check instead. The type is negated,
+		// so that the check itself contains no target for other calls.
+		let temporary = (address == X86.R10) ? X86.R11D : X86.R10D;
+		Emit(scope MCInst(X86.MOV32ri)..AddReg(temporary)..AddImm(0 &- type));
+		Emit(scope MCInst(X86.ADD32rm)..AddReg(0)..AddReg(temporary)..AddReg(address)..AddImm(1)..AddReg(0)
+			..AddImm(-(GetCount("patchable-function-prefix") + 4))..AddReg(0));
+		let pass = mContext.CreateTempSymbol();
+		Emit(scope MCInst(X86.JCC_1)..AddExpr(MCSymbolRefExpr.Create(pass, mContext))..AddImm(X86.COND_E));
+		let trap = mContext.CreateTempSymbol();
+		mStreamer.EmitLabel(trap);
+		Emit(X86.TRAP);
+		// Tell the kernel where the traps are.
+		let text = mStreamer.mCurrentSection;
+		uint32 flags = ELF.SHF_LINK_ORDER | ELF.SHF_ALLOC;
+		if (text.mGroup != null)
+			flags |= ELF.SHF_GROUP;
+		mStreamer.PushSection();
+		mStreamer.SwitchSection(mContext.GetELFSection(".kcfi_traps", ELF.SHT_PROGBITS, flags, 0, (text.mGroup != null) ? text.mGroup.mName : "", true,
+			text.mUniqueID, text.mBegin));
+		let location = mContext.CreateLinkerPrivateTempSymbol();
+		mStreamer.EmitLabel(location);
+		mStreamer.EmitAbsoluteSymbolDiff(trap, location, 4);
+		mStreamer.PopSection();
+		mStreamer.EmitLabel(pass);
 	}
 
 	void EmitIndirectPrefix(MachineInstr inst)

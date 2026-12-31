@@ -25,5 +25,5 @@ abstract class MCAsmBackend
 	public abstract void RelaxInstruction(MCInst instruction);
 
 	/// Appends count bytes of instructions without effect.
-	public abstract void WriteNopData(List<uint8> bytes, uint64 count);
+	public abstract void WriteNopData(List<uint8> bytes, uint64 count, int maxNopSize);
 }

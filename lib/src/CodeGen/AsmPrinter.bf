@@ -114,7 +114,7 @@ abstract class AsmPrinter
 	{
 		if (!mBlockSymbols.TryGetValue(block, var symbol))
 		{
-			symbol = mContext.CreateTempSymbol();
+			symbol = mContext.CreateNamedTempSymbol();
 			mBlockSymbols[block] = symbol;
 		}
 		return symbol;
@@ -143,7 +143,13 @@ abstract class AsmPrinter
 		}
 	}
 
-	void EmitLinkage(GlobalValue global, MCSymbol symbol)
+	/// The longest no-op that is fast for the function.
+	protected abstract int MaxNopSize { get; }
+	protected abstract void EmitNops(int count);
+	/// The type for checks of indirect calls, in front of the function.
+	protected abstract void EmitKCFIType();
+
+	protected void EmitLinkage(GlobalValue global, MCSymbol symbol)
 	{
 		switch (global.mLinkage)
 		{

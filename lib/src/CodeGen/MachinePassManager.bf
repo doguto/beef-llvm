@@ -90,6 +90,8 @@ class MachinePassManager
 		Register("virtregrewriter", => VirtRegRewriter.Run, .CFG | .SlotIndexes | .LiveIntervals | .LiveStacks);
 		Register("stack-slot-coloring", => StackSlotColoring.Run, .CFG | .SlotIndexes | .LiveIntervals);
 		Register("machine-latecleanup", => MachineLateInstrsCleanup.Run, .CFG);
+		Register("fentry-insert", => FunctionEntryPasses.InsertFEntry, .CFG);
+		Register("patchable-function", => FunctionEntryPasses.InsertPatchable, .CFG);
 		Register("remove-loads-into-fake-uses", => RemoveLoadsIntoFakeUses.Run, .CFG);
 		Register("machine-cp", => MachineCopyPropagation.Run, .CFG);
 		Register("shrink-wrap", => ShrinkWrap.Run, .None);

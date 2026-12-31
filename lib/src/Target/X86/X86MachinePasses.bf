@@ -19,9 +19,9 @@ static class X86MachinePasses
 		" x86-fixup-setcc x86-optimize-leas x86-cf-opt x86-avoid-sfb x86-flags-copy-lowering x86-dyn-alloca-expander machine-loops init-undef processimpdefs unreachable-mbb-elimination livevars" +
 		" phi-node-elimination twoaddressinstruction register-coalescer machine-scheduler greedy virtregrewriter stack-slot-coloring machine-cp machinelicm" +
 		" x86-fp-stackifier postra-machine-sink shrink-wrap prologepilog machine-latecleanup branch-folder tailduplication machine-cp postrapseudos" +
-		" x86-expand-pseudo post-RA-sched block-placement x86-execution-domain-fix break-false-deps x86-indirect-branch-tracking x86-vzeroupper" +
+		" x86-expand-pseudo kcfi post-RA-sched block-placement fentry-insert patchable-function x86-execution-domain-fix break-false-deps x86-indirect-branch-tracking x86-vzeroupper" +
 		" x86-fixup-bw-insts x86-pad-short-functions x86-fixup-leas x86-fixup-inst-tuning x86-fixup-vector-constants x86-compress-evex x86-insert-wait" +
-		" remove-loads-into-fake-uses x86-return-thunks cfi-instr-inserter";
+		" remove-loads-into-fake-uses x86-seses x86-indirect-thunks x86-return-thunks cfi-instr-inserter x86-lvi-ret unpack-mi-bundles";
 
 	/// Makes them known by their names.
 	public static void Register()
@@ -53,6 +53,11 @@ static class X86MachinePasses
 		MachinePassManager.Register("x86-flags-copy-lowering", => X86FlagsCopyLowering.Run, .None);
 		MachinePassManager.Register("x86-fp-stackifier", => X86FloatingPoint.Run, .CFG);
 		MachinePassManager.Register("x86-expand-pseudo", => X86ExpandPseudo.Run, .None);
+		MachinePassManager.Register("kcfi", => KCFI.Run, .CFG);
+		MachinePassManager.Register("unpack-mi-bundles", => KCFI.Unpack, .CFG);
+		MachinePassManager.Register("x86-seses", => X86SpeculativeExecutionSideEffectSuppression.Run, .CFG);
+		MachinePassManager.Register("x86-indirect-thunks", => X86IndirectThunks.Run, .None);
+		MachinePassManager.Register("x86-lvi-ret", => X86LoadValueInjectionRetHardening.Run, .CFG);
 		MachinePassManager.RegisterPipeline(cPipelineName, cPipeline);
 	}
 }

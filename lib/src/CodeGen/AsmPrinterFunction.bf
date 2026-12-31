@@ -5,6 +5,7 @@
 // Port of llvm/lib/CodeGen/AsmPrinter/AsmPrinter.cpp, for ELF
 using System;
 using System.Collections;
+using BeefLLVM.BinaryFormat;
 using BeefLLVM.ADT;
 using BeefLLVM.Analysis;
 using BeefLLVM.IR;
@@ -18,7 +19,7 @@ extension AsmPrinter
 	/// Whether something refers to the start and the end of a function.
 	static bool NeedsFunctionLabels(MachineFunction func)
 	{
-		if (func.HasDebugInfo || !func.mLandingPads.IsEmpty || func.mHasEHFunclets)
+		if (func.HasDebugInfo || func.mSource.HasFnAttribute("patchable-function-entry") || !func.mLandingPads.IsEmpty || func.mHasEHFunclets)
 			return true;
 		// We might emit an EH table that uses function begin and end labels even if we don't have any landingpads.
 		let personality = func.mSource.Personality;
@@ -35,18 +36,14 @@ extension AsmPrinter
 		let source = func.mSource;
 		if (func.mHasSections)
 			CodeGenError.Fatal(scope $"'{source.Name}': sections for basic blocks are not supported yet");
-		for (let name in StringView[?]("patchable-function-prefix", "patchable-function-entry", "function-instrument"))
-		{
-			if (source.HasFnAttribute(name))
-				CodeGenError.Fatal(scope $"'{source.Name}': the attribute '{name}' is not supported yet");
-		}
+		if (source.HasFnAttribute("function-instrument"))
+			CodeGenError.Fatal(scope $"'{source.Name}': the attribute 'function-instrument' is not supported yet");
 		if (source.mMetadata == null)
 			return;
 		for (let attachment in source.mMetadata)
 		{
 			switch (attachment.mKind)
 			{
-			case (.)MDKind.KCFIType: CodeGenError.Fatal(scope $"'{source.Name}': !kcfi_type is not supported yet");
 			case (.)MDKind.PCSections: CodeGenError.Fatal(scope $"'{source.Name}': !pcsections is not supported yet");
 			default:
 			}
@@ -58,6 +55,7 @@ extension AsmPrinter
 		CheckFunction(func);
 		mFunc = func;
 		mFunctionSymbol = GetSymbol(func.mSource);
+		mStreamer.mMaxNopSize = (.)MaxNopSize;
 		mFunctionBegin = NeedsFunctionLabels(func) ? mContext.CreateTempSymbol("func_begin") : null;
 		mFunctionLocal = null;
 		EmitFunctionHeader();
@@ -80,6 +78,34 @@ extension AsmPrinter
 	}
 
 	MCSection mFunctionSection;
+	/// Where the function can be patched, or null.
+	protected MCSymbol mPatchableEntry;
+
+	/// The value of an attribute that is a number, or 0.
+	protected int GetCount(StringView attribute)
+	{
+		let text = mFunc.mSource.GetFnAttribute(attribute)?.mString;
+		if (text == null)
+			return 0;
+		return int.Parse(text).GetValueOrDefault();
+	}
+
+	void EmitPatchableEntries()
+	{
+		if (mPatchableEntry == null)
+			return;
+		StringView name = mFunc.mSource.GetFnAttribute("patchable-function-entry-section")?.mString ?? "";
+		if (name.IsEmpty)
+			name = "__patchable_function_entries";
+		uint32 flags = ELF.SHF_WRITE | ELF.SHF_ALLOC | ELF.SHF_LINK_ORDER;
+		let comdat = mFunc.mSource.mComdat;
+		if (comdat != null)
+			flags |= ELF.SHF_GROUP;
+		mStreamer.SwitchSection(mContext.GetELFSection(name, ELF.SHT_PROGBITS, flags, 0, (comdat != null) ? StringView(comdat.mName) : "", comdat != null,
+			MCSection.cNonUniqueID, mFunctionSymbol));
+		EmitAlignment(8);
+		mStreamer.EmitSymbolValue(mPatchableEntry, 8);
+	}
 
 	void EmitFunctionHeader()
 	{
@@ -96,6 +122,18 @@ extension AsmPrinter
 		mStreamer.EmitSymbolAttribute(mFunctionSymbol, .TypeFunction);
 		if (source.PrefixData != null)
 			EmitConstant(source.PrefixData);
+		EmitKCFIType();
+		// The no-ops in front of the function follow prefix data.
+		let prefixCount = GetCount("patchable-function-prefix");
+		mPatchableEntry = null;
+		if (prefixCount > 0)
+		{
+			mPatchableEntry = mContext.CreateLinkerPrivateTempSymbol();
+			mStreamer.EmitLabel(mPatchableEntry);
+			EmitNops(prefixCount);
+		}
+		else if (GetCount("patchable-function-entry") > 0)
+			mPatchableEntry = mFunctionBegin;
 		if (source.mMetadata != null)
 		{
 			for (let attachment in source.mMetadata)
@@ -148,6 +186,7 @@ extension AsmPrinter
 		mExceptions.EndFrame();
 		EmitJumpTables();
 		mExceptions.EndFunction(mFunc);
+		EmitPatchableEntries();
 		Comment("-- End function");
 		mStreamer.AddBlankLine();
 	}

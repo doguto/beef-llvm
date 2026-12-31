@@ -31,6 +31,7 @@ class MCAsmStreamer : MCStreamer
 		mOutput = output;
 		mInstPrinter = instPrinter;
 		mAsmInfo = context.mAsmInfo;
+		context.mUsesNamesOnTempLabels = true;
 	}
 
 	public override bool IsVerboseAsm => mIsVerbose;

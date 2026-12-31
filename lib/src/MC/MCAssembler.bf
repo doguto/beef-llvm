@@ -365,7 +365,7 @@ class MCAssembler
 			if (fragment.mEmitNops)
 			{
 				if (fragment.mPadding != 0)
-					mBackend.WriteNopData(output, fragment.mPadding);
+					mBackend.WriteNopData(output, fragment.mPadding, fragment.mMaxNopSize);
 				break;
 			}
 			if (fragment.mPadding % fragment.mValueSize != 0)

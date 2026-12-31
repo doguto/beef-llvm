@@ -41,8 +41,15 @@ static class X86TargetMachine
 		printer.Begin();
 		int number = 0;
 		// Selection may declare functions of the library.
-		for (let source in scope List<IRFunction>(module.mFunctions.GetEnumerator()))
+		let functions = scope List<IRFunction>(module.mFunctions.GetEnumerator());
+		// The numbers of functions that passes add, which follow in functions.
+		let added = scope List<IRFunction>();
+		let addedNumbers = scope List<int>();
+		for (int index = 0; index < functions.Count + added.Count; index++)
 		{
+			let isAdded = index >= functions.Count;
+			let source = isAdded ? added[index - functions.Count] : functions[index];
+			let sourceNumber = isAdded ? addedNumbers[index - functions.Count] : number;
 			if ((source.mFirst == null) || (source.mLinkage == .AvailableExternally))
 				continue;
 			X86SelectDAG.PrepareIR(source, analyses, machine.mOptLevel);
@@ -51,9 +58,14 @@ static class X86TargetMachine
 					let passes = scope MachinePassManager() { mSourceAnalyses = analyses };
 					if (!passes.Add(X86MachinePasses.cPipelineName) || !passes.Run(func))
 						CodeGenError.Fatal(passes.mError);
+					X86IndirectThunks.AddFunctions(func, added);
 					if (!context.HadError)
 						printer.EmitFunction(func);
-				}, null, number++);
+				}, null, sourceNumber);
+			if (!isAdded)
+				number++;
+			while (addedNumbers.Count < added.Count)
+				addedNumbers.Add(number++);
 			analyses.Clear();
 			if (context.HadError)
 				break;

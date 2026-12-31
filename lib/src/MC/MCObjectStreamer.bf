@@ -261,6 +261,7 @@ class MCObjectStreamer : MCStreamer
 	public override void EmitCodeAlignment(uint64 alignment, uint64 maxBytesToEmit = 0)
 	{
 		CurrentFragment.mEmitNops = true;
+		CurrentFragment.mMaxNopSize = mMaxNopSize;
 		EmitValueToAlignment(alignment, 0, 1, maxBytesToEmit);
 	}
 

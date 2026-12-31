@@ -136,13 +136,13 @@ class X86AsmBackend : MCAsmBackend
 		instruction.mOpcode = sRelaxedOpcodes[instruction.mOpcode];
 	}
 
-	public override void WriteNopData(List<uint8> bytes, uint64 count)
+	public override void WriteNopData(List<uint8> bytes, uint64 count, int maxNopSize)
 	{
 		var nops = cNops;
 		var rest = (int)count;
 		while (rest > 0)
 		{
-			let size = Math.Min(rest, mMaxNopSize);
+			let size = Math.Min(rest, (maxNopSize != 0) ? maxNopSize : mMaxNopSize);
 			rest -= size;
 			// The longest ones have additional operand size prefixes.
 			let prefixes = Math.Max(size - cMaxNopSize, 0);

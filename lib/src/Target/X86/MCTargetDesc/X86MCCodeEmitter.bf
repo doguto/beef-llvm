@@ -730,8 +730,9 @@ class X86MCCodeEmitter : MCCodeEmitter
 	{
 		let desc = mInstrInfo.Get(inst.mOpcode);
 		let tsFlags = desc.mTSFlags;
+		// These are comments in assembly.
 		if (X86II.IsPseudo(tsFlags))
-			Runtime.FatalError(scope $"cannot encode the pseudo instruction {mInstrInfo.GetName(inst.mOpcode)}");
+			return;
 		if (inst.NumOperands != desc.NumOperands)
 			Runtime.FatalError(scope $"{mInstrInfo.GetName(inst.mOpcode)} has {inst.NumOperands} operands instead of {desc.NumOperands}");
 

@@ -128,7 +128,7 @@ class MCContext
 		while (symbols.Count <= instance)
 			symbols.Add(null);
 		if (symbols[instance] == null)
-			symbols[instance] = CreateTempSymbol();
+			symbols[instance] = CreateNamedTempSymbol();
 		return symbols[instance];
 	}
 
@@ -236,9 +236,19 @@ class MCContext
 		return new:mAlloc MCSymbol(entry.mName, isTemporary);
 	}
 
-	/// A new symbol .L<name><number>.
-	public MCSymbol CreateTempSymbol(StringView name = "tmp", bool alwaysAddSuffix = true) =>
-		CreateRenamableSymbol(scope $"{mAsmInfo.mPrivateGlobalPrefix}{name}", alwaysAddSuffix, true);
+	/// Whether temporary symbols get names, which only text needs.
+	public bool mUsesNamesOnTempLabels;
+
+	/// A new symbol .L<name><number>, which has no name when nobody can see it.
+	public MCSymbol CreateTempSymbol(StringView name = "tmp", bool alwaysAddSuffix = true) => mUsesNamesOnTempLabels ?
+		CreateRenamableSymbol(scope $"{mAsmInfo.mPrivateGlobalPrefix}{name}", alwaysAddSuffix, true) : new:mAlloc MCSymbol("", true);
+
+	/// The same, always with a name.
+	public MCSymbol CreateNamedTempSymbol(StringView name = "tmp") =>
+		CreateRenamableSymbol(scope $"{mAsmInfo.mPrivateGlobalPrefix}{name}", true, true);
+
+	/// The same, but it stays in the symbol table. (createLinkerPrivateTempSymbol)
+	public MCSymbol CreateLinkerPrivateTempSymbol() => CreateRenamableSymbol(scope $"{mAsmInfo.mPrivateGlobalPrefix}tmp", true, false);
 
 	/// A symbol that only this object refers to and that cannot be looked up by name.
 	public MCSymbol CreateLocalSymbol(StringView name) => new:mAlloc MCSymbol(GetEntry(name).mName, false);

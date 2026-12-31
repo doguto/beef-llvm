@@ -24,6 +24,8 @@ abstract class MCStreamer
 	public MCContext mContext;
 	/// Null before the first SwitchSection or InitSections.
 	public MCSection mCurrentSection;
+	/// The longest no-op for the padding of code, which depends on the processor of the function, or 0 for the default of the backend.
+	public uint8 mMaxNopSize;
 	/// The one before the last SwitchSection.
 	public MCSection mPreviousSection;
 	List<(MCSection current, MCSection previous)> mSectionStack = new .() ~ delete _;
