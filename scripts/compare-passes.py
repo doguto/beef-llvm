@@ -138,11 +138,12 @@ def compare(path, settings, show):
             continue
         changes = tuple(option for option in options if MODULE.match(option))
         source = oracle(data, "no-op-module", changes)[1].encode("latin1") if changes else with_layout(data, module)
-        ours = (ir.run if use_stderr else ir.run_with_tail)([ir.BLLC, "-emit-llvm", "-passes=" + pipeline, *(option for option in options if option not in changes)], source)
+        ours = (ir.run if use_stderr else ir.run_with_tail)([ir.BLLC, "-emit-llvm", "-passes=" + pipeline, *(option for option in options if option not in changes)], source, timeout=900)
         if ours[0] == 1:
             result = "unsupported" if "not supported yet" in ours[2] else "reject"
             report.append(ours[2])
         elif ours[0] != 0:
+            # Also if there was no answer in time: the first line of the report says "timeout" then.
             result = "crash"
             report.append("%s\n%s" % (ours[0], ours[2][-1500:]))
         else:
