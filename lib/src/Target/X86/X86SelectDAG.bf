@@ -84,6 +84,17 @@ class X86LoweringPass : FunctionPass
 		lowering.mSubtarget.UseIndirectThunkBranches && IndirectBrExpand.Run(func);
 }
 
+/// select-optimize with what X86 supports.
+class X86SelectOptimizePass : FunctionPass
+{
+	public override PreservedAnalyses Run(IRFunction func, AnalysisManager analyses)
+	{
+		let machine = scope X86ELFMachine(func.mModule);
+		let lowering = scope X86TargetLowering(scope X86Subtarget(func, analyses, machine));
+		return scope SelectOptimize(func, lowering, analyses).Run() ? .None() : .All();
+	}
+}
+
 /// Selects instructions through a SelectionDAG.
 static class X86SelectDAG
 {
@@ -117,7 +128,13 @@ static class X86SelectDAG
 			CodeGenError.Fatal("the attribute 'safestack'");
 		Require(scope X86LoweringPass(=> X86LoweringPass.RunExpandIRInsts));
 		Require(scope X86AtomicExpandPass());
-		// CanonicalizeFreezeInLoops only runs together with LoopStrengthReduce.
+		if (!source.HasFnAttribute(.OptimizeNone) && !analyses.HasFlag("disable-lsr"))
+		{
+			let loopPasses = new LoopPassManager();
+			loopPasses.mPasses.Add(new CanonicalizeFreezeInLoopsPass());
+			loopPasses.mPasses.Add(new LoopStrengthReducePass());
+			Optimize(scope FunctionToLoopAdaptor(loopPasses, false, false));
+		}
 		Optimize(scope MergeICmpsPass());
 		Optimize(scope ExpandMemCmpPass());
 		if (BasicBlockUtils.EliminateUnreachableBlocks(source))
@@ -127,6 +144,8 @@ static class X86SelectDAG
 		Require(scope EntryExitInstrumenterPass(true));
 		Require(scope ScalarizeMaskedMemIntrinPass());
 		Require(scope ExpandReductionsPass());
+		if (SelectOptimize.IsEnabled(analyses))
+			Optimize(scope X86SelectOptimizePass());
 		Optimize(scope X86LoweringPass(=> X86LoweringPass.RunInterleavedAccess));
 		Optimize(scope X86LoweringPass(=> X86LoweringPass.RunPartialReduction));
 		Require(scope X86LoweringPass(=> X86LoweringPass.RunIndirectBrExpand));

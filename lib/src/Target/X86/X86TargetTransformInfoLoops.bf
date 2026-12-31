@@ -59,6 +59,26 @@ extension X86TTIImpl
 	}
 
 	public override bool IsLegalAddImmediate(int64 value) => value == (int32)value;
+	public override bool IsLegalICmpImmediate(int64 value) => value == (int32)value;
+
+	/// Indexed addresses take one more allocation in out of order execution, and keep stores from some ports.
+	public override InstructionCost GetScalingFactorCost(IRType accessType, GlobalValue global, int offset, bool hasBase, int scale, int addressSpace)
+	{
+		if (!IsLegalAddressingMode(accessType, global, offset, hasBase, scale, addressSpace))
+			return .Invalid;
+		return (scale != 0) ? 1 : 0;
+	}
+
+	/// X86 specific here are "instruction number 1st priority".
+	public override bool IsLSRCostLess(LSRCost a, LSRCost b) => a.IsLess(b, true);
+	public override bool CanMacroFuseCmp => Has(.MacroFusion) || Has(.BranchFusion);
+
+	public override int GetNumberOfScalarRegisters(IRType type)
+	{
+		if (!mSubtarget.mIs64Bit)
+			return 8;
+		return (((type != null) && type.IsFloatingPoint) ? Has(.AVX512) : Has(.EGPR)) ? 32 : 16;
+	}
 
 	public override bool PreferToKeepConstantsAttached(Instruction inst, IRFunction func)
 	{

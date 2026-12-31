@@ -1,6 +1,6 @@
 glob CodeGen/X86/*.ll
 every 8
-whole -disable-lsr -disable-select-optimize
+whole
 passes cfi-instr-inserter x86-machine-passes
 CodeGen/X86/avxvnniint8-intrinsics-upgrade.ll 0 of 12, 12 upgrading 'llvm.x86.avx2.vpdpbssd.N' is not supported yet
 CodeGen/X86/debug-loclists.ll 1 of 2, 1 diff

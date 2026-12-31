@@ -65,6 +65,8 @@ class AnalysisManager
 	public HashSet<String> mFlags = new .() ~ DeleteContainerAndItems!(_);
 	/// What a pass or analysis would have needed but is not ported, or empty. The results are worthless then.
 	public String mUnsupported = new .() ~ delete _;
+	/// What code is generated for, which decides how globals are addressed. Null in the optimizer.
+	public BeefLLVM.CodeGen.TargetMachine mMachine;
 	/// Analyses being computed right now.
 	List<Entry> mActive = new .() ~ delete _;
 

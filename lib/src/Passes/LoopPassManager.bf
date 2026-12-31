@@ -125,13 +125,16 @@ class FunctionToLoopAdaptor : FunctionPass
 {
 	LoopPass mPass ~ delete _;
 	bool mUseMemorySSA;
+	bool mIsCodeGen;
 	FunctionPassManager mCanonicalize = new .() ~ delete _;
 	public override bool IsRequired => true;
 
-	/// The passes of code generation do not need the LCSSA form.
+	/// The passes of code generation do not need the LCSSA form. The last loop that is not in another comes first then, as in the
+	/// pass manager that upstream still uses there.
 	public this(LoopPass pass, bool useMemorySSA, bool useLCSSA = true)
 	{
 		mUseMemorySSA = useMemorySSA;
+		mIsCodeGen = !useLCSSA;
 		mPass = pass;
 		mCanonicalize.mPasses.Add(new LoopSimplifyPass());
 		if (useLCSSA)
@@ -146,13 +149,28 @@ class FunctionToLoopAdaptor : FunctionPass
 			return .All();
 		let context = scope LoopPassContext() { mFunc = func, mAnalyses = analyses, mTree = analyses.Get<DominatorTree>(func), mLoops = loops,
 			mEvolution = analyses.Get<ScalarEvolution>(func), mMemory = mUseMemorySSA ? analyses.Get<MemorySSA>(func) : null };
-		context.AddReversed(loops.mTopLevel);
 		bool changed = false;
-		while (context.HasWork)
+		void RunAll()
 		{
-			let loop = context.Next();
-			if (mPass.IsRequired || !func.mAttributes.HasFn(.OptimizeNone))
-				changed |= mPass.Run(loop, context);
+			while (context.HasWork)
+			{
+				let loop = context.Next();
+				if (mPass.IsRequired || !func.mAttributes.HasFn(.OptimizeNone))
+					changed |= mPass.Run(loop, context);
+			}
+		}
+		if (mIsCodeGen)
+		{
+			for (let loop in scope List<Loop>(loops.mTopLevel.GetEnumerator()))
+			{
+				context.AddReversed(scope List<Loop>()..Add(loop));
+				RunAll();
+			}
+		}
+		else
+		{
+			context.AddReversed(loops.mTopLevel);
+			RunAll();
 		}
 		if (!changed)
 			return .All();

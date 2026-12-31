@@ -127,7 +127,8 @@ extension SCEVExpander
 		var replaced = phi.GetValueFor(latch) as Instruction;
 		if ((kept == null) || (replaced == null))
 			return;
-		if ((original.mType == phi.mType) && !IsExpandedAddRec(original, kept, loop) && IsExpandedAddRec(phi, replaced, loop))
+		let isChained = mChainedPhis.Contains(phi);
+		if ((original.mType == phi.mType) && !(isChained || IsExpandedAddRec(original, kept, loop)) && (isChained || IsExpandedAddRec(phi, replaced, loop)))
 		{
 			Swap!(original, phi);
 			Swap!(kept, replaced);
@@ -164,9 +165,9 @@ extension SCEVExpander
 		let phis = scope List<PHINode>();
 		for (let phi in loop.Header.Phis)
 		{
-			// Integers from wide to narrow, then pointers.
+			// Pointers and others, then integers from wide to narrow.
 			int at = phis.Count;
-			while ((target != null) && (at > 0) && phi.mType.IsInteger && (!phis[at - 1].mType.IsInteger || (phis[at - 1].mType.BitWidth < phi.mType.BitWidth)))
+			while ((target != null) && (at > 0) && phis[at - 1].mType.IsInteger && (!phi.mType.IsInteger || (phis[at - 1].mType.BitWidth < phi.mType.BitWidth)))
 				at--;
 			phis.Insert(at, phi);
 		}

@@ -173,6 +173,7 @@ class Program
 		{
 			let target = flags.CreateMachine(module);
 			defer delete target;
+			flags.SetPassOptions(analyses);
 			return EmitCode(emitObject, output, scope (streamer, error) => X86TargetMachine.EmitModule(module, target, analyses, streamer, error), flags.mIsVerbose);
 		}
 		let text = scope String();

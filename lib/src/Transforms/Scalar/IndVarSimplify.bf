@@ -826,9 +826,9 @@ class IndVarSimplifyPass : LoopPass
 	}
 
 	/// Whether the phi node is only used by its increment and the condition.
-	bool IsAlmostDead(PHINode phi, Value condition)
+	public static bool IsAlmostDead(PHINode phi, BasicBlock latch, Value condition)
 	{
-		let next = phi.GetValueFor(mLoop.Latch);
+		let next = phi.GetValueFor(latch);
 		for (let user in phi.Users)
 		{
 			if ((user != condition) && (user != next))
@@ -865,9 +865,9 @@ class IndVarSimplifyPass : LoopPass
 			if (!phi.mType.IsInteger && !ValueTracking.MustExecuteUBIfPoisonOnPathTo(phi, exiting.Terminator, mTree))
 				continue;
 			let start = mSE.GetSCEV(phi).mOperands[0];
-			if ((best != null) && !IsAlmostDead(best, condition))
+			if ((best != null) && !IsAlmostDead(best, mLoop.Latch, condition))
 			{
-				if (IsAlmostDead(phi, condition))
+				if (IsAlmostDead(phi, mLoop.Latch, condition))
 					continue;
 				if (bestStart.IsZero != start.IsZero)
 				{

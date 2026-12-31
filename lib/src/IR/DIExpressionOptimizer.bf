@@ -14,7 +14,7 @@ extension DIExpr
 {
 	public const uint64 cAnd = 0x1A, cDiv = 0x1B, cMod = 0x1D, cMul = 0x1E, cOr = 0x21, cXor = 0x27, cNot = 0x20, cEq = 0x29, cGe = 0x2A, cGt = 0x2B,
 		cLe = 0x2C, cLt = 0x2D, cNe = 0x2E, cLit0 = 0x30;
-	const uint64 cEncodingSigned = 5, cEncodingUnsigned = 7;
+	public const uint64 cEncodingSigned = 5, cEncodingUnsigned = 7;
 
 	public static int SizeAt(List<uint64> elements, int index) => 1 + DIExpressionText.NumArgs(elements[index]);
 

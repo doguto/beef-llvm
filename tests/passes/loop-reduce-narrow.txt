@@ -1,0 +1,5 @@
+glob Transforms/LoopStrengthReduce/**/*.ll
+glob Transforms/IndVarSimplify/*.ll
+every 2
+pipeline loop-reduce -mtriple=i686-linux-gnu -lsr-complexity-limit=20 -lsr-exp-narrow -lsr-insns-cost=0
+reprint yes

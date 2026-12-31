@@ -5,4 +5,5 @@
 # The loop passes and the printer of scalar evolution do the same as upstream to random loops.
 scripts/fuzz-loops.py 1 60 'loop(loop-rotate),print<scalar-evolution>' 'loop(loop-rotate,indvars),verify<scalar-evolution>' \
 	'loop(loop-rotate,loop-idiom,indvars,loop-deletion),loop-unroll<runtime;partial>' \
-	'simplifycfg,loop-mssa(licm),loop(loop-rotate,indvars,loop-idiom,loop-deletion,loop-unroll-full),simplifycfg,gvn'
+	'simplifycfg,loop-mssa(licm),loop(loop-rotate,indvars,loop-idiom,loop-deletion,loop-unroll-full),simplifycfg,gvn' \
+	'loop(loop-rotate,indvars),loop-reduce' 'loop-reduce'

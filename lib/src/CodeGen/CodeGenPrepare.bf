@@ -99,6 +99,9 @@ class CodeGenPrepare
 		return mDT;
 	}
 
+	/// SelectOptimize has decided about selects already.
+	bool mAreSelectsDone;
+
 	void ResetDT() => DeleteAndNullify!(mDT);
 
 	/// Returns whether anything changed.
@@ -111,6 +114,7 @@ class CodeGenPrepare
 		pass.mTLInfo = analyses.Get<TargetLibraryInfo>(func);
 		pass.mTTI = analyses.Get<TargetTransformInfo>(func);
 		pass.mPSI = summary;
+		pass.mAreSelectsDone = SelectOptimize.IsEnabled(analyses);
 		pass.mLI = new LoopInfo(pass.GetDT(func));
 		pass.mBPI = new BranchProbabilityInfo(func, pass.mLI, null, pass.mDT, scope PostDominatorTree(func));
 		pass.mBFI = new BlockFrequencyInfo(func, pass.mBPI, pass.mLI);

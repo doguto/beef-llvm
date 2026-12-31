@@ -39,6 +39,28 @@ class LCSSA
 		return *blocks;
 	}
 
+	/// Whether no value from the loop, or from one inside it, is used behind its loop except by phi nodes at the exits. Tokens
+	/// may be. (Loop::isRecursivelyLCSSAForm)
+	public static bool IsFormedRecursively(Loop loop, DominatorTree tree, LoopInfo loops)
+	{
+		for (let block in loop.mBlocks)
+		{
+			let inner = loops.GetLoop(block);
+			for (let inst in block.Instructions)
+			{
+				if (inst.mType.IsToken)
+					continue;
+				for (let use in inst.Uses)
+				{
+					let user = DominatorTree.GetUseBlock(use);
+					if ((user != block) && !inner.Contains(user) && tree.IsReachable(user))
+						return false;
+				}
+			}
+		}
+		return true;
+	}
+
 	/// Handles the loop and those inside it.
 	public bool FormRecursively(Loop loop)
 	{

@@ -48,6 +48,7 @@ class X86TTIImpl : TargetTransformInfo
 	// Queries that are not costs.
 
 	public override InstructionCost BranchMispredictPenalty => 14;
+	public override int ScheduledMispredictPenalty => mSubtarget.mMispredictPenalty;
 
 	public override bool IsTypeLegal(IRType type)
 	{
@@ -140,7 +141,7 @@ class X86TTIImpl : TargetTransformInfo
 	public override bool IsLegalMaskedScatter(IRType type, uint64 align) => Has(.AVX512) && !Has(.PreferNoScatter) && IsLegalMaskedGatherScatter(type);
 
 	public override bool IsLegalAddressingMode(IRType accessType, GlobalValue global, int offset, bool hasBase, int scale, int addressSpace) =>
-		mSubtarget.IsLegalAddress(global, offset, hasBase, scale);
+		(mSubtarget.mTM != null) ? mSubtarget.IsLegalAddressForMachine(global, offset, hasBase, scale) : mSubtarget.IsLegalAddress(global, offset, hasBase, scale);
 
 	// Costs.
 

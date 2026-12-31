@@ -4,6 +4,8 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/CodeGen/CommandFlags.cpp
 using System;
+using System.Collections;
+using BeefLLVM.Analysis;
 using BeefLLVM.CodeGen;
 using BeefLLVM.IR;
 using BeefLLVM.Support;
@@ -26,6 +28,8 @@ class CodeGenFlags
 	bool? mEmulatedTLS;
 	bool mFunctionSections, mDataSections, mUniqueSectionNames = true, mSeparateNamedSections, mNoZerosInBSS, mUseConstructors, mTrapUnreachable,
 		mNoTrapAfterNoreturn, mGuaranteedTailCallOpt, mDisableTailCalls, mKeepSymbolOrder;
+	/// Options that say which passes run before selection.
+	List<String> mPassOptions = new .() ~ DeleteContainerAndItems!(_);
 	/// Whether assembly explains itself in comments.
 	public bool mIsVerbose;
 
@@ -90,9 +94,16 @@ class CodeGenFlags
 		case "-disable-tail-calls": mDisableTailCalls = Flag();
 		case "-stack-symbol-ordering": mKeepSymbolOrder = !Flag();
 		case "-asm-verbose": mIsVerbose = Flag();
+		case "-disable-lsr", "-disable-select-optimize": mPassOptions.Add(new .(arg.Substring(1)));
 		default: return false;
 		}
 		return isValid;
+	}
+
+	public void SetPassOptions(AnalysisManager analyses)
+	{
+		for (let option in mPassOptions)
+			analyses.SetFlag(option);
 	}
 
 	/// Prepares a module for these options, and returns the description of the target.

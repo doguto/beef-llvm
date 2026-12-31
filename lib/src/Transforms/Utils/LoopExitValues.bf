@@ -10,7 +10,13 @@ using BeefLLVM.IR;
 
 namespace BeefLLVM.Transforms.Utils;
 
-enum ReplaceExitValue { Never, OnlyCheap, NoHardUse, Always }
+enum ReplaceExitValue
+{
+	Never, OnlyCheap, NoHardUse,
+	/// Cheap values of induction variables that the loop itself does not need.
+	UnusedIV,
+	Always
+}
 
 extension LoopUtils
 {
@@ -75,6 +81,47 @@ extension LoopUtils
 		return true;
 	}
 
+	/// Whether the phi node is an integer or pointer induction of the loop. An integer one has a binary operator that increments
+	/// it, which is null otherwise and stays as it was if there is no induction.
+	static bool IsInductionPhi(PHINode phi, Loop loop, ScalarEvolution evolution, ref Instruction increment)
+	{
+		if ((phi == null) || (loop.Preheader == null) || (phi.mParent != loop.Header) || (loop.Latch == null) || !evolution.IsSCEVable(phi.mType))
+			return false;
+		let recurrence = evolution.GetSCEV(phi) as SCEVAddRecExpr;
+		if ((recurrence == null) || !recurrence.IsAffine || (recurrence.mLoop != loop))
+			return false;
+		let next = phi.mType.IsInteger ? phi.GetValueFor(loop.Latch) as Instruction : null;
+		increment = ((next != null) && next.mOpcode.IsBinaryOp) ? next : null;
+		return true;
+	}
+
+	/// Whether an induction variable or its increment has no other uses than each other and phi nodes, with exitPhi among them.
+	static bool IsUnusedInduction(Instruction inst, PHINode exitPhi, Loop loop, ScalarEvolution evolution)
+	{
+		Instruction increment = null;
+		if (let phi = inst as PHINode)
+		{
+			if (!IsInductionPhi(phi, loop, evolution, ref increment))
+				return false;
+			for (let use in inst.Uses)
+			{
+				let user = use.mUser as Instruction;
+				if ((user == null) || (!(user is PHINode) && (!user.mOpcode.IsBinaryOp || (user != increment))))
+					return false;
+			}
+			return true;
+		}
+		if (!inst.mOpcode.IsBinaryOp)
+			return false;
+		for (let use in inst.Uses)
+		{
+			let phi = use.mUser as PHINode;
+			if ((phi != exitPhi) && !IsInductionPhi(phi, loop, evolution, ref increment))
+				return false;
+		}
+		return inst == increment;
+	}
+
 	/// Computes values that are used behind the loop there, if they are known as an expression. Returns how many.
 	public static int RewriteLoopExitValues(Loop loop, LoopInfo loops, TargetLibraryInfo library, ScalarEvolution evolution, TargetTransformInfo target,
 		SCEVExpander expander, ReplaceExitValue mode, WeakValueList dead, int budget = InductionUserSimplifier.cCheapExpansionBudget)
@@ -92,6 +139,8 @@ extension LoopUtils
 				{
 					let inst = phi.GetIncomingValue(i) as Instruction;
 					if ((inst == null) || (loops.GetLoop(phi.GetIncomingBlock(i)) != loop) || !loop.Contains(inst.mParent))
+						continue;
+					if ((mode == .UnusedIV) && !IsUnusedInduction(inst, phi, loop, evolution))
 						continue;
 					// One value for all exits is more likely to be shared than one for each.
 					var value = evolution.GetSCEVAtScope(inst, (Loop)loop.Parent);
@@ -120,7 +169,7 @@ extension LoopUtils
 		int count = 0;
 		for (let value in values)
 		{
-			if ((mode == .OnlyCheap) && !canBeDeleted && value.isHighCost)
+			if (((mode == .OnlyCheap) || (mode == .UnusedIV)) && !canBeDeleted && value.isHighCost)
 				continue;
 			let phi = value.phi;
 			let replacement = expander.ExpandCodeFor(value.expr, phi.mType, value.before);

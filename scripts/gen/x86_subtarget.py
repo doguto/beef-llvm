@@ -7,7 +7,7 @@
 
 lib/src/Target/X86/X86Features.bf   the features and a property for each, under the names that upstream's X86Subtarget has
 lib/data/x86-subtarget.txt          F <name> <features that it implies, by number>      feature, from 0
-                                    P <name> <scheduling model> <size of its buffer of micro operations> <features> <features for tuning>    processor
+                                    P <name> <scheduling model> <size of its buffer of micro operations> <cycles for a wrong prediction> <features> <features for tuning>    processor
 """
 import json
 import os
@@ -67,7 +67,14 @@ for field, sources in sorted(fields.items()):
 lines += ["}", ""]
 (ROOT / "lib/src/Target/X86/X86Features.bf").write_text("\n".join(lines))
 
+
+def penalty(record):
+    cycles = records[record["SchedModel"]["def"]]["MispredictPenalty"]
+    # MCSchedModel::DefaultMispredictPenalty
+    return 10 if cycles < 0 else cycles
+
+
 data = [f"F {record['Name']} {references(record['Implies'])}" for record in features]
-data += [f"P {record['Name']} {record['SchedModel']['def']} {max(records[record['SchedModel']['def']]['MicroOpBufferSize'], 0)} {references(record['Features'])} {references(record['TuneFeatures'])}"
+data += [f"P {record['Name']} {record['SchedModel']['def']} {max(records[record['SchedModel']['def']]['MicroOpBufferSize'], 0)} {penalty(record)} {references(record['Features'])} {references(record['TuneFeatures'])}"
          for record in sorted(of_class("Processor"), key=lambda record: record["Name"])]
 (ROOT / "lib/data/x86-subtarget.txt").write_text("\n".join(data) + "\n")

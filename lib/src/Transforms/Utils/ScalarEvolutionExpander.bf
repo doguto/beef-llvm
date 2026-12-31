@@ -3,8 +3,7 @@
 // See LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/Transforms/Utils/ScalarEvolutionExpander.cpp and
-// llvm/include/llvm/Transforms/Utils/ScalarEvolutionExpander.h, without what only loop strength reduction uses (values
-// after the increment, positions for increments) and without code for predicates.
+// llvm/include/llvm/Transforms/Utils/ScalarEvolutionExpander.h, without code for predicates.
 using System;
 using System.Collections;
 using BeefLLVM.ADT;
@@ -102,12 +101,25 @@ class SCEVExpander : SCEVVisitor<Value>, IValueHandle
 	Dictionary<Value, List<InsertedKey>> mExpressionsOf = new .() ~ DeleteDictionaryAndValues!(_);
 	/// New and reused instructions.
 	SetVector<Instruction> mInserted = new .() ~ delete _;
+	/// The same for what was made while there were loops in mPostIncLoops.
+	SetVector<Instruction> mInsertedPostInc = new .() ~ delete _;
 	HashSet<Instruction> mReused = new .() ~ delete _;
 	Dictionary<Instruction, PoisonFlags> mOriginalFlags = new .() ~ delete _;
 	Dictionary<SCEV, Loop> mRelevantLoops = new .() ~ delete _;
 	/// These move along with instructions that move.
 	List<SavedPoint> mSavedPoints = new .() ~ delete _;
 	HashSet<Value> mWatched = new .() ~ delete _;
+	/// Loops whose recurrences are expanded to the value after the increment.
+	List<Loop> mPostIncLoops = new .() ~ delete _;
+	/// Increments for new phi nodes of this loop go in front of an instruction rather than to the end of the latch.
+	Loop mIncrementLoop;
+	Instruction mIncrementPos;
+	/// Phi nodes at the start of chains of increments, which are to be kept.
+	HashSet<PHINode> mChainedPhis = new .() ~ delete _;
+	/// New phi nodes for recurrences, oldest first.
+	List<PHINode> mInsertedIVs = new .() ~ delete _;
+	/// Reuse phi nodes only if they look like those made here.
+	bool mLSRMode;
 
 	public this(ScalarEvolution evolution, StringView name, bool preserveLCSSA = true)
 	{
@@ -135,9 +147,41 @@ class SCEVExpander : SCEVVisitor<Value>, IValueHandle
 			delete keys;
 		mExpressionsOf.Clear();
 		mInserted.Clear();
+		mInsertedPostInc.Clear();
 		mReused.Clear();
 		mOriginalFlags.Clear();
+		mChainedPhis.Clear();
+		mInsertedIVs.Clear();
 	}
+
+	public void EnableLSRMode() => mLSRMode = true;
+	public void SetChainedPhi(PHINode phi)
+	{
+		mChainedPhis.Add(phi);
+		Watch(phi);
+	}
+
+	public void SetIncrementPosition(Loop loop, Instruction before)
+	{
+		mIncrementLoop = loop;
+		mIncrementPos = before;
+	}
+
+	/// Has recurrences of these loops expanded to the value after the increment. Not for canonical mode.
+	public void SetPostInc(List<Loop> loops)
+	{
+		mPostIncLoops.Clear();
+		mPostIncLoops.AddRange(loops);
+	}
+
+	public void ClearPostInc()
+	{
+		mPostIncLoops.Clear();
+		mInsertedPostInc.Clear();
+	}
+
+	/// New phi nodes for recurrences, oldest first.
+	public List<PHINode> InsertedIVs => mInsertedIVs;
 
 	void Watch(Value value)
 	{
@@ -165,8 +209,14 @@ class SCEVExpander : SCEVVisitor<Value>, IValueHandle
 		if (let inst = value as Instruction)
 		{
 			mInserted.Remove(inst);
+			mInsertedPostInc.Remove(inst);
 			mReused.Remove(inst);
 			mOriginalFlags.Remove(inst);
+			if (let phi = inst as PHINode)
+			{
+				mChainedPhis.Remove(phi);
+				mInsertedIVs.Remove(phi);
+			}
 		}
 	}
 
@@ -184,7 +234,7 @@ class SCEVExpander : SCEVVisitor<Value>, IValueHandle
 
 	void Remember(Instruction inst)
 	{
-		mInserted.Add(inst);
+		(mPostIncLoops.IsEmpty ? mInserted : mInsertedPostInc).Add(inst);
 		Watch(inst);
 	}
 
@@ -202,14 +252,19 @@ class SCEVExpander : SCEVVisitor<Value>, IValueHandle
 			if (!mReused.Contains(inst))
 				result.Add(inst);
 		}
+		for (let inst in mInsertedPostInc.mItems)
+		{
+			if (!mReused.Contains(inst))
+				result.Add(inst);
+		}
 	}
 
 	/// Whether the instruction is new or was reused.
-	public bool IsInserted(Instruction inst) => mInserted.Contains(inst);
+	public bool IsInserted(Instruction inst) => mInserted.Contains(inst) || mInsertedPostInc.Contains(inst);
 
 	public void DisableCanonicalMode() => mCanonicalMode = false;
 
-	void SetInsertPoint(Place place) => mBuilder.SetInsertPoint(place.mBefore, place.mAtHead);
+	public void SetInsertPoint(Place place) => mBuilder.SetInsertPoint(place.mBefore, place.mAtHead);
 
 	/// The most deeply nested loop, or the later one of loops next to each other.
 	Loop PickMostRelevant(Loop a, Loop b)
@@ -617,6 +672,28 @@ class SCEVExpander : SCEVVisitor<Value>, IValueHandle
 		}
 	}
 
+	/// Whether the requested recurrence is the lower part of the other one, or its start minus that if invert is set.
+	bool CanBeCheaplyTransformed(SCEVAddRecExpr available, SCEVAddRecExpr requested, ref bool invert)
+	{
+		if (available.mType.IsPointer || requested.mType.IsPointer || (requested.mType.BitWidth > available.mType.BitWidth))
+			return false;
+		let truncated = mSE.GetTruncateOrNoop(available, requested.mType);
+		if (!(truncated is SCEVAddRecExpr))
+			return false;
+		if (truncated == requested)
+		{
+			invert = false;
+			return true;
+		}
+		// {R,+,-1} is R - {0,+,1}.
+		if (mSE.GetMinusSCEV(requested.mOperands[0], requested) == truncated)
+		{
+			invert = true;
+			return true;
+		}
+		return false;
+	}
+
 	/// Whether adding the step once more cannot wrap.
 	bool IsIncrementWithoutWrap(SCEVAddRecExpr recurrence, bool signed)
 	{
@@ -629,28 +706,65 @@ class SCEVExpander : SCEVVisitor<Value>, IValueHandle
 		return Extend(mSE.GetAddExpr(recurrence, step)) == extendedFirst;
 	}
 
-	/// A phi node with the start value and the step of the recurrence. (getAddRecExprPHILiterally)
-	Value ExpandLiterally(SCEVAddRecExpr recurrence)
+	/// The value after an increment of phi. (expandIVInc)
+	Value CreateIncrement(PHINode phi, Value step, bool subtract) => phi.mType.IsPointer ? mBuilder.PtrAdd(phi, step, "scevgep") :
+		mBuilder.Binary(subtract ? .Sub : .Add, phi, step, scope $"{mName}.iv.next");
+
+	/// A phi node with the start value and the step of the recurrence, which has no value after the increment. If truncatedType is
+	/// set, the phi node has to be truncated to it, and if invert is set, subtracted from the start value afterwards.
+	/// (getAddRecExprPHILiterally)
+	PHINode GetPhiLiterally(SCEVAddRecExpr recurrence, out IRType truncatedType, out bool invert)
 	{
+		truncatedType = null;
+		invert = false;
 		let loop = recurrence.mLoop;
 		if (let latch = loop.Latch)
 		{
+			PHINode found = null;
+			Instruction foundIncrement = null;
+			// Other recurrences only do for loops behind this one.
+			let allowOther = (mIncrementLoop != null) && mSE.mTree.ProperlyDominates(latch, mIncrementLoop.Header);
 			for (let phi in loop.Header.Phis)
 			{
-				if (!mSE.IsSCEVable(phi.mType) || (phi.NumIncoming != loop.Header.GetPredecessors(.. scope .()).Count) || (mSE.GetSCEV(phi) != recurrence))
+				if (!mSE.IsSCEVable(phi.mType) || (phi.NumIncoming != loop.Header.GetPredecessors(.. scope .()).Count))
+					continue;
+				let known = mSE.GetSCEV(phi) as SCEVAddRecExpr;
+				if ((known == null) || ((known != recurrence) && !allowOther))
 					continue;
 				let increment = phi.GetValueFor(latch) as Instruction;
-				if ((increment == null) || !IsSimpleIncrement(phi, increment))
+				if ((increment == null) || !(mLSRMode ? IsExpandedAddRec(phi, increment, loop) : IsSimpleIncrement(phi, increment)))
 					continue;
-				Remember(phi);
-				Remember(increment);
-				mReused.Add(phi);
-				mReused.Add(increment);
-				return phi;
+				if (known == recurrence)
+				{
+					foundIncrement = increment;
+					truncatedType = null;
+					invert = false;
+					found = phi;
+					break;
+				}
+				if (((truncatedType == null) || invert) && CanBeCheaplyTransformed(known, recurrence, ref invert))
+				{
+					found = phi;
+					foundIncrement = increment;
+					truncatedType = recurrence.mType;
+				}
+			}
+			if (found != null)
+			{
+				mInserted.Add(found);
+				Watch(found);
+				Remember(foundIncrement);
+				mReused.Add(found);
+				mReused.Add(foundIncrement);
+				return found;
 			}
 		}
 
 		scope SavedPoint(this);
+		// The step may be a recurrence of this loop too. Its value after the increment could not be in front of the header.
+		let postIncLoops = scope List<Loop>()..AddRange(mPostIncLoops);
+		mPostIncLoops.Clear();
+
 		let start = Expand(recurrence.mOperands[0], loop.Preheader.Terminator);
 		// The step has to be there before the phi node, which must not be looked at while it is incomplete.
 		var step = recurrence.GetStepRecurrence(mSE);
@@ -674,22 +788,71 @@ class SCEVExpander : SCEVVisitor<Value>, IValueHandle
 				phi.AddIncoming(start, pred);
 				continue;
 			}
-			SetInsertPoint(pred.Terminator);
-			Value increment;
-			if (recurrence.mType.IsPointer)
-				increment = mBuilder.PtrAdd(phi, stepValue, "scevgep");
-			else
+			SetInsertPoint((loop == mIncrementLoop) ? mIncrementPos : pred.Terminator);
+			let increment = CreateIncrement(phi, stepValue, subtract);
+			if (let inst = increment as Instruction)
 			{
-				increment = mBuilder.Binary(subtract ? .Sub : .Add, phi, stepValue, scope $"{mName}.iv.next");
-				if (let inst = increment as Instruction)
-				{
-					if (IsOverflowing(inst.mOpcode))
-						inst.mFlags |= flags;
-				}
+				if (IsOverflowing(inst.mOpcode))
+					inst.mFlags |= flags;
 			}
 			phi.AddIncoming(increment, pred);
 		}
+
+		mPostIncLoops.AddRange(postIncLoops);
+		mInserted.Add(phi);
+		Watch(phi);
+		mInsertedIVs.Add(phi);
 		return phi;
+	}
+
+	/// The value of a phi node for the recurrence, or of its increment for loops in mPostIncLoops. (expandAddRecExprLiterally)
+	Value ExpandLiterally(SCEVAddRecExpr recurrence)
+	{
+		let loop = recurrence.mLoop;
+		let isPostInc = mPostIncLoops.Contains(loop);
+		var normalized = recurrence;
+		if (isPostInc)
+			normalized = (SCEVAddRecExpr)mSE.NormalizeForPostIncUse(recurrence, scope List<Loop>()..Add(loop), false);
+
+		let phi = GetPhiLiterally(normalized, let truncatedType, let invert);
+		Value result = phi;
+		if (isPostInc)
+		{
+			result = phi.GetValueFor(loop.Latch);
+			// The use may be the first for which poison matters.
+			if (let inst = result as Instruction)
+			{
+				if (IsOverflowing(inst.mOpcode))
+				{
+					if (!recurrence.HasFlag(.NUW))
+						inst.SetHasNoUnsignedWrap(false);
+					if (!recurrence.HasFlag(.NSW))
+						inst.SetHasNoSignedWrap(false);
+				}
+				// A use behind the loop that the latch does not dominate needs its own increment.
+				if (!mSE.mTree.Dominates(inst, mBuilder.mBefore))
+				{
+					var step = normalized.GetStepRecurrence(mSE);
+					let subtract = !recurrence.mType.IsPointer && step.IsNonConstantNegative;
+					if (subtract)
+						step = mSE.GetNegativeSCEV(step);
+					Value stepValue;
+					{
+						scope SavedPoint(this);
+						stepValue = Expand(step, .(loop.Header.FirstInsertionPoint, true));
+					}
+					result = CreateIncrement(phi, stepValue, subtract);
+				}
+			}
+		}
+		if (truncatedType != null)
+		{
+			if (truncatedType != result.mType)
+				result = mBuilder.Cast(.Trunc, result, truncatedType);
+			if (invert)
+				result = mBuilder.Binary(.Sub, Expand(normalized.mOperands[0]), result);
+		}
+		return result;
 	}
 
 	/// Behind the loop its last value may be known already, up to a simple offset.
@@ -822,9 +985,15 @@ class SCEVExpander : SCEVVisitor<Value>, IValueHandle
 	}
 
 	/// The value with the given type, which may be a pointer for an integer or the reverse.
-	public Value ExpandCodeFor(SCEV s, IRType type, Instruction before)
+	public Value ExpandCodeFor(SCEV s, IRType type, Place place)
 	{
-		SetInsertPoint(before);
+		SetInsertPoint(place);
+		return ExpandCodeFor(s, type);
+	}
+
+	/// The same at the current place, which may have moved along with an instruction.
+	public Value ExpandCodeFor(SCEV s, IRType type)
+	{
 		let value = Expand(s);
 		return ((type != null) && (type != value.mType)) ? NoopCast(value, type) : value;
 	}
@@ -856,7 +1025,7 @@ class SCEVExpander : SCEVVisitor<Value>, IValueHandle
 					continue;
 				}
 				// Behind the phi nodes it dominates every use in the loop.
-				if ((loop != null) && mSE.HasComputableLoopEvolution(s, loop))
+				if ((loop != null) && mSE.HasComputableLoopEvolution(s, loop) && !mPostIncLoops.Contains(loop))
 					place = .(loop.Header.FirstInsertionPoint, true);
 				while ((place.mBefore != mBuilder.mBefore) && IsInserted(place.mBefore))
 					place = place.mBefore.mNext;

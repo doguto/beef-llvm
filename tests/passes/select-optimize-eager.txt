@@ -1,0 +1,7 @@
+glob CodeGen/X86/*select*.ll
+glob CodeGen/X86/*cmov*.ll
+glob CodeGen/X86/*loop*.ll
+glob Transforms/SimplifyCFG/**/*select*.ll
+glob Transforms/PhaseOrdering/X86/*.ll
+pipeline require<profile-summary>,function(select-optimize) -mtriple=x86_64-linux-gnu -disable-loop-level-heuristics -cold-operand-threshold=60
+reprint yes

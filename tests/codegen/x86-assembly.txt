@@ -1,7 +1,6 @@
 glob CodeGen/X86/*.ll
 every 6
 flags -asm-verbose=0
-llc -disable-lsr -disable-select-optimize
 crash CodeGen/X86/huge-stack-offset.ll
 crash CodeGen/X86/large-displacements.ll
 crash CodeGen/X86/segmented-stacks-dynamic.ll

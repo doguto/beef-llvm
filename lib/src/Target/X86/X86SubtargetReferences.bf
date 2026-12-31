@@ -29,6 +29,36 @@ extension X86Subtarget
 	public bool IsPICStyleRIPRel => Is64Bit && IsPositionIndependent;
 	public bool IsPICStyleStubPIC => !Is64Bit && IsTargetDarwin && IsPositionIndependent;
 
+	/// Whether global + offset + base register + scale * index register can be an address, given the code model.
+	/// (X86TargetLowering::isLegalAddressingMode)
+	public bool IsLegalAddressForMachine(GlobalValue global, int offset, bool hasBase, int scale)
+	{
+		// X86 allows a sign-extended 32-bit immediate field as a displacement.
+		if (!X86ISelHelpers.IsOffsetSuitableForCodeModel(offset, mTM.mCodeModel, global != null))
+			return false;
+		if (global != null)
+		{
+			let flags = ClassifyGlobalReference(global);
+			// If a reference to this global requires an extra load, we can't fold it.
+			if (X86II.IsGlobalStubReference(flags))
+				return false;
+			// If BaseGV requires a register for the PIC base, we cannot also have a BaseReg specified.
+			if (hasBase && X86II.IsGlobalRelativeToPICBase(flags))
+				return false;
+			// If lower 4G is not available, then we must use rip-relative addressing.
+			if (((mTM.mCodeModel != .Small) || IsPositionIndependent) && Is64Bit && ((offset != 0) || (scale > 1)))
+				return false;
+		}
+		switch (scale)
+		{
+		// These scales always work.
+		case 0, 1, 2, 4, 8: return true;
+		// These scales are formed with basereg+scalereg. Only accept if there is no basereg yet.
+		case 3, 5, 9: return !hasBase;
+		default: return false;
+		}
+	}
+
 	public uint16 ClassifyBlockAddressReference() => ClassifyLocalReference(null);
 
 	/// The flag for something in this module.

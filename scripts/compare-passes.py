@@ -15,6 +15,7 @@ The expectation file starts with settings:
   triple <regex>    leave out RUN lines with another -mtriple
   output stderr     compare what the passes print instead of the module
   varies <path>     upstream's output for this file differs from run to run, as it goes through a set of pointers: accept "diff"
+  reprint yes       give upstream the module as it prints it itself: the order of uses, which passes may follow, is that of the text then
   skip <path>       leave this file out: upstream itself takes hours for it or prints hundreds of megabytes
 The rest lists every file whose result is not the same as upstream's: "<result> <path>". The check fails when the results
 differ from the list in either direction; --update rewrites it, --show prints the differences of the files. Results:
@@ -58,6 +59,7 @@ SHARED = re.compile("-(aa-pipeline=.*|print-all-alias-modref-info|evaluate-aa-me
                     "scev-((mul|add)ops-inline|range-iter)-threshold=.*|"
                     "disable-loop-idiom-[a-z]+|use-lir-code-size-heurs=.*|loop-idiom-force-memset-pattern-intrinsic|"
                     "((pragma-)?unroll-[a-z-]+|flat-loop-tripcount-threshold|enable-peeling-for-iv|disable-advanced-peeling)(=.*)?|"
+                    "(enable-lsr-phielim|lsr-[a-z-]+|stress-ivchain)(=.*)?|"
                     # The command line options of simplifycfg.
                     "(bonus-inst-threshold|forward-switch-cond|switch-range-to-icmp|switch-to-lookup|keep-loops|hoist-common-insts|"
                     "hoist-loads-stores-with-cond-faulting|sink-common-insts|speculate-unpredictables|phi-node-folding-threshold|"
@@ -132,17 +134,24 @@ def compare(path, settings, show):
     data = pathlib.Path(path).read_bytes()
     chosen = [(words[0], tuple(words[1:])) for words in map(str.split, settings["pipeline"])] or pipelines(data, " ".join(settings["passes"]).split(), settings["triple"])
     use_stderr = "stderr" in settings["output"]
+    reprint = bool(settings["reprint"])
     worst = "same" if chosen else "skipped"
     report = []
     for pipeline, options in chosen:
+        changes = tuple(option for option in options if MODULE.match(option))
+        given = data
         try:
-            code, module, messages = oracle(data, pipeline, options, use_stderr)
+            if reprint:
+                code, module, _ = oracle(data, "no-op-module", changes)
+                if code != 0:
+                    continue
+                given = b"\n".join(line for line in module.encode("latin1").split(b"\n") if not line.lstrip().startswith(b"uselistorder"))
+            code, module, messages = oracle(given, pipeline, options, use_stderr)
         except RuntimeError as error:
             raise RuntimeError("%s: %s" % (path, error)) from None
         if code != 0:
             continue
-        changes = tuple(option for option in options if MODULE.match(option))
-        source = oracle(data, "no-op-module", changes)[1].encode("latin1") if changes else with_layout(data, module)
+        source = given if reprint else oracle(data, "no-op-module", changes)[1].encode("latin1") if changes else with_layout(data, module)
         ours = (ir.run if use_stderr else ir.run_with_tail)([ir.BLLC, "-emit-llvm", "-passes=" + pipeline, *(option for option in options if option not in changes)], source, timeout=1800)
         if ours[0] == 1:
             result = "unsupported" if "not supported yet" in ours[2] else "reject"
@@ -177,7 +186,7 @@ def compare(path, settings, show):
 def main():
     expectation = pathlib.Path(sys.argv[-1])
     show = "--show" in sys.argv
-    settings = {"glob": [], "every": ["1"], "passes": [], "pipeline": [], "triple": [], "output": [], "varies": [], "skip": []}
+    settings = {"glob": [], "every": ["1"], "passes": [], "pipeline": [], "triple": [], "output": [], "varies": [], "skip": [], "reprint": []}
     header, expected = [], set()
     for line in expectation.read_text().splitlines():
         key, _, value = line.partition(" ")

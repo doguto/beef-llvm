@@ -172,6 +172,8 @@ extension CodeGenPrepare
 	/// turn it into a branch.
 	bool OptimizeSelectInst(Instruction si)
 	{
+		if (mAreSelectsDone)
+			return false;
 		// Find all consecutive select instructions that share the same condition.
 		let asi = scope List<Instruction>();
 		asi.Add(si);

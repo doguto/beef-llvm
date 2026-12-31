@@ -1,23 +1,12 @@
 glob CodeGen/X86/*.ll
 unsupported CodeGen/X86/align-branch-boundary-noautopadding.ll: intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
 unsupported CodeGen/X86/align-branch-boundary-suppressions.ll: intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
-unsupported CodeGen/X86/basic-block-sections-clusters-eh.ll: instruction 'Resume' in the code generator
-unsupported CodeGen/X86/basic-block-sections-code-prefetch-call-terminates-block.ll: instruction 'Resume' in the code generator
-unsupported CodeGen/X86/code-model-kernel.ll: instruction 'Resume' in the code generator
 unsupported CodeGen/X86/combineIncDecVector-crash.ll: intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
-unsupported CodeGen/X86/gcc_except_table-multi.ll: instruction 'Resume' in the code generator
-unsupported CodeGen/X86/gcc_except_table_bb_sections.ll: instruction 'Resume' in the code generator
-unsupported CodeGen/X86/gcc_except_table_bb_sections_ehpad_groups_with_cold.ll: instruction 'Resume' in the code generator
-unsupported CodeGen/X86/gcc_except_table_functions.ll: instruction 'Resume' in the code generator
-unsupported CodeGen/X86/hoist-spill-lpad.ll: instruction 'Resume' in the code generator
 unsupported CodeGen/X86/icall-branch-funnel.ll: intrinsic 'llvm.icall.branch.funnel' in the code generator
-unsupported CodeGen/X86/indirect-branch-tracking-eh2.ll: instruction 'Resume' in the code generator
-unsupported CodeGen/X86/kcfi.ll: instruction 'Resume' in the code generator
-unsupported CodeGen/X86/lrshrink-ehpad-phis.ll: instruction 'Resume' in the code generator
 unsupported CodeGen/X86/patchpoint-invoke.ll: invoke of the intrinsic 'llvm.experimental.patchpoint.i64' in the code generator
 unsupported CodeGen/X86/pr33010.ll: intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
-unsupported CodeGen/X86/ps4-noreturn.ll: instruction 'Resume' in the code generator
-unsupported CodeGen/X86/sjlj-unwind-inline-asm-codegen.ll: instruction 'Resume' in the code generator
+unsupported CodeGen/X86/safestack.ll: the attribute 'safestack'
+unsupported CodeGen/X86/safestack_ssp.ll: the attribute 'safestack'
 unsupported CodeGen/X86/stackmap-large-location-size.ll: operand bundle 'deopt' in the code generator
 unsupported CodeGen/X86/statepoint-allocas.ll: intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
 unsupported CodeGen/X86/statepoint-call-lowering.ll: intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
@@ -48,6 +37,3 @@ unsupported CodeGen/X86/statepoint-vreg-details.ll: intrinsic 'llvm.experimental
 unsupported CodeGen/X86/statepoint-vreg-invoke.ll: invoke of the intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
 unsupported CodeGen/X86/statepoint-vreg-unlimited-tied-opnds.ll: intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
 unsupported CodeGen/X86/statepoint-vreg.ll: intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
-unsupported CodeGen/X86/throws-cfi-fp.ll: instruction 'Resume' in the code generator
-unsupported CodeGen/X86/throws-cfi-no-fp.ll: instruction 'Resume' in the code generator
-unsupported CodeGen/X86/unwind-inline-asm-codegen.ll: instruction 'Resume' in the code generator

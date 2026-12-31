@@ -301,7 +301,7 @@ static class BasicBlockUtils
 	}
 
 	/// Puts the landing pad into two new blocks, one for preds and one for the others, if there are any.
-	static BasicBlock SplitLandingPadPredecessors(BasicBlock block, Span<BasicBlock> preds, StringView suffix, StringView otherSuffix,
+	public static BasicBlock SplitLandingPadPredecessors(BasicBlock block, Span<BasicBlock> preds, StringView suffix, StringView otherSuffix,
 		DominatorTree tree, LoopInfo loops, bool preserveLCSSA, MemorySSAUpdater memory)
 	{
 		let symbols = block.mFunc.mSymbols;
@@ -562,7 +562,7 @@ static class BasicBlockUtils
 	/// Examine each PHI in the given block and delete it if it is dead. Also recursively delete any operands that become
 	/// dead as a result. This includes tracing the def-use list from the PHI to see if it is ultimately unused or if it
 	/// reaches an unused cycle. Return true if any PHIs were deleted.
-	public static bool DeleteDeadPHIs(BasicBlock block, TargetLibraryInfo library = null)
+	public static bool DeleteDeadPHIs(BasicBlock block, TargetLibraryInfo library = null, delegate void(Instruction) aboutToDelete = null)
 	{
 		// Recursively deleting a PHI may cause multiple PHIs to be deleted
 		// or RAUW'd undef.
@@ -574,7 +574,7 @@ static class BasicBlockUtils
 		for (let handle in phis)
 		{
 			if (let phi = handle.Value as PHINode)
-				changed |= Local.RecursivelyDeleteDeadPHINode(phi, library);
+				changed |= Local.RecursivelyDeleteDeadPHINode(phi, library, aboutToDelete);
 		}
 		return changed;
 	}

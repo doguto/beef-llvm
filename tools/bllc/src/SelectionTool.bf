@@ -16,6 +16,7 @@ namespace bllc;
 ///   -isel-dump    also prints them
 ///   -isel-combine checks them after the first run of the combiner; behind another option, that one looks at those graphs
 ///   -isel-names   selects instructions and prints their names, with a bar between blocks
+///   -isel-ir      runs the passes before selection and prints the LLVM IR
 ///   -isel-mir     selects instructions and prints the machine IR, without the LLVM IR
 ///   -isel-run     runs main on the graphs and returns its result
 /// One of them comes first. The options for the target apply as usual.
@@ -23,7 +24,7 @@ class SelectionTool
 {
 	enum Mode
 	{
-		case None, Check, Dump, MIR, Names, Run;
+		case None, Check, Dump, IR, MIR, Names, Run;
 	}
 
 	Mode mMode;
@@ -67,6 +68,7 @@ class SelectionTool
 			mMode = .Check;
 			mCombine = true;
 		case "-isel-dump": mMode = .Dump;
+		case "-isel-ir": mMode = .IR;
 		case "-isel-mir": mMode = .MIR;
 		case "-isel-names": mMode = .Names;
 		case "-isel-run": mMode = .Run;
@@ -89,8 +91,8 @@ class SelectionTool
 		let functions = scope Dictionary<IRFunction, GraphFunction>();
 		defer { for (let func in functions.Values) delete func; }
 		GraphFunction current = null;
-		let writer = (mMode == .MIR) ? AsmWriter.ForModule(module) : null;
-		defer delete writer;
+		var writer = (mMode == .MIR) ? AsmWriter.ForModule(module) : null;
+		defer { delete writer; }
 		bool Inspect(SelectionDAG dag, MachineBasicBlock block)
 		{
 			if ((mMode == .Names) || (mMode == .MIR))
@@ -136,6 +138,8 @@ class SelectionTool
 			}
 			output.Append('\n');
 		}
+		analyses.mMachine = machine;
+		mFlags.SetPassOptions(analyses);
 		if (!mIsPrepared)
 			X86SelectDAG.PrepareModule(module, analyses);
 		// Library functions may be added on the way.
@@ -145,6 +149,17 @@ class SelectionTool
 				continue;
 			if (!mIsPrepared)
 				X86SelectDAG.PrepareIR(func, analyses, mFlags.mOptLevel);
+			if (!mIsPrepared && (writer != null))
+			{
+				// The passes change what gets which number.
+				delete writer;
+				writer = AsmWriter.ForModule(module);
+			}
+			if (mMode == .IR)
+			{
+				analyses.Clear();
+				continue;
+			}
 			if (mMode == .Run)
 			{
 				current = new .(func);
@@ -154,6 +169,12 @@ class SelectionTool
 			analyses.Clear();
 			Console.Write(output);
 			output.Clear();
+		}
+		if (mMode == .IR)
+		{
+			// What the selection gets.
+			module.ToString(output);
+			Console.Write(output);
 		}
 		if (errors.IsEmpty)
 			return (mMode == .Run) ? scope GraphInterpreter(module, functions).Run() : 0;

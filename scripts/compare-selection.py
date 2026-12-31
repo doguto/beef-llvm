@@ -14,7 +14,7 @@ has to be the same. -O0 is left out, where upstream uses another selector. So it
 select them, but the result is not compared, and they are counted apart.
 
 The expectation file has lines "glob <pattern>", relative to llvm/test, maybe "every <n>" to take one of n files,
-maybe "whole <options of llc>" to give bllc the test itself, so that the passes before selection matter, too,
+maybe "whole <options of llc>" to give bllc and llc the test itself with these options, so that the passes before selection matter, too,
 maybe "passes <last pass for llc> <pass>,..." to go on with these machine passes after selection, and "<file> <same> of <functions>[, <reason>...]" for
 each file with functions that are not the same. The check fails when the results differ in either direction; --update rewrites
 the file. --show prints the differences. random compares what random-ir.py makes, see there.
@@ -83,7 +83,7 @@ def compare(path, options, show, whole=None, passes=None):
         names = list(functions)
         while first < len(names):
             try:
-                result = subprocess.run([graphs.BLLC, "-isel-mir", *([] if whole is not None else ["-isel-prepared"]), *(["-isel-passes=" + passes[1]] if passes else []), "-isel-first=%d" % first, *options, file.name], capture_output=True, timeout=120)
+                result = subprocess.run([graphs.BLLC, "-isel-mir", *([] if whole is not None else ["-isel-prepared"]), *(["-isel-passes=" + passes[1]] if passes else []), "-isel-first=%d" % first, *options, *(whole or ()), file.name], capture_output=True, timeout=120)
             except subprocess.TimeoutExpired:
                 reasons["timeout"] += 1
                 break

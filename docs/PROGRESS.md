@@ -2,7 +2,7 @@
 
 ## 現在地
 
-E2(SelectionDAG と x86 の機械パスが既定になった。LoopStrengthReduce、デバッグ情報の出力、Intel 構文を移植中)、M7 と E3(IPO)
+E2(SelectionDAG と x86 の機械パスが既定になった。デバッグ情報の出力、Intel 構文を移植中)、M7 と E3(IPO)
 
 ## 記録
 
@@ -39,7 +39,7 @@ E2(SelectionDAG と x86 の機械パスが既定になった。LoopStrengthReduc
   - `tests/codegen.sh`: C / C++(例外処理を含む)から作ったプログラムと乱数プログラム(`scripts/random-ir.py`)の実行結果が `llc` と一致する。
     乱数プログラムは呼び出し側と呼ばれる側を `llc` / `bllc` で別々にコンパイルして全4通りを結合する。
   - `tests/assembly.sh`: 本家 `test/CodeGen/X86` のアセンブリを `llc` と比べる(`scripts/compare-assembly.py`、6本に1本)。開発時に全件を通し、
-    x86-64 ELF の対象2,875本のうち ASMTOTAL 本が、コメントを除いて `llc` と1文字も違わない。照合では `llc` に `-disable-lsr -disable-select-optimize` を付ける。
+    x86-64 ELF の対象2,875本のうち ASMTOTAL 本が、コメントを除いて `llc` と1文字も違わない。
     不一致の多くはデバッグ情報(未対応)と、`optnone` の関数(本家は別の命令選択器を使う)による。
   - `tests/selection*.sh`、`tests/mir-passes*.sh` は、選択直後の機械命令と、機械パスごとの結果を本家と比べる。
   - 未対応(エラーで止まる): statepoint / patchpoint、funclet 形式の例外処理、SafeStack、分割スタック、XRay、fentry、KCFI、
@@ -82,11 +82,16 @@ E2(SelectionDAG と x86 の機械パスが既定になった。LoopStrengthReduc
     `simplifycfg`、`reassociate`
   - `loop-simplify`、`lcssa`、`licm`、`break-crit-edges`、`mergereturn`
   - ScalarEvolution(`print<scalar-evolution>` と `verify<scalar-evolution>`)と、それを使う `loop-deletion`、`loop-rotate`、`indvars`、
-    `loop-unroll`、`loop-unroll-full`、`loop-idiom`、`print<hash-recognize>`。未移植: ScalarEvolutionDivision / Normalization、述語付きの展開、
-    LoopStrengthReduce 用の展開、最適化の remark、`simple-loop-unswitch`、`loop-simplifycfg`、`print<block-freq>`、`verify<scalar-evolution>` の一部の検査。
+    `loop-unroll`、`loop-unroll-full`、`loop-idiom`、`print<hash-recognize>`。未移植: ScalarEvolutionDivision、述語付きの展開、
+    最適化の remark、`simple-loop-unswitch`、`loop-simplifycfg`、`print<block-freq>`、`verify<scalar-evolution>` の一部の検査。
     x86 とターゲット指定なし以外は費用が分からず、エラーになる入力がある
   - `LICM/AMDGPU/buffer-rsrc-ptrs.ll` では、添字がポインタより狭い場合の範囲を本家より広く見積もる(意図した違い)。
     `LoopVectorize/X86/int128_no_gather.ll` の不一致は原因が分かっていない。本家の出力が実行ごとに変わるファイルは、リストの `varies` に書く
+  - `loop-reduce`、`loop-term-fold`、`select-optimize`(`tests/passes-loop-reduce.sh`)。`-lsr-*` などの本家のオプションも受け付ける。
+    `loop-reduce` はデバッグレコードの救済(SCEV から式を作り直す)を含む。`select-optimize` の remark はない。
+    命令選択の前には、本家と同じく `loop-reduce` だけが既定で動く。`select-optimize` は `-disable-select-optimize=false` のときだけ動き、`loop-term-fold` は x86 では動かない。
+    `bllc -isel-ir` は命令選択に渡る IR を表示する。`tests/selection-whole.sh` はループと選択命令のテストを丸ごと渡し、選択後の機械 IR を `llc` と比べる。
+    全ファイルの照合は `scripts/compare-selection.py tests/codegen/x86-whole.txt`(約4分)で、37,717関数中32,315が一致した。残りの多くは旧 intrinsic の更新が未対応なもの
   - `scripts/fuzz-loops.py` は乱数で作ったループにパイプラインを掛け、本家の出力と比べる
   - `simplifycfg` は本家の全オプションに対応し、費用は `TargetTransformInfo`(`lib/src/Analysis`)で見積もる。x86-64 の `print<cost-model>` を
     `scripts/compare-costs.py` で本家と比べた。見積もれない命令とほかのターゲットの費用が必要な入力は、対象を示すエラーになる

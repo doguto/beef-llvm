@@ -98,7 +98,7 @@ class TargetTransformInfo : IAnalysis<TargetTransformInfo>
 		if (!triple.IsEmpty)
 		{
 			if (X86Subtarget.IsKnownTriple(triple))
-				return new X86TTIImpl(module.mDataLayout, analyses, new X86Subtarget(func, analyses));
+				return new X86TTIImpl(module.mDataLayout, analyses, new X86Subtarget(func, analyses, analyses.mMachine));
 			analyses.ReportUnsupported(scope $"cost model of target '{triple}'");
 		}
 		return new TargetTransformInfo(module.mDataLayout, analyses);
@@ -116,6 +116,20 @@ class TargetTransformInfo : IAnalysis<TargetTransformInfo>
 	/// Chance above which a branch counts as predictable, in percent.
 	public virtual int PredictableBranchThreshold => 99;
 	public virtual InstructionCost BranchMispredictPenalty => 0;
+	/// The same according to the scheduling model. (MCSchedModel::MispredictPenalty)
+	public virtual int ScheduledMispredictPenalty => 10;
+
+	/// Should the SelectOptimize pass treat an instruction as a select?
+	public virtual bool ShouldTreatInstructionLikeSelect(Instruction inst)
+	{
+		if (InstCast.AsSelectInst(inst) == null)
+			return false;
+		// A select with two constant operands will usually be better left as a select.
+		if ((inst.GetOperand(1) is Constant) && (inst.GetOperand(2) is Constant))
+			return false;
+		// If the select is a logical-and/logical-or then it is better treated as a and/or by the backend.
+		return !PatternMatch.Match(inst, PatternMatch.m_LogicalAnd()) && !PatternMatch.Match(inst, PatternMatch.m_LogicalOr());
+	}
 	public virtual bool IsProfitableToHoist(Instruction inst) => true;
 	public virtual bool IsTypeLegal(IRType type) => false;
 	public virtual bool ShouldBuildLookupTables => true;
