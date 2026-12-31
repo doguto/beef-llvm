@@ -1090,6 +1090,7 @@ static class ISD
 		case STRICT_FTAN: return FTAN;
 		case STRICT_FTANH: return FTANH;
 		case STRICT_FTRUNC: return FTRUNC;
+		case STRICT_FSETCC, STRICT_FSETCCS: return SETCC;
 		default: return null;
 		}
 	}

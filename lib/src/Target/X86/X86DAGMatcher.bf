@@ -637,7 +637,7 @@ extension X86DAGToDAGISel
 			int numRegs = 0;
 			for (int i = 3; i < n.NumOperands; i++)
 			{
-				if ((n[i].mNode is RegisterSDNode) && (numRegs++ > 6))
+				if ((n[i].mNode is RegisterSDNode) && (++numRegs > 6))
 					return false;
 			}
 			return true;
