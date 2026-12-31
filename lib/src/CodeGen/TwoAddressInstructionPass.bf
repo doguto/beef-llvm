@@ -349,9 +349,8 @@ class TwoAddressInstructionPass
 	}
 
 	/// The use at which a register ends if all uses are in the block and that one is a copy or a tied operand.
-	MachineInstr FindOnlyInterestingUse(Register register, out bool isCopy, out Register dest)
+	MachineInstr FindOnlyInterestingUse(Register register, ref bool seenCopy, out Register dest)
 	{
-		isCopy = false;
 		dest = .None;
 		MachineInstr user = null;
 		int index = 0;
@@ -371,7 +370,7 @@ class TwoAddressInstructionPass
 			return null;
 		if (IsCopyToReg(user, ?, out dest))
 		{
-			isCopy = true;
+			seenCopy = true;
 			return user;
 		}
 		if (IsTwoAddressUse(user, register, out dest))
@@ -527,10 +526,12 @@ class TwoAddressInstructionPass
 	{
 		let chain = scope List<Register>();
 		var register = start;
+		bool seenCopy = false;
 		while (true)
 		{
-			let user = FindOnlyInterestingUse(register, let isCopy, let dest);
-			if ((user == null) || (isCopy && !mProcessed.Add(user)))
+			let user = FindOnlyInterestingUse(register, ref seenCopy, let dest);
+			// After a copy, instructions with tied operands also end a later walk that reaches them.
+			if ((user == null) || (seenCopy && !mProcessed.Add(user)))
 				break;
 			// Seen before, so this goes around a loop.
 			if (mDistance.ContainsKey(user))

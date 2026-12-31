@@ -17,10 +17,12 @@ enum MachineAnalyses : uint32
 	case PostDominators = 2;
 	case Loops = 4;
 	case LiveVariables = 8;
+	case SlotIndexes = 16;
+	case LiveIntervals = 32;
 
 	/// What only depends on blocks and the edges between them.
 	public const MachineAnalyses CFG = Dominators | PostDominators | Loops;
-	public const MachineAnalyses All = CFG | LiveVariables;
+	public const MachineAnalyses All = CFG | LiveVariables | SlotIndexes | LiveIntervals;
 }
 
 /// Machine passes in the order in which they run, and what they share.
@@ -39,8 +41,14 @@ class MachinePassManager
 	public MachinePostDominatorTree mPostDominators ~ delete _;
 	public MachineLoopInfo mLoops ~ delete _;
 	public LiveVariables mLiveVariables ~ delete _;
+	public SlotIndexes mSlotIndexes ~ delete _;
+	public LiveIntervals mLiveIntervals ~ delete _;
 
 	public String mError = new .() ~ delete _;
+	/// What passes that print something have printed.
+	public String mOutput = new .() ~ delete _;
+	/// Whether there is a pass that prints something.
+	public bool mPrints;
 	/// Whether to check the machine code after each pass.
 	public bool mVerify;
 
@@ -54,6 +62,9 @@ class MachinePassManager
 		Register("livevars", => RunLiveVariables, .All);
 		Register("phi-node-elimination", => PHIElimination.Run, .All);
 		Register("twoaddressinstruction", => TwoAddressInstructionPass.Run, .All);
+		Register("slotindexes", (func, manager) => { let indexes = manager.Indexes; }, .All);
+		Register("liveintervals", (func, manager) => { let intervals = manager.Intervals; }, .All);
+		Register("print<live-intervals>", (func, manager) => manager.mOutput.AppendF($"Live intervals for machine function: {func.mSource.mName}:\n{manager.Intervals}"), .All);
 		Register("machinedomtree", (func, manager) => { let tree = manager.Dominators; }, .All);
 		Register("machinepostdomtree", (func, manager) => { let tree = manager.PostDominators; }, .All);
 		Register("machine-loops", (func, manager) => { let tree = manager.Loops; }, .All);
@@ -74,6 +85,7 @@ class MachinePassManager
 			return false;
 		}
 		mPasses.Add((known, found.mPass, found.mPreserved));
+		mPrints |= known.StartsWith("print<");
 		return true;
 	}
 
@@ -96,7 +108,9 @@ class MachinePassManager
 
 	public MachineDominatorTree Dominators => mDominators ?? (mDominators = new .(mFunc));
 	public MachinePostDominatorTree PostDominators => mPostDominators ?? (mPostDominators = new .(mFunc));
-	public bool HasLiveIntervals => false;
+	public SlotIndexes Indexes => mSlotIndexes ?? (mSlotIndexes = new .(mFunc));
+	public bool HasLiveIntervals => mLiveIntervals != null;
+	public LiveIntervals Intervals => mLiveIntervals ?? (mLiveIntervals = new .(mFunc, Indexes, Dominators));
 	public MachineLoopInfo Loops => mLoops ?? (mLoops = new .(Dominators));
 
 	static void RunLiveVariables(MachineFunction func, MachinePassManager manager)
@@ -120,6 +134,11 @@ class MachinePassManager
 			DeleteAndNullify!(mPostDominators);
 		if (analyses.HasFlag(.Loops))
 			DeleteAndNullify!(mLoops);
+		// They refer to the indices.
+		if (analyses.HasFlag(.LiveIntervals) || analyses.HasFlag(.SlotIndexes))
+			DeleteAndNullify!(mLiveIntervals);
+		if (analyses.HasFlag(.SlotIndexes))
+			DeleteAndNullify!(mSlotIndexes);
 		if (analyses.HasFlag(.LiveVariables))
 			DeleteAndNullify!(mLiveVariables);
 	}

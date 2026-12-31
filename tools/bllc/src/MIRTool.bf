@@ -127,11 +127,17 @@ class MIRTool
 				return Program.Fail(mPasses.mError);
 			finished.Add(func);
 		}
-		MIRPrinter.PrintModule(module, text);
-		let writer = AsmWriter.ForModule(module);
-		defer delete writer;
-		for (let func in finished)
-			MIRPrinter.PrintFunction(func, writer, text, mSimplify);
+		if (mPasses.mPrints)
+			// Passes like print<live-intervals> are for what they print.
+			text.Append(mPasses.mOutput);
+		else
+		{
+			MIRPrinter.PrintModule(module, text);
+			let writer = AsmWriter.ForModule(module);
+			defer delete writer;
+			for (let func in finished)
+				MIRPrinter.PrintFunction(func, writer, text, mSimplify);
+		}
 		if (output == "-")
 			Console.Write(text);
 		else if (File.WriteAllText(output, text) case .Err)

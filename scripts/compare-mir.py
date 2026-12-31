@@ -14,6 +14,7 @@ The expectation file starts with settings:
   from <pattern>    files with LLVM IR, relative to llvm/test, from which upstream makes machine IR:
   before <pass>     the input is the machine IR upstream has before this pass at -O2, and
   after <pass>      the input is the machine IR upstream has after this pass
+                    the last one of "run" may be like print<live-intervals>, which prints an analysis instead of the machine IR
   every <n>         take only one of n files of "from"
 The rest lists every file whose result is not the same as upstream's: "<result> <path>". The check fails when the results
 differ from the list in either direction; --update rewrites it, --show prints the differences of the files. Results:
@@ -55,7 +56,7 @@ def oracle(data, options):
     path = ir.CACHE / hashlib.sha256(" ".join(options).encode() + b"\0" + data).hexdigest()
     if path.exists():
         return json.loads(path.read_text())
-    result = ir.run([ir.ORACLE / "llc", "-o", "-", *options], data, timeout=900)
+    result = ir.run([ir.ORACLE / "llc", *([] if "-o" in options else ["-o", "-"]), *options], data, timeout=900)
     if result[0] == "timeout":
         raise RuntimeError("llc took too long: " + " ".join(options))
     ir.CACHE.mkdir(parents=True, exist_ok=True)
@@ -63,6 +64,18 @@ def oracle(data, options):
     temporary.write_text(json.dumps(result))
     temporary.replace(path)
     return result
+
+
+def analysis(data, options):
+    """What the last pass, whose name is like print<...>, prints about the functions, without the functions themselves."""
+    *passes, printer = options[0][len("-run-pass="):].split(",")
+    if passes:
+        code, text, messages = oracle(data, ["-run-pass=" + ",".join(passes)] + options[1:])
+        if code != 0:
+            return code, text, messages
+        data = text.encode("latin1")
+    code, _, text = oracle(data, ["-passes=" + printer, *options[1:], "-o", os.devnull])
+    return code, re.sub("(?ms)^[*]+ MACHINEINSTRS [*]+$.*?^# End machine code for function .*?[.]\n\n", "", text), text
 
 
 def normalize(text):
@@ -125,7 +138,7 @@ def compare(path, settings, show):
     worst = "skipped"
     report = []
     for data, options in cases(path, settings):
-        code, want, messages = oracle(data, options + ["-x=mir"])
+        code, want, messages = (analysis if "print<" in options[0] else oracle)(data, options + ["-x=mir"])
         ours = ir.run([ir.BLLC, "-x=mir", "-o", "-", *options, "-"], data)
         if ours[0] == 1:
             result = "unsupported" if "not supported yet" in ours[2] else "same" if code != 0 else "reject"

@@ -262,6 +262,15 @@ namespace BeefLLVM.CodeGen
 
 		public int NumRegUnits => mUnitRoots.Count;
 		public Span<RegUnitLanes> GetUnits(MCRegister register) => mExtras[register].mUnits;
+		public bool HasUnit(MCRegister register, MCRegUnit unit)
+		{
+			for (let part in GetUnits(register))
+			{
+				if (part.mUnit == unit)
+					return true;
+			}
+			return false;
+		}
 		/// The outermost registers that consist of the unit only.
 		public Span<MCRegister> GetUnitRoots(MCRegUnit unit) => mUnitRoots[unit];
 		/// The parts of a register without itself, large ones first.
