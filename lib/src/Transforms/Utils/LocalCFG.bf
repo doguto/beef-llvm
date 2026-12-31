@@ -384,10 +384,10 @@ extension Local
 			let dead = end.mNext;
 			if (dead.HasUses)
 				dead.ReplaceAllUsesWith(PoisonValue.Get(dead.mType));
-			dead.DropDbgRecords();
 			dead.EraseFromParent();
 			count++;
 		}
+		block.FlushTrailingRecords();
 		return count;
 	}
 

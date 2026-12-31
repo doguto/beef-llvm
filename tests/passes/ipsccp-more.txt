@@ -1,0 +1,16 @@
+glob Transforms/SCCP/*.ll
+glob Transforms/FunctionSpecialization/**/*.ll
+glob Transforms/GlobalOpt/*.ll
+glob Transforms/DeadArgElim/**/*.ll
+glob Transforms/Inline/**/*.ll
+glob Transforms/ArgumentPromotion/**/*.ll
+glob Transforms/FunctionAttrs/**/*.ll
+glob Transforms/InstCombine/*.ll
+pipeline ipsccp
+diff Transforms/Inline/alloca-dbgdeclare.ll
+unsupported Transforms/Inline/AArch64/binop.ll
+unsupported Transforms/Inline/AArch64/gep-cost.ll
+unsupported Transforms/Inline/AArch64/logical-and-or.ll
+unsupported Transforms/Inline/AArch64/phi.ll
+unsupported Transforms/Inline/AArch64/select.ll
+unsupported Transforms/Inline/ML/recursive.ll

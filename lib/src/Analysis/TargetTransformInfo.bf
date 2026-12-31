@@ -91,6 +91,29 @@ class TargetTransformInfo : IAnalysis<TargetTransformInfo>
 		mAnalyses = analyses;
 	}
 
+	/// Functions that only this module calls may use the fast calling convention.
+	public virtual bool UseFastCCForInternalCall(IRFunction func) => true;
+
+	/// The caller may take in the code of the callee, which was written for the target features of that one.
+	public virtual bool AreInlineCompatible(IRFunction caller, IRFunction callee) => HaveSameTargetAttributes(caller, callee);
+
+	/// Caller and callee agree on how values of these types are passed.
+	public virtual bool AreTypesABICompatible(IRFunction caller, IRFunction callee, Span<IRType> types) => HaveSameTargetAttributes(caller, callee);
+
+	static bool HaveSameTargetAttributes(IRFunction a, IRFunction b)
+	{
+		for (let key in StringView[2]("target-cpu", "target-features"))
+		{
+			let first = a.GetFnAttribute(key), second = b.GetFnAttribute(key);
+			if (((first == null) != (second == null)) || ((first != null) && (StringView(first.mString) != second.mString)))
+				return false;
+		}
+		return true;
+	}
+
+	/// Added to the threshold of the inliner when the callee has many vector instructions, in percent.
+	public virtual int InlinerVectorBonusPercent => 150;
+
 	public static TargetTransformInfo Run(IRFunction func, AnalysisManager analyses)
 	{
 		let module = func.mModule;

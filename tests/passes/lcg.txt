@@ -1,0 +1,8 @@
+glob Analysis/LazyCallGraph/*.ll
+glob Analysis/CallGraph/*.ll
+glob Transforms/SCCP/*.ll
+glob Transforms/Inline/**/*.ll
+glob Transforms/ArgumentPromotion/**/*.ll
+glob Transforms/FunctionAttrs/**/*.ll
+pipeline print-lcg
+output stderr

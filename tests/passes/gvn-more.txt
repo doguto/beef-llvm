@@ -21,6 +21,7 @@ glob Transforms/LoopUnroll/**/*.ll
 glob Transforms/SCCP/**/*.ll
 glob Transforms/JumpThreading/**/*.ll
 pipeline require<memoryssa>,gvn,verify<memoryssa>
+diff Transforms/Inline/alloca-dbgdeclare.ll
 diff Transforms/InstSimplify/ConstProp/AArch64/aarch64-sve-convert-from-svbool.ll
 diff Transforms/InstSimplify/ConstProp/AMDGPU/cos.ll
 diff Transforms/InstSimplify/ConstProp/AMDGPU/cubeid.ll

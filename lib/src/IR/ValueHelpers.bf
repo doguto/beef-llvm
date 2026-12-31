@@ -1460,6 +1460,16 @@ extension ConstantExpr
 extension Module
 {
 	/// The value of a module flag, or null if there is none or it is not a constant.
+	/// Symbols of the module may be replaced when it is loaded unless they are known to be local to it.
+	public bool HasSemanticInterposition
+	{
+		get
+		{
+			let flag = GetModuleFlag("SemanticInterposition") as ConstantInt;
+			return (flag != null) && !flag.IsNullValue;
+		}
+	}
+
 	public Value GetModuleFlag(StringView name) => (GetModuleFlagMetadata(name) as ValueAsMetadata)?.Value;
 
 	/// What a module flag holds, or null.

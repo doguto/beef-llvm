@@ -143,10 +143,10 @@ class FunctionToLoopAdaptor : FunctionPass
 
 	public override PreservedAnalyses Run(IRFunction func, AnalysisManager analyses)
 	{
-		mCanonicalize.RunAndInvalidate(func, analyses);
+		let isCanonicalized = mCanonicalize.RunAndInvalidate(func, analyses);
 		let loops = analyses.Get<LoopInfo>(func);
 		if (loops.mTopLevel.IsEmpty)
-			return .All();
+			return .AllFunctions(isCanonicalized);
 		let context = scope LoopPassContext() { mFunc = func, mAnalyses = analyses, mTree = analyses.Get<DominatorTree>(func), mLoops = loops,
 			mEvolution = analyses.Get<ScalarEvolution>(func), mMemory = mUseMemorySSA ? analyses.Get<MemorySSA>(func) : null };
 		bool changed = false;
@@ -173,7 +173,7 @@ class FunctionToLoopAdaptor : FunctionPass
 			RunAll();
 		}
 		if (!changed)
-			return .All();
+			return .AllFunctions(isCanonicalized);
 		let preserved = PreservedAnalyses.None().Preserve<DominatorTree>().Preserve<LoopInfo>().Preserve<ScalarEvolution>();
 		return mUseMemorySSA ? preserved.Preserve<MemorySSA>() : preserved;
 	}

@@ -1,0 +1,8 @@
+glob Transforms/GlobalOpt/**/*.ll
+passes globalopt
+unsupported Transforms/GlobalOpt/address_space_initializer.ll
+unsupported Transforms/GlobalOpt/cxx-dtor.ll
+unsupported Transforms/GlobalOpt/long-compilation-global-sra.ll
+unsupported Transforms/GlobalOpt/resolve-fmv-ifunc.ll
+unsupported Transforms/GlobalOpt/resolve-static-ifunc.ll
+unsupported Transforms/GlobalOpt/shrink-global-to-bool.ll

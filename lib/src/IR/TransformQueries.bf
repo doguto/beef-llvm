@@ -197,6 +197,20 @@ extension CallBase
 		return copy;
 	}
 
+	/// Adds the bundles of another call.
+	public void CopyBundles(CallBase from)
+	{
+		if (from.mBundles == null)
+			return;
+		for (let bundle in from.mBundles)
+		{
+			let inputs = scope List<Value>();
+			for (int i < bundle.mCount)
+				inputs.Add(from.GetOperand(bundle.mBegin + i));
+			AddBundle(bundle.mTag, inputs);
+		}
+	}
+
 	/// The same without the bundles that have the tag.
 	public CallBase CloneWithoutBundle(StringView tag)
 	{

@@ -26,12 +26,16 @@ class PreservedAnalyses
 	bool mAll;
 	bool mCFG;
 	List<Type> mTypes = new .() ~ delete _;
+	/// Function analyses may be valid, but something was changed.
+	public bool mIsModuleChanged;
 
 	/// The pass changed nothing.
 	public static Self All() => new .() { mAll = true, mCFG = true };
-	public static Self None() => new .();
+	/// The analyses of functions were taken care of already.
+	public static Self AllFunctions(bool isChanged) => new .() { mAll = true, mCFG = true, mIsModuleChanged = isChanged };
+	public static Self None() => new .() { mIsModuleChanged = true };
 	/// Instructions changed, but neither blocks nor edges.
-	public static Self CFG() => new .() { mCFG = true };
+	public static Self CFG() => new .() { mCFG = true, mIsModuleChanged = true };
 
 	/// The pass kept this analysis up to date.
 	public Self Preserve<T>()
@@ -40,8 +44,22 @@ class PreservedAnalyses
 		return this;
 	}
 
+	/// Leaves only what the other keeps as well.
+	public void Intersect(PreservedAnalyses other)
+	{
+		mIsModuleChanged |= other.mIsModuleChanged;
+		if (other.mAll)
+			return;
+		if (mAll)
+			mTypes.AddRange(other.mTypes);
+		else
+			mTypes.RemoveAll(scope (type) => !other.mTypes.Contains(type));
+		mAll = false;
+		mCFG &= other.mCFG;
+	}
+
 	public bool IsAll => mAll;
-	public bool IsPreserved(Type type, bool onlyCFG) => mAll || (onlyCFG && mCFG) || mTypes.Contains(type);
+	public bool IsPreserved(Type type, bool onlyCFG) => (mAll && !(mIsModuleChanged && (type == typeof(LazyCallGraph)))) || (onlyCFG && mCFG) || mTypes.Contains(type);
 }
 
 /// Caches analysis results until a pass invalidates them. An analysis may keep references to the results it used, so it
@@ -67,6 +85,7 @@ class AnalysisManager
 	public String mUnsupported = new .() ~ delete _;
 	/// What code is generated for, which decides how globals are addressed. Null in the optimizer.
 	public BeefLLVM.CodeGen.TargetMachine mMachine;
+	LazyCallGraph mCallGraph ~ delete _;
 	/// Analyses being computed right now.
 	List<Entry> mActive = new .() ~ delete _;
 
@@ -91,6 +110,16 @@ class AnalysisManager
 			}
 		}
 		return defaultValue;
+	}
+
+	/// All values given to an option that may appear several times.
+	public void GetOptionValues(StringView name, List<StringView> values)
+	{
+		for (let flag in mFlags)
+		{
+			if (flag.StartsWith(name) && (flag.Length > name.Length) && (flag[name.Length] == '='))
+				values.Add(flag.Substring(name.Length + 1));
+		}
 	}
 
 	public void SetFlag(StringView name)
@@ -136,6 +165,20 @@ class AnalysisManager
 		return result;
 	}
 
+	public LazyCallGraph GetCallGraph(Module module)
+	{
+		if (mCallGraph == null)
+			mCallGraph = new .(module, this);
+		return mCallGraph;
+	}
+
+	/// Drops analyses of the whole module after a pass.
+	public void InvalidateModule(PreservedAnalyses preserved)
+	{
+		if (preserved.mIsModuleChanged && !preserved.IsPreserved(typeof(LazyCallGraph), false))
+			DeleteAndNullify!(mCallGraph);
+	}
+
 	public void Invalidate(IRFunction func, PreservedAnalyses preserved)
 	{
 		if (preserved.IsAll)
@@ -160,6 +203,7 @@ class AnalysisManager
 	/// Drops everything. Has to happen while the functions exist, as results may refer to their values.
 	public void Clear()
 	{
+		DeleteAndNullify!(mCallGraph);
 		for (let entries in mResults.Values)
 			DeleteEntries(entries);
 		mResults.Clear();

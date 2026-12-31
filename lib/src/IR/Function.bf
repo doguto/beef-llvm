@@ -69,6 +69,18 @@ class SymbolTable
 		DeleteAndNullify!(value.mName);
 	}
 
+	/// Suffixes that make names unique start from 1 again.
+	public void ResetSuffix() { mSuffix = 0; }
+
+	/// The name goes to another value, which has none.
+	public void Rebind(Value from, Value to)
+	{
+		if (from.mName == null)
+			return;
+		Swap!(from.mName, to.mName);
+		mValues[to.mName] = to;
+	}
+
 	/// Others can get the name while the value is not in the function. It is made unique when the value comes back.
 	public void Release(Value value)
 	{
@@ -167,6 +179,13 @@ class BasicBlock : Value, IGraphNode<BasicBlock>
 		inst.mParent = null;
 		inst.mPrev = null;
 		inst.mNext = null;
+	}
+
+	/// Puts debug records behind the terminator in front of it.
+	public void FlushTrailingRecords()
+	{
+		if (mTrailingRecords != null)
+			mLast.AbsorbDbgRecords(mTrailingRecords, false);
 	}
 
 	/// Moves start and everything behind it to the end of target, with debug records.
@@ -426,6 +445,8 @@ class IRFunction : GlobalObject
 	public IRType FunctionType => mValueType;
 	public IRType ReturnType => mValueType.ReturnType;
 	public override bool IsDeclaration => mFirst == null;
+	/// Even with such a body, calls marked builtin are assumed to do what the library function does.
+	public override bool IsNoBuiltinDefinition => (mFirst != null) && mAttributes.HasFn(.NoBuiltin);
 	public bool IsIntrinsic => Name.StartsWith("llvm.");
 	public BlockEnumerator Blocks => .(mFirst);
 

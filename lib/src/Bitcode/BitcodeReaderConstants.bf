@@ -156,7 +156,7 @@ extension BitcodeReader
 			}
 			if (Failed || !functionType.IsFunction || !type.IsPointer)
 				return null;
-			let inlineAsm = new InlineAsm(type);
+			let inlineAsm = new InlineAsm(mContext.GetPointer(0));
 			inlineAsm.mFunctionType = functionType;
 			inlineAsm.mAsm = new .(assembly);
 			AutoUpgrade.UpgradeInlineAsm(inlineAsm.mAsm);

@@ -19,13 +19,16 @@ abstract class FunctionPass
 	public virtual bool IsRequired => false;
 
 	/// Runs the pass, unless the function opts out, and drops the analyses it invalidates.
-	public void RunAndInvalidate(IRFunction func, AnalysisManager analyses)
+	/// Returns whether it may have changed something.
+	public bool RunAndInvalidate(IRFunction func, AnalysisManager analyses)
 	{
 		if (!IsRequired && func.mAttributes.HasFn(.OptimizeNone))
-			return;
+			return false;
 		let preserved = Run(func, analyses);
 		analyses.Invalidate(func, preserved);
+		let changed = preserved.mIsModuleChanged;
 		delete preserved;
+		return changed;
 	}
 }
 
@@ -43,10 +46,11 @@ class FunctionPassManager : FunctionPass
 
 	public override PreservedAnalyses Run(IRFunction func, AnalysisManager analyses)
 	{
+		bool changed = false;
 		for (let pass in mPasses)
-			pass.RunAndInvalidate(func, analyses);
+			changed |= pass.RunAndInvalidate(func, analyses);
 		// Whatever is still cached is valid.
-		return .All();
+		return .AllFunctions(changed);
 	}
 }
 
@@ -61,6 +65,7 @@ class ModulePassManager : ModulePass
 			let preserved = pass.Run(module, analyses);
 			for (let func in module.mFunctions)
 				analyses.Invalidate(func, preserved);
+			analyses.InvalidateModule(preserved);
 			delete preserved;
 		}
 		return .All();
@@ -72,20 +77,26 @@ class FunctionToModuleAdaptor : ModulePass
 {
 	FunctionPass mPass ~ delete _;
 
-	public this(FunctionPass pass)
+	bool mEagerlyInvalidate;
+
+	public this(FunctionPass pass, bool eagerlyInvalidate = false)
 	{
 		mPass = pass;
+		mEagerlyInvalidate = eagerlyInvalidate;
 	}
 
 	public override PreservedAnalyses Run(Module module, AnalysisManager analyses)
 	{
+		bool changed = false;
 		for (let func in module.mFunctions)
 		{
 			if (func.IsDeclaration)
 				continue;
-			mPass.RunAndInvalidate(func, analyses);
+			changed |= mPass.RunAndInvalidate(func, analyses);
+			if (mEagerlyInvalidate)
+				analyses.Clear(func);
 		}
-		return .All();
+		return .AllFunctions(changed);
 	}
 }
 

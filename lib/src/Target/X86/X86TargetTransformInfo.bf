@@ -48,6 +48,88 @@ class X86TTIImpl : TargetTransformInfo
 	// Queries that are not costs.
 
 	public override InstructionCost BranchMispredictPenalty => 14;
+	/// The convention would use registers that only some of the functions have.
+	public override bool UseFastCCForInternalCall(IRFunction func)
+	{
+		for (let use in func.Uses)
+		{
+			let call = use.mUser as CallBase;
+			if ((call != null) && (call.Callee == func) && ((scope X86Subtarget(call.Func, null, mSubtarget.mTM)).HasEGPR != mSubtarget.HasEGPR))
+				return false;
+		}
+		return true;
+	}
+
+	/// Says nothing about which code can run, or how values are passed.
+	static bool IsIgnoredByInliner(X86Feature feature)
+	{
+		switch (feature)
+		{
+		case .X86_64, .NOPL, .CX16, .LAHFSAHF64, .SSEUnalignedMem, .Fast11ByteNOP, .Fast15ByteNOP, .FastBEXTR, .FastHorizontalOps, .FastLZCNT,
+			.FastScalarFSQRT, .FastSHLDRotate, .FastScalarShiftMasks, .FastVectorShiftMasks, .FastVariableCrossLaneShuffle, .FastVariablePerLaneShuffle,
+			.FastVectorFSQRT, .LEAForSP, .LEAUsesAG, .LZCNTFalseDeps, .BranchFusion, .MacroFusion, .PadShortFunctions, .POPCNTFalseDeps, .MULCFalseDeps,
+			.PERMFalseDeps, .RANGEFalseDeps, .GETMANTFalseDeps, .MULLQFalseDeps, .Slow3OpsLEA, .SlowDivide32, .SlowDivide64, .SlowIncDec, .SlowLEA,
+			.SlowPMADDWD, .SlowPMULLD, .SlowSHLD, .SlowTwoMemOps, .SlowUAMem16, .PreferMaskRegisters, .InsertVZEROUPPER, .UseSLMArithCosts,
+			.UseGLMDivSqrtCosts, .NoDomainDelay, .NoDomainDelayMov, .NoDomainDelayShuffle, .NoDomainDelayBlend, .PreferShiftShuffle, .FastImmVectorShift,
+			.FastDPWSSD, .FastGather, .SlowUAMem32, .AllowLight256Bit, .Prefer128Bit, .Prefer256Bit, .ProcIntelAtom:
+			return true;
+		default: return false;
+		}
+	}
+
+	public override bool AreInlineCompatible(IRFunction caller, IRFunction callee)
+	{
+		let callerTarget = scope X86Subtarget(caller, null, mSubtarget.mTM), calleeTarget = scope X86Subtarget(callee, null, mSubtarget.mTM);
+		bool isSame = true;
+		for (int i < X86Subtarget.cFeatureCount)
+		{
+			let feature = (X86Feature)i;
+			if (IsIgnoredByInliner(feature) || (callerTarget.Has(feature) == calleeTarget.Has(feature)))
+				continue;
+			if (calleeTarget.Has(feature))
+				return false;
+			isSame = false;
+		}
+		if (isSame)
+			return true;
+		// Calls in the callee could pass values in another way when the caller makes them.
+		for (let block in callee.Blocks)
+		{
+			for (let inst in block.Instructions)
+			{
+				let call = inst as CallBase;
+				if ((call == null) || (call.Callee is InlineAsm) || (call.CalledFunction?.mIntrinsic != null))
+					continue;
+				let types = scope List<IRType>();
+				for (int i < call.mNumArgs)
+					types.Add(call.GetOperand(i).mType);
+				if (!call.mType.IsVoid)
+					types.Add(call.mType);
+				if (HasVectorOrAggregate(types) && !AreTypesABICompatible(caller, callee, types))
+					return false;
+			}
+		}
+		return true;
+	}
+
+	static bool HasVectorOrAggregate(Span<IRType> types)
+	{
+		for (let type in types)
+		{
+			if (type.IsVector || type.IsStruct || type.IsArray)
+				return true;
+		}
+		return false;
+	}
+
+	public override bool AreTypesABICompatible(IRFunction caller, IRFunction callee, Span<IRType> types)
+	{
+		if (!base.AreTypesABICompatible(caller, callee, types))
+			return false;
+		return ((scope X86Subtarget(caller, null, mSubtarget.mTM)).UseAVX512Regs == (scope X86Subtarget(callee, null, mSubtarget.mTM)).UseAVX512Regs)
+			|| !HasVectorOrAggregate(types);
+	}
+
 	public override int ScheduledMispredictPenalty => mSubtarget.mMispredictPenalty;
 
 	public override bool IsTypeLegal(IRType type)

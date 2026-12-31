@@ -76,11 +76,8 @@ class Module
 	{
 		if (let func = global as IRFunction)
 		{
-			for (let block in func.Blocks)
-			{
-				for (let inst in block.Instructions)
-					inst.DropAllReferences();
-			}
+			if (!func.IsDeclaration)
+				func.DeleteBody();
 			mFunctions.Remove(func);
 		}
 		else if (let variable = global as GlobalVariable)

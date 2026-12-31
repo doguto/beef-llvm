@@ -290,6 +290,9 @@ extension CallBase
 	}
 
 	/// Calls a function, whose type also becomes that of the call.
+	/// Calls something else of the same function type.
+	public void SetCalledOperand(Value callee) => SetOperand(NumOperands - 1, callee);
+
 	public void SetCallee(IRFunction func)
 	{
 		mFunctionType = func.mValueType;
@@ -363,6 +366,14 @@ extension Value
 	public void TakeName(Value from)
 	{
 		let inst = this as Instruction;
+		if ((this is GlobalValue) && (from is GlobalValue))
+		{
+			let name = scope String(from.Name);
+			let symbols = ((GlobalValue)this).mModule.mSymbols;
+			symbols.SetName(from, "");
+			symbols.SetName(this, name);
+			return;
+		}
 		if (this is Constant)
 		{
 			// Constants have no name.

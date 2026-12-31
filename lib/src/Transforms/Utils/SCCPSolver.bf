@@ -27,7 +27,9 @@ class SCCPSolver
 	}
 
 	DataLayout mLayout;
+	/// Null if functions of more than one kind of library are looked at: then mAnalyses has it.
 	TargetLibraryInfo mLibrary;
+	AnalysisManager mAnalyses;
 	BumpAllocator mAlloc = new .() ~ delete _;
 	HashSet<BasicBlock> mExecutable = new .() ~ delete _;
 	/// Executable blocks that have been gone through at least once.
@@ -61,20 +63,15 @@ class SCCPSolver
 		mLibrary = library;
 	}
 
-	public static bool CanTrackArguments(IRFunction func) => func.mLinkage.IsLocal && !HasAddressTaken(func);
-	public static bool CanTrackReturns(IRFunction func) => func.HasExactDefinition && !func.HasFnAttribute(.Naked);
-
-	/// Something other than a direct call uses the address.
-	public static bool HasAddressTaken(IRFunction func)
+	/// For a whole module.
+	public this(DataLayout layout, AnalysisManager analyses)
 	{
-		for (let use in func.Uses)
-		{
-			let call = use.mUser as CallBase;
-			if ((call == null) || (call.CalledFunction != func) || (use.OperandIndex != call.NumOperands - 1))
-				return true;
-		}
-		return false;
+		mLayout = layout;
+		mAnalyses = analyses;
 	}
+
+	public static bool CanTrackArguments(IRFunction func) => func.mLinkage.IsLocal && !func.HasAddressTaken;
+	public static bool CanTrackReturns(IRFunction func) => func.HasExactDefinition && !func.HasFnAttribute(.Naked);
 
 	/// A call of llvm.scmp or llvm.ucmp.
 	static CallBase AsThreeWayCompare(Instruction inst) => ((inst.IntrinsicID == .Scmp) || (inst.IntrinsicID == .Ucmp)) ? (CallBase)inst : null;
@@ -527,7 +524,7 @@ class SCCPSolver
 			}
 			for (int i < feasible.Count)
 			{
-				if (inst.GetSuccessor(i) == (Value)address.GetOperand(1))
+				if (inst.GetSuccessor(i) == address.Block)
 				{
 					feasible[i] = true;
 					return;
@@ -927,7 +924,7 @@ class SCCPSolver
 				MarkOverdefined(call);
 				return;
 			}
-			if (let folded = ConstantFolding.ConstantFoldCall(call, func, operands, mLibrary))
+			if (let folded = ConstantFolding.ConstantFoldCall(call, func, operands, mLibrary ?? mAnalyses.Get<TargetLibraryInfo>(call.Func)))
 			{
 				MarkConstant(call, folded);
 				return;
@@ -1413,6 +1410,31 @@ class SCCPSolver
 			profile.RemoveCase(i);
 		}
 		return true;
+	}
+
+	/// The value may be more than one thing. Of a struct, some field.
+	public bool IsOverdefined(Value value)
+	{
+		for (int i < NumFields(value.mType))
+		{
+			if (IsOverdefined(*GetState(value, i)))
+				return true;
+		}
+		return false;
+	}
+
+	/// Functions whose result is known, so that nobody looks at what they return.
+	public void GetFunctionsWithKnownReturn(List<IRFunction> funcs)
+	{
+		for (let func in mReturnOrder)
+		{
+			let states = mReturns[func];
+			bool isKnown = true;
+			for (int i < NumFields(func.ReturnType))
+				isKnown &= IsConstant(states[i]) || (!func.ReturnType.IsStruct && states[i].IsUnknownOrUndef);
+			if (isKnown)
+				funcs.Add(func);
+		}
 	}
 
 	/// Puts what is known about results of functions in attributes.

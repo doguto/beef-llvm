@@ -21,7 +21,7 @@ class ValueMap
 	/// The value itself if it was not copied.
 	public Value Map(Value value) => mValues.TryGetValue(value, let found) ? found : value;
 	public BasicBlock Map(BasicBlock block) => (BasicBlock)Map((Value)block);
-	public void Set(Value from, Value to) => mValues[from] = to;
+	public virtual void Set(Value from, Value to) => mValues[from] = to;
 
 	public void Remove(Value value) => mValues.Remove(value);
 

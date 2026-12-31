@@ -331,7 +331,7 @@ static class Local
 		let address = inst.GetOperand(0).StripPointerCasts() as BlockAddress;
 		if (address == null)
 			return false;
-		let target = (BasicBlock)((User)address).GetOperand(1);
+		let target = address.Block;
 		let successors = block.GetSuccessors(.. scope .());
 		let builder = scope FoldingBuilder(inst);
 		let jump = builder.Br(target);

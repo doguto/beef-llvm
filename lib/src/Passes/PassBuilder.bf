@@ -9,6 +9,7 @@ using BeefLLVM.Analysis;
 using BeefLLVM.CodeGen;
 using BeefLLVM.IR;
 using BeefLLVM.Target;
+using BeefLLVM.Transforms.IPO;
 using BeefLLVM.Transforms.InstCombine;
 using BeefLLVM.Transforms.Scalar;
 using BeefLLVM.Transforms.Utils;
@@ -27,7 +28,7 @@ class PassBuilder
 		"loop-deletion-enable-symbolic-execution", "rotation-max-header-size", "rotation-prepare-for-lto",
 		"scev-cheap-expansion-budget", "disable-lftr", "indvars-predicate-loops", "indvars-predicate-loop-traps", "indvars-widen-indvars",
 		"indvars-post-increment-ranges", "unroll-count", "unroll-threshold", "unroll-threshold-default", "unroll-threshold-aggressive",
-		"unroll-optsize-threshold", "unroll-partial-threshold", "unroll-max-percent-threshold-boost", "unroll-max-iteration-count-to-analyze",
+		"force-attribute", "force-remove-attribute", "internalize-public-api-list", "unroll-optsize-threshold", "unroll-partial-threshold", "unroll-max-percent-threshold-boost", "unroll-max-iteration-count-to-analyze",
 		"unroll-max-count", "unroll-full-max-count", "unroll-allow-partial", "unroll-allow-remainder", "unroll-runtime", "unroll-max-upperbound",
 		"unroll-remainder", "unroll-revisit-child-loops", "unroll-runtime-epilog", "unroll-runtime-multi-exit",
 		"unroll-runtime-other-exit-predictable", "unroll-add-parallel-reductions", "unroll-verify-domtree", "unroll-peel-count",
@@ -104,6 +105,7 @@ class PassBuilder
 			switch (options)
 			{
 			case "aa": return new RequireAnalysisPass<AAResults>();
+			case "should-not-run-function-passes": return new RequireAnalysisPass<ShouldNotRunFunctionPasses>();
 			case "assumptions": return new RequireAnalysisPass<AssumptionCache>();
 			case "domtree": return new RequireAnalysisPass<DominatorTree>();
 			case "postdomtree": return new RequireAnalysisPass<PostDominatorTree>();
@@ -230,7 +232,49 @@ class PassBuilder
 		// Passes that need the summary compute it.
 		if ((name == "require") && ((options == "profile-summary") || (options == "libcall-lowering-info")))
 			return new NoOpModulePass();
-		return null;
+		if (name == "print-lcg")
+			return new LazyCallGraphPrinterPass();
+		if (name == "internalize")
+			return InternalizePass.Create(options);
+		if (name == "globaldce")
+		{
+			switch (options)
+			{
+			case "", "vfe-linkage-unit-visibility": return new GlobalDCEPass(!options.IsEmpty);
+			default: return null;
+			}
+		}
+		if (name == "ipsccp")
+		{
+			switch (options)
+			{
+			case "", "func-spec": return new IPSCCPPass(true);
+			case "no-func-spec": return new IPSCCPPass(false);
+			default: return null;
+			}
+		}
+		if (!options.IsEmpty)
+			return null;
+		switch (name)
+		{
+		case "no-op-module": return new NoOpModulePass();
+		case "rpo-function-attrs": return new ReversePostOrderFunctionAttrsPass();
+		case "norecurse-lto-inference": return new NoRecurseLTOInferencePass();
+		case "called-value-propagation": return new CalledValuePropagationPass();
+		case "constmerge": return new ConstantMergePass();
+		case "deadargelim": return new DeadArgumentEliminationPass();
+		case "elim-avail-extern": return new EliminateAvailableExternallyPass();
+		case "forceattrs": return new ForceFunctionAttrsPass();
+		case "globalopt": return new GlobalOptPass();
+		case "inferattrs": return new InferFunctionAttrsPass();
+		case "strip": return new StripSymbolsPass(false);
+		case "strip-nondebug": return new StripSymbolsPass(true);
+		case "strip-dead-prototypes": return new StripDeadPrototypesPass();
+		case "strip-dead-cg-profile": return new StripDeadCGProfilePass();
+		// Only removes calls of llvm.dbg.declare, which are records here. annotation2metadata serves remarks only.
+		case "strip-debug-declare", "annotation2metadata": return new NoOpModulePass();
+		default: return null;
+		}
 	}
 
 	/// On failure, error describes the problem.
@@ -308,6 +352,16 @@ class PassBuilder
 				return ParseNestedFunction(manager);
 			}
 		}
+		if (first == "cgscc")
+			mText = start;
+		else if (let pass = CreateCGSCCPass(first, firstOptions))
+		{
+			// The same for a pass on SCCs.
+			delete pass;
+			let passes = new CGSCCPassManager();
+			manager.mPasses.Add(new PostOrderCGSCCAdaptor(passes));
+			return ParseCGSCCPasses(passes);
+		}
 		repeat
 		{
 			ParseName(let name, let options);
@@ -318,9 +372,22 @@ class PassBuilder
 			}
 			else if (name == "function")
 			{
-				if (!Eat('(') || !ParseNestedFunction(manager) || !Eat(')'))
+				let passes = new FunctionPassManager();
+				manager.mPasses.Add(new FunctionToModuleAdaptor(passes, options == "eager-inv"));
+				if ((options != "eager-inv") && !options.IsEmpty)
+					return Unknown(name);
+				if (!Eat('(') || !ParseFunctionPasses(passes) || !Eat(')'))
 					return false;
 			}
+			else if (name == "cgscc")
+			{
+				let passes = new CGSCCPassManager();
+				manager.mPasses.Add(new PostOrderCGSCCAdaptor(passes));
+				if (!Eat('(') || !ParseCGSCCPasses(passes) || !Eat(')'))
+					return false;
+			}
+			else if (let nested = CreateCGSCCPass(name, options))
+				manager.mPasses.Add(new PostOrderCGSCCAdaptor(nested));
 			else
 			{
 				let pass = CreateModulePass(name, options);
@@ -331,6 +398,76 @@ class PassBuilder
 				else
 					return Unknown(name);
 			}
+		}
+		while (Eat(','));
+		return true;
+	}
+
+	static CGSCCPass CreateCGSCCPass(StringView name, StringView options)
+	{
+		if ((name == "function-attrs") && (options.IsEmpty || (options == "skip-non-recursive-function-attrs")))
+			return new PostOrderFunctionAttrsPass(!options.IsEmpty);
+		if (!options.IsEmpty)
+			return null;
+		switch (name)
+		{
+		case "argpromotion": return new ArgumentPromotionPass();
+		case "no-op-cgscc": return new NoOpCGSCCPass();
+		default: return null;
+		}
+	}
+
+	bool ParseCGSCCPasses(CGSCCPassManager manager)
+	{
+		repeat
+		{
+			ParseName(let name, let options);
+			switch (name)
+			{
+			case "cgscc":
+				if (!Eat('(') || !ParseCGSCCPasses(manager) || !Eat(')'))
+					return false;
+				continue;
+			case "devirt":
+				let passes = new CGSCCPassManager();
+				let count = int.Parse(options);
+				manager.mPasses.Add(new DevirtSCCRepeatedPass(passes, count.GetValueOrDefault()));
+				if (count case .Err)
+					return Unknown(name);
+				if (!Eat('(') || !ParseCGSCCPasses(passes) || !Eat(')'))
+					return false;
+				continue;
+			case "function":
+				bool isEager = false, noRerun = false;
+				for (let option in options.Split(';', .RemoveEmptyEntries))
+				{
+					switch (option)
+					{
+					case "eager-inv": isEager = true;
+					case "no-rerun": noRerun = true;
+					default: return Unknown(name);
+					}
+				}
+				let passes = new FunctionPassManager();
+				manager.mPasses.Add(new CGSCCToFunctionAdaptor(passes, isEager, noRerun));
+				if (!Eat('(') || !ParseFunctionPasses(passes) || !Eat(')'))
+					return false;
+				continue;
+			}
+			if (let pass = CreateCGSCCPass(name, options))
+			{
+				manager.mPasses.Add(pass);
+				continue;
+			}
+			var pass = CreateFunctionPass(name, options);
+			if (pass == null)
+			{
+				if (let loopPass = CreateLoopPass(name, options))
+					pass = new FunctionToLoopAdaptor(loopPass, loopPass.NeedsMemorySSA);
+				else
+					return Unknown(name);
+			}
+			manager.mPasses.Add(new CGSCCToFunctionAdaptor(pass));
 		}
 		while (Eat(','));
 		return true;

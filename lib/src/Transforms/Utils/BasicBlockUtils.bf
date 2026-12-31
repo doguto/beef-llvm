@@ -670,7 +670,7 @@ static class BasicBlockUtils
 				return;
 			let context = block.Context;
 			address.ReplaceAllUsesWith(ConstantFold.GetCast(.IntToPtr, context.GetInt(context.Int32Type, 1), address.mType));
-			address.SetOperand(1, null);
+			address.SetOperand(0, null);
 		}
 	}
 

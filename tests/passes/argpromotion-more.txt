@@ -1,0 +1,11 @@
+glob Transforms/SCCP/*.ll
+glob Transforms/GlobalOpt/*.ll
+glob Transforms/DeadArgElim/**/*.ll
+glob Transforms/Inline/**/*.ll
+glob Transforms/ArgumentPromotion/**/*.ll
+glob Transforms/FunctionAttrs/**/*.ll
+glob Transforms/InstCombine/*.ll
+pipeline argpromotion
+diff Transforms/Inline/alloca-dbgdeclare.ll
+unsupported Transforms/Inline/ARM/loop-add.ll
+unsupported Transforms/Inline/ARM/loop-memcpy.ll

@@ -673,7 +673,7 @@ extension LLParser
 			let error = scope String();
 			if (!VerifyInlineAsm(reference.mFunctionType, reference.mConstraints, error))
 				return Fail(error);
-			let inlineAsm = new InlineAsm(type);
+			let inlineAsm = new InlineAsm(mContext.GetPointer(0));
 			inlineAsm.mFunctionType = reference.mFunctionType;
 			inlineAsm.mAsm = new .(reference.mText);
 			inlineAsm.mConstraints = new .(reference.mConstraints);
