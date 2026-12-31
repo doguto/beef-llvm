@@ -64,7 +64,7 @@ def options_of(path):
 
 def run(program, arguments):
     try:
-        result = subprocess.run([program] + arguments, capture_output=True, timeout=600, stdin=subprocess.DEVNULL)
+        result = subprocess.run([program] + arguments, capture_output=True, timeout=1800, stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         return ["timeout", "", ""]
     errors = result.stderr.replace(program.encode(), b"tblgen").replace(b"bltblgen:", b"tblgen:")

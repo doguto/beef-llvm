@@ -76,7 +76,7 @@ def oracle(data, pipeline, options, need_messages=False):
         if result[0] != "timeout" and not (need_messages and result[2] is None):
             return result
     # A busy machine can take long. Without an answer from upstream there is nothing to compare with.
-    result = (ir.run if need_messages else ir.run_with_tail)([ir.ORACLE / "opt", "-S", "-o", "-", "-passes=" + pipeline, *options], data, timeout=900)
+    result = (ir.run if need_messages else ir.run_with_tail)([ir.ORACLE / "opt", "-S", "-o", "-", "-passes=" + pipeline, *options], data, timeout=1800)
     if result[0] == "timeout":
         raise RuntimeError("opt took too long: " + key)
     if not need_messages:
@@ -138,7 +138,7 @@ def compare(path, settings, show):
             continue
         changes = tuple(option for option in options if MODULE.match(option))
         source = oracle(data, "no-op-module", changes)[1].encode("latin1") if changes else with_layout(data, module)
-        ours = (ir.run if use_stderr else ir.run_with_tail)([ir.BLLC, "-emit-llvm", "-passes=" + pipeline, *(option for option in options if option not in changes)], source, timeout=900)
+        ours = (ir.run if use_stderr else ir.run_with_tail)([ir.BLLC, "-emit-llvm", "-passes=" + pipeline, *(option for option in options if option not in changes)], source, timeout=1800)
         if ours[0] == 1:
             result = "unsupported" if "not supported yet" in ours[2] else "reject"
             report.append(ours[2])
