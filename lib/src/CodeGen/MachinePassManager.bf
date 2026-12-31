@@ -62,6 +62,7 @@ class MachinePassManager
 		Register("livevars", => RunLiveVariables, .All);
 		Register("phi-node-elimination", => PHIElimination.Run, .All);
 		Register("twoaddressinstruction", => TwoAddressInstructionPass.Run, .All);
+		Register("register-coalescer", => RegisterCoalescer.Run, .CFG | .SlotIndexes | .LiveIntervals);
 		Register("slotindexes", (func, manager) => { let indexes = manager.Indexes; }, .All);
 		Register("liveintervals", (func, manager) => { let intervals = manager.Intervals; }, .All);
 		Register("print<live-intervals>", (func, manager) => manager.mOutput.AppendF($"Live intervals for machine function: {func.mSource.mName}:\n{manager.Intervals}"), .All);

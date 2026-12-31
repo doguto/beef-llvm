@@ -1,4 +1,4 @@
 glob CodeGen/X86/*.mir
-lines finalize-isel opt-phis dead-mi-elimination processimpdefs unreachable-mbb-elimination livevars phi-node-elimination twoaddressinstruction
+lines finalize-isel opt-phis dead-mi-elimination processimpdefs unreachable-mbb-elimination livevars phi-node-elimination twoaddressinstruction register-coalescer
 unsupported CodeGen/X86/sjlj-shadow-stack-liveness.mir
 unsupported CodeGen/X86/statepoint-vreg-twoaddr.mir
