@@ -14,9 +14,12 @@ namespace BeefLLVM.Target;
 extension X86InstrInfo
 {
 	/// The memory operands that load or store, without the other half of what does both.
-	static void ExtractMemOperands(MachineInstr inst, MachineFunction func, bool isLoad, List<MachineMemOperand> result)
+	static void ExtractMemOperands(MachineInstr inst, MachineFunction func, bool isLoad, List<MachineMemOperand> result) =>
+		ExtractMemOperands(inst.MemOperands, func, isLoad, result);
+
+	static void ExtractMemOperands(Span<MachineMemOperand> all, MachineFunction func, bool isLoad, List<MachineMemOperand> result)
 	{
-		for (let memory in inst.MemOperands)
+		for (let memory in all)
 		{
 			if (!(isLoad ? memory.IsLoad : memory.IsStore))
 				continue;
@@ -150,6 +153,85 @@ extension X86InstrInfo
 			store.Use(register, .Kill);
 			store.SetMemOperands(memory, func);
 			added.Add(store);
+		}
+		return true;
+	}
+
+	static EVT FirstType(TargetRegisterClass regClass) => Enum.Parse<MVT>(regClass.mTypes[0]).Value;
+
+	/// The same for a node that the scheduler wants to split.
+	public override bool UnfoldMemoryOperand(SelectionDAG dag, SDNode node, List<SDNode> newNodes)
+	{
+		if (!node.IsMachineOpcode)
+			return false;
+		if (!X86FoldTables.FindUnfolded(node.MachineOpcode, let entry))
+			return false;
+		int opcode = entry.mOpcode;
+		let desc = Get(opcode);
+		let regClass = GetRegClass(desc, entry.Index);
+		let index = entry.Index - desc.mNumDefs;
+		let address = scope List<SDValue>();
+		let operands = scope List<SDValue>();
+		let after = scope List<SDValue>();
+		let count = node.NumOperands;
+		for (int i < count - 1)
+		{
+			if ((i >= index) && (i < index + X86.AddrNumOperands))
+				address.Add(node[i]);
+			else
+				((i < index) ? operands : after).Add(node[i]);
+		}
+		let chain = node[count - 1];
+		address.Add(chain);
+		SDLoc loc = node;
+		let all = node.mMemOperands;
+		// Without a memory operand nothing is known about the alignment, and unaligned loads are slow on some processors.
+		bool IsSlow(List<MachineMemOperand> memory) => memory.IsEmpty && (regClass == Class(X86RegClass.VR128)) && mSubtarget.IsUnalignedMem16Slow;
+
+		if (entry.FoldsLoad)
+		{
+			let memory = ExtractMemOperands(all, dag.mMF, true, .. scope .());
+			if (IsSlow(memory))
+				return false;
+			let loadOpcode = entry.IsBroadcast ? GetBroadcastOpcode(entry, regClass) : GetLoadStoreOpcode(default, regClass, IsAlignedFor(memory, regClass), true);
+			let load = dag.GetMachineNode(loadOpcode, loc, FirstType(regClass), MVT.Other, address);
+			newNodes.Add(load);
+			dag.SetNodeMemRefs(load, memory);
+			operands.Add(.(load, 0));
+		}
+		operands.AddRange(after);
+
+		let types = scope List<EVT>();
+		if (desc.mNumDefs > 0)
+			types.Add(FirstType(GetRegClass(desc, 0)));
+		for (int i < node.NumValues)
+		{
+			let type = node.GetType(i);
+			if ((type != MVT.Other) && (i >= desc.mNumDefs))
+				types.Add(type);
+		}
+		// Change CMP32ri r, 0 back to TEST32rr r, r, and so on.
+		let test = GetTestOpcode(opcode);
+		if ((test >= 0) && SDPattern.IsNullConstant(operands[1]))
+		{
+			opcode = test;
+			operands[1] = operands[0];
+		}
+		let data = dag.GetMachineNode(opcode, loc, dag.GetVTList(types), operands);
+		newNodes.Add(data);
+
+		if (entry.FoldsStore)
+		{
+			address.PopBack();
+			address.Add(.(data, 0));
+			address.Add(chain);
+			let memory = ExtractMemOperands(all, dag.mMF, false, .. scope .());
+			if (IsSlow(memory))
+				return false;
+			let storeOpcode = GetLoadStoreOpcode(default, GetRegClass(desc, 0), IsAlignedFor(memory, regClass), false);
+			let store = dag.GetMachineNode(storeOpcode, loc, MVT.Other, address);
+			newNodes.Add(store);
+			dag.SetNodeMemRefs(store, memory);
 		}
 		return true;
 	}

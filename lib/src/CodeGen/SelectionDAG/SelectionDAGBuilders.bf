@@ -371,7 +371,7 @@ extension SelectionDAG
 		return ((amountType == wanted) || amountType.IsVector) ? amount : GetZExtOrTrunc(amount, amount, wanted);
 	}
 
-	public SDValue GetSetCC(SDLoc loc, EVT type, SDValue lhs, SDValue rhs, CondCode condition, SDValue chain = default, bool isSignaling = false, SDNodeFlags flags = .None)
+	public SDValue GetSetCC(SDLoc loc, EVT type, SDValue lhs, SDValue rhs, CondCode condition, SDValue chain = default, bool isSignaling = false, SDNodeFlags? flags = null)
 	{
 		Runtime.Assert((lhs.Type.IsVector == rhs.Type.IsVector) && (type.IsVector == lhs.Type.IsVector) && (condition != .SETCC_INVALID), "wrong types for a comparison");
 		if (chain.IsValid)

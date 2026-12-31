@@ -25,6 +25,9 @@ class X86ELFMachine : TargetMachine
 		mOptions.mTrapUnreachable = triple.IsPS;
 		mOptions.mEmulatedTLS = triple.HasDefaultEmulatedTLS;
 	}
+
+	/// The numbers from 256 on are segments, and 270 to 272 are pointers of other sizes.
+	public override bool IsNoopAddrSpaceCast(int from, int to) => (from < 256) && (to < 256);
 }
 
 /// Expands the atomic operations that an x86 processor doesn't have.

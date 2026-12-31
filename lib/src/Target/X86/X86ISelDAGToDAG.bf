@@ -1371,7 +1371,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 		// We may have already matched a displacement and the caller just added the
 		// symbolic displacement. So we still need to do the checks even if Offset
 		// is zero.
-		int64 val = (int64)((uint64)am.mDisp + offset);
+		int64 val = (int64)am.mDisp + (int64)offset;
 		// Cannot combine ExternalSymbol displacements with integer offsets.
 		if ((val != 0) && ((am.mES.Ptr != null) || (am.mMCSym != null)))
 			return true;

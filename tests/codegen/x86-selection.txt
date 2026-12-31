@@ -3,13 +3,10 @@ every 6
 CodeGen/X86/dbg-list-dependencies.ll 0 of 1, 1 diff
 CodeGen/X86/fp128-g.ll 2 of 6, 4 diff
 CodeGen/X86/frame-order.ll 0 of 1, 1 diff
-CodeGen/X86/large-displacements.ll 0 of 2, 2 diff
 CodeGen/X86/machinesink-null-debuginfo.ll 0 of 1, 1 diff
-CodeGen/X86/ms-inline-asm-array.ll 0 of 1, 1 diff
 CodeGen/X86/patchpoint-invoke.ll 0 of 1, 1 invoke of the intrinsic 'llvm.experimental.patchpoint.i64' in the code generator
 CodeGen/X86/pr149841.ll 0 of 1, 1 diff
 CodeGen/X86/pr40730.ll 1 of 2, 1 diff
-CodeGen/X86/sadd_sat_vec.ll 23 of 25, 2 diff
 CodeGen/X86/statepoint-allocas.ll 0 of 2, 2 intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
 CodeGen/X86/statepoint-forward.ll 0 of 4, 4 intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
 CodeGen/X86/statepoint-ra-no-ls.ll 0 of 1, 1 intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator

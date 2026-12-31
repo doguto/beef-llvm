@@ -10,7 +10,8 @@ usage: compare-selection.py [--update] [--show] [--jobs=<n>] <expectation file>
 
 A test is compiled with the options of the first of its RUN lines that is for x86-64 ELF, see compare-graphs.py. bllc gets
 the LLVM IR that reaches upstream's instruction selector, so that no other pass matters. The machine IR right after selection
-has to be the same. -O0 is left out, where upstream uses another selector.
+has to be the same. -O0 is left out, where upstream uses another selector. So it does for functions with optnone: bllc has to
+select them, but the result is not compared, and they are counted apart.
 
 The expectation file has lines "glob <pattern>", relative to llvm/test, maybe "every <n>" to take one of n files, and "<file> <same> of <functions>[, <reason>...]" for
 each file with functions that are not the same. The check fails when the results differ in either direction; --update rewrites
@@ -53,18 +54,27 @@ def upstream(path, options):
     return re.sub("(?m)^  ", "", module) + "\n", split(functions)
 
 
+def without_optimization(module):
+    """The names of the functions with the attribute optnone."""
+    groups = {number for number, attributes in re.findall(r"(?m)^attributes (#\d+) = \{(.*)\}", module) if re.search(r"\boptnone\b", attributes)}
+    found = re.findall(r'(?m)^define [^@]*@("[^"]*"|[^\s(]+)\(.*\) .*?(#\d+)', module)
+    # MIR has no name for a function that has only a number.
+    return {"" if name.isdigit() else name.strip('"') for name, group in found if group in groups}
+
+
 def normalize(text):
     # Upstream prints the address of metadata without a number, and does not name labels as long as it writes no assembler text.
     return re.sub("<0x[0-9a-f]+>", "<badref>", re.sub(r"<mcsymbol \.Ltmp\d+>", "<mcsymbol >", text))
 
 
 def compare(path, options, show):
-    """How many functions there are, how many are the same, and what is wrong with the others."""
+    """How many functions there are to compare, how many are the same, what is wrong with the others, and how many are not compared."""
     expected = upstream(path, options)
     if expected is None:
         return None
     module, functions = expected
     reasons, same, first = collections.Counter(), 0, 0
+    optnone, left_out = without_optimization(module), 0
     with tempfile.NamedTemporaryFile(suffix=".ll") as file:
         file.write(module.encode("latin1"))
         file.flush()
@@ -77,6 +87,9 @@ def compare(path, options, show):
                 break
             ours = split(result.stdout.decode("latin1"))
             for name, text in ours.items():
+                if name.strip("'\"") in optnone:
+                    left_out += 1
+                    continue
                 want, got = normalize(functions.get(name, "")), normalize(text)
                 if want == got:
                     same += 1
@@ -98,7 +111,7 @@ def compare(path, options, show):
                 lowering = re.match(r"(custom lowering of|cannot select:?) '?t\d+: [^=]*= ([\w:]+)", message)
                 reasons[" ".join(lowering.groups()) if lowering else re.sub(r"\bt?\d+\b", "N", message)[:80]] += 1
             first += 1
-    return len(names), same, reasons
+    return len(names) - left_out, same, reasons, left_out
 
 
 def compare_random(seed, show):
@@ -133,7 +146,8 @@ def main():
         if result is None:
             total["skipped files"] += 1
             continue
-        count, same, wrong = result
+        count, same, wrong, left_out = result
+        total["optnone"] += left_out
         total["functions"] += count
         total["same"] += same
         reasons.update(wrong)

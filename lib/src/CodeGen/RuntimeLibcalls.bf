@@ -6,6 +6,7 @@
 using System;
 using System.Collections;
 using BeefLLVM.IR;
+using BeefLLVM.TargetParser;
 
 namespace BeefLLVM.CodeGen;
 
@@ -118,7 +119,9 @@ extension TargetLoweringBase
 		if (!call.IsKnown)
 			return "";
 		let entry = RTLIB.sNames[(int)call];
-		return IsGNUEnvironment ? entry.gnu : entry.other;
+		// PlayStation has the variants for float and double.
+		let hasSinCos = ((call == .SINCOS_F32) || (call == .SINCOS_F64)) && Triple(mTM.mTriple).IsPS;
+		return (IsGNUEnvironment || hasSinCos) ? entry.gnu : entry.other;
 	}
 
 	public virtual uint32 GetLibcallCallingConv(RTLIB call) => CallingConv.cC;
