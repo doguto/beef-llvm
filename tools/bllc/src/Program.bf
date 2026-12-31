@@ -144,6 +144,7 @@ class Program
 				{
 					streamer.mContext.SetTarget(.(triple), flags.mIsLargeCodeModel);
 					flags.SetAssemblerOptions(streamer.mContext);
+					streamer.mContext.mHasLongNops32 = X86Subtarget.HasLongNops(flags.mCPU, flags.mFeatures);
 					return X86MCTargetDesc.ParseAssembly(input, source, streamer) ? Result<void>.Err : Result<void>.Ok;
 				}, flags, X86Subtarget.GetMaxNopSize(flags.mCPU, flags.mFeatures));
 		}

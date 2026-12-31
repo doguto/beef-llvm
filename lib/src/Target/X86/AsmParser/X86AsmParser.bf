@@ -10,7 +10,7 @@ using BeefLLVM.Support;
 
 namespace BeefLLVM.Target;
 
-/// Instructions and directives of x86-64 in AT&T syntax. Warnings about unusual register choices are not given.
+/// Instructions and directives in AT&T syntax, of x86-64 unless a directive chooses 32-bit or 16-bit code. Warnings about unusual register choices are not given.
 class X86AsmParser : MCTargetAsmParser
 {
 	enum OpcodePrefix
@@ -27,6 +27,10 @@ class X86AsmParser : MCTargetAsmParser
 	DispEncoding mForcedDispEncoding;
 	bool mUseApxExtendedReg;
 	bool mForcedNoFlag;
+	/// Whether addresses are parsed as for 32-bit code, but instructions are 16-bit code.
+	bool mIsCode16GCC;
+	/// Whether the next instruction is 32-bit code with a prefix for 16-bit code.
+	bool mHasForcedData32;
 	/// Whether the source is in Intel syntax.
 	bool mIsIntel;
 
@@ -34,6 +38,14 @@ class X86AsmParser : MCTargetAsmParser
 	{
 		mIsIntel = isIntel;
 	}
+
+	uint8 Mode => mParser.mStreamer.mMode;
+	bool Is64Bit => Mode == X86Mode.Is64Bit;
+	bool Is16Bit => Mode == X86Mode.Is16Bit;
+	/// The size of addresses in the current mode.
+	int32 PointerWidth => Is64Bit ? 64 : (Is16Bit ? 16 : 32);
+	/// The suffix of instructions for operands with the size of addresses.
+	char8 PointerSuffix => Is64Bit ? 'q' : (Is16Bit ? 'w' : 'l');
 
 	AsmLexer Lexer => mParser.mLexer;
 	AsmToken Token => mParser.mLexer.Token;
@@ -64,6 +76,19 @@ class X86AsmParser : MCTargetAsmParser
 		return register;
 	}
 
+	static bool IsX86_64ExtendedReg(MCRegister register) => X86EncodingOptimization.IsExtendedReg(register) &&
+		(X86.IsXMMReg(register) || X86.IsYMMReg(register) || X86.IsZMMReg(register) || IsIn(register, X86RegClass.GR8) ||
+		IsIn(register, X86RegClass.GR16) || IsIn(register, X86RegClass.GR32) || IsIn(register, X86RegClass.GR64));
+
+	/// Reports registers that only 64-bit mode has.
+	bool CheckRegisterMode(MCRegister register, StringView name, char8* location)
+	{
+		if (Is64Bit || ((register != X86.RIZ) && (register != X86.RIP) && !IsIn(register, X86RegClass.GR64) &&
+			!X86.IsX86_64NonExtLowByteReg(register) && !IsX86_64ExtendedReg(register)))
+			return false;
+		return mParser.Error(location, scope $"register %{name} is only available in 64-bit mode");
+	}
+
 	public override bool ParseRegister(ref MCRegister register)
 	{
 		let start = Lexer.Loc;
@@ -72,6 +97,8 @@ class X86AsmParser : MCTargetAsmParser
 		register = Lexer.Is(.Identifier) ? FindRegister(Token.mText) : 0;
 		if (register == 0)
 			return mParser.Error(start, "invalid register name");
+		if (CheckRegisterMode(register, Token.mText, start))
+			return true;
 		mParser.Lex();
 		return ParseStackIndex(ref register);
 	}
@@ -112,8 +139,13 @@ class X86AsmParser : MCTargetAsmParser
 		}
 		switch (name)
 		{
-		case ".code64":
-			return mParser.ParseEOL() ? .Failure : .Success;
+		case ".code16", ".code16gcc", ".code32", ".code64":
+			mParser.Lex();
+			mIsCode16GCC = name == ".code16gcc";
+			let mode = (name == ".code64") ? X86Mode.Is64Bit : ((name == ".code32") ? X86Mode.Is32Bit : X86Mode.Is16Bit);
+			if (mode != Mode)
+				mParser.mStreamer.EmitMode(mode, mIsCode16GCC ? ".code16" : name);
+			return .Success;
 		case ".att_syntax":
 			if (!Lexer.Is(.EndOfStatement))
 			{
@@ -181,7 +213,7 @@ class X86AsmParser : MCTargetAsmParser
 	static bool IsValidScale(int64 scale) => (scale == 1) || (scale == 2) || (scale == 4) || (scale == 8);
 
 	/// Returns a message if these registers cannot be an address.
-	static StringView CheckAddress(MCRegister baseReg, MCRegister indexReg)
+	StringView CheckAddress(MCRegister baseReg, MCRegister indexReg)
 	{
 		let isBase32 = IsIn(baseReg, X86RegClass.GR32);
 		let isBase64 = IsIn(baseReg, X86RegClass.GR64);
@@ -195,7 +227,8 @@ class X86AsmParser : MCTargetAsmParser
 			return "invalid base+index expression";
 		if ((isBaseIP && (indexReg != 0)) || (indexReg == X86.EIP) || (indexReg == X86.RIP) || (indexReg == X86.ESP) || (indexReg == X86.RSP))
 			return "invalid base+index expression";
-		if (IsIn(baseReg, X86RegClass.GR16))
+		let isBase16 = IsIn(baseReg, X86RegClass.GR16);
+		if (isBase16 && (Is64Bit || ((baseReg != X86.BX) && (baseReg != X86.BP) && (baseReg != X86.SI) && (baseReg != X86.DI))))
 			return "invalid 16-bit base register";
 		if ((baseReg == 0) && isIndex16)
 			return "16-bit memory operand may not include only index register";
@@ -203,8 +236,17 @@ class X86AsmParser : MCTargetAsmParser
 			return "base register is 64-bit, but index register is not";
 		if (isBase32 && (isIndex16 || isIndex64))
 			return "base register is 32-bit, but index register is not";
+		if (isBase16 && (isIndex32 || isIndex64))
+			return "base register is 16-bit, but index register is not";
+		if (isBase16 && (indexReg != 0) && (((baseReg != X86.BX) && (baseReg != X86.BP)) || ((indexReg != X86.SI) && (indexReg != X86.DI))))
+			return "invalid 16-bit base/index register combination";
+		if (!Is64Bit && isBaseIP)
+			return "IP-relative addressing requires 64-bit mode";
 		return default;
 	}
+
+	X86Operand CreateMem(MCRegister segReg, MCExpr displacement, MCRegister baseReg, MCRegister indexReg, int scale, char8* location) =>
+		X86Operand.CreateMem(segReg, displacement, baseReg, indexReg, scale, location) { mModeSize = PointerWidth };
 
 	bool CheckDispOverflow(MCRegister baseReg, MCRegister indexReg, MCExpr displacement, char8* location)
 	{
@@ -264,7 +306,7 @@ class X86AsmParser : MCTargetAsmParser
 		}
 		if (!mParser.ParseOptionalToken(.LParen))
 		{
-			operands.Add(.CreateMem(segReg, displacement, 0, 0, 1, start));
+			operands.Add(CreateMem(segReg, displacement, 0, 0, 1, start));
 			return false;
 		}
 
@@ -329,7 +371,7 @@ class X86AsmParser : MCTargetAsmParser
 			return mParser.Error(baseLocation, message);
 		if (CheckDispOverflow(baseReg, indexReg, displacement, baseLocation))
 			return true;
-		operands.Add(.CreateMem(segReg, displacement, baseReg, indexReg, (.)scale, start));
+		operands.Add(CreateMem(segReg, displacement, baseReg, indexReg, (.)scale, start));
 		return false;
 	}
 
@@ -672,6 +714,7 @@ class X86AsmParser : MCTargetAsmParser
 		mForcedDispEncoding = .Default;
 		mUseApxExtendedReg = false;
 		mForcedNoFlag = false;
+		mHasForcedData32 = false;
 
 		var nameLocation = location;
 		let name = scope String(mnemonicText);
@@ -715,9 +758,27 @@ class X86AsmParser : MCTargetAsmParser
 		}
 		if (flags != 0)
 			patchedName.Set(name);
+		var isPrefix = IsPrefixInstruction(name);
+		if ((patchedName == "data16") && Is16Bit)
+			return mParser.Error(nameLocation, "redundant data16 prefix");
 		if (patchedName == "data32")
-			return mParser.Error(nameLocation, "'data32' is not supported in 64-bit mode");
-		let isPrefix = IsPrefixInstruction(name);
+		{
+			if (!Is16Bit)
+				return mParser.Error(nameLocation, Is64Bit ? "'data32' is not supported in 64-bit mode" : "redundant data32 prefix");
+			// The table only has the other name.
+			patchedName.Set("data16");
+			if (!Lexer.Is(.EndOfStatement))
+			{
+				// data32 effectively changes the instruction suffix.
+				name.Set(Token.mText);
+				if ((name == "callw") || (name == "ljmpw"))
+					name[name.Length - 1] = 'l';
+				mParser.Lex();
+				patchedName.Set(name);
+				mHasForcedData32 = true;
+				isPrefix = false;
+			}
+		}
 
 		let operands = scope List<X86Operand>();
 		operands.Add(.CreateToken(patchedName, nameLocation));
@@ -746,8 +807,21 @@ class X86AsmParser : MCTargetAsmParser
 		return AdjustOperands(name, nameLocation, operands) || MatchAndEmit(nameLocation, operands, flags);
 	}
 
-	X86Operand DefaultMemSI(char8* location) => .CreateMem(0, MCConstantExpr.Create(0, mParser.mContext), X86.RSI, 0, 1, location);
-	X86Operand DefaultMemDI(char8* location) => .CreateMem(0, MCConstantExpr.Create(0, mParser.mContext), X86.RDI, 0, 1, location);
+	X86Operand DefaultMemSI(char8* location) =>
+		CreateMem(0, MCConstantExpr.Create(0, mParser.mContext), GetStringRegister(mIsCode16GCC ? 32 : PointerWidth, true), 0, 1, location);
+	X86Operand DefaultMemDI(char8* location) =>
+		CreateMem(0, MCConstantExpr.Create(0, mParser.mContext), GetStringRegister(mIsCode16GCC ? 32 : PointerWidth, false), 0, 1, location);
+
+	/// The register with the address of the source or destination of a string instruction.
+	static MCRegister GetStringRegister(int size, bool isSource)
+	{
+		switch (size)
+		{
+		case 16: return isSource ? X86.SI : X86.DI;
+		case 32: return isSource ? X86.ESI : X86.EDI;
+		default: return isSource ? X86.RSI : X86.RDI;
+		}
+	}
 
 	/// Whether name is one of the names of a string instruction.
 	static bool IsStringInstruction(StringView name, StringView baseName, StringView suffixes)
@@ -774,15 +848,15 @@ class X86AsmParser : MCTargetAsmParser
 		}
 		if (((name == "mov") || (name == "movw") || (name == "movl")) && (count == 3))
 		{
-			// The 32-bit form of moves to segment registers does the same as the 16-bit one and is shorter.
+			// The forms for 16 and 32 bits of moves to segment registers do the same, and one of them is shorter.
 			let source = operands[1];
 			let dest = operands[2];
 			if (source.IsReg && dest.IsReg && IsIn(dest.mRegister, X86RegClass.SEGMENT_REG) &&
 				(IsIn(source.mRegister, X86RegClass.GR16) || IsIn(source.mRegister, X86RegClass.GR32)))
 			{
-				if (name == "movw")
-					operands[0].mToken = "movl";
-				operands[1] = .CreateReg(X86Operand.GetSubSuperRegister(source.mRegister, 32), source.mLocation);
+				if (name == (Is16Bit ? "movl" : "movw"))
+					operands[0].mToken = Is16Bit ? "movw" : "movl";
+				operands[1] = .CreateReg(X86Operand.GetSubSuperRegister(source.mRegister, Is16Bit ? 16 : 32), source.mLocation);
 			}
 		}
 
@@ -853,12 +927,12 @@ class X86AsmParser : MCTargetAsmParser
 					regClass = X86RegClass.GR64;
 				else if (IsIn(written.mRegister, X86RegClass.GR32))
 					regClass = X86RegClass.GR32;
+				else if (IsIn(written.mRegister, X86RegClass.GR16))
+					regClass = X86RegClass.GR16;
 				else
 					return false;
-				let isSource = final.mRegister == X86.RSI;
-				MCRegister register = final.mRegister;
-				if (regClass == X86RegClass.GR32)
-					register = isSource ? X86.ESI : X86.EDI;
+				let isSource = (final.mRegister == X86.RSI) || (final.mRegister == X86.ESI) || (final.mRegister == X86.SI);
+				let register = GetStringRegister((regClass == X86RegClass.GR64) ? 64 : ((regClass == X86RegClass.GR32) ? 32 : 16), isSource);
 				if (register != written.mRegister)
 					warnings.Add((written.mLocation, isSource));
 				final.mSize = written.mSize;
@@ -916,7 +990,7 @@ class X86AsmParser : MCTargetAsmParser
 				return false;
 			isVEXForced = true;
 		case .EVEX:
-			if ((encoding != X86II.EVEX) && !IsNumbered(name, "CMP") && !IsNumbered(name, "TEST"))
+			if ((encoding != X86II.EVEX) && (!Is64Bit || (!IsNumbered(name, "CMP") && !IsNumbered(name, "TEST"))))
 				return false;
 		}
 		return isVEXForced || ((tsFlags & X86II.ExplicitOpPrefixMask) != X86II.ExplicitVEXPrefix);
@@ -934,7 +1008,11 @@ class X86AsmParser : MCTargetAsmParser
 		case X86.JMP_1, X86.JCC_1:
 			if (mForcedDispEncoding != .Disp32)
 				return false;
-			inst.mOpcode = (inst.mOpcode == X86.JMP_1) ? X86.JMP_4 : X86.JCC_4;
+			// 16-bit mode uses 16-bit displacement even though it says {disp32}. This matches GNU assembler.
+			if (inst.mOpcode == X86.JMP_1)
+				inst.mOpcode = Is16Bit ? X86.JMP_2 : X86.JMP_4;
+			else
+				inst.mOpcode = Is16Bit ? X86.JCC_2 : X86.JCC_4;
 			return true;
 		case X86.INT:
 			if (!inst[0].IsImm || (inst[0].Imm != 3))
@@ -1002,6 +1080,11 @@ class X86AsmParser : MCTargetAsmParser
 		while (ProcessInstruction(inst))
 		{
 		}
+		inst.mMode = Mode;
+		// The table does not mark some of the instructions for 64-bit integers. Upstream drops the prefix they need.
+		let tsFlags = X86MCTargetDesc.InstrInfo.Get(inst.mOpcode).mTSFlags;
+		if (!Is64Bit && ((tsFlags & X86II.REX_W) != 0) && ((tsFlags & X86II.EncodingMask) == 0))
+			return mParser.Error(location, "instruction requires: 64-bit mode");
 		mParser.mStreamer.EmitInstruction(inst);
 		return false;
 	}
@@ -1021,11 +1104,11 @@ class X86AsmParser : MCTargetAsmParser
 		}
 		if (!replacement.IsEmpty)
 		{
-			mParser.mStreamer.EmitInstruction(scope .(X86.WAIT));
+			mParser.mStreamer.EmitInstruction(scope .(X86.WAIT) { mMode = Mode });
 			operands[0].mToken = replacement;
 		}
 
-		let inst = scope MCInst(0, prefixes);
+		let inst = scope MCInst(0, prefixes) { mMode = mIsCode16GCC ? X86Mode.Is32Bit : Mode };
 		switch (mForcedOpcodePrefix)
 		{
 		case .Default:
@@ -1048,7 +1131,11 @@ class X86AsmParser : MCTargetAsmParser
 
 		let matcher = X86AsmMatcher.Instance;
 		delegate bool(MCInst) isSupported = scope => IsSupported;
+		let mode = inst.mMode;
+		if (mHasForcedData32)
+			inst.mMode = X86Mode.Is32Bit;
 		let original = matcher.Match(operands, inst, isSupported, let errorInfo, var missingFeature);
+		inst.mMode = mode;
 		let errorLocation = ((errorInfo > 0) && (errorInfo < operands.Count)) ? operands[errorInfo].mLocation : location;
 		switch (original)
 		{

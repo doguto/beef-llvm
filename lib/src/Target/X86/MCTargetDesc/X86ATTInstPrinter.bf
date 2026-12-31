@@ -52,7 +52,13 @@ class X86ATTInstPrinter : MCInstPrinter
 		// If verbose assembly is enabled, we can print some informative comments.
 		mHasInstComment = (mComments != null) && X86InstComments.Print(inst, mComments);
 		PrintInstFlags(inst, desc, strBuffer);
-		if ((inst.mOpcode == X86.CALLpcrel32) && (Variant == 0))
+		// The prefix has the other meaning in 16-bit mode.
+		if ((inst.mOpcode == X86.DATA16_PREFIX) && (inst.mMode == X86Mode.Is16Bit))
+		{
+			strBuffer.Append("\tdata32");
+			return;
+		}
+		if ((inst.mOpcode == X86.CALLpcrel32) && (Variant == 0) && (inst.mMode == X86Mode.Is64Bit))
 		{
 			strBuffer.Append("\tcallq\t");
 			PrintPCRelImm(inst[0], strBuffer);
@@ -303,7 +309,7 @@ class X86ATTInstPrinter : MCInstPrinter
 			if (memOperand != -1)
 				memOperand += X86II.GetOperandBias(desc);
 			if (!X86MCTargetDesc.NeedsAddressSizeOverride(inst, memOperand, tsFlags))
-				strBuffer.Append("\taddr32\t");
+				strBuffer.Append((inst.mMode == X86Mode.Is32Bit) ? "\taddr16\t" : "\taddr32\t");
 		}
 	}
 

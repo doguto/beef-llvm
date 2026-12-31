@@ -236,6 +236,8 @@ class X86Subtarget
 	/// How long an instruction without effect may be. (X86AsmBackend::getMaximumNopSize)
 	public int MaxNopSize => Has(.Fast7ByteNOP) ? 7 : (Has(.Fast15ByteNOP) ? 15 : (Has(.Fast11ByteNOP) ? 11 : 10));
 	public static int GetMaxNopSize(StringView cpu, StringView features) => scope X86Subtarget(cpu, features).MaxNopSize;
+	/// Whether 32-bit code can have the no-ops with an operand, which 64-bit code always can.
+	public static bool HasLongNops(StringView cpu, StringView features) => scope X86Subtarget(cpu, features).HasNOPL;
 
 	static Entry FindProcessor(StringView name, AnalysisManager analyses)
 	{

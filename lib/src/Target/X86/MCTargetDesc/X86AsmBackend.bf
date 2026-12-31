@@ -29,6 +29,13 @@ class X86AsmBackend : MCAsmBackend
 		.(0x66, 0x0F, 0x1F, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00, 0),
 		.(0x66, 0x2E, 0x0F, 0x1F, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00));
 
+	const uint8[4][cMaxNopSize] cNops16 = .(
+		.(0x90, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+		.(0x66, 0x90, 0, 0, 0, 0, 0, 0, 0, 0),
+		// lea 0(%si), %si with a displacement of one or two bytes
+		.(0x8D, 0x74, 0x00, 0, 0, 0, 0, 0, 0, 0),
+		.(0x8D, 0xB4, 0x00, 0x00, 0, 0, 0, 0, 0, 0));
+
 	/// By opcode the longer form, or 0.
 	static uint16[] sRelaxedOpcodes ~ delete _;
 
@@ -54,7 +61,12 @@ class X86AsmBackend : MCAsmBackend
 
 	MCContext mContext;
 	readonly int mMaxNopSize;
-	public override int MaxNopSize => mMaxNopSize;
+	public override int GetMaxNopSize(uint8 mode)
+	{
+		if (mode == X86Mode.Is16Bit)
+			return cNops16.Count;
+		return ((mode == X86Mode.Is32Bit) && !mContext.mHasLongNops32) ? 1 : mMaxNopSize;
+	}
 
 	uint64 mBoundary = 1;
 	BranchKinds mBranchKinds;
@@ -219,22 +231,27 @@ class X86AsmBackend : MCAsmBackend
 
 	public override void RelaxInstruction(MCInst instruction)
 	{
-		instruction.mOpcode = sRelaxedOpcodes[instruction.mOpcode];
+		if ((instruction.mMode == X86Mode.Is16Bit) && ((instruction.mOpcode == X86.JCC_1) || (instruction.mOpcode == X86.JMP_1)))
+			instruction.mOpcode = (instruction.mOpcode == X86.JCC_1) ? X86.JCC_2 : X86.JMP_2;
+		else
+			instruction.mOpcode = sRelaxedOpcodes[instruction.mOpcode];
 	}
 
-	public override void WriteNopData(List<uint8> bytes, uint64 count, int maxNopSize)
+	public override void WriteNopData(List<uint8> bytes, uint64 count, int maxNopSize, uint8 mode)
 	{
 		var nops = cNops;
+		var nops16 = cNops16;
+		let limit = GetMaxNopSize(mode);
 		var rest = (int)count;
 		while (rest > 0)
 		{
-			let size = Math.Min(rest, (maxNopSize != 0) ? maxNopSize : mMaxNopSize);
+			let size = Math.Min(rest, (maxNopSize != 0) ? Math.Min(maxNopSize, limit) : limit);
 			rest -= size;
 			// The longest ones have additional operand size prefixes.
 			let prefixes = Math.Max(size - cMaxNopSize, 0);
 			for (int i < prefixes)
 				bytes.Add(0x66);
-			bytes.AddRange(Span<uint8>(&nops[size - prefixes - 1], size - prefixes));
+			bytes.AddRange(Span<uint8>((mode == X86Mode.Is16Bit) ? &nops16[size - 1] : &nops[size - prefixes - 1], size - prefixes));
 		}
 	}
 
@@ -305,7 +322,17 @@ class X86AsmBackend : MCAsmBackend
 		case X86II.RawFrmMemOffs:
 			segment = inst[1].Reg;
 		}
-		return X86.GetSegmentOverridePrefixForReg((segment != 0) ? segment : X86.CS);
+		if (segment != 0)
+			return X86.GetSegmentOverridePrefixForReg(segment);
+		if (inst.mMode == X86Mode.Is64Bit)
+			return X86.GetSegmentOverridePrefixForReg(X86.CS);
+		if (memOperand >= 0)
+		{
+			let baseReg = inst[memOperand + X86II.GetOperandBias(desc) + X86.AddrBaseReg].Reg;
+			if ((baseReg == X86.ESP) || (baseReg == X86.EBP))
+				return X86.GetSegmentOverridePrefixForReg(X86.SS);
+		}
+		return X86.GetSegmentOverridePrefixForReg(X86.DS);
 	}
 
 	/// The linker may rewrite such instructions.
@@ -344,7 +371,8 @@ class X86AsmBackend : MCAsmBackend
 		return (fragment.mFixedSize == 0) || ((fragment == mPrevFragment) && (fragment.mFixedSize == mPrevEnd));
 	}
 
-	bool CanPadBranches(MCObjectStreamer streamer) => streamer.mAllowsAutoPadding && streamer.mCurrentSection.IsText;
+	/// Branches only need to be aligned in 32-bit or 64-bit mode.
+	bool CanPadBranches(MCObjectStreamer streamer) => (streamer.mMode != X86Mode.Is16Bit) && streamer.mAllowsAutoPadding && streamer.mCurrentSection.IsText;
 
 	bool NeedsAlignment(MCInst inst)
 	{

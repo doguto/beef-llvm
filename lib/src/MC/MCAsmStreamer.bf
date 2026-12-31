@@ -58,6 +58,14 @@ class MCAsmStreamer : MCStreamer
 			mComments.Append('\n');
 	}
 
+	public override void EmitMode(uint8 mode, StringView directive)
+	{
+		base.EmitMode(mode, directive);
+		mOutput.Append('\t');
+		mOutput.Append(directive);
+		mOutput.Append('\n');
+	}
+
 	public override void EmitSyntaxDirective()
 	{
 		if (mAsmInfo.mAssemblerDialect != 1)

@@ -270,7 +270,7 @@ static class X86ExpandPseudo
 			return;
 		let addresses32 = func.mRegisterInfo.GetRegClass(X86RegClass.GR32);
 		int count = inst[address + X86.AddrSegmentReg].Reg.IsValid ? 1 : 0;
-		if (X86II.NeedSIB((.)baseReg.mID, (.)indexReg.mID))
+		if (X86II.NeedSIB((.)baseReg.mID, (.)indexReg.mID, true))
 			count++;
 		if ((baseReg.IsValid && addresses32.Contains(baseReg.Physical)) || (indexReg.IsValid && addresses32.Contains(indexReg.Physical)))
 			count++;

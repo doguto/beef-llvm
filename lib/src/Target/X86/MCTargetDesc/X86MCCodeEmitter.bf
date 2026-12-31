@@ -295,6 +295,43 @@ class X86MCCodeEmitter : MCCodeEmitter
 		}
 	}
 
+	/// An address with 16 bits, for which the registers of the rm field are different.
+	void EmitMemModRM16(MCInst inst, int op, int regField, int start, List<uint8> bytes, List<MCFixup> fixups)
+	{
+		// The field for each base register, 0 if it cannot be one. The fields 0 to 3 are for BX or BP with an index.
+		const int[8] cFields = .(0, 0, 0, 7, 0, 6, 4, 5);
+		let disp = inst[op + X86.AddrDisp];
+		if (inst[op + X86.AddrBaseReg].Reg == 0)
+		{
+			Runtime.Assert(inst[op + X86.AddrIndexReg].Reg == 0, "a 16-bit address needs a base for the index");
+			EmitModRM(0, regField, 6, bytes);
+			EmitImmediate(disp, FixupKind.FK_Data_2, false, start, bytes, fixups);
+			return;
+		}
+		var field = cFields[GetRegNum(inst[op + X86.AddrBaseReg])];
+		Runtime.Assert(field != 0, "invalid 16-bit base register");
+		if (inst[op + X86.AddrIndexReg].Reg != 0)
+		{
+			let index = cFields[GetRegNum(inst[op + X86.AddrIndexReg])];
+			Runtime.Assert((index != 0) && (((index ^ field) & 2) != 0) && (inst[op + X86.AddrScaleAmt].Imm == 1), "invalid 16-bit address");
+			// Allow base/index to appear in either order (although GAS doesn't).
+			field = ((index & 2) != 0) ? ((field & 1) | (7 - index) << 1) : ((index & 1) | (7 - field) << 1);
+		}
+		if (disp.IsImm && MathExtras.IsIntN(8, disp.Imm))
+		{
+			if ((disp.Imm == 0) && (field != 6))
+			{
+				EmitModRM(0, regField, field, bytes);
+				return;
+			}
+			EmitModRM(1, regField, field, bytes);
+			EmitImmediate(disp, FixupKind.FK_Data_1, false, start, bytes, fixups);
+			return;
+		}
+		EmitModRM(2, regField, field, bytes);
+		EmitImmediate(disp, FixupKind.FK_Data_2, false, start, bytes, fixups);
+	}
+
 	void EmitMemModRM(MCInst inst, int op, int regField, uint64 tsFlags, PrefixKind kind, int start, List<uint8> bytes, List<MCFixup> fixups,
 		bool forceSIB = false)
 	{
@@ -305,6 +342,8 @@ class X86MCCodeEmitter : MCCodeEmitter
 
 		if ((baseReg == X86.RIP) || (baseReg == X86.EIP))
 		{
+			if (inst.mMode != X86Mode.Is64Bit)
+				Runtime.FatalError(scope $"{mInstrInfo.GetName(inst.mOpcode)}: rip relative addresses need 64-bit mode");
 			if ((indexReg != 0) || forceSIB)
 				Runtime.FatalError(scope $"{mInstrInfo.GetName(inst.mOpcode)}: a rip relative address cannot have an index");
 			EmitModRM(0, regField, 5, bytes);
@@ -314,14 +353,26 @@ class X86MCCodeEmitter : MCCodeEmitter
 			return;
 		}
 
+		if (((inst.mMode == X86Mode.Is32Bit) && ((tsFlags & X86II.AdSizeMask) == X86II.AdSize16)) || X86MCTargetDesc.Is16BitMemOperand(inst, op))
+		{
+			EmitMemModRM16(inst, op, regField, start, bytes, fixups);
+			return;
+		}
+
 		var baseNum = (baseReg != 0) ? GetRegNum(inst[op + X86.AddrBaseReg]) : 5;
 		let useDisp8 = (inst.mFlags & X86.IP_USE_DISP8) != 0;
 		let useDisp32 = (inst.mFlags & X86.IP_USE_DISP32) != 0;
 		let allowNoDisp = !useDisp8 && !useDisp32;
 		int64 immOffset = 0;
 
-		if (!forceSIB && !X86II.NeedSIB(baseReg, indexReg))
+		if (!forceSIB && !X86II.NeedSIB(baseReg, indexReg, inst.mMode == X86Mode.Is64Bit))
 		{
+			if (baseReg == 0)
+			{
+				EmitModRM(0, regField, 5, bytes);
+				EmitImmediate(disp, FixupKind.FK_Data_4, false, start, bytes, fixups);
+				return;
+			}
 			// [reg] with mod 0 and EBP or R13 means [rip+disp32].
 			if (baseNum != cEBP)
 			{
@@ -705,7 +756,7 @@ class X86MCCodeEmitter : MCCodeEmitter
 	PrefixKind EmitOpcodePrefix(int memOperand, MCInst inst, MCInstrDesc desc, List<uint8> bytes)
 	{
 		let tsFlags = desc.mTSFlags;
-		if ((tsFlags & X86II.OpSizeMask) == X86II.OpSize16)
+		if ((tsFlags & X86II.OpSizeMask) == ((inst.mMode == X86Mode.Is16Bit) ? X86II.OpSize32 : X86II.OpSize16))
 			bytes.Add(0x66);
 		if (((tsFlags & X86II.LOCK) != 0) || ((inst.mFlags & X86.IP_HAS_LOCK) != 0))
 			bytes.Add(0xF0);
@@ -717,7 +768,10 @@ class X86MCCodeEmitter : MCCodeEmitter
 		case X86II.XS: bytes.Add(0xF3);
 		case X86II.XD: bytes.Add(0xF2);
 		}
-		let kind = EmitREXPrefix(memOperand, inst, desc, bytes);
+		let is64Bit = inst.mMode == X86Mode.Is64Bit;
+		if (!is64Bit && ((tsFlags & X86II.REX_W) != 0))
+			Runtime.FatalError(scope $"{mInstrInfo.GetName(inst.mOpcode)} needs 64-bit mode");
+		let kind = is64Bit ? EmitREXPrefix(memOperand, inst, desc, bytes) : PrefixKind.None;
 		switch (tsFlags & X86II.OpMapMask)
 		{
 		case X86II.TB:
@@ -776,7 +830,7 @@ class X86MCCodeEmitter : MCCodeEmitter
 			if (form == X86II.AddCCFrm)
 				condition = (.)inst[--numOps].Imm;
 			bytes.Add(baseOpcode + condition);
-			if (IsPCRel32Branch(inst, desc))
+			if ((inst.mMode == X86Mode.Is64Bit) && IsPCRel32Branch(inst, desc))
 				EmitImmediate(inst[op++], X86.reloc_branch_4byte_pcrel, true, start, bytes, fixups);
 		case X86II.RawFrmMemOffs:
 			bytes.Add(baseOpcode);

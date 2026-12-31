@@ -7,7 +7,6 @@ errors MC/ELF/debug-loc-label.s -filetype=obj -defsym=ERR=1
 errors MC/ELF/debug-md5-err.s -dwarf-version=5
 errors MC/ELF/debug-md5-err.s -dwarf-version=5 -filetype=obj
 errors MC/ELF/dwarf-loc0.s -dwarf-version=4
-errors MC/ELF/relocation.s -filetype=obj -defsym=ERR=1
 errors MC/ELF/section-sym-err.s -filetype=obj
 errors MC/ELF/undefined-directional.s -filetype=obj
 reject MC/AsmParser/cfi-unknown-register.s
@@ -52,12 +51,7 @@ reject MC/ELF/empty-dwarf-lines.s -filetype=obj
 reject MC/ELF/gen-dwarf64.s -g -dwarf-version=3 -dwarf64 -filetype=obj
 reject MC/ELF/gen-dwarf64.s -g -dwarf-version=5 -dwarf64 -filetype=obj
 reject MC/ELF/relax-crash.s -filetype=obj
-reject MC/ELF/relocation.s -filetype=obj
 reject MC/ELF/warn-newline-in-escaped-string.s -filetype=obj
-reject MC/X86/addr16-32.s -filetype=obj
-reject MC/X86/address-size.s -show-encoding
-reject MC/X86/code16-32-64.s -filetype=obj
-reject MC/X86/fixup-cpu-mode.s -filetype=obj
 reject MC/X86/gnux32-dwarf-gen.s -g -filetype=obj
 reject MC/X86/line-table-sections.s -filetype=obj
 reject MC/X86/x86_long_nop.s -filetype=obj -arch=x86 -mcpu=bdver1

@@ -72,32 +72,47 @@ static class X86MCTargetDesc
 		let parser = scope AsmParser("<inline asm>", source, streamer, scope X86AsmParser(isIntel));
 		// Numbers such as 10h and 101b.
 		parser.mLexer.mLexMasmIntegers = isIntel;
+		let mode = streamer.mMode;
+		defer { streamer.mMode = mode; }
 		return parser.Run(true);
 	}
 
-	/// Whether the instruction uses 32-bit addresses.
+	static bool HasAddressRegIn(MCInst inst, int memOperand, int regClass)
+	{
+		let registers = RegisterInfo.GetRegClass(regClass);
+		let baseReg = inst[memOperand + X86.AddrBaseReg].Reg;
+		let indexReg = inst[memOperand + X86.AddrIndexReg].Reg;
+		return ((baseReg != 0) && registers.Contains(baseReg)) || ((indexReg != 0) && registers.Contains(indexReg));
+	}
+
+	public static bool Is16BitMemOperand(MCInst inst, int memOperand) =>
+		((inst.mMode == X86Mode.Is16Bit) && (inst[memOperand + X86.AddrBaseReg].Reg == 0) && (inst[memOperand + X86.AddrIndexReg].Reg == 0)) ||
+		HasAddressRegIn(inst, memOperand, X86RegClass.GR16);
+
+	/// Whether the instruction uses addresses of another size than the usual one of its mode.
 	public static bool NeedsAddressSizeOverride(MCInst inst, int memOperand, uint64 tsFlags)
 	{
-		if ((tsFlags & X86II.AdSizeMask) == X86II.AdSize16)
-			Runtime.FatalError(scope $"{InstrInfo.GetName(inst.mOpcode)}: 16-bit addresses are not supported");
-		if ((tsFlags & X86II.AdSizeMask) == X86II.AdSize32)
+		let is32Bit = inst.mMode == X86Mode.Is32Bit;
+		if ((tsFlags & X86II.AdSizeMask) == (is32Bit ? X86II.AdSize16 : X86II.AdSize32))
 			return true;
+		if (!is32Bit && (inst.mMode == X86Mode.Is64Bit) && ((tsFlags & X86II.AdSizeMask) == X86II.AdSize16))
+			Runtime.FatalError(scope $"{InstrInfo.GetName(inst.mOpcode)}: 16-bit addresses are not available in 64-bit mode");
 		switch (tsFlags & X86II.FormMask)
 		{
-		case X86II.RawFrmDstSrc: return inst[1].Reg == X86.ESI;
-		case X86II.RawFrmSrc: return inst[0].Reg == X86.ESI;
-		case X86II.RawFrmDst: return inst[0].Reg == X86.EDI;
+		case X86II.RawFrmDstSrc: return inst[1].Reg == (is32Bit ? X86.SI : X86.ESI);
+		case X86II.RawFrmSrc: return inst[0].Reg == (is32Bit ? X86.SI : X86.ESI);
+		case X86II.RawFrmDst: return inst[0].Reg == (is32Bit ? X86.DI : X86.EDI);
 		}
 		if (memOperand < 0)
 			return false;
-		let baseReg = inst[memOperand + X86.AddrBaseReg].Reg;
-		let indexReg = inst[memOperand + X86.AddrIndexReg].Reg;
-		if ((baseReg == X86.EIP) || (indexReg == X86.EIZ))
+		if (is32Bit)
+			return Is16BitMemOperand(inst, memOperand);
+		if (inst.mMode == X86Mode.Is16Bit)
+			return !Is16BitMemOperand(inst, memOperand);
+		if ((inst[memOperand + X86.AddrBaseReg].Reg == X86.EIP) || (inst[memOperand + X86.AddrIndexReg].Reg == X86.EIZ))
 			return true;
-		let gr16 = RegisterInfo.GetRegClass(X86RegClass.GR16);
-		if (((baseReg != 0) && gr16.Contains(baseReg)) || ((indexReg != 0) && gr16.Contains(indexReg)))
-			Runtime.FatalError(scope $"{InstrInfo.GetName(inst.mOpcode)}: 16-bit addresses are not supported");
-		let gr32 = RegisterInfo.GetRegClass(X86RegClass.GR32);
-		return ((baseReg != 0) && gr32.Contains(baseReg)) || ((indexReg != 0) && gr32.Contains(indexReg));
+		if (Is16BitMemOperand(inst, memOperand))
+			Runtime.FatalError(scope $"{InstrInfo.GetName(inst.mOpcode)}: 16-bit addresses are not available in 64-bit mode");
+		return HasAddressRegIn(inst, memOperand, X86RegClass.GR32);
 	}
 }

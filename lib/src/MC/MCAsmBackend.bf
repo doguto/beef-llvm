@@ -48,7 +48,7 @@ abstract class MCAsmBackend
 	public virtual bool FinishLayout(MCAssembler assembler) => false;
 
 	/// The longest instruction without effect that processors decode fast.
-	public abstract int MaxNopSize { get; }
+	public abstract int GetMaxNopSize(uint8 mode);
 	/// Appends count bytes of instructions without effect.
-	public abstract void WriteNopData(List<uint8> bytes, uint64 count, int maxNopSize);
+	public abstract void WriteNopData(List<uint8> bytes, uint64 count, int maxNopSize, uint8 mode);
 }

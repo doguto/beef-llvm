@@ -26,6 +26,8 @@ abstract class MCStreamer
 	public MCSection mCurrentSection;
 	/// The longest no-op for the padding of code, which depends on the processor of the function, or 0 for the default of the backend.
 	public uint8 mMaxNopSize;
+	/// The mode of the processor that the source asks for, see MCInst.mMode.
+	public uint8 mMode;
 	/// Whether padding may precede instructions now.
 	public bool mAllowsAutoPadding;
 	/// The one before the last SwitchSection.
@@ -55,6 +57,8 @@ abstract class MCStreamer
 
 	/// Whether the output has comments that explain it.
 	public virtual bool IsVerboseAsm => false;
+	/// Changes the mode, which directive stands for in assembly.
+	public virtual void EmitMode(uint8 mode, StringView directive) => mMode = mode;
 	/// Tells the assembler which syntax follows, unless it is the usual one.
 	public virtual void EmitSyntaxDirective()
 	{

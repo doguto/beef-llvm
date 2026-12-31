@@ -55,6 +55,7 @@ class MCObjectStreamer : MCStreamer
 		fragment.mKind = .BoundaryAlign;
 		fragment.mAlignment = boundary;
 		fragment.mMaxNopSize = mMaxNopSize;
+		fragment.mMode = mMode;
 		NewFragment();
 		return fragment;
 	}
@@ -64,6 +65,7 @@ class MCObjectStreamer : MCStreamer
 		let fragment = CurrentFragment;
 		fragment.mKind = .Nops;
 		fragment.mPadding = (.)count;
+		fragment.mMode = mMode;
 		fragment.mMaxNopSize = (size != 0) ? (.)Math.Min(size, uint8.MaxValue) : mMaxNopSize;
 		fragment.mLocation = location;
 		NewFragment();
@@ -318,7 +320,6 @@ class MCObjectStreamer : MCStreamer
 
 	void EmitRepeated(MCFragment.Kind kind, MCExpr expr, int64 value, int valueSize)
 	{
-		VisitUsedExpr(expr);
 		let fragment = CurrentFragment;
 		fragment.mKind = kind;
 		fragment.mLocation = mContext.mErrorLocation;
@@ -363,6 +364,7 @@ class MCObjectStreamer : MCStreamer
 	{
 		CurrentFragment.mEmitNops = true;
 		CurrentFragment.mMaxNopSize = mMaxNopSize;
+		CurrentFragment.mMode = mMode;
 		EmitValueToAlignment(alignment, 0, 1, maxBytesToEmit);
 	}
 

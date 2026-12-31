@@ -427,7 +427,7 @@ class MCAssembler
 			if (fragment.mEmitNops)
 			{
 				if (fragment.mPadding != 0)
-					mBackend.WriteNopData(output, fragment.mPadding, fragment.mMaxNopSize);
+					mBackend.WriteNopData(output, fragment.mPadding, fragment.mMaxNopSize, fragment.mMode);
 				break;
 			}
 			if (fragment.mPadding % fragment.mValueSize != 0)
@@ -435,17 +435,18 @@ class MCAssembler
 			WriteRepeated(output, fragment, fragment.mPadding);
 		case .Nops:
 			// The size came from the source.
-			if (fragment.mMaxNopSize > mBackend.MaxNopSize)
+			let maxNopSize = mBackend.GetMaxNopSize(fragment.mMode);
+			if (fragment.mMaxNopSize > maxNopSize)
 			{
 				mContext.mErrorLocation = fragment.mLocation;
-				mContext.ReportError(scope $"illegal NOP size {fragment.mMaxNopSize}. (expected within [0, {mBackend.MaxNopSize}])");
+				mContext.ReportError(scope $"illegal NOP size {fragment.mMaxNopSize}. (expected within [0, {maxNopSize}])");
 				mContext.mErrorLocation = null;
 				break;
 			}
-			mBackend.WriteNopData(output, fragment.mPadding, fragment.mMaxNopSize);
+			mBackend.WriteNopData(output, fragment.mPadding, fragment.mMaxNopSize, fragment.mMode);
 		case .BoundaryAlign:
 			if (fragment.mPadding != 0)
-				mBackend.WriteNopData(output, fragment.mPadding, fragment.mMaxNopSize);
+				mBackend.WriteNopData(output, fragment.mPadding, fragment.mMaxNopSize, fragment.mMode);
 		case .Fill, .Org:
 			WriteRepeated(output, fragment, ComputeFragmentSize(fragment) - (.)fragment.mFixedSize);
 		}

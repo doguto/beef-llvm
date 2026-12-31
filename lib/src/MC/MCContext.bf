@@ -32,6 +32,8 @@ class MCContext
 	/// How unwind tables refer to code, which the large code model changes.
 	public int mFDEEncoding = MCDwarf.DW_EH_PE_pcrel | MCDwarf.DW_EH_PE_sdata4;
 	/// What ELF objects say about the operating system.
+	/// Whether 32-bit code can have the no-ops with an operand.
+	public bool mHasLongNops32;
 	public uint8 mOSABI = ELF.ELFOSABI_NONE;
 	public bool IsSolaris => mOSABI == ELF.ELFOSABI_SOLARIS;
 	/// Everything here lives as long as the context.

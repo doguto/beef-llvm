@@ -66,6 +66,8 @@ class MCFragment
 	public bool mEmitNops;
 	/// The longest no-op that the processor decodes fast, or 0 for the default of the backend.
 	public uint8 mMaxNopSize;
+	/// The mode of the processor that executes the padding, see MCInst.mMode.
+	public uint8 mMode;
 	/// Of Nops, where the source has it.
 	public char8* mLocation;
 	public uint64 mAlignment;
