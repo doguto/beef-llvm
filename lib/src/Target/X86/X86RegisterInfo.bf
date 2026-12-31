@@ -358,6 +358,19 @@ class X86RegisterInfo : TargetRegisterInfo
 			displacement.ChangeToImmediate(offset);
 	}
 
+	/// Replaces a frame index by a register that holds the address of the arguments. (eliminateFrameIndex with a base register)
+	public void ReplaceFrameIndex(MachineInstr inst, int index, Register register, int64 offset)
+	{
+		if ((inst.Opcode == TargetOpcode.LOCAL_ESCAPE) || (inst.Opcode == TargetOpcode.STACKMAP) || (inst.Opcode == TargetOpcode.PATCHPOINT))
+			Runtime.FatalError("arguments on the stack for localescape, stack maps and patch points where the base pointer is overwritten are not supported yet");
+		inst[index].ChangeToRegister(register, .None);
+		var displacement = ref inst[index + 3];
+		if (displacement.IsImm)
+			displacement.ChangeToImmediate((int32)offset + (int32)displacement.Imm);
+		else
+			displacement.Offset += offset;
+	}
+
 	/// A register that an epilogue can overwrite before the return in front of which it is, or 0.
 	public MCRegister FindDeadCallerSavedReg(MachineBasicBlock block, MachineInstr place)
 	{

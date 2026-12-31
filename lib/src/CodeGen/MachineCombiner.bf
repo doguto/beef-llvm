@@ -16,19 +16,21 @@ class MachineCombiner
 	/// Blocks with more instructions than this only get the depths updated that are below a change.
 	const int cIncrementalLimit = 500;
 
+	readonly MachinePassManager mManager;
 	readonly TargetInstrInfo mInstrInfo;
 	readonly TargetRegisterInfo mRegisterInfo;
 	readonly MachineRegisterInfo mRegInfo;
 	readonly TargetSchedModel mModel ~ delete _;
 	readonly MachineTraceMetrics mTraces ~ delete _;
 
-	this(MachineFunction func, MachineLoopInfo loops)
+	this(MachineFunction func, MachinePassManager manager)
 	{
+		mManager = manager;
 		mInstrInfo = func.mInstrInfo;
 		mRegisterInfo = func.mRegisterInfo;
 		mRegInfo = func.mRegInfo;
 		mModel = new .(func.mSubtarget);
-		mTraces = new .(func, loops, mModel);
+		mTraces = new .(func, manager.Loops, mModel);
 	}
 
 	/// Whether the instruction, which can be a copy that will be coalesced, takes no time.
@@ -122,6 +124,7 @@ class MachineCombiner
 	void CombineBlock(MachineBasicBlock block)
 	{
 		bool isIncremental = false;
+		let isForSize = block.ShouldOptimizeForSize(mManager.ProfileFrequencies);
 		// Depths are up to date above this one.
 		MachineInstr upToDate = null;
 		let units = scope MachineTraceMetrics.Units();
@@ -147,7 +150,8 @@ class MachineCombiner
 					upToDate = next;
 				}
 				mTraces.Compute(block);
-				if (!ImprovesPath(root, added, pattern, !isIncremental) || !KeepsResourceLength(block, added, removed))
+				if (!(isForSize && (added.Count < removed.Count)) &&
+					(!ImprovesPath(root, added, pattern, !isIncremental) || !KeepsResourceLength(block, added, removed)))
 				{
 					for (let inst in added)
 						delete inst;
@@ -190,7 +194,7 @@ class MachineCombiner
 	{
 		if (!func.mInstrInfo.UsesMachineCombiner)
 			return;
-		let combiner = scope MachineCombiner(func, manager.Loops);
+		let combiner = scope MachineCombiner(func, manager);
 		for (let block in func.Blocks)
 			combiner.CombineBlock(block);
 	}

@@ -1,0 +1,5 @@
+glob Transforms/ExpandIRInsts/X86/*.ll
+glob CodeGen/X86/*fp*i*.ll
+glob CodeGen/X86/*div*.ll
+glob CodeGen/X86/*rem*.ll
+pipeline require<libcall-lowering-info>,function(expand-ir-insts) -mtriple=x86_64-linux-gnu

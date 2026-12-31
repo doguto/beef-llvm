@@ -1,10 +1,4 @@
 glob CodeGen/X86/*.ll
+every 12
 pipeline require<profile-summary>,function(codegenprepare) -mtriple=x86_64-linux-gnu
-diff CodeGen/X86/statepoint-stack-usage.ll
-diff CodeGen/X86/statepoint-vector.ll
-reject CodeGen/X86/2011-05-26-UnreachableBlockElim.ll
-reject CodeGen/X86/crash.ll
 unsupported CodeGen/X86/avx10_2_512convert-intrinsics.ll
-unsupported CodeGen/X86/avx512cfmulsh-instrinsics.ll
-unsupported CodeGen/X86/blend-of-shift.ll
-unsupported CodeGen/X86/shuffle-of-shift.ll

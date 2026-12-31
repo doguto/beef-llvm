@@ -22,14 +22,15 @@ class X86PadShortFunction
 
 	public static void Run(MachineFunction func, MachinePassManager manager)
 	{
-		if (func.SkipsOptimizations || func.mSource.HasOptSize || !((X86CodeGenSubtarget)func.mSubtarget).mFeatures.PadShortFunctions ||
-			func.ShouldOptimizeForSize)
+		if (func.SkipsOptimizations || func.mSource.HasOptSize || !((X86CodeGenSubtarget)func.mSubtarget).mFeatures.PadShortFunctions)
 			return;
 		let pass = scope X86PadShortFunction();
 		pass.mModel = new .(func.mSubtarget);
 		pass.FindReturns(func.FirstBlock, 0);
 		for (let (block, cycles) in pass.mReturns)
 		{
+			if (block.ShouldOptimizeForSize(manager.ProfileFrequencies))
+				continue;
 			let position = block.LastNonDebug;
 			for (int _ < pass.mModel.mModel.mIssueWidth * (cThreshold - cycles))
 				func.Build(block, position, X86.NOOP, position.mDebugLoc);

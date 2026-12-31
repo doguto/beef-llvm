@@ -338,7 +338,7 @@ extension X86FrameLowering
 				X86InstrInfo.AddRegOffset(builder.Build(X86.MOV64mr), cFramePointer, true, info.mRestoreBasePointerOffset).Use(cStackPointer).With(.FrameSetup);
 		}
 		if (save != null)
-			X86InstrInfo.AddOffset(builder.Build(X86.MOV64mr).Frame(save[1].Index), 0).Use(save[0].Reg).With(.FrameSetup);
+			X86InstrInfo.AddFrameReference(builder.Build(X86.MOV64mr), save[1].Index, func).Use(save[0].Reg).With(.FrameSetup);
 		if (needsCFI && ((!hasFP && (size != 0)) || hasPushed))
 		{
 			if (!hasFP && (size != 0))
@@ -479,7 +479,7 @@ extension X86FrameLowering
 			builder.mPlace = previous;
 		}
 		if (save != null)
-			X86InstrInfo.AddOffset(builder.Build(X86.MOV64rm).Def(save[0].Reg).Frame(save[1].Index), 0).With(.FrameDestroy);
+			X86InstrInfo.AddFrameReference(builder.Build(X86.MOV64rm).Def(save[0].Reg), save[1].Index, func).With(.FrameDestroy);
 		builder.mPlace = firstPop;
 		if (firstPop != null)
 			builder.mDebugLoc = firstPop.mDebugLoc;

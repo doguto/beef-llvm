@@ -1,0 +1,4 @@
+glob CodeGen/X86/*.ll
+every 12
+pipeline function(interleaved-access,x86-partial-reduction,indirectbr-expand,dwarf-eh-prepare,callbr-prepare) -mtriple=x86_64-linux-gnu -codegen-opt-level=2
+unsupported CodeGen/X86/avx10_2_512convert-intrinsics.ll

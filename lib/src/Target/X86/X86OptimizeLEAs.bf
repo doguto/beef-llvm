@@ -245,7 +245,7 @@ class X86OptimizeLEAs
 			if (pass.mLists.IsEmpty)
 				continue;
 			pass.RemoveRedundant();
-			if (func.ShouldOptimizeForSize)
+			if (block.ShouldOptimizeForSize(manager.ProfileFrequencies))
 				pass.SimplifyAddresses(block);
 		}
 	}

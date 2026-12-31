@@ -315,7 +315,7 @@ class MachineSink
 					result.Add(child.mBlock);
 			}
 		}
-		let usesDepth = mFunc.ShouldOptimizeForSize;
+		let usesDepth = block.ShouldOptimizeForSize(mManager.Frequencies);
 		let frequencies = mManager.Frequencies;
 		StableSort.Sort(result, scope (a, b) =>
 			{

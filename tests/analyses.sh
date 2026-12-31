@@ -5,5 +5,5 @@
 # Dominator trees and loops of upstream's test inputs print the same as upstream's.
 scripts/compare-analysis.py 'print<domtree>,print<postdomtree>,print<loops>' 'Transforms/Loop*/*.ll' 'Transforms/SimplifyCFG/*.ll' \
 	'Transforms/JumpThreading/*.ll' 'Transforms/StructurizeCFG/*.ll' 'Analysis/**/*.ll'
-# So do branch probabilities.
-scripts/compare-analysis.py 'print<branch-prob>' 'Transforms/Loop*/*.ll' 'Transforms/SimplifyCFG/*.ll' 'Transforms/JumpThreading/*.ll' 'Analysis/**/*.ll'
+# So do branch probabilities and block frequencies.
+scripts/compare-analysis.py 'print<branch-prob>,print<block-freq>' 'Transforms/Loop*/*.ll' 'Transforms/SimplifyCFG/*.ll' 'Transforms/JumpThreading/*.ll' 'Analysis/**/*.ll'

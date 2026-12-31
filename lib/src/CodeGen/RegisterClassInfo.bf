@@ -62,8 +62,10 @@ class RegisterClassInfo
 		info.mMinCost = 255;
 		// Registers that must be saved come last.
 		let saved = scope List<MCRegister>();
-		for (let register in regClass.GetRawAllocationOrder(mIsReversed))
+		let rawOrder = regClass.GetRawAllocationOrder(mIsReversed);
+		for (int i < rawOrder.Length)
 		{
+			let register = rawOrder[mIsReversed ? rawOrder.Length - 1 - i : i];
 			if (mFunc.mRegInfo.IsReserved(register))
 				continue;
 			info.mMinCost = Math.Min(info.mMinCost, (int32)mRegisterInfo.GetCostPerUse(register));

@@ -39,10 +39,10 @@ class X86FixupLEAs
 		if (func.SkipsOptimizations)
 			return;
 		let features = ((X86CodeGenSubtarget)func.mSubtarget).mFeatures;
-		let usesIncDec = !features.SlowIncDec || func.ShouldOptimizeForSize;
 		let pass = scope X86FixupLEAs(func);
 		for (let block in func.Blocks)
 		{
+			let usesIncDec = !features.SlowIncDec || block.ShouldOptimizeForSize(manager.ProfileFrequencies);
 			for (var inst = block.mFirst; inst != null; inst = inst.NextBundle)
 			{
 				if (!IsLEA(inst.Opcode))

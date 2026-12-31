@@ -85,17 +85,7 @@ struct X86CustomInserter
 		return inst;
 	}
 
-	MachineInstr AddFrameReference(MachineInstr inst, int index)
-	{
-		MachineMemOperand.Flags flags = .None;
-		if (inst.mDesc.Has(.MayLoad))
-			flags |= .Load;
-		if (inst.mDesc.Has(.MayStore))
-			flags |= .Store;
-		let object = ref mFunc.mFrame[index];
-		let memory = mFunc.CreateMemOperand(.FixedStack(mFunc, index), flags, .Scalar((.)object.mSize * 8), object.mAlign);
-		return X86InstrInfo.AddOffset(inst.Frame(index), 0).With(memory, mFunc);
-	}
+	MachineInstr AddFrameReference(MachineInstr inst, int index) => X86InstrInfo.AddFrameReference(inst, index, mFunc);
 
 	/// Whether a physical register is read behind an instruction, maybe in another block.
 	static bool IsPhysRegUsedAfter(MCRegister register, MachineInstr inst)

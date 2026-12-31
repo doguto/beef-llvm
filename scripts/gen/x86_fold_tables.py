@@ -23,7 +23,7 @@ FLAGS = {"TB_NO_REVERSE": 1 << 3, "TB_NO_FORWARD": 1 << 4, "TB_FOLDED_LOAD": 1 <
 
 def main():
     with tempfile.TemporaryDirectory() as directory:
-        x86.tblgen(directory, "fold.inc", "-gen-x86-fold-tables")
+        x86.tblgen(directory, "fold.inc", "-gen-x86-fold-tables", "-asmwriternum=1")
         text = (pathlib.Path(directory) / "fold.inc").read_text()
     text += (x86.X86 / "X86InstrFoldTables.cpp").read_text()
     names = (x86.ROOT / "lib/data/x86-instruction-names.txt").read_text().split()

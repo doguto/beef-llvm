@@ -64,7 +64,7 @@ class X86FixupInstTuning
 		inst.RemoveOperand(last);
 		inst.Add(inst[last - 1]);
 		inst.mDesc = mInstrInfo.Get(opcode);
-		inst.Add(.Imm(mask));
+		inst.Add(.Imm((uint32)mask));
 	}
 
 	/// The same in the integer domain, which is only good if changing the domain costs nothing.

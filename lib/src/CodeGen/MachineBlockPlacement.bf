@@ -16,6 +16,8 @@ namespace BeefLLVM.CodeGen;
 class MachineBlockPlacement
 {
 	/// Blocks with more predecessors are not looked at closely.
+	/// How much of the smallest hot count has to be won for each copied instruction.
+	const uint64 cDuplicationHotPercent = 50;
 	const int cPredecessorLimit = 1000;
 	const int cLoopToColdBlockRatio = 5;
 	/// So many triangles in a row are worth duplicating the blocks between them.
@@ -56,6 +58,8 @@ class MachineBlockPlacement
 	readonly bool mHasProfile;
 	/// The frequency that has to be won for each copied instruction, if there is a profile.
 	BlockFrequency mDuplicationThreshold;
+	/// Whether what is won by a copy is measured in counts of the profile instead of frequencies.
+	bool mUsesCounts;
 
 	List<BlockChain> mAllChains = new .() ~ DeleteContainerAndItems!(_);
 	/// By block number.
@@ -86,15 +90,21 @@ class MachineBlockPlacement
 
 	void Run()
 	{
-		if (mHasProfile)
+		let hotCount = mHasProfile ? mFunc.Profile.HotCountThreshold : (uint64?)null;
+		if (hotCount.HasValue)
+		{
+			mUsesCounts = true;
+			mDuplicationThreshold = BlockFrequency(hotCount.Value * cDuplicationHotPercent / 100);
+		}
+		else if (mHasProfile)
 		{
 			var highest = BlockFrequency(0);
 			for (let block in mFunc.Blocks)
 				highest = Math.Max(highest, mFrequencies[block]);
 			mDuplicationThreshold = highest * DuplicationPenalty;
 		}
-		let duplicateSize = mFunc.ShouldOptimizeForSize ? 1 : (mFunc.OptLevel >= .Aggressive) ? 4 : 2;
-		mDuplicator = new .(mFunc, false, true, duplicateSize);
+		let duplicateSize = mFunc.ShouldOptimizeForSize(mFrequencies) ? 1 : (mFunc.OptLevel >= .Aggressive) ? 4 : 2;
+		mDuplicator = new .(mFunc, mFrequencies, false, true, duplicateSize);
 		FindTriangleChains();
 		BuildAllChains();
 		int count = 0;
@@ -664,7 +674,7 @@ class MachineBlockPlacement
 	{
 		var top = source.Header;
 		// Another top needs one more branch.
-		if (mFunc.ShouldOptimizeForSize)
+		if (top.ShouldOptimizeForSize(mFrequencies))
 			return top;
 		while (true)
 		{
@@ -902,7 +912,7 @@ class MachineBlockPlacement
 		{
 			condition.Clear();
 			if (mInstrInfo.AnalyzeBranch(block, let target, let otherwise, condition, true) || (target == null) || (otherwise == null) || condition.IsEmpty ||
-				mFunc.ShouldOptimizeForSize || (GetProbability(block, target) >= GetProbability(block, otherwise)) ||
+				block.ShouldOptimizeForSize(mFrequencies) || (GetProbability(block, target) >= GetProbability(block, otherwise)) ||
 				mInstrInfo.ReverseBranchCondition(condition))
 				continue;
 			let location = block.FindBranchDebugLoc();
@@ -919,7 +929,7 @@ class MachineBlockPlacement
 		for (int i = 1; i < (id?.mOperands.Count ?? 0); i++)
 		{
 			let option = id.mOperands[i] as MDNode;
-			if ((option != null) && ((option.mOperands[0] as MDString)?.mString == "llvm.loop.align"))
+			if ((option != null) && !option.mOperands.IsEmpty && ((option.mOperands[0] as MDString)?.mString == "llvm.loop.align"))
 				align = ((ConstantInt)((ValueAsMetadata)option.mOperands[1]).Value).mValue.ZExtValue;
 		}
 		return align;
@@ -941,7 +951,7 @@ class MachineBlockPlacement
 			let align = Math.Max(mFunc.mSubtarget.PrefLoopAlign, GetWantedAlign(loop));
 			let frequency = mFrequencies[block];
 			// Not worth it for blocks that hardly ever run, in the function or in the loop.
-			if ((align == 1) || (frequency < coldEntry) || (frequency < mFrequencies[loop.Header] * cold) || mFunc.ShouldOptimizeForSize)
+			if ((align == 1) || (frequency < coldEntry) || (frequency < mFrequencies[loop.Header] * cold) || block.ShouldOptimizeForSize(mFrequencies))
 				continue;
 			// The padding is executed if the previous block falls through.
 			let previous = block.mPrev;
@@ -1030,6 +1040,9 @@ class MachineBlockPlacement
 		return isRemoved;
 	}
 
+	BlockFrequency GetCountOrFrequency(MachineBasicBlock block) =>
+		mUsesCounts ? BlockFrequency(mFrequencies.GetProfileCount(block).GetValueOrDefault()) : mFrequencies[block];
+
 	/// What has to be won to copy the block.
 	BlockFrequency GetThreshold(MachineBasicBlock block)
 	{
@@ -1054,7 +1067,7 @@ class MachineBlockPlacement
 				best = Math.Max(best, GetProbability(pred, successor));
 		}
 		let probability = GetProbability(pred, block);
-		return (probability > best) && (mFrequencies[pred] * (probability - best) > GetThreshold(block));
+		return (probability > best) && (GetCountOrFrequency(pred) * (probability - best) > GetThreshold(block));
 	}
 
 	/// Finds the predecessors for which a copy is worth it according to the profile.
@@ -1074,7 +1087,7 @@ class MachineBlockPlacement
 		MachineBasicBlock fallThrough = null;
 		for (let pred in preds)
 		{
-			let frequency = mFrequencies[pred];
+			let frequency = GetCountOrFrequency(pred);
 			if (!mDuplicator.CanDuplicate(block, pred))
 			{
 				if ((fallThrough == null) && IsBestSuccessor(block, pred, filter))

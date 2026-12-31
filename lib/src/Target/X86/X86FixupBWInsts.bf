@@ -16,14 +16,13 @@ class X86FixupBWInsts
 {
 	readonly MachineFunction mFunc;
 	readonly TargetRegisterInfo mRegisterInfo;
-	readonly bool mIsForSize;
+	bool mIsForSize;
 	LiveRegUnits mLive ~ delete _;
 
 	this(MachineFunction func)
 	{
 		mFunc = func;
 		mRegisterInfo = func.mRegisterInfo;
-		mIsForSize = func.ShouldOptimizeForSize;
 		mLive = new .(mRegisterInfo);
 	}
 
@@ -33,7 +32,10 @@ class X86FixupBWInsts
 			return;
 		let pass = scope X86FixupBWInsts(func);
 		for (let block in func.Blocks)
+		{
+			pass.mIsForSize = block.ShouldOptimizeForSize(manager.ProfileFrequencies);
 			pass.Visit(block);
+		}
 	}
 
 	void Visit(MachineBasicBlock block)

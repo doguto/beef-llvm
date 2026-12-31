@@ -9,6 +9,7 @@ usage: compare-passes.py [--update] [--show] <expectation file>
 
 The expectation file starts with settings:
   glob <pattern>    input files, relative to llvm/test
+  every <n>         take only every n-th file, for checks that would take too long
   passes <name>...  take from the RUN lines of each file the pipelines that contain one of these passes
   pipeline <text>   run this pipeline, maybe followed by options, on every file instead
   triple <regex>    leave out RUN lines with another -mtriple
@@ -176,7 +177,7 @@ def compare(path, settings, show):
 def main():
     expectation = pathlib.Path(sys.argv[-1])
     show = "--show" in sys.argv
-    settings = {"glob": [], "passes": [], "pipeline": [], "triple": [], "output": [], "varies": [], "skip": []}
+    settings = {"glob": [], "every": ["1"], "passes": [], "pipeline": [], "triple": [], "output": [], "varies": [], "skip": []}
     header, expected = [], set()
     for line in expectation.read_text().splitlines():
         key, _, value = line.partition(" ")
@@ -186,6 +187,7 @@ def main():
         elif line:
             expected.add(line)
     files = sorted({file for pattern in settings["glob"] for file in glob.glob(ir.TESTS + pattern, recursive=True)})
+    files = files[::int(settings["every"][-1])]
     files = [file for file in files if file[len(ir.TESTS):] not in settings["skip"]]
     assert files
     with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as executor:

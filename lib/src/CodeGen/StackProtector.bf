@@ -381,6 +381,8 @@ static class StackProtector
 		block.SetName("CallStackCheckFailBlk");
 		let builder = scope FoldingBuilder(context);
 		builder.SetInsertPoint(block);
+		if (func.Subprogram != null)
+			builder.mLocation = DebugInfo.GetLocation(context, 0, 0, func.Subprogram, null);
 		let name = lowering.GetLibcallName(.STACKPROTECTOR_CHECK_FAIL);
 		let handler = (module.GetNamed(name) as IRFunction) ?? module.AddFunction(name, context.GetFunction(context.VoidType, default));
 		builder.CreateCall(handler, default).AddFnAttr(.NoReturn);

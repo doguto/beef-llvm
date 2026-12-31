@@ -601,7 +601,7 @@ class MachineTraceMetrics
 			for (let inst in insts)
 			{
 				let schedClass = mModel.mModel.GetClass(mModel.mModel.mOpcodeClasses[inst.Opcode]);
-				if (schedClass == null)
+				if (schedClass?.mWrites == null)
 					continue;
 				for (let write in schedClass.mWrites)
 					length[write.mResource] = length[write.mResource] &+ sign &* (uint32)(write.mRelease * mModel.mResourceFactors[write.mResource]);

@@ -58,11 +58,15 @@ class X86LoweringPass : FunctionPass
 	public function bool Body(IRFunction func, X86TargetLowering lowering, AnalysisManager analyses);
 
 	Body mBody;
+	readonly bool mIsRequired;
 
-	public this(Body body)
+	public this(Body body, bool isRequired = false)
 	{
 		mBody = body;
+		mIsRequired = isRequired;
 	}
+
+	public override bool IsRequired => mIsRequired;
 
 	public override PreservedAnalyses Run(IRFunction func, AnalysisManager analyses)
 	{
@@ -73,6 +77,7 @@ class X86LoweringPass : FunctionPass
 
 	public static bool RunInterleavedAccess(IRFunction func, X86TargetLowering lowering, AnalysisManager analyses) =>
 		InterleavedAccess.Run(func, lowering, analyses.Get<DominatorTree>(func));
+	public static bool RunExpandIRInsts(IRFunction func, X86TargetLowering lowering, AnalysisManager analyses) => ExpandIRInsts.Run(func, lowering);
 	public static bool RunPartialReduction(IRFunction func, X86TargetLowering lowering, AnalysisManager analyses) =>
 		X86PartialReduction.Run(func, lowering.mSubtarget);
 	public static bool RunIndirectBrExpand(IRFunction func, X86TargetLowering lowering, AnalysisManager analyses) =>
@@ -85,6 +90,8 @@ static class X86SelectDAG
 	/// Expands intrinsics for the whole module. This comes before everything else.
 	public static void PrepareModule(Module module, AnalysisManager analyses)
 	{
+		if (scope Triple(module.mTargetTriple).HasDefaultEmulatedTLS)
+			LowerEmuTLS.Run(module);
 		let preserved = scope PreISelIntrinsicLoweringPass().Run(module, analyses);
 		delete preserved;
 		analyses.Clear();
@@ -106,9 +113,9 @@ static class X86SelectDAG
 				pass.RunAndInvalidate(source, analyses);
 		}
 
+		Require(scope X86LoweringPass(=> X86LoweringPass.RunExpandIRInsts));
 		Require(scope X86AtomicExpandPass());
-		if (!source.HasFnAttribute(.OptimizeNone))
-			Optimize(scope FunctionToLoopAdaptor(new CanonicalizeFreezeInLoopsPass(), false, false));
+		// CanonicalizeFreezeInLoops only runs together with LoopStrengthReduce.
 		Optimize(scope MergeICmpsPass());
 		Optimize(scope ExpandMemCmpPass());
 		if (BasicBlockUtils.EliminateUnreachableBlocks(source))

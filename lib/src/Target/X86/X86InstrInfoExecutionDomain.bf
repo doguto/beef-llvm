@@ -144,12 +144,10 @@ extension X86InstrInfo
 			if (!inst[count - 1].IsImm)
 				return 0;
 			let mask = (uint32)inst[count - 1].Imm;
-			// The halves of a word blend share the mask.
-			let maskSize = Math.Min(elements, 8);
 			uint32 result = 0;
-			if (AdjustBlendMask(mask, maskSize, is256 ? 8 : 4, ?))
+			if (AdjustBlendMask(mask, elements, is256 ? 8 : 4, ?))
 				result |= 2;
-			if (AdjustBlendMask(mask, maskSize, is256 ? 4 : 2, ?))
+			if (AdjustBlendMask(mask, elements, is256 ? 4 : 2, ?))
 				result |= 4;
 			if (!is256 || mSubtarget.HasAVX2)
 				result |= 8;

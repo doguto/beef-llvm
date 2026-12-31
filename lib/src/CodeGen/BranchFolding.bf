@@ -238,7 +238,7 @@ class BranchFolder
 		if ((successor != null) && (a != pred) && (b != pred) && ((a.mSuccessors.Count == 1) || !mIsAfterPlacement) && !a.LastBundle.IsBarrier &&
 			!b.LastBundle.IsBarrier)
 			effective++;
-		return (effective >= mMinTailLength) || ((effective >= 2) && (isWholeA || isWholeB) && mFunc.ShouldOptimizeForSize);
+		return (effective >= mMinTailLength) || ((effective >= 2) && (isWholeA || isWholeB) && a.ShouldOptimizeForSize(mFrequencies) && b.ShouldOptimizeForSize(mFrequencies));
 	}
 
 	/// Finds the candidates with the hash that have the longest end in common with one of them.

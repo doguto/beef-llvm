@@ -168,6 +168,9 @@ class MachinePassManager
 
 	public MachineBlockFrequencyInfo Frequencies => mFrequencies ?? (mFrequencies = new .(mFunc, Loops));
 
+	/// Null without a profile of the whole program, for passes that only make cold blocks small.
+	public MachineBlockFrequencyInfo ProfileFrequencies => mFunc.Profile.HasProfileSummary ? Frequencies : null;
+
 	public RegAllocation Allocation => mAllocation ?? (mAllocation = new .(mFunc, Intervals));
 	public LiveStacks Stacks => mStacks ?? (mStacks = new .(mFunc));
 

@@ -178,18 +178,6 @@ class MachineFunction
 
 	/// Whether passes that are not needed for correct code leave the function alone.
 	public bool SkipsOptimizations => mSource.mAttributes.HasFn(.OptimizeNone);
-	/// Whether small code is better than fast code.
-	public bool ShouldOptimizeForSize
-	{
-		get
-		{
-			if (mSource.HasOptSize)
-				return true;
-			if ((mSource.mModule.GetModuleFlagMetadata("ProfileSummary") != null) || (mSource.mModule.GetModuleFlagMetadata("CSProfileSummary") != null))
-				Runtime.FatalError("profile summaries are not supported yet in machine passes");
-			return false;
-		}
-	}
 	/// The level is that of -O2 unless the target machine says otherwise.
 	public CodeGenOptLevel OptLevel => (TargetMachine != null) ? TargetMachine.mOptLevel : .Default;
 

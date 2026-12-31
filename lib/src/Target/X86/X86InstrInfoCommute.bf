@@ -347,6 +347,19 @@ extension X86InstrInfo
 		return base.CommuteImpl(workingMI ?? mi, newMI, opIdx1, opIdx2);
 	}
 
+	/// Whether the operands from the given one on are an address.
+	static bool IsMemory(MachineInstr mi, int op)
+	{
+		if (mi[op].IsFrameIndex)
+			return true;
+		if ((op + X86.AddrNumOperands > mi.NumOperands) || !mi[op + X86.AddrSegmentReg].IsReg || !mi[op + X86.AddrBaseReg].IsReg || !mi[op + X86.AddrIndexReg].IsReg)
+			return false;
+		let scale = mi[op + X86.AddrScaleAmt];
+		let displacement = mi[op + X86.AddrDisp];
+		return scale.IsImm && ((scale.Imm == 1) || (scale.Imm == 2) || (scale.Imm == 4) || (scale.Imm == 8)) &&
+			(displacement.IsImm || displacement.IsGlobal || displacement.IsConstantPool || displacement.IsJumpTable);
+	}
+
 	bool FindThreeSrcCommutedOpIndices(MachineInstr mi, ref int srcOpIdx1, ref int srcOpIdx2, bool isIntrinsic = false)
 	{
 		let tsFlags = mi.mDesc.mTSFlags;
@@ -383,7 +396,7 @@ extension X86InstrInfo
 			// unless we can prove that only the lowest element of the result is used.
 			firstCommutableVecOp = 2;
 		}
-		if (!mi[lastCommutableVecOp].IsReg)
+		if (IsMemory(mi, lastCommutableVecOp))
 			lastCommutableVecOp--;
 		// Only the first RegOpsNum operands are commutable.
 		// Also, the value 'CommuteAnyOperandIndex' is valid here as it means

@@ -129,6 +129,7 @@ class PassBuilder
 		case "x86-partial-reduction": return new X86LoweringPass(=> X86LoweringPass.RunPartialReduction);
 		case "indirectbr-expand": return new X86LoweringPass(=> X86LoweringPass.RunIndirectBrExpand);
 		case "dwarf-eh-prepare": return new DwarfEHPreparePass();
+		case "expand-ir-insts": return ((options == "") || options.StartsWith("O")) ? new X86LoweringPass(=> X86LoweringPass.RunExpandIRInsts, true) : null;
 		case "callbr-prepare": return new CallBrPreparePass();
 		case "ee-instrument": return ((options == "") || (options == "post-inline")) ? new EntryExitInstrumenterPass(options != "") : null;
 		case "codegenprepare": return new X86CodeGenPreparePass();
@@ -214,7 +215,7 @@ class PassBuilder
 		if ((name == "pre-isel-intrinsic-lowering") && options.IsEmpty)
 			return new PreISelIntrinsicLoweringPass();
 		// Passes that need the summary compute it.
-		if ((name == "require") && (options == "profile-summary"))
+		if ((name == "require") && ((options == "profile-summary") || (options == "libcall-lowering-info")))
 			return new NoOpModulePass();
 		return null;
 	}

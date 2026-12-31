@@ -28,12 +28,14 @@ class TailDuplicator
 	/// Whether this is a part of block placement, which gives the order of blocks later.
 	bool mIsLayout;
 	int mMaxSize;
+	/// Null without a profile.
+	MachineBlockFrequencyInfo mFrequencies;
 
 	/// Values that are now defined in several blocks, in the order in which they were found.
 	List<Register> mUpdated = new .() ~ delete _;
 	Dictionary<Register, List<(MachineBasicBlock mBlock, Register mValue)>> mUpdatedValues = new .() ~ DeleteDictionaryAndValues!(_);
 
-	public this(MachineFunction func, bool isPreRegAlloc, bool isLayout = false, int maxSize = 0)
+	public this(MachineFunction func, MachineBlockFrequencyInfo frequencies, bool isPreRegAlloc, bool isLayout = false, int maxSize = 0)
 	{
 		mFunc = func;
 		mRegInfo = func.mRegInfo;
@@ -41,20 +43,21 @@ class TailDuplicator
 		mIsPreRegAlloc = isPreRegAlloc;
 		mIsLayout = isLayout;
 		mMaxSize = maxSize;
+		mFrequencies = frequencies;
 	}
 
 	public static void RunEarly(MachineFunction func, MachinePassManager manager)
 	{
 		func.SetProperty(.NoPHIs, false);
-		Run(func, true);
+		Run(func, manager, true);
 	}
-	public static void RunLate(MachineFunction func, MachinePassManager manager) => Run(func, false);
+	public static void RunLate(MachineFunction func, MachinePassManager manager) => Run(func, manager, false);
 
-	static void Run(MachineFunction func, bool isPreRegAlloc)
+	static void Run(MachineFunction func, MachinePassManager manager, bool isPreRegAlloc)
 	{
 		if (func.SkipsOptimizations)
 			return;
-		let duplicator = scope Self(func, isPreRegAlloc);
+		let duplicator = scope Self(func, manager.ProfileFrequencies, isPreRegAlloc);
 		while (duplicator.DuplicateBlocks()) { }
 	}
 
@@ -334,7 +337,7 @@ class TailDuplicator
 		if ((!mIsLayout && tail.CanFallThrough) || tail.IsSuccessor(tail))
 			return false;
 		var maxCount = (mMaxSize == 0) ? cSize : mMaxSize;
-		if (mFunc.ShouldOptimizeForSize)
+		if (tail.ShouldOptimizeForSize(mFrequencies))
 			maxCount = 1;
 		// A branch that cannot be analyzed must not fall through.
 		if (mInstrInfo.AnalyzeBranch(tail, ?, ?, scope .()) && tail.CanFallThrough)

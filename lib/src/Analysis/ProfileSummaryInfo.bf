@@ -161,6 +161,8 @@ class ProfileSummaryInfo
 		mHasLargeWorkingSet = count > cLargeWorkingSet;
 	}
 
+	/// The smallest count that is hot, or null without a profile.
+	public uint64? HotCountThreshold => (mSummary != null) ? mHotCount : (uint64?)null;
 	public bool HasProfileSummary => mSummary != null;
 	public bool HasSampleProfile => (mSummary != null) && (mSummary.mKind == .Sample);
 	public bool HasInstrumentationProfile => (mSummary != null) && (mSummary.mKind == .Instr);
@@ -175,38 +177,43 @@ class ProfileSummaryInfo
 
 	public bool IsFunctionHotnessUnknown(IRFunction func) => func.EntryCount == null;
 
+	/// Calls something with the counts of the blocks of a function until it returns false.
+	public delegate void BlockCounts(delegate bool(uint64? count) visit);
+
 	/// Whether the entry or any block is hot.
-	bool IsFunctionHot(IRFunction func, BlockFrequencyInfo frequencies, delegate bool(uint64? count) isHot)
+	bool IsFunctionHot(uint64? entryCount, BlockCounts blocks, delegate bool(uint64? count) isHot)
 	{
 		if (mSummary == null)
 			return false;
-		if (isHot(func.EntryCount?.mValue.ZExtValue))
-			return true;
-		for (let block in func.Blocks)
-		{
-			if (isHot(frequencies.GetProfileCount(block)))
-				return true;
-		}
-		return false;
+		bool result = isHot(entryCount);
+		if (!result)
+			blocks(scope [&] (count) => !(result = isHot(count)));
+		return result;
 	}
 
 	/// Whether all that has counts is cold.
-	bool IsFunctionCold(IRFunction func, BlockFrequencyInfo frequencies, delegate bool(uint64? count) isCold)
+	bool IsFunctionCold(uint64? entryCount, BlockCounts blocks, delegate bool(uint64? count) isCold)
 	{
-		if ((mSummary == null) || ((func.EntryCount != null) && !isCold(func.EntryCount.mValue.ZExtValue)))
+		if ((mSummary == null) || (entryCount.HasValue && !isCold(entryCount)))
 			return false;
+		bool result = true;
+		blocks(scope [&] (count) => result = isCold(count));
+		return result;
+	}
+
+	static void VisitCounts(IRFunction func, BlockFrequencyInfo frequencies, delegate bool(uint64? count) visit)
+	{
 		for (let block in func.Blocks)
 		{
-			if (!isCold(frequencies.GetProfileCount(block)))
-				return false;
+			if (!visit(frequencies.GetProfileCount(block)))
+				return;
 		}
-		return true;
 	}
 
 	public bool IsFunctionHotInCallGraph(IRFunction func, BlockFrequencyInfo frequencies) =>
-		IsFunctionHot(func, frequencies, scope (count) => IsHotCount(count));
+		IsFunctionHot(func.EntryCount?.mValue.ZExtValue, scope (visit) => VisitCounts(func, frequencies, visit), scope (count) => IsHotCount(count));
 	public bool IsFunctionColdInCallGraph(IRFunction func, BlockFrequencyInfo frequencies) =>
-		IsFunctionCold(func, frequencies, scope (count) => IsColdCount(count));
+		IsFunctionCold(func.EntryCount?.mValue.ZExtValue, scope (visit) => VisitCounts(func, frequencies, visit), scope (count) => IsColdCount(count));
 
 	bool SizeOptimizesOnlyColdCode => !mHasLargeWorkingSet;
 
@@ -217,11 +224,17 @@ class ProfileSummaryInfo
 			return true;
 		if ((mSummary == null) || (frequencies == null))
 			return false;
+		return ShouldOptimizeForSize(func.EntryCount?.mValue.ZExtValue, scope (visit) => VisitCounts(func, frequencies, visit));
+	}
+
+	/// The same for a function with these counts, if there is a summary.
+	public bool ShouldOptimizeForSize(uint64? entryCount, BlockCounts blocks)
+	{
 		if (SizeOptimizesOnlyColdCode)
-			return IsFunctionColdInCallGraph(func, frequencies);
+			return IsFunctionCold(entryCount, blocks, scope (count) => IsColdCount(count));
 		if (HasSampleProfile)
-			return IsFunctionCold(func, frequencies, scope (count) => IsColdCount(cSizeCutoffSample, count));
-		return !IsFunctionHot(func, frequencies, scope (count) => IsHotCount(cSizeCutoffInstr, count));
+			return IsFunctionCold(entryCount, blocks, scope (count) => IsColdCount(cSizeCutoffSample, count));
+		return !IsFunctionHot(entryCount, blocks, scope (count) => IsHotCount(cSizeCutoffInstr, count));
 	}
 
 	/// The same for a block with this count.
