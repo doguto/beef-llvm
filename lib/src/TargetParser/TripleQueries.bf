@@ -99,4 +99,6 @@ extension Triple
 		let version = GetVersion(mEnvironment).0;
 		return IsAndroid && (version < major);
 	}
+
+	public bool HasDefaultEmulatedTLS => IsAndroidVersionLT(29) || IsCygwin || mOS.StartsWith("openbsd") || mEnvironment.StartsWith("ohos");
 }

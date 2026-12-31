@@ -28,6 +28,8 @@ class SelectionTool
 
 	Mode mMode;
 	bool mCombine;
+	/// The IR comes from upstream's last pass before selection.
+	bool mIsPrepared;
 	static bool sDump = Environment.GetEnvironmentVariable("ISEL_DUMP", scope .()) case .Ok;
 	String mTriple = new .() ~ delete _;
 	String mCPU = new .() ~ delete _;
@@ -49,8 +51,13 @@ class SelectionTool
 			switch ((equals < 0) ? arg : arg.Substring(0, equals))
 			{
 			case "-isel-combine": mCombine = true;
+			case "-isel-prepared": mIsPrepared = true;
 			case "-isel-first": mFirstFunction = int.Parse(value).GetValueOrDefault();
-			case "-mtriple": mTriple.Set(value);
+			case "-mtriple":
+				mTriple.Set(value);
+				// llc fills in a vendor that is left out.
+				if (value.StartsWith("x86_64-linux"))
+					mTriple.Insert("x86_64-".Length, "unknown-");
 			case "-mcpu": mCPU.Set(value);
 			case "-mattr": mFeatures.Set(value);
 			case "-relocation-model": mRelocModel = (value == "pic") ? .PIC : .Static;
@@ -135,13 +142,16 @@ class SelectionTool
 			}
 			output.Append('\n');
 		}
+		if (!mIsPrepared)
+			X86SelectDAG.PrepareModule(module, analyses);
 		// Library functions may be added on the way.
 		for (let func in scope List<IRFunction>(module.mFunctions.GetEnumerator()))
 		{
 			if ((func.mFirst == null) || (func.mLinkage == .AvailableExternally) || (mFirstFunction-- > 0))
 				continue;
 			SetAttributes(func);
-			X86SelectDAG.PrepareIR(func, analyses);
+			if (!mIsPrepared)
+				X86SelectDAG.PrepareIR(func, analyses, mOptLevel);
 			if (mMode == .Run)
 			{
 				current = new .(func);

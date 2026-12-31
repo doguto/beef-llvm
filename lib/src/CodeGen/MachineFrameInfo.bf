@@ -156,7 +156,8 @@ class MachineFrameInfo
 	}
 	public static bool IsFixedIndex(int index) => index < 0;
 	public bool IsValidIndex(int index) => (index >= IndexBegin) && (index < IndexEnd);
-	public bool IsImmutable(int index) => (index < 0) && this[index].mIsImmutable;
+	/// Functions with tail calls may write to where their arguments came.
+	public bool IsImmutable(int index) => (index < 0) && !mHasTailCall && this[index].mIsImmutable;
 
 	public void EnsureMaxAlign(uint64 align)
 	{

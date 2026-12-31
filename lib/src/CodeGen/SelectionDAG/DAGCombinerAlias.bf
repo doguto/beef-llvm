@@ -152,8 +152,7 @@ extension DAGCombiner
 			if (((offAlign0 + (int64)size0.Value) <= offAlign1) || ((offAlign1 + (int64)size1.Value) <= offAlign0))
 				return false;
 		}
-		// All the subtargets of x86 use alias analysis in the code generator.
-		if ((mAA != null) && (muc0.mMMO.Value != null) && (muc1.mMMO.Value != null) && size0.HasValue && size1.HasValue &&
+		if (mTLI.UseAA && (mAA != null) && (muc0.mMMO.Value != null) && (muc1.mMMO.Value != null) && size0.HasValue && size1.HasValue &&
 			(!size0.IsScalable || (srcValOffset0 == 0)) && (!size1.IsScalable || (srcValOffset1 == 0)))
 		{
 			// Use alias analysis information.
@@ -385,7 +384,7 @@ extension DAGCombiner
 		bool HasImprovedChain(SDValue st) => st.mNode[0] != newChain;
 		let addNewChain = Algorithms.AllOf(tfOps, scope => HasImprovedChain);
 		if (addNewChain)
-			tfOps.AddRange(tfOps);
+			tfOps.Insert(0, newChain);
 		let tf = mDAG.GetTokenFactor(stChain, tfOps);
 		CombineTo(st, tf);
 		// Add TF and its operands to the worklist.

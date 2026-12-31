@@ -156,6 +156,11 @@ class FunctionLoweringInfo
 			let machineBlock = func.AddBlock(block);
 			machineBlock.mIsEHPad = block.IsEHPad;
 			mBlockMap[block] = machineBlock;
+			for (let use in block.Uses)
+			{
+				if ((use.mUser is BlockAddress) && use.mUser.HasUses)
+					machineBlock.mAddressTakenSource = block;
+			}
 			for (let phi in block.Phis)
 			{
 				if (!phi.HasUses || phi.mType.IsEmptyType)

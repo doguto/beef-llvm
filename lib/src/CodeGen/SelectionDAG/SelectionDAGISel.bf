@@ -317,6 +317,9 @@ abstract class SelectionDAGISel
 		mTII = func.mInstrInfo;
 	}
 
+	/// Has to be called before a block is selected.
+	protected virtual void SetOptForSize(bool optForSize) => mDAG.mOptForSize = optForSize;
+
 	public this(TargetMachine tm, CodeGenOptLevel optLevel)
 	{
 		mTM = tm;

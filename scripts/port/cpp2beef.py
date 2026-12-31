@@ -434,7 +434,8 @@ class Converter:
         base = children[0] if children and children[0].kind.is_expression() else None
         implicit = base is None or self.bare(base).kind == K.CXX_THIS_EXPR
         object = "this" if implicit else self.object(base)
-        if name in ("insert", "append") and len(arguments) >= 2:
+        # insert(begin, value) puts one value in front and is not meant here, only a range that ends in end().
+        if name in ("insert", "append") and len(arguments) >= 2 and re.search(r"⟦(?:op_)?end⟧$", self.expression(arguments[-1])):
             begin = re.fullmatch(r"(.*)\.⟦(?:op_)?begin⟧( \+ .*)?", self.expression(arguments[-2]))
             if begin:
                 extra = f".Skip({begin[2][3:]})" if begin[2] else ""

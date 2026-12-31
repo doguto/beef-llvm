@@ -1,0 +1,2 @@
+glob CodeGen/X86/*.ll
+whole -disable-lsr -disable-select-optimize

@@ -10,7 +10,9 @@ using BeefLLVM.CodeGen;
 using BeefLLVM.IR;
 using BeefLLVM.MC;
 using BeefLLVM.Passes;
+using BeefLLVM.TargetParser;
 using BeefLLVM.Transforms.Scalar;
+using BeefLLVM.Transforms.Utils;
 
 namespace BeefLLVM.Target;
 
@@ -20,9 +22,12 @@ class X86ELFMachine : TargetMachine
 	public this(Module module)
 	{
 		mTriple.Set(module.mTargetTriple);
+		let triple = Triple(mTriple);
+		mOptions.mTrapUnreachable = triple.IsPS;
+		mOptions.mEmulatedTLS = triple.HasDefaultEmulatedTLS;
 	}
 
-	/// Address spaces from 256 on stand for segments, 270 and 271 for pointers with 32 bits.
+	/// The numbers from 256 on are segments, and 270 to 272 are pointers of other sizes.
 	public override bool IsNoopAddrSpaceCast(int from, int to) => (from < 256) && (to < 256);
 }
 
@@ -50,27 +55,57 @@ class X86CodeGenPreparePass : FunctionPass
 /// Selects instructions through a SelectionDAG.
 static class X86SelectDAG
 {
-	/// Rewrites what the selection of instructions cannot handle.
-	public static void PrepareIR(IRFunction source, AnalysisManager analyses)
+	/// Expands intrinsics for the whole module. This comes before everything else.
+	public static void PrepareModule(Module module, AnalysisManager analyses)
 	{
-		void Run(FunctionPass pass)
+		let preserved = scope PreISelIntrinsicLoweringPass().Run(module, analyses);
+		delete preserved;
+		analyses.Clear();
+	}
+
+	/// The passes between the optimizer and the selection. (TargetPassConfig::addISelPasses)
+	public static void PrepareIR(IRFunction source, AnalysisManager analyses, CodeGenOptLevel level)
+	{
+		// These also expand what functions with optnone cannot keep.
+		void Require(FunctionPass pass)
 		{
 			let preserved = pass.Run(source, analyses);
 			analyses.Invalidate(source, preserved);
 			delete preserved;
 		}
+		void Optimize(FunctionPass pass)
+		{
+			if (level != .None)
+				pass.RunAndInvalidate(source, analyses);
+		}
 
-		Run(scope X86AtomicExpandPass());
-		Run(scope ScalarizeMaskedMemIntrinPass());
+		Require(scope X86AtomicExpandPass());
+		if (!source.HasFnAttribute(.OptimizeNone))
+			Optimize(scope FunctionToLoopAdaptor(new CanonicalizeFreezeInLoopsPass(), false, false));
+		Optimize(scope MergeICmpsPass());
+		Optimize(scope ExpandMemCmpPass());
+		if (BasicBlockUtils.EliminateUnreachableBlocks(source))
+			analyses.Clear(source);
+		Optimize(scope ConstantHoistingPass());
+		Optimize(scope PartiallyInlineLibCallsPass());
+		Require(scope ScalarizeMaskedMemIntrinPass());
+		Require(scope ExpandReductionsPass());
+		Optimize(scope X86CodeGenPreparePass());
 	}
 
 	/// Turns a function into machine instructions with virtual registers and hands them to use.
 	public static void Run(IRFunction source, MCContext context, TargetMachine machine, AnalysisManager analyses, delegate void(MachineFunction) consume,
 		delegate bool(SelectionDAG dag, MachineBasicBlock block) inspector = null)
 	{
+		machine.ResetTargetOptions(source);
 		let features = scope X86Subtarget(source, analyses, machine);
 		let func = scope MachineFunction(source, context, scope X86CodeGenSubtarget(features));
 		let lowering = scope X86TargetLowering(features);
+		// This may add blocks, so it comes before the analyses.
+		let protector = scope SSPLayoutInfo();
+		StackProtector.Run(source, lowering, protector);
+		if (protector.mHasPrologue)
+			analyses.Clear(source);
 		let level = source.HasFnAttribute(.OptimizeNone) ? CodeGenOptLevel.None : machine.mOptLevel;
 		let dag = scope SelectionDAG(func, lowering, scope X86SelectionDAGInfo(features), level);
 		let selector = scope X86DAGToDAGISel(machine, level);
@@ -82,6 +117,13 @@ static class X86SelectDAG
 		{
 			used.mAliases = analyses.Get<AAResults>(source);
 			used.mProbabilities = analyses.Get<BranchProbabilityInfo>(source);
+		}
+		used.mStackProtector = protector;
+		let profile = scope ProfileSummaryInfo(source.mModule);
+		if (profile.HasProfileSummary && (level != .None))
+		{
+			used.mProfile = profile;
+			used.mFrequencies = analyses.Get<BlockFrequencyInfo>(source);
 		}
 		selector.mInspector = inspector;
 		selector.RunOnMachineFunction(func, dag, used);

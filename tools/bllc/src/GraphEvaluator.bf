@@ -5,6 +5,7 @@
 using System;
 using BeefLLVM.ADT;
 using BeefLLVM.CodeGen;
+using BeefLLVM.Target;
 
 namespace bllc;
 
@@ -439,6 +440,29 @@ static class GraphEvaluator
 			for (int i = 1; i < Count(node.mInputs[0].mType); i++)
 				total = Binary(step, total, In(0)[i], ref isKnown);
 			result[0] = total.ZExtOrTrunc(width);
+		case X86ISD.MOVMSK:
+			let signs = node.mInputs[0].mType;
+			var mask = APInt.Zero(width);
+			for (int i < Count(signs))
+			{
+				if (In(0)[i][signs.ScalarBits - 1])
+					mask = mask | APInt(width, 1UL << i);
+			}
+			result[0] = mask;
+		case X86ISD.VSHLI, X86ISD.VSRLI, X86ISD.VSRAI:
+			// Shifts by a constant. Unlike those of ISD they allow any distance.
+			let isArithmetic = node.mOpcode == X86ISD.VSRAI;
+			let distance = (int)Math.Min(In(1)[0].ZExtValue, (uint64)(isArithmetic ? width - 1 : width));
+			for (int i < count)
+			{
+				let value = In(0)[i];
+				if (isArithmetic)
+					result[i] = value.AShr(distance);
+				else if (distance == width)
+					result[i] = APInt.Zero(width);
+				else
+					result[i] = (node.mOpcode == X86ISD.VSHLI) ? value.Shl(distance) : value.LShr(distance);
+			}
 
 		// Memory
 		case ISD.LOAD, ISD.ATOMIC_LOAD:

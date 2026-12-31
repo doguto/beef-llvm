@@ -17,7 +17,6 @@ extension TargetLowering
 	public virtual SDValue GetNegatedExpression(SDValue op, SelectionDAG dag, bool legalOps, bool optForSize, ref NegatibleCost cost, int depth = 0)
 	{
 		var op;
-		var cost;
 		var depth;
 		// fneg is removable even if it has multiple uses.
 		if ((op.Opcode == ISD.FNEG) || (op.Opcode == ISD.VP_FNEG))
@@ -50,6 +49,7 @@ extension TargetLowering
 		// temporary nodes alive in case the recursion manages to create an identical
 		// node.
 		let handles = scope List<HandleSDNode>();
+		defer { ClearAndDeleteItems!(handles); }
 		switch (opcode)
 		{
 		case ISD.ConstantFP:
@@ -112,12 +112,12 @@ extension TargetLowering
 			var negX = GetNegatedExpression(x, dag, legalOps, optForSize, ref costX, depth);
 			// Prevent this node from being deleted by the next call.
 			if (negX.IsValid)
-				handles.Add(scope:: HandleSDNode(negX));
+				handles.Add(new HandleSDNode(negX));
 			// fold (fneg (fadd X, Y)) -> (fsub (fneg Y), X)
 			var costY = NegatibleCost.Expensive;
 			let negY = GetNegatedExpression(y, dag, legalOps, optForSize, ref costY, depth);
 			// We're done with the handles.
-			handles.Clear();
+			ClearAndDeleteItems!(handles);
 			// Negate the X if its cost is less or equal than Y.
 			if (negX.IsValid && (costX <= costY))
 			{
@@ -163,12 +163,12 @@ extension TargetLowering
 			var negX = GetNegatedExpression(x, dag, legalOps, optForSize, ref costX, depth);
 			// Prevent this node from being deleted by the next call.
 			if (negX.IsValid)
-				handles.Add(scope:: HandleSDNode(negX));
+				handles.Add(new HandleSDNode(negX));
 			// fold (fneg (fmul X, Y)) -> (fmul X, (fneg Y))
 			var costY = NegatibleCost.Expensive;
 			let negY = GetNegatedExpression(y, dag, legalOps, optForSize, ref costY, depth);
 			// We're done with the handles.
-			handles.Clear();
+			ClearAndDeleteItems!(handles);
 			// Negate the X if its cost is less or equal than Y.
 			if (negX.IsValid && (costX <= costY))
 			{
@@ -206,18 +206,18 @@ extension TargetLowering
 			if (!negZ.IsValid)
 				break;
 			// Prevent this node from being deleted by the next two calls.
-			handles.Add(scope:: HandleSDNode(negZ));
+			handles.Add(new HandleSDNode(negZ));
 			// fold (fneg (fma X, Y, Z)) -> (fma (fneg X), Y, (fneg Z))
 			var costX = NegatibleCost.Expensive;
 			var negX = GetNegatedExpression(x, dag, legalOps, optForSize, ref costX, depth);
 			// Prevent this node from being deleted by the next call.
 			if (negX.IsValid)
-				handles.Add(scope:: HandleSDNode(negX));
+				handles.Add(new HandleSDNode(negX));
 			// fold (fneg (fma X, Y, Z)) -> (fma X, (fneg Y), (fneg Z))
 			var costY = NegatibleCost.Expensive;
 			let negY = GetNegatedExpression(y, dag, legalOps, optForSize, ref costY, depth);
 			// We're done with the handles.
-			handles.Clear();
+			ClearAndDeleteItems!(handles);
 			// Negate the X if its cost is less or equal than Y.
 			if (negX.IsValid && (costX <= costY))
 			{
@@ -256,12 +256,12 @@ extension TargetLowering
 				break;
 			}
 			// Prevent this node from being deleted by the next call.
-			handles.Add(scope:: HandleSDNode(negLHS));
+			handles.Add(new HandleSDNode(negLHS));
 			let rhs = op[2];
 			var costRHS = NegatibleCost.Expensive;
 			let negRHS = GetNegatedExpression(rhs, dag, legalOps, optForSize, ref costRHS, depth);
 			// We're done with the handles.
-			handles.Clear();
+			ClearAndDeleteItems!(handles);
 			if (!negRHS.IsValid || (costRHS > NegatibleCost.Neutral) || ((costLHS != NegatibleCost.Cheaper) &&
 				(costRHS != NegatibleCost.Cheaper)))
 			{

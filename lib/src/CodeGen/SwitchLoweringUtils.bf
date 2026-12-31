@@ -292,7 +292,7 @@ class SwitchLowering
 		for (let successor in table)
 		{
 			if (done.Add(successor))
-				mAddSuccessor(block, successor, probabilities.TryGetValue(successor, let known) ? known : .Zero);
+				mAddSuccessor(block, successor, probabilities.TryGetValue(successor, let known) ? known : .Unknown);
 		}
 		block.NormalizeProbabilities();
 

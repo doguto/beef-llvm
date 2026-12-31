@@ -165,6 +165,7 @@ class X86Subtarget
 		if (mTriple.IsEmpty)
 			mTriple = defaultTriple;
 		mIs64Bit = IsArch64(Arch(mTriple));
+		mStackAlignOverride = (func.mModule.GetModuleFlag("override-stack-alignment") as ConstantInt)?.mValue.ZExtValue ?? 0;
 		StringView Attribute(StringView name) => func.GetFnAttribute(name)?.mString ?? default(StringView);
 
 		var cpu = Attribute("target-cpu");
@@ -277,7 +278,9 @@ class X86Subtarget
 	public bool HasCLFLUSH => HasSSE2 || Is64Bit;
 	public bool HasMFence => HasSSE2 || Is64Bit;
 	public bool AvoidMFence => Is64Bit;
-	public uint64 StackAlignment => (Is64Bit || IsDarwin || IsTargetLinux) ? 16 : 4;
+	/// From the module flag override-stack-alignment, or 0.
+	uint64 mStackAlignOverride;
+	public uint64 StackAlignment => (mStackAlignOverride != 0) ? mStackAlignOverride : ((Is64Bit || IsDarwin || IsTargetLinux) ? 16 : 4);
 	public int MaxInlineSizeThreshold => 128;
 
 	public bool IsCallingConvWin64(uint32 convention)

@@ -128,12 +128,14 @@ class FunctionToLoopAdaptor : FunctionPass
 	FunctionPassManager mCanonicalize = new .() ~ delete _;
 	public override bool IsRequired => true;
 
-	public this(LoopPass pass, bool useMemorySSA)
+	/// The passes of code generation do not need the LCSSA form.
+	public this(LoopPass pass, bool useMemorySSA, bool useLCSSA = true)
 	{
 		mUseMemorySSA = useMemorySSA;
 		mPass = pass;
 		mCanonicalize.mPasses.Add(new LoopSimplifyPass());
-		mCanonicalize.mPasses.Add(new LCSSAPass());
+		if (useLCSSA)
+			mCanonicalize.mPasses.Add(new LCSSAPass());
 	}
 
 	public override PreservedAnalyses Run(IRFunction func, AnalysisManager analyses)

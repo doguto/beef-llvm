@@ -149,6 +149,7 @@ class SelectionDAG
 	public readonly CodeGenOptLevel mOptLevel;
 	public TargetLibraryInfo mLibInfo;
 	public FunctionLoweringInfo mFuncInfo;
+	public bool mOptForSize;
 	/// Whether types are legalized, so that no node may have another.
 	public bool mNewNodesMustHaveLegalTypes;
 
@@ -190,6 +191,7 @@ class SelectionDAG
 		mContext = func.mSource.mModule.mContext;
 		mDataLayout = func.mSource.mModule.mDataLayout;
 		mOptLevel = optLevel;
+		mOptForSize = func.mSource.HasOptSize;
 		Clear();
 	}
 

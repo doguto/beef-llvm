@@ -33,14 +33,23 @@ extension SelectionDAGISel
 		public AssumptionCache mAssumptions;
 		public AAResults mAliases;
 		public BranchProbabilityInfo mProbabilities;
+		public SSPLayoutInfo mStackProtector;
+		/// Both are null without a profile.
+		public ProfileSummaryInfo mProfile;
+		public BlockFrequencyInfo mFrequencies;
 	}
+
+	ProfileSummaryInfo mProfile;
+	BlockFrequencyInfo mFrequencies;
 
 	/// Selects instructions for a whole function.
 	public void RunOnMachineFunction(MachineFunction func, SelectionDAG dag, Analyses analyses)
 	{
 		let source = func.mSource;
-		if (source.HasFnAttribute(.StackProtect) || source.HasFnAttribute(.StackProtectStrong) || source.HasFnAttribute(.StackProtectReq))
-			CodeGenError.Fatal(scope $"stack protector in the function '{source.Name}'");
+		mStackProtector = analyses.mStackProtector;
+		mProfile = analyses.mProfile;
+		mFrequencies = analyses.mFrequencies;
+		mStackCheck = default;
 		SetFunction(func, dag);
 		// Of the targets here, it is x86-64 that has them.
 		func.mUseDebugInstrRef = (func.OptLevel != .None) && !source.HasFnAttribute(.OptimizeNone);
@@ -245,10 +254,13 @@ extension SelectionDAGISel
 			mFuncInfo.mExceptionSelector = block.AddLiveInCopy(selector.Physical, regClass);
 	}
 
+	bool IsForSize(BasicBlock block) => (mProfile != null) ? mProfile.ShouldOptimizeForSize(block, mFrequencies) : block.mFunc.HasOptSize;
+
 	void SelectAllBasicBlocks()
 	{
 		let func = mMF.mSource;
 		SetInsertPoint(mFuncInfo.GetBlock(func.mFirst));
+		SetOptForSize(IsForSize(func.mFirst));
 		// These nodes stay for the graph of the entry block.
 		LowerArguments();
 
@@ -281,15 +293,19 @@ extension SelectionDAGISel
 			}
 			PreserveFakeUses(block);
 			SetInsertPoint(mFuncInfo.GetBlock(block));
+			SetOptForSize(IsForSize(block));
 			mFuncInfo.mExceptionPointer = default;
 			mFuncInfo.mExceptionSelector = default;
 			if (block.IsEHPad)
 				PrepareEHLandingPad((LandingPadInst)block.FirstNonPHI);
+			if ((mStackProtector != null) && mStackProtector.ShouldEmitSDCheck(block))
+				mStackCheck.Initialize(block, mFuncInfo.mBlock);
 			SelectBasicBlock(block);
 			FinishBasicBlock();
 			mFuncInfo.mPHINodesToUpdate.Clear();
 			mElidedArgCopyInstrs.Clear();
 		}
+		mStackProtector?.CopyToFrame(mMF.mFrame);
 	}
 
 	static void AddIncoming(MachineInstr phi, Register register, MachineBasicBlock block)
@@ -306,6 +322,7 @@ extension SelectionDAGISel
 			if (mFuncInfo.mBlock.IsSuccessor(phi.mParent))
 				AddIncoming(phi, register, mFuncInfo.mBlock);
 		}
+		EmitStackCheck();
 
 		for (let test in mSDB.mSwitch.mBitTests)
 		{

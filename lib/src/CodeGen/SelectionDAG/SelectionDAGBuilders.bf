@@ -15,7 +15,8 @@ namespace BeefLLVM.CodeGen;
 extension SelectionDAG
 {
 	public uint64 GetEVTAlign(EVT type) => mDataLayout.ABIAlign((type == .iPTR) ? mContext.GetPointer(0) : type.GetType(mContext));
-	public bool ShouldOptForSize => Source.HasOptSize;
+	/// Whether the block that is being selected should become small, by an attribute or the profile.
+	public bool ShouldOptForSize => mOptForSize;
 
 	// Constants
 
@@ -370,7 +371,7 @@ extension SelectionDAG
 		return ((amountType == wanted) || amountType.IsVector) ? amount : GetZExtOrTrunc(amount, amount, wanted);
 	}
 
-	public SDValue GetSetCC(SDLoc loc, EVT type, SDValue lhs, SDValue rhs, CondCode condition, SDValue chain = default, bool isSignaling = false, SDNodeFlags flags = .None)
+	public SDValue GetSetCC(SDLoc loc, EVT type, SDValue lhs, SDValue rhs, CondCode condition, SDValue chain = default, bool isSignaling = false, SDNodeFlags? flags = null)
 	{
 		Runtime.Assert((lhs.Type.IsVector == rhs.Type.IsVector) && (type.IsVector == lhs.Type.IsVector) && (condition != .SETCC_INVALID), "wrong types for a comparison");
 		if (chain.IsValid)
@@ -769,10 +770,11 @@ extension SelectionDAG
 		return GetAtomic(ISD.ATOMIC_LOAD, loc, memoryVT, GetVTList(type, MVT.Other), operands, mmo, extType);
 	}
 
+	/// An alignment of 0 stands for the usual one of the type.
 	public SDValue GetMemIntrinsicNode(int32 opcode, SDLoc loc, SDVTList types, Span<SDValue> operands, EVT memoryVT, MachinePointerInfo info, uint64 alignment,
 		MachineMemOperand.Flags flags = .Load | .Store, LocationSize? size = null, AAMDNodes aaInfo = default) =>
 		GetMemIntrinsicNode(opcode, loc, types, operands, memoryVT, mMF.CreateMemOperand(info, flags, MachineMemOperand.TypeOf(size ?? LocationSize.Precise((.)memoryVT.StoreSize, memoryVT.IsScalableVector)),
-			alignment, aaInfo));
+			(alignment != 0) ? alignment : GetEVTAlign(memoryVT), aaInfo));
 	public SDValue GetMemIntrinsicNode(int32 opcode, SDLoc loc, SDVTList types, Span<SDValue> operands, EVT memoryVT, MachineMemOperand mmo) =>
 		Intern(new:mAlloc MemIntrinsicSDNode(opcode, loc, types, memoryVT, mmo), operands, loc).Value();
 

@@ -105,10 +105,19 @@ class X86DAGToDAGISel : SelectionDAGISel
 		mSubtarget = ((X86CodeGenSubtarget)func.mSubtarget).mFeatures;
 		mIndirectTlsSegRefs = func.mSource.HasFnAttribute("indirect-tls-seg-refs");
 		mOptForMinSize = Source.HasMinSize;
-		mOptForSize = Source.HasOptSize;
+		mOptForSize = dag.ShouldOptForSize;
 		ComputePatternPredicates();
 		if (sMatcherTable == null)
 			sMatcherTable = LoadMatcherTable();
+	}
+
+	protected override void SetOptForSize(bool optForSize)
+	{
+		base.SetOptForSize(optForSize);
+		if (mOptForSize == optForSize)
+			return;
+		mOptForSize = optForSize;
+		ComputePatternPredicates();
 	}
 
 	IRFunction Source => mMF.mSource;
@@ -1056,7 +1065,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 				{
 					let vts = mDAG.GetVTList(MVT.Other);
 					SDValue[?] ops = .(n[0], n[1], memTmp);
-					store = mDAG.GetMemIntrinsicNode(X86ISD.FST, loc, vts, ops, memVT, mpi, 1, .Store);
+					store = mDAG.GetMemIntrinsicNode(X86ISD.FST, loc, vts, ops, memVT, mpi, 0, .Store);
 					if (n.mFlags.Has(.NoFPExcept))
 					{
 						var flags = store.mNode.mFlags;
@@ -1070,7 +1079,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 				{
 					let vts = mDAG.GetVTList(dstVT, MVT.Other);
 					SDValue[?] ops = .(store, memTmp);
-					result = mDAG.GetMemIntrinsicNode(X86ISD.FLD, loc, vts, ops, memVT, mpi, 1, .Load);
+					result = mDAG.GetMemIntrinsicNode(X86ISD.FLD, loc, vts, ops, memVT, mpi, 0, .Load);
 					if (n.mFlags.Has(.NoFPExcept))
 					{
 						var flags = result.mNode.mFlags;
@@ -1362,7 +1371,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 		// We may have already matched a displacement and the caller just added the
 		// symbolic displacement. So we still need to do the checks even if Offset
 		// is zero.
-		int64 val = (int64)((uint64)am.mDisp + offset);
+		int64 val = (int64)am.mDisp + (int64)offset;
 		// Cannot combine ExternalSymbol displacements with integer offsets.
 		if ((val != 0) && ((am.mES.Ptr != null) || (am.mMCSym != null)))
 			return true;

@@ -65,6 +65,13 @@ abstract class TargetMachine
 	public uint64 mLargeDataThreshold = 0;
 	public CodeGenOptLevel mOptLevel = .Default;
 
+	/// Sets the options that a function chooses by its attributes. Has to be called before a function is compiled.
+	public void ResetTargetOptions(IRFunction func)
+	{
+		mOptions.mNoNaNsFPMath = func.GetFnAttribute("no-nans-fp-math")?.mString == "true";
+		mOptions.mNoSignedZerosFPMath = func.GetFnAttribute("no-signed-zeros-fp-math")?.mString == "true";
+	}
+
 	public bool IsPositionIndependent => mRelocModel == .PIC;
 	/// Whether the linker cannot put the symbol into another module. For ELF; the driver refuses other object formats.
 	public virtual bool ShouldAssumeDSOLocal(GlobalValue global) => (global != null) && (global.mDSOLocal || global.ImpliesDSOLocal);

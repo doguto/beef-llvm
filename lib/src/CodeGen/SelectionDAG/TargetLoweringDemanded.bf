@@ -856,12 +856,12 @@ extension TargetLowering
 			var op1 = op[1];
 			if (SimplifyDemandedBits(op1, demandedBits, demandedElts, ref known, ref tlo, depth + 1))
 			{
-				op.mNode.mFlags &= SDNodeFlags.Disjoint;
+				op.mNode.mFlags &= ~SDNodeFlags.Disjoint;
 				return true;
 			}
 			if (SimplifyDemandedBits(op0, ~known.mOne & demandedBits, demandedElts, ref known2, ref tlo, depth + 1))
 			{
-				op.mNode.mFlags &= SDNodeFlags.Disjoint;
+				op.mNode.mFlags &= ~SDNodeFlags.Disjoint;
 				return true;
 			}
 			// If all of the demanded bits are known zero on one side, return the other.
@@ -1130,7 +1130,7 @@ extension TargetLowering
 				{
 					// Disable the nsw and nuw flags. We can no longer guarantee that we
 					// won't wrap after simplification.
-					op.mNode.mFlags &= SDNodeFlags.NoWrap;
+					op.mNode.mFlags &= ~SDNodeFlags.NoWrap;
 					return true;
 				}
 				known <<= shAmt;
@@ -1209,7 +1209,7 @@ extension TargetLowering
 					{
 						// Disable the nsw and nuw flags. We can no longer guarantee that we
 						// won't wrap after simplification.
-						op.mNode.mFlags &= SDNodeFlags.NoWrap;
+						op.mNode.mFlags &= ~SDNodeFlags.NoWrap;
 						return true;
 					}
 					known.ResetAll();
@@ -1687,7 +1687,7 @@ extension TargetLowering
 			let inDemandedElts = demandedElts.ZExt(inElts);
 			if (SimplifyDemandedBits(src, inDemandedBits, inDemandedElts, ref known, ref tlo, depth + 1))
 			{
-				op.mNode.mFlags &= SDNodeFlags.NonNeg;
+				op.mNode.mFlags &= ~SDNodeFlags.NonNeg;
 				return true;
 			}
 			known = known.ZExt(bitWidth);
@@ -1778,7 +1778,7 @@ extension TargetLowering
 			{
 				// Disable the nsw and nuw flags. We can no longer guarantee that we
 				// won't wrap after simplification.
-				op.mNode.mFlags &= SDNodeFlags.NoWrap;
+				op.mNode.mFlags &= ~SDNodeFlags.NoWrap;
 				return true;
 			}
 			known = known.Trunc(bitWidth);
@@ -2023,7 +2023,7 @@ extension TargetLowering
 			{
 				// Disable the nsw and nuw flags. We can no longer guarantee that we
 				// won't wrap after simplification.
-				op.mNode.mFlags &= SDNodeFlags.NoWrap;
+				op.mNode.mFlags &= ~SDNodeFlags.NoWrap;
 				return true;
 			}
 			// neg x with only low bit demanded is simply x.

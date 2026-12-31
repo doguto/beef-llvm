@@ -502,6 +502,35 @@ static class BasicBlockUtils
 		return true;
 	}
 
+	/// Erases the blocks that cannot be reached from the entry.
+	public static bool EliminateUnreachableBlocks(IRFunction func)
+	{
+		let reachable = scope HashSet<BasicBlock>();
+		let work = scope List<BasicBlock>() { func.mFirst };
+		reachable.Add(func.mFirst);
+		let successors = scope List<BasicBlock>();
+		while (!work.IsEmpty)
+		{
+			successors.Clear();
+			work.PopBack().GetSuccessors(successors);
+			for (let next in successors)
+			{
+				if (reachable.Add(next))
+					work.Add(next);
+			}
+		}
+		let dead = scope List<BasicBlock>();
+		for (var block = func.mFirst; block != null; block = block.mNext)
+		{
+			if (!reachable.Contains(block))
+				dead.Add(block);
+		}
+		if (dead.IsEmpty)
+			return false;
+		DeleteDeadBlocks(dead, true);
+		return true;
+	}
+
 	/// Erases blocks that only branch to each other. Phi nodes left with one entry are folded if foldPhis is set.
 	public static void DeleteDeadBlocks(Span<BasicBlock> blocks, bool foldPhis = true)
 	{

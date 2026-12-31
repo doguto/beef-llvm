@@ -148,7 +148,8 @@ extension SelectionDAGBuilder
 				VisitIntrinsicCall(call);
 				return;
 			}
-			if (!call.IsNoBuiltin && !func.mLinkage.IsLocal && !func.Name.IsEmpty && mLibInfo.GetLibFunc(func, let known) && VisitLibraryCall(call, known))
+			if (!call.IsNoBuiltin && !func.mLinkage.IsLocal && !func.Name.IsEmpty && mLibInfo.GetLibFunc(func, let known) && mLibInfo.Has(known) &&
+				VisitLibraryCall(call, known))
 				return;
 		}
 		if (call.GetOperandBundle("ptrauth") != null)
