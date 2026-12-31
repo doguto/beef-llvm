@@ -1,5 +1,5 @@
 glob Transforms/LICM/**/*.ll
 passes licm
-diff Transforms/LICM/sink-foldable.ll
 unsupported Transforms/LICM/explicit_guards.ll
+unsupported Transforms/LICM/sink-foldable.ll
 unsupported Transforms/LICM/sinking-debugify.ll

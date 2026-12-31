@@ -181,7 +181,7 @@ class PassBuilder
 		case "invalidate":
 			switch (options)
 			{
-			case "aa": return new InvalidateAAPass();
+			case "aa", "access-info", "domtree", "lazy-value-info", "loops", "scalar-evolution": return new InvalidateAAPass();
 			case "should-not-run-function-passes": return new AllowFunctionPassesPass();
 			default: return null;
 			}

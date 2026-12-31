@@ -35,6 +35,7 @@ class LICMPass : LoopPass
 	LoopInfo mLoops;
 	DominatorTree mTree;
 	AAResults mAA;
+	AnalysisManager mAnalyses;
 	AssumptionCache mAssumptions;
 	TargetLibraryInfo mLibrary;
 	DataLayout mLayout;
@@ -85,7 +86,8 @@ class LICMPass : LoopPass
 		mLoops = context.mLoops;
 		mEvolution = context.mEvolution;
 		mTree = context.mTree;
-		mAA = context.mAnalyses.Get<AAResults>(func);
+		mAnalyses = context.mAnalyses;
+		mAA = mAnalyses.Get<AAResults>(func);
 		mAssumptions = context.mAnalyses.Get<AssumptionCache>(func);
 		mLibrary = context.mAnalyses.Get<TargetLibraryInfo>(func);
 		mLayout = func.mModule.mDataLayout;
@@ -383,7 +385,7 @@ class LICMPass : LoopPass
 	bool IsFoldableInLoop(Instruction inst)
 	{
 		let gep = inst as GetElementPtrInst;
-		if ((gep == null) || !AddressCost.IsFree(gep, mLayout))
+		if ((gep == null) || (mAnalyses.Get<TargetTransformInfo>(gep.Func).GetInstructionCost(gep, .SizeAndLatency) != 0))
 			return false;
 		for (let use in gep.Uses)
 		{
@@ -1203,40 +1205,5 @@ class LICMPass : LoopPass
 		if ((firstLoad != null) && !firstLoad.HasUses)
 			Erase(firstLoad);
 		return true;
-	}
-}
-
-/// Which addresses cost nothing because loads and stores compute them.
-static class AddressCost
-{
-	/// Targets other than x86 are treated like an unknown one, for which only plain pointers are free. That may be too
-	/// high, but never too low.
-	public static bool IsFree(GetElementPtrInst gep, DataLayout layout)
-	{
-		if (gep.mType.IsVector)
-			return false;
-		let global = gep.GetOperand(0).StripPointerCasts() as GlobalValue;
-		var offset = APInt(layout.PointerBits(gep.GetOperand(0).mType.AddressSpace), 0);
-		let terms = scope List<(Value index, APInt scale)>();
-		let isKnown = GEPOperator.Match(gep, let op) && op.CollectOffset(layout, terms, ref offset);
-		if (!isKnown || (terms.Count > 1) || (offset.SignificantBits > 64))
-			return false;
-		let scale = terms.IsEmpty ? 0 : terms[0].scale.SExtValue;
-		let distance = offset.SExtValue;
-		let triple = Triple(gep.Module.mTargetTriple);
-		if (!triple.IsX86)
-			return (global == null) && (distance == 0) && ((scale == 0) || (scale == 1));
-		if ((distance < int32.MinValue) || (distance > int32.MaxValue))
-			return false;
-		// Other globals are reached through a table.
-		if ((global != null) && (!triple.IsX86_64 || !triple.IsOSBinFormatELF || !global.mDSOLocal || (distance >= 16 * 1024 * 1024)))
-			return false;
-		switch (scale)
-		{
-		case 0, 1, 2, 4, 8: return true;
-		// Needs the register for the base.
-		case 3, 5, 9: return global != null;
-		default: return false;
-		}
 	}
 }
