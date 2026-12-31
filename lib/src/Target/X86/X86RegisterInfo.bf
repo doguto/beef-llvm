@@ -41,11 +41,51 @@ class X86RegisterInfo : TargetRegisterInfo
 	{
 		let regClass = func.mRegInfo.GetClass(register);
 		if (regClass == GetRegClass(X86RegClass.TILE))
-			CodeGenError.Fatal("allocating tile registers is not supported yet");
+			return GetTileHints(register, order, result, func, map, matrix);
 		// Instructions with a separate destination are shorter if it is the same as a source.
 		if (Subtarget(func).HasNDD && IsGeneralPurposeClass(regClass))
 			CodeGenError.Fatal("allocating registers with the NDD feature is not supported yet");
 		return base.GetAllocationHints(register, order, result, func, map, matrix);
+	}
+
+	static TileShape GetTileShape(Register register, VirtRegMap map, MachineRegisterInfo regInfo)
+	{
+		if (map.mShapes.TryGetValue(register, let known))
+			return known;
+		let def = regInfo.Defs(register).First.mParent;
+		let shape = def.IsCopy ? GetTileShape(def[1].Reg, map, regInfo) : TileShape(regInfo, def[1].Reg, def[2].Reg);
+		map.mShapes[register] = shape;
+		return shape;
+	}
+
+	/// A register can have only one shape in the whole function. So the hints are all registers that are free or have the right one, and no other can be used.
+	bool GetTileHints(Register register, Span<MCRegister> order, List<MCRegister> result, MachineFunction func, VirtRegMap map, LiveRegMatrix matrix)
+	{
+		let regInfo = func.mRegInfo;
+		let regClass = regInfo.GetClass(register);
+		base.GetAllocationHints(register, order, result, func, map, matrix);
+		let shape = GetTileShape(register, map, regInfo);
+		void AddHint(MCRegister physical)
+		{
+			if (!regClass.Contains(physical) || regInfo.IsReserved(physical))
+				return;
+			let other = matrix.GetOneVirtual(physical);
+			if (!other.IsValid || GetTileShape(other, map, regInfo).Matches(shape))
+				result.Add(physical);
+		}
+		// Copies come first.
+		let copies = scope List<MCRegister>(result.GetEnumerator());
+		if (copies.Count > 4)
+			copies.Sort();
+		result.Clear();
+		for (let physical in copies)
+			AddHint(physical);
+		for (let physical in order)
+		{
+			if (!copies.Contains(physical))
+				AddHint(physical);
+		}
+		return true;
 	}
 
 	public override bool IsGeneralPurposeClass(TargetRegisterClass regClass) =>

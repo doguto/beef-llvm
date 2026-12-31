@@ -17,6 +17,8 @@ class LiveIntervalUnion
 	public IntervalMap<SlotIndex, LiveInterval> mSegments = new .() ~ delete _;
 
 	public bool IsEmpty => mSegments.IsEmpty;
+	/// The first interval, or null.
+	public LiveInterval First => IsEmpty ? null : mSegments.First.Value;
 
 	/// Adds a range of a virtual register.
 	public void Unify(LiveInterval interval, LiveRange range)

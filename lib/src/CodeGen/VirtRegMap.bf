@@ -23,6 +23,8 @@ class VirtRegMap
 	}
 
 	public readonly MachineFunction mFunc;
+	/// The shapes of tiles, for targets that have them.
+	public Dictionary<Register, TileShape> mShapes = new .() ~ delete _;
 	List<Entry> mEntries = new .() ~ delete _;
 
 	public this(MachineFunction func)
@@ -77,7 +79,17 @@ class VirtRegMap
 		return hint.IsPhysical || (hint.IsVirtual && HasPhysical(hint));
 	}
 
-	public void SetSplitFrom(Register register, Register original) => this[register].mSplitFrom = original;
+	public void SetSplitFrom(Register register, Register original)
+	{
+		this[register].mSplitFrom = original;
+		CopyShape(register, original);
+	}
+	/// Gives a register the shape of another one if that is known.
+	public void CopyShape(Register register, Register original)
+	{
+		if (mShapes.TryGetValue(original, let shape))
+			mShapes[register] = shape;
+	}
 	/// The same, or none if the register was not split from another one.
 	public Register GetSplitFrom(Register register) => this[register].mSplitFrom;
 	/// The register of the function before live range splitting that a register belongs to.

@@ -1,0 +1,2 @@
+glob CodeGen/X86/AMX/*.ll
+pipeline function(x86-lower-amx-intrinsics) -mtriple=x86_64-linux-gnu -enable-x86-scalar-amx

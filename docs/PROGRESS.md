@@ -45,8 +45,11 @@ E2(SelectionDAG と x86 の機械パスが既定になった。デバッグ情�
   - `tests/selection*.sh`、`tests/mir-passes*.sh` は、選択直後の機械命令と、機械パスごとの結果を本家と比べる。
   - SafeStack、スタックマップ / patchpoint / statepoint、GC のルート(shadow-stack、ocaml、erlang)、`!pcsections`、エミュレーション TLS も
     本家のテストで `llc` と一致する(`tests/codegen/x86-gc-stackmaps.txt`、`x86-fast-isel.txt`)。
-  - 未対応(エラーで止まる): funclet 形式の例外処理、分割スタック、
-    投機実行対策のパス、AMX のタイルの割り当て、32ビット x86、Windows / Darwin、medium コードモデルの一部。
+  - 分割スタック、HiPE のプロローグ、2 GB 以上のスタックフレーム(RegScavenger)、暗黙の NULL チェック(`-enable-implicit-null-checks`)に対応。
+  - AMX: タイルのレジスタ割り当てと構成の読み込み(最適化あり・なし)、タイルとベクトルの変換、タイルを使わないループへの展開(`-enable-x86-scalar-amx`)。
+    本家 `CodeGen/X86/AMX` の全 RUN 行が `llc` と一致する(`tests/codegen/x86-amx.txt`。例外は未対応の `-enable-ipra` だけ)。
+  - 未対応(エラーで止まる): funclet 形式の例外処理、投機実行対策のうち SLH と LVI のロード、32ビット x86、Windows / Darwin、
+    medium コードモデルの一部、関数間のレジスタ割り当て(`-enable-ipra`)。
   - デバッグ情報は警告を出して捨てる。`-O0` は本家と同じく FastISel、RegAllocFast を使う。GlobalISel、ReplaceWithVeclib(`-vector-library`)、両方向の命令スケジューリング、ExtTSP による配置もない。
   - `pr40730.ll` で、定数をシャッフルした結果を畳まず、命令が2つ多くなる。原因は分かっていない
 - アセンブリのコメント(シャッフルの内容、定数、ブロック、スピル、`-show-mc-encoding`)は `llc` と同じ形で既定で出る。`-asm-verbose=0` で消える。

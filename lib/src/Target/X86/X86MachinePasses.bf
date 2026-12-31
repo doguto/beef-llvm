@@ -16,9 +16,9 @@ static class X86MachinePasses
 	public const String cPipelineName = "x86-machine-passes";
 	const String cPipeline = "x86-missing-passes x86-local-dynamic-tls-cleanup x86-global-base-reg x86-argument-stack-rebase finalize-isel x86-domain-reassignment early-tailduplication opt-phis stack-coloring" +
 		" dead-mi-elimination machine-combiner x86-cmov-conversion early-machinelicm machine-cse machine-sink peephole-opt dead-mi-elimination lrshrink" +
-		" x86-fixup-setcc x86-optimize-leas x86-cf-opt x86-avoid-sfb x86-flags-copy-lowering x86-dyn-alloca-expander machine-loops init-undef processimpdefs unreachable-mbb-elimination livevars" +
-		" phi-node-elimination twoaddressinstruction register-coalescer machine-scheduler greedy virtregrewriter stack-slot-coloring machine-cp machinelicm" +
-		" fixup-statepoint-caller-saved x86-fp-stackifier postra-machine-sink shrink-wrap prologepilog machine-latecleanup branch-folder tailduplication machine-cp postrapseudos" +
+		" x86-fixup-setcc x86-optimize-leas x86-cf-opt x86-avoid-sfb x86-flags-copy-lowering x86-dyn-alloca-expander tilepreconfig machine-loops init-undef processimpdefs unreachable-mbb-elimination livevars" +
+		" phi-node-elimination twoaddressinstruction register-coalescer machine-scheduler greedy<tile-reg> x86-tile-config greedy virtregrewriter stack-slot-coloring machine-cp machinelicm" +
+		" fixup-statepoint-caller-saved x86-lower-tile-copy x86-fp-stackifier postra-machine-sink shrink-wrap prologepilog machine-latecleanup branch-folder tailduplication machine-cp postrapseudos" +
 		" x86-expand-pseudo kcfi optional-implicit-null-checks post-RA-sched gc-analysis block-placement fentry-insert xray-instrumentation patchable-function x86-execution-domain-fix break-false-deps x86-indirect-branch-tracking x86-vzeroupper" +
 		" x86-fixup-bw-insts x86-pad-short-functions x86-fixup-leas x86-fixup-inst-tuning x86-fixup-vector-constants x86-compress-evex x86-insert-wait" +
 		" remove-loads-into-fake-uses stackmap-liveness x86-seses x86-indirect-thunks x86-return-thunks cfi-instr-inserter x86-lvi-ret unpack-mi-bundles";
@@ -26,9 +26,13 @@ static class X86MachinePasses
 	/// The same for -O0.
 	public const String cFastPipelineName = "x86-machine-passes-O0";
 	const String cFastPipeline = "x86-missing-passes x86-global-base-reg x86-argument-stack-rebase finalize-isel x86-flags-copy-lowering x86-dyn-alloca-expander" +
-		" phi-node-elimination twoaddressinstruction regallocfast fixup-statepoint-caller-saved x86-fp-stackifier prologepilog postrapseudos x86-expand-pseudo kcfi gc-analysis fentry-insert xray-instrumentation patchable-function" +
+		" x86-fast-pre-tile-config phi-node-elimination twoaddressinstruction regallocfast x86-fast-tile-config fixup-statepoint-caller-saved x86-lower-tile-copy x86-fp-stackifier prologepilog postrapseudos x86-expand-pseudo kcfi gc-analysis fentry-insert xray-instrumentation patchable-function" +
 		" x86-indirect-branch-tracking x86-vzeroupper x86-compress-evex x86-insert-wait remove-loads-into-fake-uses stackmap-liveness x86-seses x86-indirect-thunks x86-return-thunks cfi-instr-inserter" +
 		" x86-lvi-ret unpack-mi-bundles";
+
+	/// Tiles get registers first, since the instructions that store their shapes need registers too.
+	static void RunTileAllocation(MachineFunction func, MachinePassManager manager) =>
+		RegAllocGreedy.Run(func, manager, func.mRegisterInfo.GetRegClass(X86RegClass.TILE));
 
 	/// Makes them known by their names.
 	public static void Register()
@@ -57,6 +61,12 @@ static class X86MachinePasses
 		MachinePassManager.Register("x86-domain-reassignment", => X86DomainReassignment.Run, .CFG);
 		MachinePassManager.Register("x86-cf-opt", => X86CallFrameOptimization.Run, .None);
 		MachinePassManager.Register("x86-dyn-alloca-expander", => X86DynAllocaExpander.Run, .CFG);
+		MachinePassManager.Register("tilepreconfig", => X86PreTileConfig.Run, .CFG);
+		MachinePassManager.Register("greedy<tile-reg>", => RunTileAllocation, .CFG | .SlotIndexes | .LiveIntervals | .RegAllocation | .LiveStacks);
+		MachinePassManager.Register("x86-tile-config", => X86TileConfig.Run, .CFG | .SlotIndexes | .LiveIntervals | .RegAllocation | .LiveStacks);
+		MachinePassManager.Register("x86-lower-tile-copy", => X86LowerTileCopy.Run, .CFG);
+		MachinePassManager.Register("x86-fast-pre-tile-config", => X86FastPreTileConfig.Run, .CFG);
+		MachinePassManager.Register("x86-fast-tile-config", => X86TileConfig.RunFast, .CFG);
 		MachinePassManager.Register("x86-flags-copy-lowering", => X86FlagsCopyLowering.Run, .None);
 		MachinePassManager.Register("x86-fp-stackifier", => X86FloatingPoint.Run, .CFG);
 		MachinePassManager.Register("x86-expand-pseudo", => X86ExpandPseudo.Run, .None);

@@ -1,0 +1,2 @@
+glob CodeGen/X86/AMX/*.ll
+pipeline function(x86-lower-amx-intrinsics,x86-lower-amx-type) -mtriple=x86_64-linux-gnu

@@ -53,6 +53,18 @@ class LiveRegMatrix
 	/// This must be called after live ranges of virtual registers have changed.
 	public void InvalidateRanges() => mUserTag++;
 
+	/// A virtual register that is assigned to a physical one, or none.
+	public Register GetOneVirtual(MCRegister physical)
+	{
+		for (let unit in mRegisterInfo.GetUnits(physical))
+		{
+			let interval = mUnions[unit.mUnit].First;
+			if (interval != null)
+				return interval.mRegister;
+		}
+		return .None;
+	}
+
 	public LiveIntervalUnion GetUnion(MCRegUnit unit) => mUnions[unit];
 
 	public void Assign(LiveInterval interval, MCRegister physical)

@@ -300,5 +300,6 @@ class SpillHoister : ILiveRangeEditOwner
 			mMap.Assign(register, mMap.GetPhysical(original));
 		else
 			mMap.AssignStackSlot(register, mMap.GetStackSlot(original));
+		mMap.CopyShape(register, original);
 	}
 }

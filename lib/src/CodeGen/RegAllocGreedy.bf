@@ -74,6 +74,8 @@ class RegAllocGreedy : ILiveRangeEditOwner
 	const int cRecoloringCutoff = 8;
 
 	MachineFunction mFunc;
+	/// Null if all registers are to be allocated.
+	TargetRegisterClass mOnlyClass;
 	MachineRegisterInfo mRegInfo;
 	TargetInstrInfo mInstrInfo;
 	TargetRegisterInfo mRegisterInfo;
@@ -98,7 +100,10 @@ class RegAllocGreedy : ILiveRangeEditOwner
 	HashSet<MachineInstr> mDeadRemats = new .() ~ delete _;
 
 	/// Runs the allocator. The registers stay virtual, and the map says where they belong.
-	public static void Run(MachineFunction func, MachinePassManager manager)
+	public static void Run(MachineFunction func, MachinePassManager manager) => Run(func, manager, null);
+
+	/// Leaves registers of other classes alone if there is a class.
+	public static void Run(MachineFunction func, MachinePassManager manager, TargetRegisterClass onlyClass)
 	{
 		if (func.mRegInfo.mTracksSubRegLiveness)
 			CodeGenError.Fatal("allocating registers whose parts are live separately is not supported yet");
@@ -115,6 +120,7 @@ class RegAllocGreedy : ILiveRangeEditOwner
 		func.mProperties &= ~.IsSSA;
 		func.mProperties |= .TracksDebugUserValues;
 		let allocator = scope RegAllocGreedy(func, manager);
+		allocator.mOnlyClass = onlyClass;
 		allocator.Allocate(manager);
 	}
 
@@ -140,7 +146,7 @@ class RegAllocGreedy : ILiveRangeEditOwner
 	{
 		bool isEmpty = true;
 		for (int i < mRegInfo.NumVirtual)
-			isEmpty &= mRegInfo.IsUnusedNoDebug(Register.Virtual(i));
+			isEmpty &= mRegInfo.IsUnusedNoDebug(Register.Virtual(i)) || !IsAllocated(Register.Virtual(i));
 		if (isEmpty)
 			return;
 		// The distances between instructions influence the weights.
@@ -161,6 +167,8 @@ class RegAllocGreedy : ILiveRangeEditOwner
 			inst.Erase();
 		}
 	}
+
+	bool IsAllocated(Register register) => (mOnlyClass == null) || mOnlyClass.HasSubClassEq(mRegInfo.GetClass(register));
 
 	/// Gives all registers a place. Returns false if there are not enough registers.
 	bool AllocateAll(String error)
@@ -267,7 +275,7 @@ class RegAllocGreedy : ILiveRangeEditOwner
 
 	void Enqueue(LiveInterval interval)
 	{
-		if (!mMap.HasPhysical(interval.mRegister))
+		if (!mMap.HasPhysical(interval.mRegister) && IsAllocated(interval.mRegister))
 			Enqueue(mQueue, interval);
 	}
 

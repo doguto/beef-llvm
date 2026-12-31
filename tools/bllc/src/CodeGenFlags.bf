@@ -114,6 +114,7 @@ class CodeGenFlags
 		case "-use-registers-for-gc-values-in-landing-pad": mUseRegistersForGCPointersInLandingPad = Flag();
 		case "-fixup-allow-gcptr-in-csr": mPassGCPointersInCSR = Flag();
 		case "-restrict-statepoint-remat": mRestrictStatepointRemat = Flag();
+		case "-enable-x86-scalar-amx": X86LowerAMXIntrinsics.sIsEnabled = Flag();
 		case "-enable-implicit-null-checks": mEnableImplicitNullChecks = Flag();
 		case "-imp-null-check-page-size", "-imp-null-max-insts-to-consider":
 			if (!(int.Parse(value) case .Ok(let limit)))

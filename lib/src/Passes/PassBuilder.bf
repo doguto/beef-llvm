@@ -137,6 +137,11 @@ class PassBuilder
 		case "select-optimize": return new X86SelectOptimizePass();
 		case "partially-inline-libcalls": return new PartiallyInlineLibCallsPass();
 		case "interleaved-access": return new X86LoweringPass(=> X86LoweringPass.RunInterleavedAccess);
+		case "x86-lower-amx-intrinsics": return new X86LoweringPass(=> X86LoweringPass.RunLowerAMXIntrinsicsFast, true);
+		// opt works without optimization in code generation if there is no option for that.
+		case "x86-lower-amx-type": 
+			return (options == "O2") ? new X86LoweringPass(=> X86LoweringPass.RunLowerAMXType, true) :
+				(options == "") ? new X86LoweringPass(=> X86LoweringPass.RunLowerAMXTypeFast, true) : null;
 		case "x86-partial-reduction": return new X86LoweringPass(=> X86LoweringPass.RunPartialReduction);
 		case "indirectbr-expand": return new X86LoweringPass(=> X86LoweringPass.RunIndirectBrExpand);
 		case "dwarf-eh-prepare": return new DwarfEHPreparePass();

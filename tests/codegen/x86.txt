@@ -1,5 +1,7 @@
 glob CodeGen/X86/**/*.ll
+crash CodeGen/X86/AMX/amx-combine-undef.ll
 crash CodeGen/X86/AMX/amx-config.ll
+crash CodeGen/X86/AMX/amx-configO0toO0.ll
 crash CodeGen/X86/AMX/amx-configO2toO0-lower.ll
 crash CodeGen/X86/AMX/amx-configO2toO0.ll
 crash CodeGen/X86/AMX/amx-gemm.ll
@@ -27,9 +29,7 @@ reject CodeGen/X86/2012-02-23-mmx-inlineasm.ll
 reject CodeGen/X86/2012-04-26-sdglue.ll
 reject CodeGen/X86/AMX/amx-across-func.ll
 reject CodeGen/X86/AMX/amx-bf16-intrinsics.ll
-reject CodeGen/X86/AMX/amx-combine-undef.ll
 reject CodeGen/X86/AMX/amx-combine.ll
-reject CodeGen/X86/AMX/amx-configO0toO0.ll
 reject CodeGen/X86/AMX/amx-error.ll
 reject CodeGen/X86/AMX/amx-fp16.ll
 reject CodeGen/X86/AMX/amx-greedy-ra-spill-shape.ll

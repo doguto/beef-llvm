@@ -236,11 +236,13 @@ class LiveIntervals
 	/// Null stands for the ends of the block.
 	public void InsertRange(MachineBasicBlock block, MachineInstr previous, MachineInstr next, bool computes = true)
 	{
-		for (var inst = (previous == null) ? block.mFirst : previous.NextBundle; inst != next; inst = inst.NextBundle)
-		{
+		let first = (previous == null) ? block.mFirst : previous.NextBundle;
+		for (var inst = first; inst != next; inst = inst.NextBundle)
 			mIndexes.Insert(inst);
-			if (!computes)
-				continue;
+		if (!computes)
+			return;
+		for (var inst = first; inst != next; inst = inst.NextBundle)
+		{
 			for (let operand in ref inst.mOperands)
 			{
 				if (operand.IsReg && operand.IsDef && operand.Reg.IsVirtual)

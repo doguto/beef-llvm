@@ -1,0 +1,3 @@
+glob CodeGen/X86/AMX/*.ll
+runs x86_64-unknown-unknown
+reject CodeGen/X86/AMX/amx-across-func.ll -mattr=+amx-int8 -mattr=+avx512f -enable-ipra: unknown option '-enable-ipra'

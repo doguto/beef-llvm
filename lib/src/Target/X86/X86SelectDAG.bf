@@ -77,6 +77,11 @@ class X86LoweringPass : FunctionPass
 
 	public static bool RunInterleavedAccess(IRFunction func, X86TargetLowering lowering, AnalysisManager analyses) =>
 		InterleavedAccess.Run(func, lowering, analyses.Get<DominatorTree>(func));
+	public static bool RunLowerAMXIntrinsics(IRFunction func, X86TargetLowering lowering, AnalysisManager analyses) => X86LowerAMXIntrinsics.Run(func, true);
+	public static bool RunLowerAMXIntrinsicsFast(IRFunction func, X86TargetLowering lowering, AnalysisManager analyses) =>
+		X86LowerAMXIntrinsics.Run(func, false);
+	public static bool RunLowerAMXType(IRFunction func, X86TargetLowering lowering, AnalysisManager analyses) => X86LowerAMXType.Run(func, .Default, analyses);
+	public static bool RunLowerAMXTypeFast(IRFunction func, X86TargetLowering lowering, AnalysisManager analyses) => X86LowerAMXType.Run(func, .None, analyses);
 	public static bool RunExpandIRInsts(IRFunction func, X86TargetLowering lowering, AnalysisManager analyses) => ExpandIRInsts.Run(func, lowering);
 	public static bool RunPartialReduction(IRFunction func, X86TargetLowering lowering, AnalysisManager analyses) =>
 		X86PartialReduction.Run(func, lowering.mSubtarget);
@@ -128,6 +133,16 @@ static class X86SelectDAG
 
 		Require(scope X86LoweringPass(=> X86LoweringPass.RunExpandIRInsts));
 		Require(scope X86AtomicExpandPass());
+		if (level == .None)
+		{
+			Require(scope X86LoweringPass(=> X86LoweringPass.RunLowerAMXIntrinsicsFast));
+			Require(scope X86LoweringPass(=> X86LoweringPass.RunLowerAMXTypeFast));
+		}
+		else
+		{
+			Require(scope X86LoweringPass(=> X86LoweringPass.RunLowerAMXIntrinsics));
+			Require(scope X86LoweringPass(=> X86LoweringPass.RunLowerAMXType));
+		}
 		if (!source.HasFnAttribute(.OptimizeNone) && !analyses.HasFlag("disable-lsr"))
 		{
 			let loopPasses = new LoopPassManager();
