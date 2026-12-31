@@ -15,6 +15,17 @@ extension X86TargetLowering
 	{
 		switch (op.Opcode)
 		{
+		case ISD.BUILD_VECTOR: return LowerBUILDVECTOR(op, dag);
+		case ISD.CONCAT_VECTORS: return LowerCONCATVECTORS(op, mSubtarget, dag);
+		case ISD.VECTOR_SHUFFLE: return LowerVECTORSHUFFLE(op, mSubtarget, dag);
+		case ISD.VECTOR_COMPRESS: return LowerVECTORCOMPRESS(op, mSubtarget, dag);
+		case ISD.VSELECT: return LowerVSELECT(op, dag);
+		case ISD.EXTRACT_VECTOR_ELT: return LowerEXTRACTVECTORELT(op, dag);
+		case ISD.INSERT_VECTOR_ELT: return LowerINSERTVECTORELT(op, dag);
+		case ISD.INSERT_SUBVECTOR: return LowerINSERTSUBVECTOR(op, mSubtarget, dag);
+		case ISD.EXTRACT_SUBVECTOR: return LowerEXTRACTSUBVECTOR(op, mSubtarget, dag);
+		case ISD.SCALAR_TO_VECTOR: return LowerSCALARTOVECTOR(op, mSubtarget, dag);
+		case ISD.SHL, ISD.SRL, ISD.SRA: return LowerShift(op, mSubtarget, dag);
 		case ISD.ConstantPool: return LowerConstantPool(op, dag);
 		case ISD.JumpTable: return LowerJumpTable(op, dag);
 		case ISD.BlockAddress: return LowerBlockAddress(op, dag);

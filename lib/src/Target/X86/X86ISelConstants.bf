@@ -151,7 +151,7 @@ extension X86TargetLowering
 		if (op.IsUndef)
 		{
 			var undefSrcElts = APInt.AllOnes(numElts);
-			let srcEltBits = scope List<APInt>();
+			let srcEltBits = scope List<APInt>()..Resize(numElts, APInt(eltSizeInBits, 0));
 			return CastBitData(ref undefSrcElts, srcEltBits);
 		}
 		// Extract scalar constant bits.
