@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp
 using System;
 using System.Collections;
@@ -152,7 +156,7 @@ extension DAGCombiner
 		let type = shiftOp.Type;
 		let shAmt = shiftOp[1];
 		let shAmtC = SDPattern.IsConstOrConstSplat(shAmt);
-		if ((shAmtC == null) || (shAmtC.APIntValue != (type.ScalarBits - 1)))
+		if ((shAmtC == null) || (shAmtC.APIntValue != (uint64)(type.ScalarBits - 1)))
 			return default;
 		// Eliminate the 'not' by adjusting the shift and add/sub constant:
 		// add (srl (not X), 31), C --> add (sra X, 31), (C + 1)
@@ -184,7 +188,7 @@ extension DAGCombiner
 		if (n1.IsUndef)
 			return n1;
 		// fold (add c1, c2) -> c1+c2
-		let c = mDAG.FoldConstantArithmetic(ISD.ADD, loc, type, SDValue[?](n0, n1));
+		let c = mDAG.FoldConstantArithmetic(ISD.ADD, loc, type, scope SDValue[](n0, n1));
 		if (c.IsValid)
 			return c;
 		// canonicalize constant to RHS
@@ -511,7 +515,7 @@ extension DAGCombiner
 		if (n0.IsUndef || n1.IsUndef)
 			return mDAG.GetAllOnesConstant(loc, type);
 		// fold (add_sat c1, c2) -> c3
-		let c = mDAG.FoldConstantArithmetic(opcode, loc, type, SDValue[?](n0, n1));
+		let c = mDAG.FoldConstantArithmetic(opcode, loc, type, scope SDValue[](n0, n1));
 		if (c.IsValid)
 			return c;
 		// canonicalize constant to RHS
@@ -695,7 +699,7 @@ extension DAGCombiner
 		if (SDPattern.IsNullConstant(n1))
 			return CombineTo(n, n0, mDAG.GetNode(ISD.CARRY_FALSE, loc, MVT.Glue));
 		// If it cannot overflow, transform into an add.
-		if (mDAG.ComputeOverflowForUnsignedAdd(n0, n1) == SelectionDAG.OFK_Never)
+		if (mDAG.ComputeOverflowForUnsignedAdd(n0, n1) == SelectionDAG.OverflowKind.Never)
 			return CombineTo(n, mDAG.GetNode(ISD.ADD, loc, type, n0, n1), mDAG.GetNode(ISD.CARRY_FALSE, loc, MVT.Glue));
 		return default;
 	}
@@ -773,7 +777,7 @@ extension DAGCombiner
 		{
 			let y = n1[0];
 			let one = mDAG.GetConstant(1, n, y.Type);
-			if (mDAG.ComputeOverflowForUnsignedAdd(y, one) == SelectionDAG.OFK_Never)
+			if (mDAG.ComputeOverflowForUnsignedAdd(y, one) == SelectionDAG.OverflowKind.Never)
 				return mDAG.GetNode(ISD.UADDO_CARRY, n, n.mTypes, n0, y, n1[2]);
 		}
 		// (uaddo X, Carry) -> (uaddo_carry X, 0, Carry)
@@ -1156,13 +1160,13 @@ extension DAGCombiner
 		APInt bitWidthDiff = default;
 		SDValue ctlzOp = default;
 		SDValue src = default;
-		if ( == 0)
+		if (!SDContextMatch(SDValue(n, 0), matcher, m_Sub(m_Ctlz(m_Value(ref ctlzOp)), m_ConstInt(ref bitWidthDiff))))
 			return default;
 		if (SDContextMatch(ctlzOp, matcher, m_ZExt(m_Not(m_Value(ref src)))))
 		{
 			// DAG Legalisation Pattern:
 			// (sub (ctlz (zero_extend (not Op)) BitWidthDiff))
-			if ((bitWidth - src.Type.ScalarBits) != bitWidthDiff)
+			if (bitWidthDiff != (uint64)(bitWidth - src.Type.ScalarBits))
 				return default;
 			src = dag.GetNode(ISD.ANY_EXTEND, loc, type, src);
 		}
@@ -1173,7 +1177,7 @@ extension DAGCombiner
 			if (bitWidthDiff.ZExtValue >= (uint64)bitWidth)
 				return default;
 			int andMaskWidth = (int)((uint64)bitWidth - bitWidthDiff.ZExtValue);
-			if (!(andMask.IsMask(andMaskWidth) && (xorMask.CountTrailingOnes() >= andMaskWidth)))
+			if (!(andMask.IsMaskOf(andMaskWidth) && (xorMask.CountTrailingOnes() >= andMaskWidth)))
 				return default;
 		}
 		else
@@ -1252,7 +1256,7 @@ extension DAGCombiner
 		if (n0 == n1)
 			return TryFoldToZero(loc, mTLI, type, mDAG, mLegalOperations);
 		// fold (sub c1, c2) -> c3
-		let c = mDAG.FoldConstantArithmetic(ISD.SUB, loc, type, SDValue[?](n0, n1));
+		let c = mDAG.FoldConstantArithmetic(ISD.SUB, loc, type, scope SDValue[](n0, n1));
 		if (c.IsValid)
 			return c;
 		// fold vector ops
@@ -1610,7 +1614,7 @@ extension DAGCombiner
 		if (n0 == n1)
 			return mDAG.GetConstant(0, loc, type);
 		// fold (sub_sat c1, c2) -> c3
-		let c = mDAG.FoldConstantArithmetic(opcode, loc, type, SDValue[?](n0, n1));
+		let c = mDAG.FoldConstantArithmetic(opcode, loc, type, scope SDValue[](n0, n1));
 		if (c.IsValid)
 			return c;
 		// fold vector ops
@@ -1758,7 +1762,7 @@ extension DAGCombiner
 		if (n0.IsUndef || n1.IsUndef)
 			return mDAG.GetConstant(0, loc, type);
 		// fold (mul c1, c2) -> c1*c2
-		let c = mDAG.FoldConstantArithmetic(ISD.MUL, loc, type, SDValue[?](n0, n1));
+		let c = mDAG.FoldConstantArithmetic(ISD.MUL, loc, type, scope SDValue[](n0, n1));
 		if (c.IsValid)
 			return c;
 		// canonicalize constant to RHS (vector doesn't have to splat)
@@ -1777,7 +1781,7 @@ extension DAGCombiner
 				if (foldedVOp.IsValid)
 					return foldedVOp;
 			}
-			n1IsConst = SDPattern.IsConstantSplatVector(n1.mNode, ref constValue1);
+			n1IsConst = SDPattern.IsConstantSplatVector(n1.mNode, out constValue1);
 		}
 		else
 		{
@@ -1830,19 +1834,19 @@ extension DAGCombiner
 		// hi result is in use in case we hit this mid-legalization.
 		if (!useVP)
 		{
-			for (let loHiOpc in int[?](ISD.UMUL_LOHI, ISD.SMUL_LOHI))
+			for (let loHiOpc in int32[?](ISD.UMUL_LOHI, ISD.SMUL_LOHI))
 			{
 				if (!mLegalOperations || mTLI.IsOperationLegalOrCustom(loHiOpc, type))
 				{
 					let loHiVT = mDAG.GetVTList(type, type);
 					// TODO: Can we match commutable operands with getNodeIfExists?
-					let loHi = mDAG.GetNodeIfExists(loHiOpc, loHiVT, SDValue[?](n0, n1));
+					let loHi = mDAG.GetNodeIfExists(loHiOpc, loHiVT, scope SDValue[](n0, n1));
 					if (loHi != null)
 					{
 						if (loHi.HasAnyUseOfValue(1))
 							return SDValue(loHi, 0);
 					}
-					let loHi = mDAG.GetNodeIfExists(loHiOpc, loHiVT, SDValue[?](n1, n0));
+					let loHi = mDAG.GetNodeIfExists(loHiOpc, loHiVT, scope SDValue[](n1, n0));
 					if (loHi != null)
 					{
 						if (loHi.HasAnyUseOfValue(1))
@@ -1936,7 +1940,7 @@ extension DAGCombiner
 		}
 		// Fold (mul step_vector(C0), C1) to (step_vector(C0 * C1)).
 		APInt mulVal = default;
-		if (!useVP && (n0.Opcode == ISD.STEP_VECTOR) && SDPattern.IsConstantSplatVector(n1.mNode, ref mulVal))
+		if (!useVP && (n0.Opcode == ISD.STEP_VECTOR) && SDPattern.IsConstantSplatVector(n1.mNode, out mulVal))
 		{
 			let c0 = n0.GetConstantOperandAPInt(0);
 			let newStep = c0 * mulVal;
@@ -1945,7 +1949,7 @@ extension DAGCombiner
 		// Fold Y = sra (X, size(X)-1); mul (or (Y, 1), X) -> (abs X)
 		SDValue x = default;
 		if (!useVP && (!mLegalOperations || HasOperation(ISD.ABS, type)) &&
-			SDContextMatch(n, matcher, m_Mul(m_Or(m_Sra(m_Value(ref x), m_SpecificInt((uint64)(bitWidth - 1))), m_One()), m_Deferred(ref x))))
+			SDContextMatch(SDValue(n, 0), matcher, m_Mul(m_Or(m_Sra(m_Value(ref x), m_SpecificInt((uint64)(bitWidth - 1))), m_One()), m_Deferred(ref x))))
 			return matcher.GetNode(ISD.ABS, loc, type, x);
 		// Fold ((mul x, 0/undef) -> 0,
 		//       (mul x, 1) -> x) -> x)
@@ -1974,7 +1978,7 @@ extension DAGCombiner
 				let mask = scope List<SDValue>()..Resize(numElts, allOnes);
 				for (int i = 0; i != numElts; i++)
 				{
-					if (clearMask[i].IsValid)
+					if (clearMask[i])
 						mask[i] = zero;
 				}
 				return mDAG.GetNode(ISD.AND, loc, type, n0, mDAG.GetBuildVector(type, loc, mask));

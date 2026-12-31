@@ -196,7 +196,8 @@ class Converter:
         canonical = type.get_canonical()
         if canonical.kind != T.LVALUEREFERENCE or canonical.get_pointee().is_const_qualified():
             return False
-        return not self.is_class(self.type(type))
+        # A reference to a pointer lets the callee change which object it is.
+        return canonical.get_pointee().kind == T.POINTER or not self.is_class(self.type(type))
 
     # ---- Expressions
 

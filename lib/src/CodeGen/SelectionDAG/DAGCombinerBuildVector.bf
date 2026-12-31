@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp
 using System;
 using System.Collections;
@@ -30,7 +34,7 @@ extension DAGCombiner
 		// a new BUILD_VECTOR using bit-casts which may enable other BUILD_VECTOR
 		// optimizations. We do not handle sign-extend because we can't fill the sign
 		// using shuffles.
-		var sourceType = MVT.Other;
+		EVT sourceType = MVT.Other;
 		var allAnyExt = true;
 		for (int i = 0; i != numInScalars; i++)
 		{
@@ -166,7 +170,7 @@ extension DAGCombiner
 					return default;
 				let shiftAmt = inValue.GetConstantOperand(1);
 				// The extracted value is not extracted at the right position
-				if (shiftAmt != ((uint64)(i * scalarTypeBitsize)))
+				if (shiftAmt != ((uint64)i * (uint64)scalarTypeBitsize))
 					return default;
 			}
 		}
@@ -176,7 +180,7 @@ extension DAGCombiner
 		return mDAG.GetBitcast(type, src);
 	}
 
-	SDValue CreateBuildVecShuffle(SDLoc loc, SDNode n, Span<int> vectorMask, SDValue vecIn1, SDValue vecIn2, int leftIdx, bool didSplitVec)
+	SDValue CreateBuildVecShuffle(SDLoc loc, SDNode n, Span<int32> vectorMask, SDValue vecIn1, SDValue vecIn2, int leftIdx, bool didSplitVec)
 	{
 		var vecIn1;
 		var vecIn2;
@@ -284,9 +288,9 @@ extension DAGCombiner
 				continue;
 			int extIndex = (int)n[i].GetConstantOperand(1);
 			if (vectorMask[i] == leftIdx)
-				mask[i] = extIndex;
+				mask[i] = (int32)extIndex;
 			else if (vectorMask[i] == (leftIdx + 1))
-				mask[i] = vec2Offset + extIndex;
+				mask[i] = (int32)(vec2Offset + extIndex);
 		}
 		// The type the input vectors may have changed above.
 		inVT1 = vecIn1.Type;
@@ -350,7 +354,7 @@ extension DAGCombiner
 				// as the 2nd source operand of the shuffle, so use the 1st element of
 				// that vector (mask value is number-of-elements) for the high bits.
 				int low = dag.mDataLayout.mBigEndian ? (zextRatio - 1) : 0;
-				shufMask[i] = ((i % zextRatio) == low) ? (int)extract.GetConstantOperand(1) : numMaskElts;
+				shufMask[i] = (int32)(((i % zextRatio) == low) ? (int)extract.GetConstantOperand(1) : numMaskElts);
 			}
 			// Undef elements of the build vector remain undef because we initialize
 			// the shuffle mask with -1.
@@ -439,7 +443,7 @@ extension DAGCombiner
 				idx = vecIn.Count;
 				vecIn.Add(extractedFromVec);
 			}
-			vectorMask[i] = idx;
+			vectorMask[i] = (int32)idx;
 		}
 		// If we didn't find at least one input vector, bail out.
 		if (vecIn.Count < 2)
@@ -471,10 +475,10 @@ extension DAGCombiner
 				if (vectorMask[i] <= 0)
 					continue;
 				int index = (int)n[i].GetConstantOperand(1);
-				indexVec[i] = index;
+				indexVec[i] = (int32)index;
 				maxIndex = Math.Max(maxIndex, index);
 			}
-			nearestPow2 = (int)MathExtras.PowerOf2Ceil((uint64)maxIndex);
+			nearestPow2 = MathExtras.PowerOf2Ceil(maxIndex);
 			if (inVT.IsSimple && (nearestPow2 > 2) && (maxIndex < nearestPow2) && ((numElems * 2) < nearestPow2))
 			{
 				int splitSize = nearestPow2 / 2;
@@ -500,17 +504,17 @@ extension DAGCombiner
 		// while preserving the relative order of equally-sized vectors.
 		// Note that we keep the first "implicit zero vector as-is.
 		let sortedVecIn = scope List<SDValue>(vecIn);
-		Algorithms.StableSort(sortedVecIn.Slice(), scope (a, b) => a.Type.Count > b.Type.Count);
+		Algorithms.StableSort<SDValue>(sortedVecIn, scope (a, b) => a.Type.Count > b.Type.Count);
 		// We now also need to rebuild the VectorMask, because it referenced element
 		// order in VecIn, and we just sorted them.
 		for (var sourceVectorIndex in ref vectorMask)
 		{
 			if (sourceVectorIndex <= 0)
 				continue;
-			int idx = GetFirstIndexOf(sortedVecIn, vecIn[sourceVectorIndex]);
-			sourceVectorIndex = idx;
+			int idx = sortedVecIn.IndexOf(vecIn[sourceVectorIndex]);
+			sourceVectorIndex = (int32)idx;
 		}
-		vecIn = sortedVecIn;
+		vecIn..Clear().AddRange(sortedVecIn);
 		// TODO: Should this fire if some of the input vectors has illegal type (like
 		// it does now), or should we let legalization run its course first?
 		// Shuffle phase:
@@ -549,7 +553,7 @@ extension DAGCombiner
 		for (var vec in ref vectorMask)
 		{
 			if (vec == 0)
-				vec = shuffles.Count - 1;
+				vec = (int32)(shuffles.Count - 1);
 			else
 				vec = (vec - 1) / 2;
 		}
@@ -580,7 +584,7 @@ extension DAGCombiner
 				int right = (2 * inValue) + 1;
 				let mask = scope List<int32>()..Resize(numElems, -1);
 				var l = shuffles[left];
-				Span<int> lMask = default;
+				Span<int32> lMask = default;
 				let isLeftShuffle = (l.Opcode == ISD.VECTOR_SHUFFLE) && l.UseEmpty && l[1].IsUndef && (l[0].Type == l.Type);
 				if (isLeftShuffle)
 				{
@@ -588,7 +592,7 @@ extension DAGCombiner
 					l = l[0];
 				}
 				var r = shuffles[right];
-				Span<int> rMask = default;
+				Span<int32> rMask = default;
 				let isRightShuffle = (r.Opcode == ISD.VECTOR_SHUFFLE) && r.UseEmpty && r[1].IsUndef && (r[0].Type == r.Type);
 				if (isRightShuffle)
 				{
@@ -599,17 +603,17 @@ extension DAGCombiner
 				{
 					if (vectorMask[i] == left)
 					{
-						mask[i] = i;
+						mask[i] = (int32)i;
 						if (isLeftShuffle)
-							mask[i] = lMask[i];
-						vectorMask[i] = inValue;
+							mask[i] = (int32)lMask[i];
+						vectorMask[i] = (int32)inValue;
 					}
 					else if (vectorMask[i] == right)
 					{
-						mask[i] = i + numElems;
+						mask[i] = (int32)(i + numElems);
 						if (isRightShuffle)
-							mask[i] = rMask[i] + numElems;
-						vectorMask[i] = inValue;
+							mask[i] = (int32)(rMask[i] + numElems);
+						vectorMask[i] = (int32)inValue;
 					}
 				}
 				shuffles[inValue] = mDAG.GetVectorShuffle(type, loc, l, r, mask);
@@ -690,16 +694,16 @@ extension DAGCombiner
 		// active bits they all have? We'll want to truncate them all to that width.
 		int activeBits = 0;
 		var knownZeroOps = APInt(type.Count, 0);
-		for (let i in Enumerate(n.Operands))
+		for (int i < n.NumOperands)
 		{
-			var op = i.Val;
+			var op = n[i];
 			// FIXME: support UNDEF elements?
 			if (let cst = op.mNode as ConstantSDNode)
 			{
 				let opActiveBits = cst.APIntValue.Trunc(eltBitwidth).ActiveBits;
 				if (opActiveBits == 0)
 				{
-					knownZeroOps.SetBit(i.Index());
+					knownZeroOps.SetBit(i);
 					continue;
 				}
 				// Profitability check: don't allow non-zero constant operands.
@@ -707,7 +711,7 @@ extension DAGCombiner
 			}
 			// Profitability check: there must only be a single non-zero operand,
 			// and it must be the first operand of the BUILD_VECTOR.
-			if (i.Index() != 0)
+			if (i != 0)
 				return default;
 			// The operand must be a zero-extension itself.
 			// FIXME: this could be generalized to known leading zeros check.
@@ -751,19 +755,19 @@ extension DAGCombiner
 		// Recreate the BUILD_VECTOR, with elements now being Factor times smaller.
 		let newOps = scope List<SDValue>();
 		newOps.Reserve(newIntVT.Count);
-		for (let i in Enumerate(n.Operands))
+		for (int i < n.NumOperands)
 		{
-			var op = i.Val;
-			let srcOpIdx = i.Index();
+			var op = n[i];
+			let srcOpIdx = i;
 			if (knownZeroOps[srcOpIdx])
 			{
-				newOps.AddRange(factor.Value, zeroOp);
+				newOps.Resize(newOps.Count + factor.Value, zeroOp);
 				continue;
 			}
 			op = mDAG.GetBitcast(opIntVT, op);
 			op = mDAG.GetNode(ISD.TRUNCATE, loc, newScalarIntVT, op);
-			newOps.Add(.(ref op));
-			newOps.AddRange((factor.Value - 1), zeroOp);
+			newOps.Add(op);
+			newOps.Resize(newOps.Count + factor.Value - 1, zeroOp);
 		}
 		var newBV = mDAG.GetBuildVector(newIntVT, loc, newOps);
 		newBV = mDAG.GetBitcast(type, newBV);

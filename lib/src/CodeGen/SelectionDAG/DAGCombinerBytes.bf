@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp
 using System;
 using System.Collections;
@@ -289,7 +293,7 @@ extension DAGCombiner
 			int64 byteOffsetFromBase = 0;
 			if (!baseValue.HasValue)
 				baseValue = ptr;
-			else if (!baseValue.Value.EqualBaseIndex(ptr, mDAG, ref byteOffsetFromBase))
+			else if (!baseValue.Value.EqualBaseIndex(ptr, mDAG, out byteOffsetFromBase))
 				return default;
 			// Remember the first store.
 			if (byteOffsetFromBase < firstOffset)
@@ -307,7 +311,7 @@ extension DAGCombiner
 		// Check that a store of the wide type is both allowed and fast on the target
 		let layout = mDAG.mDataLayout;
 		int fast = 0;
-		let allowed = mTLI.AllowsMemoryAccess(context, layout, wideVT, firstStore.mMMO, &fast);
+		let allowed = mTLI.AllowsMemoryAccess(context, layout, wideVT, firstStore.mMMO, out fast);
 		if (!allowed || (fast == 0))
 			return default;
 		// Check if the pieces of the value are going to the expected places in memory
@@ -403,7 +407,7 @@ extension DAGCombiner
 		let isBigEndianTarget = mDAG.mDataLayout.mBigEndian;
 		int MemoryByteOffset(ByteProvider p)
 		{
-			let load = (LoadSDNode)p.mSrc.Value;
+			let load = (LoadSDNode)p.mSource;
 			int loadBitWidth = load.mMemoryVT.ScalarBits;
 			int loadByteWidth = loadBitWidth / 8;
 			return isBigEndianTarget ? BigEndianByteAt(loadByteWidth, p.mDestOffset) : LittleEndianByteAt(loadByteWidth, p.mDestOffset);
@@ -430,7 +434,7 @@ extension DAGCombiner
 					return default;
 				continue;
 			}
-			let l = (LoadSDNode)p.Value.mSrc.Value;
+			let l = (LoadSDNode)p.Value.mSource;
 			// All loads must share the same chain
 			let lChain = l.Chain;
 			if (!chain.IsValid)
@@ -438,7 +442,7 @@ extension DAGCombiner
 			else if (chain != lChain)
 				return default;
 			// Loads must share the same base address
-			let ptr = BaseIndexOffset.Match(l, mDAG);
+			var ptr = BaseIndexOffset.Match(l, mDAG);
 			int64 byteOffsetFromBase = 0;
 			// For vector loads, the expected load combine pattern will have an
 			// ExtractElement for each index in the vector. While each of these
@@ -452,12 +456,12 @@ extension DAGCombiner
 				int loadWidthInBit = l.mMemoryVT.ScalarBits;
 				if ((loadWidthInBit % 8) != 0)
 					return default;
-				int byteOffsetFromVector = (p.Value.mSrcOffset * loadWidthInBit) / 8;
-				ptr.AddToOffset(byteOffsetFromVector);
+				int byteOffsetFromVector = (p.Value.mSourceOffset * loadWidthInBit) / 8;
+				ptr.mOffset = (ptr.mOffset ?? 0) + byteOffsetFromVector;
 			}
 			if (!baseValue.HasValue)
 				baseValue = ptr;
-			else if (!baseValue.Value.EqualBaseIndex(ptr, mDAG, ref byteOffsetFromBase))
+			else if (!baseValue.Value.EqualBaseIndex(ptr, mDAG, out byteOffsetFromBase))
 				return default;
 			// Calculate the offset of the current byte from the base address
 			byteOffsetFromBase += MemoryByteOffset(p.Value);
@@ -481,14 +485,14 @@ extension DAGCombiner
 			return default;
 		// Check if the bytes of the OR we are looking at match with either big or
 		// little endian value load
-		let isBigEndian = IsBigEndian(byteOffsets.Slice(0, byteOffsets.Length - zeroExtendedBytes), firstOffset);
+		let isBigEndian = IsBigEndian(Span<int64>(byteOffsets.Ptr, byteOffsets.Count - zeroExtendedBytes), firstOffset);
 		if (!isBigEndian.HasValue)
 			return default;
 		// Ensure that the first byte is loaded from zero offset of the first load.
 		// So the combined value can be loaded from the first load address.
 		if (MemoryByteOffset(firstByteProvider.Value) != 0)
 			return default;
-		let firstLoad = (LoadSDNode)firstByteProvider.Value.mSrc.Value;
+		let firstLoad = (LoadSDNode)firstByteProvider.Value.mSource;
 		// The node we are looking at matches with the pattern, check if we can
 		// replace it with a single (possibly zero-extended) load and bswap + shift if
 		// needed.
@@ -507,7 +511,7 @@ extension DAGCombiner
 			return default;
 		// Check that a load of the wide type is both allowed and fast on the target
 		int fast = 0;
-		let allowed = mTLI.AllowsMemoryAccess(mDAG.mContext, mDAG.mDataLayout, memVT, firstLoad.mMMO, &fast);
+		let allowed = mTLI.AllowsMemoryAccess(mDAG.mContext, mDAG.mDataLayout, memVT, firstLoad.mMMO, out fast);
 		if (!allowed || (fast == 0))
 			return default;
 		let newLoad = mDAG.GetExtLoad(needsZext ? LoadExtType.ZExtLoad : LoadExtType.NonExtLoad, n, type, chain, firstLoad.BasePtr, firstLoad.PointerInfo,

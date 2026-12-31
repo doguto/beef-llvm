@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp
 using System;
 using System.Collections;
@@ -261,8 +265,8 @@ extension DAGCombiner
 		var splitDstVT = dstVT;
 		while (!mTLI.IsLoadExtLegalOrCustom(extType, splitDstVT, splitSrcVT) && (splitSrcVT.Count > 1))
 		{
-			splitDstVT = mDAG.GetSplitDestVTs(splitDstVT).0;
-			splitSrcVT = mDAG.GetSplitDestVTs(splitSrcVT).0;
+			splitDstVT = mDAG.GetSplitDestVTs(splitDstVT).low;
+			splitSrcVT = mDAG.GetSplitDestVTs(splitSrcVT).low;
 		}
 		if (!mTLI.IsLoadExtLegalOrCustom(extType, splitDstVT, splitSrcVT))
 			return default;
@@ -305,7 +309,7 @@ extension DAGCombiner
 			return default;
 		// and/or/xor
 		let n0 = n[0];
-		if (!IsBitwiseLogicOp(n0.Opcode) || (n0[1].Opcode != ISD.Constant) || (mLegalOperations && !mTLI.IsOperationLegal(n0.Opcode, type)))
+		if (!ISD.IsBitwiseLogicOp(n0.Opcode) || (n0[1].Opcode != ISD.Constant) || (mLegalOperations && !mTLI.IsOperationLegal(n0.Opcode, type)))
 			return default;
 		// shl/shr
 		let n1 = n0.mNode[0];
@@ -418,7 +422,7 @@ extension DAGCombiner
 	/// Only generate vector extloads when 1) they're legal, and 2) they are
 	/// deemed desirable by the target. NonNegZExt can be set to true if a zero
 	/// extend has the nonneg flag to allow use of sextload if profitable.
-	static SDValue TryToFoldExtOfLoad(SelectionDAG dag, DAGCombiner combiner, TargetLowering tli, EVT type, bool legalOperations, SDNode n, SDValue n0,
+	SDValue TryToFoldExtOfLoad(SelectionDAG dag, DAGCombiner combiner, TargetLowering tli, EVT type, bool legalOperations, SDNode n, SDValue n0,
 		LoadExtType extLoadType, int32 extOpc, bool nonNegZExt = false)
 	{
 		var n0;
@@ -505,7 +509,7 @@ extension DAGCombiner
 		if ((aLoad == null) || (aLoad.mOpcode != ISD.ATOMIC_LOAD))
 			return default;
 		let memoryVT = aLoad.mMemoryVT;
-		if (!tli.IsAtomicLoadExtLegal((int)extLoadType, type, memoryVT))
+		if (!tli.IsAtomicLoadExtLegal(extLoadType, type, memoryVT))
 			return default;
 		// Can't fold into ALoad if it is already extending differently.
 		let aLoadExtTy = aLoad.ExtensionType;
@@ -595,7 +599,7 @@ extension DAGCombiner
 			if (n0.HasOneUse && mTLI.IsOperationLegalOrCustom(ISD.SETCC, type) && !mTLI.IsOperationLegalOrCustom(ISD.SETCC, svt))
 			{
 				let isSignedCmp = cc.IsSignedInt;
-				int32 loadOpcode = (int32)(isSignedCmp ? LoadExtType.SExtLoad : LoadExtType.ZExtLoad);
+				let loadOpcode = isSignedCmp ? LoadExtType.SExtLoad : LoadExtType.ZExtLoad;
 				int32 extOpcode = isSignedCmp ? ISD.SIGN_EXTEND : ISD.ZERO_EXTEND;
 				// We have an unsupported narrow vector compare op that would be legal
 				// if extended to the destination type. See if the compare operands
@@ -787,7 +791,7 @@ extension DAGCombiner
 			return foldedExt;
 		// fold (sext (and/or/xor (load x), cst)) ->
 		//      (and/or/xor (sextload x), (sext cst))
-		if (IsBitwiseLogicOp(n0.Opcode) && (n0[0].mNode is LoadSDNode) && (n0[1].Opcode == ISD.Constant) && (!mLegalOperations &&
+		if (ISD.IsBitwiseLogicOp(n0.Opcode) && (n0[0].mNode is LoadSDNode) && (n0[1].Opcode == ISD.Constant) && (!mLegalOperations &&
 			mTLI.IsOperationLegal(n0.Opcode, type)))
 		{
 			let ln00 = (LoadSDNode)n0[0].mNode;
@@ -1021,8 +1025,6 @@ extension DAGCombiner
 					op = mDAG.GetZeroExtendInReg(op, loc, minVT);
 					AddToWorklist(op.mNode);
 					let zExtOrTrunc = mDAG.GetZExtOrTrunc(op, loc, type);
-					// Transfer the debug info; the new node is equivalent to N0.
-					mDAG.TransferDbgValues(n0, zExtOrTrunc);
 					return zExtOrTrunc;
 				}
 			}
@@ -1031,9 +1033,6 @@ extension DAGCombiner
 				let op = mDAG.GetAnyExtOrTrunc(n0[0], loc, type);
 				AddToWorklist(op.mNode);
 				let and = mDAG.GetZeroExtendInReg(op, loc, minVT);
-				// We may safely transfer the debug info describing the truncate node over
-				// to the equivalent and operation.
-				mDAG.TransferDbgValues(n0, and);
 				return and;
 			}
 		}
@@ -1067,7 +1066,7 @@ extension DAGCombiner
 		//      (and/or/xor (zextload x), (zext cst))
 		// Unless (and (load x) cst) will match as a zextload already and has
 		// additional users, or the zext is already free.
-		if (IsBitwiseLogicOp(n0.Opcode) && !mTLI.IsZExtFree(n0, type) && (n0[0].mNode is LoadSDNode) && (n0[1].Opcode == ISD.Constant) && (!mLegalOperations &&
+		if (ISD.IsBitwiseLogicOp(n0.Opcode) && !mTLI.IsZExtFree(n0, type) && (n0[0].mNode is LoadSDNode) && (n0[1].Opcode == ISD.Constant) && (!mLegalOperations &&
 			mTLI.IsOperationLegal(n0.Opcode, type)))
 		{
 			let ln00 = (LoadSDNode)n0[0].mNode;
@@ -1210,7 +1209,7 @@ extension DAGCombiner
 		// CSE zext nneg with sext if the zext is not free.
 		if (n.mFlags.Has(.NonNeg) && !mTLI.IsZExtFree(n0.Type, type))
 		{
-			let cseNode = mDAG.GetNodeIfExists(ISD.SIGN_EXTEND, n.mTypes, n0);
+			let cseNode = mDAG.GetNodeIfExists(ISD.SIGN_EXTEND, n.mTypes, scope SDValue[](n0));
 			if (cseNode != null)
 				return SDValue(cseNode, 0);
 		}
@@ -1535,7 +1534,7 @@ extension DAGCombiner
 			int activeBits = 0;
 			if (mask.IsMask)
 				activeBits = mask.CountTrailingOnes();
-			else if (mask.IsShiftedMask(ref shAmt, ref activeBits))
+			else if (mask.GetShiftedMask(out shAmt, out activeBits))
 				shiftedOffset = shAmt;
 			else
 				return default;
@@ -1591,7 +1590,7 @@ extension DAGCombiner
 			}
 			// If the SRL is only used by a masking AND, we may be able to adjust
 			// the ExtVT to make the AND redundant.
-			let mask = srl.mNode.UserBegin();
+			let mask = srl.mNode.FirstUser;
 			if (srl.HasOneUse && (mask.mOpcode == ISD.AND) && (mask[1].mNode is ConstantSDNode))
 			{
 				int offset = 0;
@@ -1604,7 +1603,7 @@ extension DAGCombiner
 					if ((extVT.ScalarBits > maskedVT.ScalarBits) && mTLI.IsLoadExtLegal(extType, srl.Type, maskedVT))
 						extVT = maskedVT;
 				}
-				else if ((extType == LoadExtType.ZExtLoad) && shiftMask.IsShiftedMask(ref offset, ref activeBits) && ((offset + shAmt) < type.ScalarBits))
+				else if ((extType == LoadExtType.ZExtLoad) && shiftMask.GetShiftedMask(out offset, out activeBits) && ((offset + shAmt) < type.ScalarBits))
 				{
 					let maskedVT = EVT.Integer(activeBits);
 					// If the mask is shifted we can use a narrower load and a shl to insert
@@ -1675,9 +1674,10 @@ extension DAGCombiner
 					let truncatedCR = cr.Truncate((uint32)bitSize);
 					if (!truncatedCR.IsFullSet)
 					{
-						Metadata[?] bounds = .(ConstantAsMetadata.Get(ConstantInt.Get(mDAG.mContext, truncatedCR.Lower)), ConstantAsMetadata.Get(ConstantInt.Get(mDAG.mContext,
-							truncatedCR.Upper)));
-						newRanges = MDNode.Get(mDAG.mContext, bounds);
+						let context = mDAG.mContext;
+						let boundType = context.GetInt(bitSize);
+						newRanges = context.GetTuple(context.GetValueMetadata(context.GetInt(boundType, truncatedCR.Lower)),
+							context.GetValueMetadata(context.GetInt(boundType, truncatedCR.Upper)));
 					}
 				}
 				else if (cr.BitWidth == bitSize)

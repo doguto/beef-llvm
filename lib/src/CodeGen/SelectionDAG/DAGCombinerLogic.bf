@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp
 using System;
 using System.Collections;
@@ -146,7 +150,7 @@ extension DAGCombiner
 			// the same length because the result vector type is the same.
 			// Check also that shuffles have only one use to avoid introducing extra
 			// instructions.
-			if (!svn0.HasOneUse || !svn1.HasOneUse || !svn0.Mask.SequenceEquals(svn1.Mask))
+			if (!svn0.HasOneUse || !svn1.HasOneUse || !Algorithms.Equal(svn0.Mask, svn1.Mask))
 				return default;
 			// Don't try to fold this node if it requires introducing a
 			// build vector of all zeros that might be illegal at this stage.
@@ -273,8 +277,8 @@ extension DAGCombiner
 				bool MatchDiffPow2(ConstantSDNode c0, ConstantSDNode c1)
 				{
 					// The difference of the constants must be a single bit.
-					let cMax = Umax(c0.APIntValue, c1.APIntValue);
-					let cMin = Umin(c0.APIntValue, c1.APIntValue);
+					let cMax = APInt.UMax(c0.APIntValue, c1.APIntValue);
+					let cMin = APInt.UMin(c0.APIntValue, c1.APIntValue);
 					return !c0.IsOpaque && !c1.IsOpaque && (cMax - cMin).IsPowerOf2;
 				}
 				if ((ll == rl) && SDPattern.MatchBinaryPredicate(lr, rr, scope => MatchDiffPow2))
@@ -328,7 +332,7 @@ extension DAGCombiner
 	}
 
 	/// FIXME: use FMINIMUMNUM if possible, such as for RISC-V.
-	static int GetMinMaxOpcodeForCompareFold(SDValue operand1, SDValue operand2, CondCode cc, int32 orAndOpcode, SelectionDAG dag, bool isFMAXNUMFMINNUMIEEE,
+	int GetMinMaxOpcodeForCompareFold(SDValue operand1, SDValue operand2, CondCode cc, int32 orAndOpcode, SelectionDAG dag, bool isFMAXNUMFMINNUMIEEE,
 		bool isFMAXNUMFMINNUM)
 	{
 		// The optimization cannot be applied for all the predicates because
@@ -464,7 +468,7 @@ extension DAGCombiner
 						newOpcode = isSigned ? ISD.SMAX : ISD.UMAX;
 				}
 				else if (opVT.IsFloatingPoint)
-					newOpcode = GetMinMaxOpcodeForCompareFold(operand1, operand2, cc, logicOp.mOpcode, dag, isFMAXNUMFMINNUMIEEE, isFMAXNUMFMINNUM);
+					newOpcode = (int32)(GetMinMaxOpcodeForCompareFold(operand1, operand2, cc, logicOp.mOpcode, dag, isFMAXNUMFMINNUMIEEE, isFMAXNUMFMINNUM));
 				if (newOpcode != ISD.DELETED_NODE)
 				{
 					let minMaxValue = dag.GetNode(newOpcode, loc, opVT, operand1, operand2);
@@ -475,7 +479,7 @@ extension DAGCombiner
 		if ((lhs0 == lhs1) && (rhs0 == rhs1) && (ccl == ccr) && (lhs0.Type == rhs0.Type) && (((logicOp.mOpcode == ISD.AND) &&
 			(ccl == CondCode.SETO)) || ((logicOp.mOpcode == ISD.OR) && (ccl == CondCode.SETUO))))
 			return dag.GetSetCC(loc, type, lhs0, rhs0, ccl);
-		if (targetPreference == TargetLoweringBase.None)
+		if (targetPreference == .None)
 			return default;
 		if ((ccl == ccr) && (ccl == ((logicOp.mOpcode == ISD.AND) ? CondCode.SETNE : CondCode.SETEQ)) && (lhs0 == rhs0) && (lhs1c != null) &&
 			(rhs1c != null) && opVT.IsInteger)
@@ -484,7 +488,7 @@ extension DAGCombiner
 			let apRhs = rhs1c.APIntValue;
 			// Preference is to use ISD::ABS or we already have an ISD::ABS (in which
 			// case this is just a compare).
-			if ((apLhs == -apRhs) && (((targetPreference & TargetLoweringBase.ABS) != 0) || dag.DoesNodeExist(ISD.ABS, dag.GetVTList(opVT), SDValue[?](lhs0))))
+			if ((apLhs == -apRhs) && ((targetPreference.Has(.ABS)) || dag.DoesNodeExist(ISD.ABS, dag.GetVTList(opVT), SDValue[?](lhs0))))
 			{
 				let c = apLhs.IsNegative ? apRhs : apLhs;
 				// (icmp eq A, C) | (icmp eq A, -C)
@@ -494,7 +498,7 @@ extension DAGCombiner
 				let absOp = dag.GetNode(ISD.ABS, loc, opVT, lhs0);
 				return dag.GetNode(ISD.SETCC, loc, type, absOp, dag.GetConstant(c, loc, opVT), lhs[2]);
 			}
-			else if ((targetPreference & (TargetLoweringBase.AddAnd | TargetLoweringBase.NotAnd)) != 0)
+			else if (targetPreference.Has(.AddAnd | .NotAnd))
 			{
 				// AndOrSETCCFoldKind::AddAnd:
 				// A == C0 | A == C1
@@ -510,18 +514,18 @@ extension DAGCombiner
 				// A != C0 & A != C1
 				//  IF smax(C0, C1) == -1 AND IsPow2(smax(C0, C1) - smin(C0, C1))
 				//    -> ~A & smin(C0, C1) != 0
-				let maxC = Smax(apRhs, apLhs);
-				let minC = Smin(apRhs, apLhs);
+				let maxC = APInt.SMax(apRhs, apLhs);
+				let minC = APInt.SMin(apRhs, apLhs);
 				let dif = maxC - minC;
 				if (!dif.IsZero && dif.IsPowerOf2)
 				{
-					if (maxC.IsAllOnes && ((targetPreference & TargetLoweringBase.NotAnd) != 0))
+					if (maxC.IsAllOnes && (targetPreference.Has(.NotAnd)))
 					{
 						let notOp = dag.GetNot(loc, lhs0, opVT);
 						let andOp = dag.GetNode(ISD.AND, loc, opVT, notOp, dag.GetConstant(minC, loc, opVT));
 						return dag.GetNode(ISD.SETCC, loc, type, andOp, dag.GetConstant(0, loc, opVT), lhs[2]);
 					}
-					else if ((targetPreference & TargetLoweringBase.AddAnd) != 0)
+					else if (targetPreference.Has(.AddAnd))
 					{
 						let addOp = dag.GetNode(ISD.ADD, loc, opVT, lhs0, dag.GetConstant(-minC, loc, opVT));
 						let andOp = dag.GetNode(ISD.AND, loc, opVT, addOp, dag.GetConstant(~dif, loc, opVT));
@@ -663,7 +667,7 @@ extension DAGCombiner
 		{
 			let ldstAlign = ldst.Align;
 			let narrowAlign = MathExtras.CommonAlignment(ldstAlign, (uint64)byteShAmt);
-			if (!mTLI.AllowsMemoryAccess(mDAG.mContext, mDAG.mDataLayout, memVT, ldst.AddressSpace, narrowAlign, ldst.mMMO.mFlags))
+			if (!mTLI.AllowsMemoryAccess(mDAG.mContext, mDAG.mDataLayout, memVT, ldst.AddressSpace, narrowAlign, ldst.mMMO.mFlags, ?))
 				return false;
 		}
 		// It's not possible to generate a constant of extended or untyped type.
@@ -706,9 +710,8 @@ extension DAGCombiner
 		return true;
 	}
 
-	bool SearchForAndLoads(SDNode n, List<LoadSDNode> loads, HashSet<SDNode> nodesWithConsts, ConstantSDNode mask, SDNode nodeToMask)
+	bool SearchForAndLoads(SDNode n, List<LoadSDNode> loads, HashSet<SDNode> nodesWithConsts, ConstantSDNode mask, ref SDNode nodeToMask)
 	{
-		var nodeToMask;
 		// Recursively search for the operands, looking for loads which can be
 		// narrowed.
 		for (let op in n.Operands)
@@ -749,7 +752,7 @@ extension DAGCombiner
 				if (extVT.BitsGE(type))
 					continue;
 			case ISD.OR, ISD.XOR, ISD.AND:
-				if (!SearchForAndLoads(op.mNode, loads, nodesWithConsts, mask, nodeToMask))
+				if (!SearchForAndLoads(op.mNode, loads, nodesWithConsts, mask, ref nodeToMask))
 					return false;
 				continue;
 			}
@@ -793,7 +796,7 @@ extension DAGCombiner
 		let loads = scope List<LoadSDNode>();
 		let nodesWithConsts = scope HashSet<SDNode>();
 		SDNode fixupNode = null;
-		if (SearchForAndLoads(n, loads, nodesWithConsts, mask, fixupNode))
+		if (SearchForAndLoads(n, loads, nodesWithConsts, mask, ref fixupNode))
 		{
 			if (loads.IsEmpty)
 				return false;
@@ -853,8 +856,8 @@ extension DAGCombiner
 		if (!mTLI.ShouldFoldMaskToVariableShiftPair(n0))
 			return default;
 		// Try to match  (-1 '[outer] logical shift' y)
-		int outerShift = 0;
-		int innerShift = 0;
+		int32 outerShift = 0;
+		int32 innerShift = 0;
 		// The opposite direction to the OuterShift.
 		SDValue y = default;
 		// Shift amount.
@@ -1113,7 +1116,7 @@ extension DAGCombiner
 					// For this AND to be a zero extension of the masked load the elements
 					// of the BuildVec must mask the bottom bits of the extended element
 					// type
-					if (splat.APIntValue.IsMask(memVT.ScalarBits))
+					if (splat.APIntValue.IsMaskOf(memVT.ScalarBits))
 					{
 						let newLoad = mDAG.GetMaskedLoad(type, loc, mLoad.Chain, mLoad.BasePtr, mLoad.Offset, mLoad.Mask, mLoad.PassThru, memVT, mLoad.mMMO,
 							mLoad.AddressingMode, LoadExtType.ZExtLoad, mLoad.IsExpandingLoad);
@@ -1210,7 +1213,7 @@ extension DAGCombiner
 				// together. So the end result should be the same regardless of in which
 				// order we do those operations.
 				let isBigEndian = false;
-				let isSplat = vector.IsConstantSplat(ref splatValue, ref splatUndef, ref splatBitSize, ref hasAnyUndefs, eltBitWidth, isBigEndian);
+				let isSplat = vector.IsConstantSplat(out splatValue, out splatUndef, out splatBitSize, out hasAnyUndefs, eltBitWidth, isBigEndian);
 				// Make sure that variable 'Constant' is only set if 'SplatBitSize' is a
 				// multiple of 'BitWidth'. Otherwise, we could propagate a wrong value.
 				if (isSplat && ((splatBitSize % eltBitWidth) == 0))
@@ -1262,7 +1265,7 @@ extension DAGCombiner
 					{
 						// PRE/POST_INC loads have 3 values.
 						SDValue[?] to = .(newLoad.GetValue(0), newLoad.GetValue(1), newLoad.GetValue(2));
-						CombineTo(load, to, 3, true);
+						CombineTo(load, to);
 					}
 					else
 						CombineTo(load, newLoad.GetValue(0), newLoad.GetValue(1));
@@ -1287,7 +1290,7 @@ extension DAGCombiner
 			let extVT = ext.mNode.GetType(0);
 			let extendee = ext.mNode[0];
 			int scalarWidth = extendee.Type.ScalarBits;
-			if (n1c.APIntValue.IsMask(scalarWidth) && (!mLegalOperations || mTLI.IsOperationLegal(ISD.ZERO_EXTEND, extVT)))
+			if (n1c.APIntValue.IsMaskOf(scalarWidth) && (!mLegalOperations || mTLI.IsOperationLegal(ISD.ZERO_EXTEND, extVT)))
 			{
 				//    (and (extract_subvector (zext|anyext|sext v) _) iN_mask)
 				// => (extract_subvector (iN_zeroext v))
@@ -1349,14 +1352,14 @@ extension DAGCombiner
 		SDValue y = default;
 		SDValue z = default;
 		SDValue notY = default;
-		for (let opc in int[?](ISD.BSWAP, ISD.BITREVERSE))
+		for (let opc in int32[?](ISD.BSWAP, ISD.BITREVERSE))
 		{
 			if (SDMatch(n, m_And(m_Value(ref x), m_OneUse(m_UnaryOp(opc, m_Value(ref notY))))) && SDMatch(notY, m_Not(m_Value(ref y))) &&
 				(mTLI.HasAndNot(SDValue(n, 0)) || notY.mNode.HasOneUse))
 				return mDAG.GetNode(ISD.AND, loc, type, x, mDAG.GetNot(loc, mDAG.GetNode(opc, loc, type, y), type));
 		}
 		// Fold (and X, (rot (not Y), Z)) -> (and X, (not (rot Y, Z)))
-		for (let opc in int[?](ISD.ROTL, ISD.ROTR))
+		for (let opc in int32[?](ISD.ROTL, ISD.ROTR))
 		{
 			if (SDMatch(n, m_And(m_Value(ref x), m_OneUse(m_BinOp(opc, m_Value(ref notY), m_Value(ref z))))) && SDMatch(notY, m_Not(m_Value(ref y))) &&
 				(mTLI.HasAndNot(SDValue(n, 0)) || notY.mNode.HasOneUse))
@@ -1440,7 +1443,7 @@ extension DAGCombiner
 			let c = rhs.mNode as ConstantSDNode;
 			if (c == null)
 				return false;
-			if (!c.APIntValue.IsMask(lhs[0].Type.Bits))
+			if (!c.APIntValue.IsMaskOf(lhs[0].Type.Bits))
 				return false;
 			return true;
 		}
@@ -1756,7 +1759,7 @@ extension DAGCombiner
 		// (or (bswaphpair), (bswaphpair))
 		// (or (or (bswaphpair), (and)), (and))
 		// (or (or (and), (bswaphpair)), (and))
-		SDNode[?] parts = .();
+		SDNode[4] parts = default;
 		if (IsBSwapHWordPair(n0, parts))
 		{
 			// (or (or (and), (and)), (or (and), (and)))
@@ -1980,7 +1983,7 @@ extension DAGCombiner
 						// SV0 make the index a LHS index. If it came from SV1, make it
 						// a RHS index. We need to mod by NumElts because we don't care
 						// which operand it came from in the original shuffles.
-						mask[i] = m1Zero ? (m0 % numElts) : ((m1 % numElts) + numElts);
+						mask[i] = (int32)(m1Zero ? (m0 % numElts) : ((m1 % numElts) + numElts));
 					}
 					if (canFold)
 					{
@@ -2145,7 +2148,7 @@ extension DAGCombiner
 		// (add v v) -> (shl v 1)
 		// TODO: Should this be a general DAG canonicalization?
 		if ((oppShift.Opcode == ISD.SRL) && (oppShiftCst != null) && (extractFrom.Opcode == ISD.ADD) && (extractFrom[0] == extractFrom[1]) &&
-			(extractFrom[0] == oppShiftLHS) && (oppShiftCst.APIntValue == (shiftedVT.ScalarBits - 1)))
+			(extractFrom[0] == oppShiftLHS) && (oppShiftCst.APIntValue == (uint64)(shiftedVT.ScalarBits - 1)))
 			return dag.GetNode(ISD.SHL, loc, shiftedVT, oppShiftLHS, dag.GetShiftAmountConstant(1, shiftedVT, loc));
 		// Preconditions:
 		//    (or (op0 v c0) (shiftl/r (op0 v c1) c2))
@@ -2159,7 +2162,7 @@ extension DAGCombiner
 			isMulOrDiv = extractFrom.Opcode == mulOrDivVariant;
 			if (!isMulOrDiv && (extractFrom.Opcode != neededShift))
 				return false;
-			opcode = neededShift;
+			opcode = (int32)neededShift;
 			return true;
 		}
 		// op0 must be either the needed shift opcode or the mul/udiv equivalent
@@ -2176,8 +2179,8 @@ extension DAGCombiner
 		let extractFromCst = SDPattern.IsConstOrConstSplat(extractFrom[1]);
 		// TODO: We should be able to handle non-uniform constant vectors for these values
 		// Check that we have constant values.
-		if ((oppShiftCst == null) || !oppShiftCst.APIntValue.IsValid || (oppLHSCst == null) || !oppLHSCst.APIntValue.IsValid || (extractFromCst == null) ||
-			!extractFromCst.APIntValue.IsValid)
+		if ((oppShiftCst == null) || oppShiftCst.APIntValue.IsZero || (oppLHSCst == null) || oppLHSCst.APIntValue.IsZero || (extractFromCst == null) ||
+			extractFromCst.APIntValue.IsZero)
 			return default;
 		// Compute the shift amount we need to extract to complete the rotate.
 		int vtWidth = shiftedVT.ScalarBits;
@@ -2187,7 +2190,7 @@ extension DAGCombiner
 		// Normalize the bitwidth of the two mul/udiv/shift constant operands.
 		var extractFromAmt = extractFromCst.APIntValue;
 		var oppLHSAmt = oppLHSCst.APIntValue;
-		ZeroExtendToMatch(extractFromAmt, oppLHSAmt);
+		ZeroExtendToMatch(ref extractFromAmt, ref oppLHSAmt);
 		// Now try extract the needed shift from the ExtractFrom op and see if the
 		// result matches up with the existing shift's LHS op.
 		if (isMulOrDiv)
@@ -2197,9 +2200,7 @@ extension DAGCombiner
 			//     c2 / (1 << (bitwidth(op0 v c0) - c1)) == c0
 			//     c2 % (1 << (bitwidth(op0 v c0) - c1)) == 0
 			let extractDiv = APInt.OneBit(extractFromAmt.Width, (int)neededShiftAmt.ZExtValue);
-			APInt resultAmt = default;
-			APInt rem = default;
-			APInt.Udivrem(extractFromAmt, extractDiv, ref resultAmt, ref rem);
+			APInt.UDivRem(extractFromAmt, extractDiv, let resultAmt, let rem);
 			if ((rem != 0) || (resultAmt != oppLHSAmt))
 				return default;
 		}

@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp
 using System;
 using System.Collections;
@@ -39,7 +43,7 @@ extension DAGCombiner
 				if ((c != null) && (ee.Opcode == ISD.EXTRACT_VECTOR_ELT) && (ee[0].Type == type) && (ee[1].mNode is ConstantSDNode))
 				{
 					// Mask = {ExtractIndex, undef, undef....}
-					shufMask[0] = (int)ee.GetConstantOperand(1);
+					shufMask[0] = (int32)ee.GetConstantOperand(1);
 					// Make sure the shuffle is legal if we are crossing lanes.
 					if (mTLI.IsShuffleMaskLegal(shufMask, type))
 					{
@@ -72,7 +76,7 @@ extension DAGCombiner
 		{
 			// Create a shuffle equivalent for scalar-to-vector: {ExtIndex, -1, -1, ...}
 			let mask = scope List<int32>()..Resize(srcNumElts, -1);
-			mask[0] = (int)extIndexC.ZExtValue;
+			mask[0] = (int32)extIndexC.ZExtValue;
 			let legalShuffle = mTLI.BuildLegalVectorShuffle(srcVT, n, srcVec, mDAG.GetUndef(srcVT), mask, mDAG);
 			if (!legalShuffle.IsValid)
 				return default;
@@ -133,7 +137,7 @@ extension DAGCombiner
 			{
 				if (type.KnownBitsGE(srcVT) && !(type.IsFixedLengthVector && srcVT.IsScalableVector))
 					return mDAG.GetNode(ISD.INSERT_SUBVECTOR, n, type, n0, n1[0], n2);
-				else if (type.KnownBitsLE(srcVT) && !(type.IsScalableVector && srcVT.IsFixedLengthVector))
+				else if (srcVT.KnownBitsGE(type) && !(type.IsScalableVector && srcVT.IsFixedLengthVector))
 					return mDAG.GetNode(ISD.EXTRACT_SUBVECTOR, n, type, n1[0], n2);
 			}
 		}
@@ -246,7 +250,7 @@ extension DAGCombiner
 		{
 			let factor = n1.Type.Count;
 			let ops = scope List<SDValue>(n0.mNode.Operands);
-			ops[insIdx / (uint64)factor] = n1;
+			ops[(int)insIdx / factor] = n1;
 			return mDAG.GetNode(ISD.CONCAT_VECTORS, n, type, ops);
 		}
 		// Simplify source operands based on insertion.
@@ -385,10 +389,10 @@ extension DAGCombiner
 		// determining that the mask is all false or that the EVL is 0 - can be
 		// eliminated.
 		var areAllEltsDisabled = false;
-		let evlIdx = GetVPExplicitVectorLengthIdx(n.mOpcode);
+		let evlIdx = ISD.GetVPExplicitVectorLengthIndex(n.mOpcode);
 		if (evlIdx.HasValue)
 			areAllEltsDisabled |= SDPattern.IsNullConstant(n[evlIdx.Value]);
-		let maskIdx = GetVPMaskIdx(n.mOpcode);
+		let maskIdx = ISD.GetVPMaskIndex(n.mOpcode);
 		if (maskIdx.HasValue)
 			areAllEltsDisabled |= SDPattern.IsConstantSplatVectorAllZeros(n[maskIdx.Value].mNode);
 		// This is the only generic VP combine we support for now.
@@ -452,7 +456,7 @@ extension DAGCombiner
 			return default;
 		}
 		if ((ldNode == null) || !ldNode.IsSimple || ldNode.IsIndexed || !ldNode.Offset.IsUndef || (ldNode.mMemoryVT != memVT) ||
-			!ldNode.Chain.ReachesChainWithoutSideEffects(SDValue(n, 0)))
+			!SDPattern.ReachesChainWithoutSideEffects(ldNode.Chain, SDValue(n, 0)))
 			return default;
 		// Check if the loaded value is used only in a store operation.
 		StoreSDNode stNode = null;
@@ -471,7 +475,7 @@ extension DAGCombiner
 			}
 		}
 		if ((stNode == null) || !stNode.IsSimple || stNode.IsIndexed || !stNode.Offset.IsUndef || (stNode.mMemoryVT != memVT) ||
-			!stNode.Chain.ReachesChainWithoutSideEffects(SDValue(ldNode, 1)))
+			!SDPattern.ReachesChainWithoutSideEffects(stNode.Chain, SDValue(ldNode, 1)))
 			return default;
 		// Create new node GET_FPENV_MEM, which uses the store address to write FP
 		// environment.
@@ -501,14 +505,14 @@ extension DAGCombiner
 			return default;
 		}
 		if ((stNode == null) || !stNode.IsSimple || stNode.IsIndexed || !stNode.Offset.IsUndef || (stNode.mMemoryVT != memVT) ||
-			!chain.ReachesChainWithoutSideEffects(SDValue(stNode, 0)))
+			!SDPattern.ReachesChainWithoutSideEffects(chain, SDValue(stNode, 0)))
 			return default;
 		// Check if the stored value is loaded from some location and the loaded
 		// value is used only in the store operation.
 		var stValue = stNode.Val;
 		let ldNode = stValue.mNode as LoadSDNode;
 		if ((ldNode == null) || !ldNode.IsSimple || ldNode.IsIndexed || !ldNode.Offset.IsUndef || (ldNode.mMemoryVT != memVT) ||
-			!stNode.Chain.ReachesChainWithoutSideEffects(SDValue(ldNode, 1)))
+			!SDPattern.ReachesChainWithoutSideEffects(stNode.Chain, SDValue(ldNode, 1)))
 			return default;
 		// Create new node SET_FPENV_MEM, which uses the load address to read FP
 		// environment.
@@ -551,21 +555,22 @@ extension DAGCombiner
 				// from the zero constant vector (same as if the element had all 0-bits).
 				if (elt.IsUndef)
 				{
-					indices.Add(i + numSubElts);
+					indices.Add((int32)(i + numSubElts));
 					continue;
 				}
 				let bits = elt.mNode.BitcastToAPInt();
 				if (!bits.HasValue)
 					return default;
+				var element = bits.Value;
 				// Extract the sub element from the constant bit mask.
 				if (mDAG.mDataLayout.mBigEndian)
-					bits.Value = bits.Value.Extract(numSubBits, ((split - subIdx) - 1) * numSubBits);
+					element = element.Extract(numSubBits, ((split - subIdx) - 1) * numSubBits);
 				else
-					bits.Value = bits.Value.Extract(numSubBits, subIdx * numSubBits);
-				if (bits.Value.IsAllOnes)
-					indices.Add(i);
-				else if (bits.Value == 0)
-					indices.Add(i + numSubElts);
+					element = element.Extract(numSubBits, subIdx * numSubBits);
+				if (element.IsAllOnes)
+					indices.Add((int32)i);
+				else if (element.IsZero)
+					indices.Add((int32)(i + numSubElts));
 				else
 					return default;
 			}
@@ -608,8 +613,8 @@ extension DAGCombiner
 		//       inserting a scalar back into a vector is cheap instead?
 		int index0 = 0;
 		int index1 = 0;
-		let src0 = dag.GetSplatSourceVector(n0, ref index0);
-		let src1 = dag.GetSplatSourceVector(n1, ref index1);
+		let src0 = dag.GetSplatSourceVector(n0, out index0);
+		let src1 = dag.GetSplatSourceVector(n1, out index1);
 		// Extract element from splat_vector should be free.
 		// TODO: use DAG.isSplatValue instead?
 		let isBothSplatVector = (n0.Opcode == ISD.SPLAT_VECTOR) && (n1.Opcode == ISD.SPLAT_VECTOR);
@@ -631,8 +636,8 @@ extension DAGCombiner
 			let eltsResult = scope List<SDValue>();
 			dag.ExtractVectorElements(src0, eltsX);
 			dag.ExtractVectorElements(src1, eltsY);
-			for (let (x, y) in Zip(eltsX, eltsY))
-				eltsResult.Add(dag.GetNode(opcode, loc, eltVT, x, y, n.mFlags));
+			for (let x in eltsX)
+				eltsResult.Add(dag.GetNode(opcode, loc, eltVT, x, eltsY[@x.Index], n.mFlags));
 			return dag.GetBuildVector(type, loc, eltsResult);
 		}
 		let indexC = dag.GetVectorIdxConstant((uint64)index0, loc);
@@ -653,7 +658,7 @@ extension DAGCombiner
 		let tli = mDAG.mTLI;
 		// TODO: promote operation might be also good here?
 		int index0 = 0;
-		let src0 = mDAG.GetSplatSourceVector(n0, ref index0);
+		let src0 = mDAG.GetSplatSourceVector(n0, out index0);
 		if (src0.IsValid && ((n0.Opcode == ISD.SPLAT_VECTOR) || tli.IsExtractVecEltCheap(type, index0)) && tli.IsOperationLegalOrCustom(opcode, eltVT) &&
 			tli.PreferScalarizeSplat(n))
 		{
@@ -692,7 +697,7 @@ extension DAGCombiner
 		{
 			let shuf0 = lhs.mNode as ShuffleVectorSDNode;
 			let shuf1 = rhs.mNode as ShuffleVectorSDNode;
-			if ((shuf0 != null) && (shuf1 != null) && shuf0.Mask.SequenceEquals(shuf1.Mask) && lhs[1].IsUndef && rhs[1].IsUndef &&
+			if ((shuf0 != null) && (shuf1 != null) && Algorithms.Equal(shuf0.Mask, shuf1.Mask) && lhs[1].IsUndef && rhs[1].IsUndef &&
 				(lhs.HasOneUse || rhs.HasOneUse || (lhs == rhs)))
 			{
 				let newBinOp = mDAG.GetNode(opcode, loc, type, lhs[0], rhs[0], flags);
@@ -743,7 +748,7 @@ extension DAGCombiner
 		}
 		// Make sure all but the first op are undef or constant.
 		bool ConcatWithConstantOrUndef(SDValue concat) => (concat.Opcode == ISD.CONCAT_VECTORS) &&
-			Algorithms.AllOf(concat.mNode.Operands.Slice(1), scope (op) => op.IsUndef || SDPattern.IsBuildVectorOfConstants(op.mNode));
+			Algorithms.AllOf(concat.mNode.Operands.Skip(1), scope (op) => op.IsUndef || SDPattern.IsBuildVectorOfConstants(op.mNode));
 		// The following pattern is likely to emerge with vector reduction ops. Moving
 		// the binary operation ahead of the concat may allow using a narrower vector
 		// instruction that has better performance than the wide version of the op:

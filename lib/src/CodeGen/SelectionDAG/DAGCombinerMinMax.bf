@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp
 using System;
 using System.Collections;
@@ -269,7 +273,7 @@ extension DAGCombiner
 	/// Perform optimizations common to nodes that compute two values. LoOp and HiOp
 	/// give the opcodes for the two computations that are being performed. Return
 	/// true if a simplification was made.
-	SDValue SimplifyNodeWithTwoResults(SDNode n, int loOp, int hiOp)
+	SDValue SimplifyNodeWithTwoResults(SDNode n, int32 loOp, int32 hiOp)
 	{
 		// If the high half is not needed, just compute the low half.
 		let hiExists = n.HasAnyUseOfValue(1);
@@ -412,7 +416,7 @@ extension DAGCombiner
 		if ((n0c != null) && (n1c != null))
 		{
 			bool overflow = false;
-			let result = isSigned ? n0c.APIntValue.SmulOv(n1c.APIntValue, ref overflow) : n0c.APIntValue.UmulOv(n1c.APIntValue, ref overflow);
+			let result = isSigned ? n0c.APIntValue.SMulOv(n1c.APIntValue, out overflow) : n0c.APIntValue.UMulOv(n1c.APIntValue, out overflow);
 			return CombineTo(n, mDAG.GetConstant(result, loc, type), mDAG.GetBoolConstant(overflow, loc, carryVT, carryVT));
 		}
 		// canonicalize constant to RHS.
@@ -477,13 +481,12 @@ extension DAGCombiner
 				let fpvt = n0[0].Type.Scalar;
 				if (fpvt.IsSimple)
 				{
-					let inputTy = fpvt.GetType(dag.mContext);
-					let semantics = inputTy.GetFltSemantics();
-					uint32 minBitWidth = (uint32)APFloatBase.SemanticsIntSizeInBits(semantics, true);
+					// The largest finite value is below 2^(MaxExponent + 1); one more bit is for the sign.
+					let minBitWidth = fpvt.FloatKind.MaxExponent + 2;
 					if (intVT.Bits >= minBitWidth)
 					{
 						unsigned = true;
-						bw = (int)MathExtras.PowerOf2Ceil(minBitWidth);
+						bw = MathExtras.PowerOf2Ceil(minBitWidth);
 						return n0;
 					}
 				}
@@ -535,7 +538,7 @@ extension DAGCombiner
 		}
 		if ((maxC == 0) && (minC != 0) && minCPlus1.IsPowerOf2)
 		{
-			bw = minCPlus1.ExactLog2;
+			bw = minCPlus1.ExactLogBase2;
 			unsigned = true;
 			return n02;
 		}
@@ -574,7 +577,7 @@ extension DAGCombiner
 		let c3 = n3c.APIntValue;
 		if (!((c1 + 1).IsPowerOf2) || (c1.Width < c3.Width) || (c1 != c3.ZExt(c1.Width)))
 			return default;
-		int bw = (c1 + 1).ExactLog2;
+		int bw = (c1 + 1).ExactLogBase2;
 		let fpvt = n0[0].Type;
 		let newVT = fpvt.ChangeElementType(EVT.Integer(bw));
 		if (!dag.mTLI.ShouldConvertFpToSat(ISD.FP_TO_UINT_SAT, fpvt, newVT))

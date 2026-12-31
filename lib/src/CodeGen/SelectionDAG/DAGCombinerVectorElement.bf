@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp
 using System;
 using System.Collections;
@@ -46,7 +50,7 @@ extension DAGCombiner
 	///                   .(extract_vector_elt X, N), InsIndex)
 	///   --> (vector_shuffle X, Y, NewMask)
 	///  and variations where shuffle operands may be CONCAT_VECTORS.
-	bool MergeEltWithShuffle(ref SDValue x, ref SDValue y, Span<int> mask, List<int32> newMask, SDValue elt, int insIndex)
+	bool MergeEltWithShuffle(ref SDValue x, ref SDValue y, Span<int32> mask, List<int32> newMask, SDValue elt, int insIndex)
 	{
 		if ((elt.Opcode != ISD.EXTRACT_VECTOR_ELT) || !(elt[1].mNode is ConstantSDNode))
 			return false;
@@ -59,8 +63,8 @@ extension DAGCombiner
 		// source of the extract_vector_elt. If so, we can use it to modify the
 		// shuffle rather than perform an insert_vector_elt.
 		let argWorkList = scope List<(int, SDValue)>();
-		argWorkList.Add(.((uint64)mask.Count, ref y));
-		argWorkList.Add(.(0, ref x));
+		argWorkList.Add((mask.Length, y));
+		argWorkList.Add((0, x));
 		while (!argWorkList.IsEmpty)
 		{
 			int argOffset = 0;
@@ -76,10 +80,10 @@ extension DAGCombiner
 			{
 				int currentArgOffset = argOffset + argVal.Type.Count;
 				let step = argVal[0].Type.Count;
-				for (let op in argVal.mNode.Operands.Reversed)
+				for (int i = argVal.NumOperands - 1; i >= 0; i--)
 				{
 					currentArgOffset -= step;
-					argWorkList.Add(.(ref currentArgOffset, ref op));
+					argWorkList.Add((currentArgOffset, argVal[i]));
 				}
 				// Make sure we went through all the elements and did not screw up index
 				// computation.
@@ -91,11 +95,11 @@ extension DAGCombiner
 		{
 			if (!y.IsUndef || (insertVal0.Type != y.Type))
 				return false;
-			elementOffset = mask.Count;
+			elementOffset = mask.Length;
 			y = insertVal0;
 		}
 		newMask..Clear().AddRange(mask);
-		newMask[insIndex] = (int)((uint64)elementOffset + elt.GetConstantOperand(1));
+		newMask[insIndex] = (int32)((uint64)elementOffset + elt.GetConstantOperand(1));
 		return true;
 	}
 
@@ -114,7 +118,7 @@ extension DAGCombiner
 		let mask = svn.Mask;
 		var x = vec[0];
 		var y = vec[1];
-		let newMask = scope List<int>(mask);
+		let newMask = scope List<int32>(mask);
 		if (MergeEltWithShuffle(ref x, ref y, mask, newMask, insertVal, insIndex))
 		{
 			let legalShuffle = mTLI.BuildLegalVectorShuffle(vec.Type, n, x, y, newMask, mDAG);
@@ -158,9 +162,9 @@ extension DAGCombiner
 		for (int i = 0; i != numMaskVals; i++)
 		{
 			if ((i / numSrcElts) == insIndex)
-				mask[i] = (i % numSrcElts) + numMaskVals;
+				mask[i] = (int32)((i % numSrcElts) + numMaskVals);
 			else
-				mask[i] = i;
+				mask[i] = (int32)i;
 		}
 		// Bail out if the target can not handle the shuffle we want to create.
 		let subVecEltVT = subVecVT.Scalar;
@@ -248,7 +252,7 @@ extension DAGCombiner
 		let load = mDAG.GetLoad(vecLoad.GetType(0), loc, scalarLoad.Chain, ptr, ptrInfo, newAlign);
 		mDAG.MakeEquivalentMemoryOrdering(scalarLoad, load.GetValue(1));
 		mDAG.MakeEquivalentMemoryOrdering(vecLoad, load.GetValue(1));
-		return (extend != 0) ? mDAG.GetNode(extend, loc, type, load) : load;
+		return (extend != 0) ? mDAG.GetNode((int32)extend, loc, type, load) : load;
 	}
 
 	SDValue VisitINSERTVECTORELT(SDNode n)
@@ -474,20 +478,20 @@ extension DAGCombiner
 					let svn = (ShuffleVectorSDNode)curVec.mNode;
 					var lhs = svn[0];
 					var rhs = svn[1];
-					let mask = scope List<int>(svn.Mask);
+					let mask = scope List<int32>(svn.Mask);
 					var merged = true;
-					for (let i in Enumerate(ops))
+					for (int i < ops.Count)
 					{
-						let op = i.Val;
+						let op = ops[i];
 						if (op.IsValid)
 						{
 							let newMask = scope List<int32>();
-							if (!MergeEltWithShuffle(ref lhs, ref rhs, mask, newMask, op, i.Index()))
+							if (!MergeEltWithShuffle(ref lhs, ref rhs, mask, newMask, op, i))
 							{
 								merged = false;
 								break;
 							}
-							mask = newMask;
+							mask..Clear().AddRange(newMask);
 						}
 					}
 					if (merged)
@@ -503,7 +507,7 @@ extension DAGCombiner
 					// We can convert to AND/OR mask if all insertions are zero or -1
 					// respectively.
 					if ((isNull || SDPattern.IsAllOnesConstant(inVal)) && Algorithms.AllOf(ops, scope (op) => !op.IsValid || (op == inVal)) &&
-						(Algorithms.CountIf(ops, scope (op) => op == inVal) >= 2))
+						(Algorithms.CountIf<SDValue>((Span<SDValue>)ops, scope (op) => op == inVal) >= 2))
 					{
 						let zero = mDAG.GetConstant(0, loc, maxEltVT);
 						let allOnes = mDAG.GetAllOnesConstant(loc, maxEltVT);
@@ -579,8 +583,8 @@ extension DAGCombiner
 		var op0 = vec[0];
 		var op1 = vec[1];
 		APInt splatVal = default;
-		if (!IsAnyConstantBuildVector(op0, true) && !SDPattern.IsConstantSplatVector(op0.mNode, ref splatVal) && !IsAnyConstantBuildVector(op1, true) &&
-			!SDPattern.IsConstantSplatVector(op1.mNode, ref splatVal))
+		if (!IsAnyConstantBuildVector(op0, true) && !SDPattern.IsConstantSplatVector(op0.mNode, out splatVal) && !IsAnyConstantBuildVector(op1, true) &&
+			!SDPattern.IsConstantSplatVector(op1.mNode, out splatVal))
 			return default;
 		// extractelt (op X, C), IndexC --> op (extractelt X, IndexC), C'
 		// extractelt (op C, X), IndexC --> op C', (extractelt X, IndexC)
@@ -592,7 +596,7 @@ extension DAGCombiner
 			var newVal = dag.GetSetCC(loc, resVT, op0, op1, ((CondCodeSDNode)vec.mNode[2].mNode).mCondition);
 			// We may need to sign- or zero-extend the result to match the same
 			// behaviour as the vector version of SETCC.
-			int vecBoolContents = (int)tli.GetBooleanContents(vec.Type);
+			let vecBoolContents = tli.GetBooleanContents(vec.Type);
 			if ((resVT != MVT.i1) && (vecBoolContents != BooleanContent.Undefined) && (vecBoolContents != tli.GetBooleanContents(resVT)))
 			{
 				if (vecBoolContents == BooleanContent.ZeroOrNegativeOne)
@@ -760,7 +764,7 @@ extension DAGCombiner
 		// extract_vector_elt (build_vector x, y), 1 -> y
 		if ((((indexC != null) && (vecOp.Opcode == ISD.BUILD_VECTOR)) || (vecOp.Opcode == ISD.SPLAT_VECTOR)) && mTLI.IsTypeLegal(vecVT))
 		{
-			int32 indexVal = (vecOp.Opcode == ISD.BUILD_VECTOR) ? (int)indexC.ZExtValue : 0;
+			int32 indexVal = (vecOp.Opcode == ISD.BUILD_VECTOR) ? (int32)indexC.ZExtValue : 0;
 			let elt = vecOp[indexVal];
 			let inEltVT = elt.Type;
 			if (vecOp.HasOneUse || mTLI.AggressivelyPreferBuildVectorSources(vecVT) || SDPattern.IsNullConstant(elt))
@@ -791,7 +795,7 @@ extension DAGCombiner
 			if (knownElt.IsConstant)
 			{
 				let cstFP = APFloat(scalarVT.FloatKind, knownElt.Constant);
-				if (mTLI.IsFPImmLegal(cstFP, scalarVT))
+				if (mTLI.IsFPImmLegal(cstFP))
 					return mDAG.GetConstantFP(cstFP, loc, scalarVT);
 			}
 		}
@@ -853,7 +857,7 @@ extension DAGCombiner
 			else
 			{
 				svInVec = vecOp[1];
-				origElt -= numElts;
+				origElt -= (int32)numElts;
 			}
 			if (svInVec.Opcode == ISD.BUILD_VECTOR)
 			{

@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp
 using System;
 using System.Collections;
@@ -61,7 +65,7 @@ extension DAGCombiner
 				tmp = mDAG.GetConstant(cfp.APFValue.mBits.ZExtValue, cfp, MVT.i64);
 				return mDAG.GetStore(chain, loc, tmp, ptr, st.mMMO);
 			}
-			if (st.IsSimple && mTLI.IsOperationLegalOrCustom(ISD.STORE, MVT.i32) && !mTLI.IsFPImmLegal(cfp.APFValue, MVT.f64))
+			if (st.IsSimple && mTLI.IsOperationLegalOrCustom(ISD.STORE, MVT.i32) && !mTLI.IsFPImmLegal(cfp.APFValue))
 			{
 				// Many FP stores are not made apparent until after legalize, e.g. for
 				// argument passing.  Since this is so common, custom legalize the
@@ -105,12 +109,12 @@ extension DAGCombiner
 			return default;
 		let ld = value[0].mNode as LoadSDNode;
 		if ((ld == null) || (ld.BasePtr != ptr) || (st.mMemoryVT != ld.mMemoryVT) || !st.IsSimple || !SDPattern.IsNormalStore(st) ||
-			(ld.AddressSpace != st.AddressSpace) || !chain.ReachesChainWithoutSideEffects(SDValue(ld, 1)))
+			(ld.AddressSpace != st.AddressSpace) || !SDPattern.ReachesChainWithoutSideEffects(chain, SDValue(ld, 1)))
 			return default;
 		int isFast;
 		if (!mTLI.AllowsMemoryAccess(mDAG.mContext, mDAG.mDataLayout, elt.Type, st.AddressSpace, st.Align, st.mMMO.mFlags, out isFast) || (isFast == 0))
 			return default;
-		var pointerInfo = MachinePointerInfo(st.AddressSpace);
+		var pointerInfo = MachinePointerInfo.Unknown(st.AddressSpace);
 		// If the offset is a known constant then try to recover the pointer
 		// info
 		SDValue newPtr = default;
@@ -162,7 +166,7 @@ extension DAGCombiner
 		let addrSpace = store.AddressSpace;
 		let alignment = store.Align;
 		let tli = dag.mTLI;
-		if (!tli.IsOperationLegalOrCustom(ISD.MSTORE, type) || !tli.AllowsMisalignedMemoryAccesses(type, addrSpace, alignment))
+		if (!tli.IsOperationLegalOrCustom(ISD.MSTORE, type) || !tli.AllowsMisalignedMemoryAccesses(type, addrSpace, alignment, .None, ?))
 			return default;
 		SDValue mask = default;
 		SDValue otherVec = default;
@@ -177,7 +181,7 @@ extension DAGCombiner
 		let load = (LoadSDNode)storedVal[loadPos].mNode;
 		if (!load.IsSimple || !SDPattern.IsNormalLoad(load) || (load.AddressSpace != addrSpace))
 			return default;
-		if (!store.Chain.ReachesChainWithoutSideEffects(loadCh))
+		if (!SDPattern.ReachesChainWithoutSideEffects(store.Chain, loadCh))
 			return default;
 		if (loadPos == 1)
 			mask = dag.GetNot(dl, mask, mask.Type);
@@ -224,11 +228,11 @@ extension DAGCombiner
 		if ((mOptLevel != CodeGenOptLevel.None) && st.IsUnindexed && !st.IsAtomic)
 		{
 			let alignment = mDAG.InferPtrAlign(ptr);
-			if (alignment.IsValid)
+			if (alignment != 0)
 			{
-				if ((alignment.Value > st.Align) && IsAligned(alignment.Value, (uint64)st.SrcValueOffset))
+				if ((alignment > st.Align) && (((uint64)st.SrcValueOffset % alignment) == 0))
 				{
-					let newStore = mDAG.GetTruncStore(chain, n, value, ptr, st.PointerInfo, st.mMemoryVT, alignment.Value, st.mMMO.mFlags, st.AAInfo);
+					let newStore = mDAG.GetTruncStore(chain, n, value, ptr, st.PointerInfo, st.mMemoryVT, alignment, st.mMMO.mFlags, st.AAInfo);
 					// NewStore will always be N as we are only refining the alignment
 				}
 			}
@@ -305,7 +309,7 @@ extension DAGCombiner
 		if (let ld = truncVal.mNode as LoadSDNode)
 		{
 			if ((ld.BasePtr == ptr) && (st.mMemoryVT == ld.mMemoryVT) && st.IsUnindexed && st.IsSimple && (ld.AddressSpace == st.AddressSpace) &&
-				chain.ReachesChainWithoutSideEffects(SDValue(ld, 1)))
+				SDPattern.ReachesChainWithoutSideEffects(chain, SDValue(ld, 1)))
 			{
 				// The store is dead, remove it.
 				return chain;
@@ -349,7 +353,7 @@ extension DAGCombiner
 						// location and no one other node is chained to that store we can
 						// effectively drop the store. Do not remove stores to undef as they
 						// may be used as data sinks.
-						if (stBase.Contains(mDAG, st.mMemoryVT.Bits, chainBase, st1.mMemoryVT.Bits))
+						if (stBase.Contains(mDAG, st.mMemoryVT.Bits, chainBase, st1.mMemoryVT.Bits, ?))
 						{
 							CombineTo(st1, st1.Chain);
 							return SDValue(n, 0);
@@ -429,15 +433,11 @@ extension DAGCombiner
 				if (!st.IsSimple || st.IsIndexed)
 					continue;
 				let storeSize = st.mMemoryVT.StoreSize;
-				// The bounds of a scalable store are not known until runtime, so this
-				// store cannot be elided.
-				if (false)
-					continue;
 				let storeBase = BaseIndexOffset.Match(st, mDAG);
 				// If we store purely within object bounds just before its lifetime ends,
 				// we can remove the store.
 				let mfi = mDAG.mMF.mFrame;
-				if (lifetimeEndBase.Contains(mDAG, mfi.GetObjectSize(lifetimeEnd.FrameIndex) * 8, storeBase, storeSize * 8))
+				if (lifetimeEndBase.Contains(mDAG, (int)mfi[lifetimeEnd.FrameIndex].mSize * 8, storeBase, storeSize * 8, ?))
 				{
 					CombineTo(st, st.Chain);
 					return SDValue(n, 0);

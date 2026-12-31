@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp
 using System;
 using System.Collections;
@@ -58,7 +62,7 @@ extension DAGCombiner
 		let elementSizeBits = memVT.StoreSizeInBits;
 		int sizeInBits = numStores * elementSizeBits;
 		int numMemElts = memVT.IsVector ? memVT.Count : 1;
-		Flags? flags = null;
+		MachineMemOperand.Flags? flags = null;
 		AAMDNodes aaInfo = default;
 		for (int i = 0; i != numStores; i++)
 		{
@@ -284,7 +288,7 @@ extension DAGCombiner
 					return false;
 				if (!mTLI.AreTwoSDNodeTargetMMOFlagsMergeable(((LoadSDNode)val.mNode), otherLd))
 					return false;
-				if (!lBasePtr.EqualBaseIndex(lPtr, mDAG))
+				if (!lBasePtr.EqualBaseIndex(lPtr, mDAG, ?))
 					return false;
 			case DAGCombiner.StoreSource.Constant:
 				if (noTypeMatch)
@@ -302,7 +306,7 @@ extension DAGCombiner
 				Runtime.FatalError("Unhandled store source for merging");
 			}
 			ptr = BaseIndexOffset.Match(other, mDAG);
-			return basePtr.EqualBaseIndex(ptr, mDAG, ref offset);
+			return basePtr.EqualBaseIndex(ptr, mDAG, out offset);
 		}
 		// We are looking for a root node which is an ancestor to all mergable
 		// stores. We search up through a load, to our root and then down
@@ -327,7 +331,7 @@ extension DAGCombiner
 		{
 			return mStoreRootCountMap.TryGetValue(storeNode, let rootCount) && (rootCount.root == rootNode) && (rootCount.count > cStoreMergeDependenceLimit);
 		}
-		void TryToAddCandidate(ref SDUse use)
+		void TryToAddCandidate(SDUse* use)
 		{
 			// This must be a chain use.
 			if (use.OperandNo != 0)
@@ -348,26 +352,30 @@ extension DAGCombiner
 			// Bail out if we already analyzed this root node and found nothing.
 			if (mChainsWithoutMergeableStores.Contains(rootNode))
 				return null;
-			let e = rootNode.UseEnd();
-			for (var i = rootNode.UseBegin(); (i != e) && (numNodesExplored < maxSearchNodes); i++, numNodesExplored++)
+			for (let i in rootNode.Uses)
 			{
+				if (numNodesExplored++ >= maxSearchNodes)
+					break;
 				let user = i.mUser;
 				if ((i.OperandNo == 0) && (user is LoadSDNode))
 				{
 					// walk down chain
-					for (var u2 in ref user.Uses)
-						TryToAddCandidate(ref u2);
+					for (let u2 in user.Uses)
+						TryToAddCandidate(u2);
 				}
 				// Check stores that depend on the root (e.g. Store 3 in the chart above).
 				if ((i.OperandNo == 0) && (user is StoreSDNode))
-					TryToAddCandidate(ref i);
+					TryToAddCandidate(i);
 			}
 		}
 		else
 		{
-			let e = rootNode.UseEnd();
-			for (var i = rootNode.UseBegin(); (i != e) && (numNodesExplored < maxSearchNodes); i++, numNodesExplored++)
-				TryToAddCandidate(ref i);
+			for (let i in rootNode.Uses)
+			{
+				if (numNodesExplored++ >= maxSearchNodes)
+					break;
+				TryToAddCandidate(i);
+			}
 		}
 		return rootNode;
 	}
@@ -400,7 +408,7 @@ extension DAGCombiner
 			}
 		}
 		// Don't count pruning nodes towards max.
-		int max = 1024 + visited.Size();
+		int max = 1024 + visited.Count;
 		// Search Ops of store candidates.
 		for (int i = 0; i < numStores; i++)
 		{
@@ -432,13 +440,13 @@ extension DAGCombiner
 				// If the searching bail out, record the StoreNode and RootNode in the
 				// StoreRootCountMap. If we have seen the pair many times over a limit,
 				// we won't add the StoreNode into StoreNodes set again.
-				if (visited.Size() >= max)
+				if (visited.Count >= max)
 				{
-					var rootCount = ref mStoreRootCountMap[storeNodes[i].mMemNode];
-					if (rootCount.0 == rootNode)
-						rootCount.1++;
-					else
-						rootCount = (rootNode, 1);
+					let store = storeNodes[i].mMemNode;
+					var count = 1;
+					if (mStoreRootCountMap.TryGetValue(store, let rootCount) && (rootCount.root == rootNode))
+						count += rootCount.count;
+					mStoreRootCountMap[store] = (rootNode, count);
 				}
 				return false;
 			}
@@ -450,7 +458,7 @@ extension DAGCombiner
 	{
 		let visited = scope HashSet<SDNode>();
 		let worklist = scope List<(SDNode, bool)>();
-		worklist.Add(.(st.Chain.mNode, false));
+		worklist.Add((st.Chain.mNode, false));
 		while (!worklist.IsEmpty)
 		{
 			let (node, foundCall) = worklist.PopBack();
@@ -459,16 +467,16 @@ extension DAGCombiner
 			switch (node.mOpcode)
 			{
 			case ISD.CALLSEQ_END:
-				worklist.Add(.(node[0].mNode, true));
+				worklist.Add((node[0].mNode, true));
 			case ISD.TokenFactor:
 				for (let op in node.Operands)
-					worklist.Add(.(op.mNode, ref foundCall));
+					worklist.Add((op.mNode, foundCall));
 			case ISD.LOAD:
 				if (node == ld)
 					return foundCall;
 				fallthrough;
 			default:
-				worklist.Add(.(node[0].mNode, ref foundCall));
+				worklist.Add((node[0].mNode, foundCall));
 			}
 		}
 		return false;
@@ -701,7 +709,7 @@ extension DAGCombiner
 			if (ldBasePtr.mBase.mNode != null)
 			{
 				// The base ptr must be the same.
-				if (!ldBasePtr.EqualBaseIndex(ldPtr, mDAG, ref ldOffset))
+				if (!ldBasePtr.EqualBaseIndex(ldPtr, mDAG, out ldOffset))
 					break;
 			}
 			else
@@ -889,7 +897,7 @@ extension DAGCombiner
 					storeOp = mDAG.GetNode(ISD.ROTL, loadDL, jointMemOpVT, newLoad, rotAmt);
 				}
 				newStore = mDAG.GetStore(newStoreChain, storeDL, storeOp, firstInChain.BasePtr, canReusePtrInfo ?
-					firstInChain.PointerInfo : MachinePointerInfo(firstStoreAS), firstStoreAlign, stMMOFlags);
+					firstInChain.PointerInfo : MachinePointerInfo.Unknown(firstStoreAS), firstStoreAlign, stMMOFlags);
 			}
 			else
 			{
@@ -898,7 +906,7 @@ extension DAGCombiner
 				newLoad = mDAG.GetExtLoad(LoadExtType.ExtLoad, loadDL, extendedTy, firstLoad.Chain, firstLoad.BasePtr, firstLoad.PointerInfo, jointMemOpVT,
 					firstLoadAlign, ldMMOFlags);
 				newStore = mDAG.GetTruncStore(newStoreChain, storeDL, newLoad, firstInChain.BasePtr, canReusePtrInfo ?
-					firstInChain.PointerInfo : MachinePointerInfo(firstStoreAS), jointMemOpVT, firstInChain.Align, firstInChain.mMMO.mFlags);
+					firstInChain.PointerInfo : MachinePointerInfo.Unknown(firstStoreAS), jointMemOpVT, firstInChain.Align, firstInChain.mMMO.mFlags);
 			}
 			// Transfer chain users from old loads to the new load.
 			for (int i = 0; i < numElem; i++)
@@ -925,7 +933,7 @@ extension DAGCombiner
 
 	bool MergeConsecutiveStores(StoreSDNode st)
 	{
-		if ((mOptLevel == CodeGenOptLevel.None) || !cEnableStoreMerging)
+		if (mOptLevel == CodeGenOptLevel.None)
 			return false;
 		// TODO: Extend this function to merge stores of scalable vectors.
 		// (i.e. two <vscale x 8 x i8> stores can be merged to one <vscale x 16 x i8>
@@ -954,7 +962,7 @@ extension DAGCombiner
 			return false;
 		// Sort the memory operands according to their distance from the
 		// base pointer.
-		Sort(storeNodes, scope (lhs, rhs) => lhs.mOffsetFromBase < rhs.mOffsetFromBase);
+		Algorithms.StableSort<MemOpLink>(storeNodes, scope (lhs, rhs) => lhs.mOffsetFromBase < rhs.mOffsetFromBase);
 		let allowVectors = !mDAG.mMF.mSource.HasFnAttribute(.NoImplicitFloat);
 		let isNonTemporalStore = st.IsNonTemporal;
 		let isNonTemporalLoad = (storeSrc == DAGCombiner.StoreSource.Load) && ((LoadSDNode)storedVal.mNode).IsNonTemporal;

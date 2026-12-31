@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp
 using System;
 using System.Collections;
@@ -98,7 +102,7 @@ extension DAGCombiner
 				return default;
 			// Do not create a cbrt() libcall if the target does not have it, and do not
 			// turn a pow that has lowering support into a cbrt() libcall.
-			if (!mDAG.mLibInfo.Has(LibFunc.LibFunc_cbrt) || (!mDAG.mTLI.IsOperationExpand(ISD.FPOW, type) && mDAG.mTLI.IsOperationExpand(ISD.FCBRT, type)))
+			if (!mDAG.mLibInfo.Has(.Cbrt) || (!mDAG.mTLI.IsOperationExpand(ISD.FPOW, type) && mDAG.mTLI.IsOperationExpand(ISD.FCBRT, type)))
 				return default;
 			return mDAG.GetNode(ISD.FCBRT, n, type, n[0]);
 		}
@@ -156,7 +160,7 @@ extension DAGCombiner
 			return default;
 		let isUnsigned = n.mOpcode == ISD.UINT_TO_FP;
 		let isSigned = n.mOpcode == ISD.SINT_TO_FP;
-		let isSignedZeroSafe = (dag.mTLI.mTM.mOptions.mNoSignedZerosFPMath != 0) || dag.CanIgnoreSignBitOfZero(SDValue(n, 0));
+		let isSignedZeroSafe = dag.mTLI.mTM.mOptions.mNoSignedZerosFPMath || dag.CanIgnoreSignBitOfZero(SDValue(n, 0));
 		// For signed conversions: The optimization changes signed zero behavior.
 		if (isSigned && !isSignedZeroSafe)
 			return default;
@@ -178,17 +182,15 @@ extension DAGCombiner
 			APInt intConst = default;
 			if (let intConstNode = rhs.mNode as ConstantSDNode)
 				intConst = intConstNode.APIntValue;
-			else if (!SDPattern.IsConstantSplatVector(rhs.mNode, ref intConst))
+			else if (!SDPattern.IsConstantSplatVector(rhs.mNode, out intConst))
 				return default;
-			var fpConst = APFloat(type.FloatKind);
-			fpConst.ConvertFromAPInt(intConst, isSigned, .NearestTiesToEven);
+			let fpConst = APFloat.FromInt(type.FloatKind, intConst, isSigned);
 			// Verify roundtrip exactness.
-			let roundTrip = scope APSInt((uint32)intConst.Width, isUnsigned);
-			bool isExact = false;
-			if ((fpConst.ConvertToInteger(roundTrip, .TowardZero, &isExact) != APFloatBase.opOK) || !isExact || (roundTrip != intConst))
+			let roundTrip = fpConst.ConvertToInteger(intConst.Width, isUnsigned, .TowardZero, let isExact);
+			if (!isExact || (roundTrip != intConst))
 				return default;
 			let isMin = intVal.Opcode == minOp;
-			clamps.Add(.(isMin, dag.GetConstantFP(fpConst, loc, type)));
+			clamps.Add((isMin, dag.GetConstantFP(fpConst, loc, type)));
 			intVal = intVal[0];
 		}
 		// Check that the sequence ends with the correct kind of fpto[us]i.
@@ -202,10 +204,10 @@ extension DAGCombiner
 		// Apply clamps, if any, in reverse order (innermost first).
 		for (let clamp in clamps.Reversed)
 		{
-			let fpClampOp = GetMinMaxOpcodeForClamp(clamp.mIsMin, result, clamp.mConstant, dag, tli);
+			let fpClampOp = GetMinMaxOpcodeForClamp(clamp.isMin, result, clamp.constant, dag, tli);
 			if (fpClampOp == ISD.DELETED_NODE)
 				return default;
-			result = dag.GetNode(fpClampOp, loc, type, result, clamp.mConstant);
+			result = dag.GetNode((int32)fpClampOp, loc, type, result, clamp.constant);
 		}
 		return result;
 	}
@@ -308,13 +310,13 @@ extension DAGCombiner
 		// of the input range and output range.
 		// This means this is also safe for a signed input and unsigned output, since
 		// a negative input would lead to undefined behavior.
-		int inputSize = srcVT.ScalarBits - isInputSigned;
+		int inputSize = srcVT.ScalarBits - (isInputSigned ? 1 : 0);
 		int outputSize = type.ScalarBits;
 		let actualSize = Math.Min(inputSize, outputSize);
 		let sem = n0.Type.FloatKind;
 		// We can only fold away the float conversion if the input range can be
 		// represented exactly in the float range.
-		if (APFloatBase.SemanticsPrecision(sem) >= actualSize)
+		if (sem.Precision >= actualSize)
 		{
 			if (type.ScalarBits > srcVT.ScalarBits)
 			{
@@ -473,7 +475,7 @@ extension DAGCombiner
 				return foldedVOp;
 		}
 		// If this is fp_round(fpextend), don't fold it, allow ourselves to be folded.
-		if (n.HasOneUse && (n.UserBegin().mOpcode == ISD.FP_ROUND))
+		if (n.HasOneUse && (n.FirstUser.mOpcode == ISD.FP_ROUND))
 			return default;
 		// fold (fp_extend c1fp) -> c1fp
 		let c = mDAG.FoldConstantArithmetic(ISD.FP_EXTEND, loc, type, SDValue[?](n0));

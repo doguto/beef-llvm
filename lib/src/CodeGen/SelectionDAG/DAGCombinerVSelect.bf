@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp
 using System;
 using System.Collections;
@@ -61,7 +65,7 @@ extension DAGCombiner
 		}
 		// select Cond, Pow2C, 0 --> (zext Cond) << log2(Pow2C)
 		APInt pow2C = default;
-		if (SDPattern.IsConstantSplatVector(n1.mNode, ref pow2C) && pow2C.IsPowerOf2 && SDPattern.IsNullOrNullSplat(n2))
+		if (SDPattern.IsConstantSplatVector(n1.mNode, out pow2C) && pow2C.IsPowerOf2 && SDPattern.IsNullOrNullSplat(n2))
 		{
 			let zextCond = mDAG.GetZExtOrTrunc(cond, loc, type);
 			let shAmtC = mDAG.GetConstant((uint64)pow2C.ExactLogBase2, loc, type);
@@ -114,7 +118,7 @@ extension DAGCombiner
 		// check select(setgt lhs, -1), 1, -1 --> or (sra lhs, bitwidth - 1), 1
 		APInt tValAPInt = default;
 		if ((cond.Opcode == ISD.SETCC) && (cond[2] == dag.GetCondCode(CondCode.SETGT)) && (cond[0].Type == type) && type.IsSimple &&
-			SDPattern.IsConstantSplatVector(tVal.mNode, ref tValAPInt) && tValAPInt.IsOne && SDPattern.IsConstantSplatVectorAllOnes(cond[1].mNode) &&
+			SDPattern.IsConstantSplatVector(tVal.mNode, out tValAPInt) && tValAPInt.IsOne && SDPattern.IsConstantSplatVectorAllOnes(cond[1].mNode) &&
 			SDPattern.IsConstantSplatVectorAllOnes(fVal.mNode))
 			return default;
 		// To use the condition operand as a bitwise mask, it must have elements that
@@ -370,8 +374,8 @@ extension DAGCombiner
 								// determine whether it's safe to decanonicalize the xor?
 								// x s< 0 ? x^C : 0 --> usubsat x, C
 								APInt splatValue = default;
-								if ((satCC == CondCode.SETLT) && (other.Opcode == ISD.XOR) && SDPattern.IsConstantSplatVector(opRHS.mNode, ref splatValue) &&
-									SDPattern.IsConstantSplatVectorAllZeros(condRHS.mNode) && splatValue.IsSignMask())
+								if ((satCC == CondCode.SETLT) && (other.Opcode == ISD.XOR) && SDPattern.IsConstantSplatVector(opRHS.mNode, out splatValue) &&
+									SDPattern.IsConstantSplatVectorAllZeros(condRHS.mNode) && (splatValue == APInt.SignedMin(splatValue.Width)))
 								{
 									// Note that we have to rebuild the RHS constant here to
 									// ensure we don't rely on particular values of undef lanes.
@@ -469,7 +473,7 @@ extension DAGCombiner
 		// setcc is very commonly used as an argument to brcond. This pattern
 		// also lend itself to numerous combines and, as a result, it is desired
 		// we keep the argument to a brcond as a setcc as much as possible.
-		let preferSetCC = n.HasOneUse && (n.UserBegin().mOpcode == ISD.BRCOND);
+		let preferSetCC = n.HasOneUse && (n.FirstUser.mOpcode == ISD.BRCOND);
 		let cond = ((CondCodeSDNode)n[2].mNode).mCondition;
 		let type = n.GetType(0);
 		let n0 = n[0];
@@ -557,9 +561,9 @@ extension DAGCombiner
 					if (!canTransform)
 					{
 						// Check that mask and shift compliment eachother
-						canTransform = shiftCAmt.Value == ((uint64)(~andCMask.Value).PopCount);
+						canTransform = shiftCAmt.Value == ((uint64)(~andCMask.Value).PopCount());
 						// Check that we are comparing all bits
-						canTransform &= (shiftCAmt.Value + ((uint64)andCMask.Value.PopCount)) == ((uint64)numBits);
+						canTransform &= (shiftCAmt.Value + ((uint64)andCMask.Value.PopCount())) == ((uint64)numBits);
 						// Check that the and mask is correct for the shift
 						canTransform &= (shiftOpc == ISD.SHL) ? (~andCMask.Value).IsMask : andCMask.Value.IsMask;
 					}

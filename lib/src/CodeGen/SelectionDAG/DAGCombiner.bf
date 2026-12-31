@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp
 using System;
 using System.Collections;
@@ -113,7 +117,7 @@ class DAGCombiner
 	{
 		mDAG = dag;
 		mTLI = dag.mTLI;
-		mSTI = dag.mTargetInfo;
+		mSTI = dag.mTSI;
 		mOptLevel = optLevel;
 		mAA = aa;
 		mForCodeSize = dag.ShouldOptForSize;
@@ -121,9 +125,10 @@ class DAGCombiner
 		// We use the minimum store size here, since that's all we can guarantee
 		// for the scalable vector types.
 		int maximum = 0;
-		for (let type in MVTRange.All)
+		for (int32 i = 0; i <= (int32)MVT.cLast; i++)
 		{
-			if ((type != .Other) && mTLI.IsTypeLegal(type) && (EVT(type).Bits >= maximum))
+			let type = (MVT)i;
+			if ((type != MVT.Other) && mTLI.IsTypeLegal(type) && (EVT(type).Bits >= maximum))
 				maximum = EVT(type).Bits;
 		}
 		mMaximumLegalStoreInBits = maximum;
@@ -150,9 +155,9 @@ class DAGCombiner
 	void ClearAddedDanglingWorklistEntries()
 	{
 		// Check any nodes added to the worklist to see if they are prunable.
-		while (!mPruningList.Empty())
+		while (!mPruningList.IsEmpty)
 		{
-			let n = mPruningList.PopBackVal();
+			let n = mPruningList.PopBack();
 			if (n.UseEmpty)
 				RecursivelyDeleteUnusedNodes(n);
 		}
@@ -219,14 +224,14 @@ class DAGCombiner
 	}
 
 	/// Replaces all uses of the results of one DAG node with new values.
-	SDValue CombineTo(SDNode n, SDValue res, bool addTo = true)
+	public SDValue CombineTo(SDNode n, SDValue res, bool addTo = true)
 	{
 		var res;
 		return CombineTo(n, Span<SDValue>(&res, 1), addTo);
 	}
 
 	/// Replaces all uses of the results of one DAG node with new values.
-	SDValue CombineTo(SDNode n, SDValue res0, SDValue res1, bool addTo = true)
+	public SDValue CombineTo(SDNode n, SDValue res0, SDValue res1, bool addTo = true)
 	{
 		SDValue[?] to = .(res0, res1);
 		return CombineTo(n, to, addTo);
@@ -289,8 +294,8 @@ class DAGCombiner
 
 	bool HasUMin(EVT type)
 	{
-		let lk = mTLI.GetTypeConversion(type);
-		return ((lk.0 == .Legal) || (lk.0 == .PromoteInteger)) && mTLI.IsOperationLegalOrCustom(ISD.UMIN, lk.1);
+		let action = mTLI.GetTypeConversion(type, let result);
+		return ((action == .Legal) || (action == .PromoteInteger)) && mTLI.IsOperationLegalOrCustom(ISD.UMIN, result);
 	}
 
 	SelectionDAG GetDAG() => mDAG;
@@ -395,7 +400,7 @@ class DAGCombiner
 			return false;
 		}
 		APInt val = default;
-		if (SDPattern.IsConstantSplatVector(n, ref val))
+		if (SDPattern.IsConstantSplatVector(n, out val))
 			return val.LimitedValue() == maskForTy;
 		return false;
 	}
@@ -436,7 +441,7 @@ class DAGCombiner
 	}
 
 	/// Determine if this an indexed load with an opaque target constant index.
-	bool CanSplitIdx(LoadSDNode ld) => cMaySplitLoadIndex && ((ld[2].Opcode != ISD.TargetConstant) || !(((ConstantSDNode)ld[2].mNode).IsOpaque));
+	bool CanSplitIdx(LoadSDNode ld) => ((ld[2].Opcode != ISD.TargetConstant) || !(((ConstantSDNode)ld[2].mNode).IsOpaque));
 
 	bool ReassociationCanBreakAddressingModePattern(int32 opc, SDLoc loc, SDNode n, SDValue n0, SDValue n1)
 	{
@@ -504,14 +509,14 @@ class DAGCombiner
 					// that's the one we hope to fold into the load or store).
 					AddrMode am = default;
 					am.mHasBaseReg = true;
-					am.mBaseOffs = c2APIntVal.SExtValue;
+					am.mBaseOffset = c2APIntVal.SExtValue;
 					let type = loadStore.mMemoryVT;
 					let asValue = loadStore.AddressSpace;
 					let accessTy = type.GetType(mDAG.mContext);
 					if (!mTLI.IsLegalAddressingMode(mDAG.mDataLayout, am, accessTy, asValue))
 						continue;
 					// Would x[offset1+offset2] still be a legal addressing mode?
-					am.mBaseOffs = combinedValue;
+					am.mBaseOffset = combinedValue;
 					if (!mTLI.IsLegalAddressingMode(mDAG.mDataLayout, am, accessTy, asValue))
 						return true;
 				}
@@ -533,7 +538,7 @@ class DAGCombiner
 				// reassociating the constants breaks address pattern
 				AddrMode am = default;
 				am.mHasBaseReg = true;
-				am.mBaseOffs = c2APIntVal.SExtValue;
+				am.mBaseOffset = c2APIntVal.SExtValue;
 				let type = loadStore.mMemoryVT;
 				let asValue = loadStore.AddressSpace;
 				let accessTy = type.GetType(mDAG.mContext);
@@ -709,22 +714,17 @@ class DAGCombiner
 		return default;
 	}
 
-	SDValue CombineTo(SDNode n, SDValue* to, int numTo, bool addTo = true)
+	public SDValue CombineTo(SDNode n, Span<SDValue> to, bool addTo = true)
 	{
-		let e = numTo;
-		for (int i = 0; i != e; i++)
-		{
-		}
 		let deadNodes = scope WorklistRemover(this);
 		mDAG.ReplaceAllUsesWith(n, to);
 		if (addTo)
 		{
 			// Push the new nodes and any users onto the worklist
-			let e = numTo;
-			for (int i = 0; i != e; i++)
+			for (let value in to)
 			{
-				if (to[i].mNode != null)
-					AddToWorklistWithUsers(to[i].mNode);
+				if (value.mNode != null)
+					AddToWorklistWithUsers(value.mNode);
 			}
 		}
 		// Finally, if the node is now dead, remove it from the graph.  The node
@@ -735,7 +735,7 @@ class DAGCombiner
 		return SDValue(n, 0);
 	}
 
-	public void CommitTargetLoweringOpt(ref TargetLoweringOpt tlo)
+	public void CommitTargetLoweringOpt(TargetLoweringOpt tlo)
 	{
 		// Replace the old value with the new one.
 		// Replace all uses.
@@ -1027,7 +1027,7 @@ class DAGCombiner
 		nodes.Add(n);
 		repeat
 		{
-			n = nodes.PopBackVal();
+			n = nodes.PopBack();
 			if (n == null)
 				continue;
 			if (n.UseEmpty)
@@ -1040,12 +1040,12 @@ class DAGCombiner
 			else
 				AddToWorklist(n);
 		}
-		while (!nodes.Empty());
+		while (!nodes.IsEmpty);
 		return true;
 	}
 
 	///  Main DAG Combiner implementation
-	void Run(CombineLevel atLevel)
+	public void Run(CombineLevel atLevel)
 	{
 		// set the instance variables, so that the various visit routines may use it.
 		mLevel = atLevel;
@@ -1058,7 +1058,7 @@ class DAGCombiner
 		// nodes which can be deleted are those which have no uses and all other nodes
 		// which would otherwise be added to the worklist by the first call to
 		// getNextWorklistEntry are already present in it.
-		for (var node in ref mDAG.Allnodes())
+		for (var node = mDAG.FirstNode; node != null; node = node.mNextNode)
 			AddToWorklist(node, node.UseEmpty);
 		// Create a dummy node (which is not added to allnodes), that adds a reference
 		// to the root node, preventing it from being deleted, and tracking any
@@ -1107,7 +1107,10 @@ class DAGCombiner
 			if (n.NumValues == rv.mNode.NumValues)
 				mDAG.ReplaceAllUsesWith(n, rv.mNode);
 			else
-				mDAG.ReplaceAllUsesWith(n, &rv);
+				{
+				SDValue[1] to = .(rv);
+				mDAG.ReplaceAllUsesWith(n, to);
+			}
 			// Push the new node and any users onto the worklist.  Omit this if the
 			// new node is the EntryToken (e.g. if a store managed to get optimized
 			// out), because re-visiting the EntryToken and its users will not uncover
@@ -1498,8 +1501,8 @@ class DAGCombiner
 		// If the sole user is a token factor, we should make sure we have a
 		// chance to merge them together. This prevents TF chains from inhibiting
 		// optimizations.
-		if (n.HasOneUse && (n.UserBegin().mOpcode == ISD.TokenFactor))
-			AddToWorklist(n.UserBegin());
+		if (n.HasOneUse && (n.FirstUser.mOpcode == ISD.TokenFactor))
+			AddToWorklist(n.FirstUser);
 		let tfs = scope List<SDNode>();
 		// List of token factors to visit.
 		let ops = scope List<SDValue>();
@@ -1571,7 +1574,7 @@ class DAGCombiner
 			worklist.Add((op.mNode, numLeftToConsider++));
 			opWorkCount.Add(1);
 		}
-		void AddToWorklist(int curIdx, SDNode op, int opNumber)
+		void Follow(int curIdx, SDNode op, int opNumber)
 		{
 			var opNumber;
 			// If this is an Op, we can remove the op from the list. Remark any
@@ -1597,7 +1600,7 @@ class DAGCombiner
 			if (seenChains.Add(op))
 			{
 				opWorkCount[opNumber]++;
-				worklist.Add((op, ref opNumber));
+				worklist.Add((op, opNumber));
 			}
 		}
 		for (int i = 0; (i < worklist.Count) && (i < 1024); i++)
@@ -1613,12 +1616,12 @@ class DAGCombiner
 				numLeftToConsider++;
 			case ISD.TokenFactor:
 				for (let op in curNode.Operands)
-					AddToWorklist(i, op.mNode, curOpNumber);
+					Follow(i, op.mNode, curOpNumber);
 			case ISD.LIFETIME_START, ISD.LIFETIME_END, ISD.CopyFromReg, ISD.CopyToReg:
-				AddToWorklist(i, curNode[0].mNode, curOpNumber);
+				Follow(i, curNode[0].mNode, curOpNumber);
 			default:
 				if (let memNode = curNode as MemSDNode)
-					AddToWorklist(i, memNode.Chain.mNode, curOpNumber);
+					Follow(i, memNode.Chain.mNode, curOpNumber);
 			}
 			opWorkCount[curOpNumber]--;
 			if (opWorkCount[curOpNumber] == 0)
@@ -1640,7 +1643,7 @@ class DAGCombiner
 					let prunedOps = scope List<SDValue>();
 					for (let op in ops)
 					{
-						if (seenChains.Contains(op.mNode) == 0)
+						if (!seenChains.Contains(op.mNode))
 							prunedOps.Add(op);
 					}
 					result = mDAG.GetTokenFactor(n, prunedOps);
@@ -1667,7 +1670,7 @@ class DAGCombiner
 		{
 			// Do as a single replacement to avoid rewalking use lists.
 			let ops = scope List<SDValue>(n.Operands);
-			mDAG.ReplaceAllUsesWith(n, ops.Ptr);
+			mDAG.ReplaceAllUsesWith(n, ops);
 		}
 		while (!n.UseEmpty);
 		DeleteAndRecombine(n);
@@ -1746,7 +1749,7 @@ class DAGCombiner
 			am.mHasBaseReg = true;
 			let offset = n[1].mNode as ConstantSDNode;
 			if (offset != null)
-				am.mBaseOffs = offset.SExtValue;
+				am.mBaseOffset = offset.SExtValue;
 			else
 				am.mScale = 1;
 		}
@@ -1755,7 +1758,7 @@ class DAGCombiner
 			am.mHasBaseReg = true;
 			let offset = n[1].mNode as ConstantSDNode;
 			if (offset != null)
-				am.mBaseOffs = -offset.SExtValue;
+				am.mBaseOffset = -offset.SExtValue;
 			else
 				am.mScale = 1;
 		}

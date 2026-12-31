@@ -56,6 +56,8 @@ enum FloatKind
 	}
 
 	public bool IsPair => this == .PPCDoubleDouble;
+	/// The formats of IEEE 754 and those that differ only in their widths.
+	public bool IsIEEELike => (this != .X87Extended) && !IsPair;
 	public bool HasExplicitIntegerBit => this == .X87Extended;
 	public int ExponentBits => IsPair ? 11 : SizeInBits - Precision - (HasExplicitIntegerBit ? 1 : 0);
 	/// Stored significand bits.

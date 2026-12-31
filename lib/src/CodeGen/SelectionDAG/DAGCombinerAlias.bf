@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp
 using System;
 using System.Collections;
@@ -81,16 +85,15 @@ extension DAGCombiner
 				if (let c = lsn.Offset.mNode as ConstantSDNode)
 					offset = (lsn.AddressingMode == MemIndexedMode.PreInc) ? c.SExtValue : ((lsn.AddressingMode == MemIndexedMode.PreDec) ? (-1 * c.SExtValue) : 0);
 				let size = lsn.mMemoryVT.StoreSize;
-				return .(lsn.IsVolatile, lsn.IsAtomic, lsn.BasePtr, offset, LocationSize.Precise(size), lsn.mMMO);
+				return .(lsn.IsVolatile, lsn.IsAtomic, lsn.BasePtr, offset, LocationSize.Precise((uint64)size), lsn.mMMO);
 			}
-			let ln = (LifetimeSDNode)n;
-			if (ln != null)
+			if (let ln = n as LifetimeSDNode)
 			{
 				let mfi = mDAG.mMF.mFrame;
-				return .(false, false, ln[1], 0, LocationSize.Precise((uint64)mfi.GetObjectSize(ln.FrameIndex)), null);
+				return .(false, false, ln[1], 0, LocationSize.Precise((uint64)mfi[ln.FrameIndex].mSize), null);
 			}
 			// Default.
-			return .(false, false, SDValue(), 0, MachineMemOperand.TypeOf(.BeforeOrAfterPointer), null);
+			return .(false, false, SDValue(), 0, LocationSize.BeforeOrAfterPointer, null);
 		}
 		let muc0 = GetCharacteristics(op0);
 		let muc1 = GetCharacteristics(op1);
@@ -116,9 +119,9 @@ extension DAGCombiner
 			return true;
 		// Try to prove that there is aliasing, or that there is no aliasing. Either
 		// way, we can return now. If nothing can be proved, proceed with more tests.
-		bool isAlias = false;
-		if (BaseIndexOffset.ComputeAliasing(op0, muc0.mNumBytes, op1, muc1.mNumBytes, mDAG, ref isAlias))
-			return isAlias;
+		let isAlias = BaseIndexOffset.ComputeAliasing(op0, muc0.mNumBytes, op1, muc1.mNumBytes, mDAG);
+		if (isAlias.HasValue)
+			return isAlias.Value;
 		// The following all rely on MMO0 and MMO1 being valid. Fail conservatively if
 		// either are not known.
 		if ((muc0.mMMO == null) || (muc1.mMMO == null))
@@ -140,27 +143,26 @@ extension DAGCombiner
 		let size0 = muc0.mNumBytes;
 		let size1 = muc1.mNumBytes;
 		if ((origAlignment0 == origAlignment1) && (srcValOffset0 != srcValOffset1) && size0.HasValue && size1.HasValue && !size0.IsScalable &&
-			!size1.IsScalable && (size0 == size1) && (origAlignment0 > size0.Value) && ((srcValOffset0 % size0.Value) == 0) && ((srcValOffset1 % size1.Value) == 0))
+			!size1.IsScalable && (size0 == size1) && (origAlignment0 > size0.Value) && ((srcValOffset0 % (int64)size0.Value) == 0) && ((srcValOffset1 % (int64)size1.Value) == 0))
 		{
 			int64 offAlign0 = (int64)((uint64)srcValOffset0 % origAlignment0);
 			int64 offAlign1 = (int64)((uint64)srcValOffset1 % origAlignment1);
 			// There is no overlap between these relatively aligned accesses of
 			// similar size. Return no alias.
-			if (((offAlign0 + size0.Value) <= offAlign1) || ((offAlign1 + size1.Value) <= offAlign0))
+			if (((offAlign0 + (int64)size0.Value) <= offAlign1) || ((offAlign1 + (int64)size1.Value) <= offAlign0))
 				return false;
 		}
-		let useAA = (cCombinerGlobalAA.GetNumOccurrences() > 0) ? cCombinerGlobalAA : mSubtarget.UseAA();
-		if (useAA && (mBatchAA != null) && (muc0.mMMO.Value != null) && (muc1.mMMO.Value != null) && size0.HasValue && size1.HasValue &&
+		// All the subtargets of x86 use alias analysis in the code generator.
+		if ((mAA != null) && (muc0.mMMO.Value != null) && (muc1.mMMO.Value != null) && size0.HasValue && size1.HasValue &&
 			(!size0.IsScalable || (srcValOffset0 == 0)) && (!size1.IsScalable || (srcValOffset1 == 0)))
 		{
 			// Use alias analysis information.
 			let minOffset = Math.Min(srcValOffset0, srcValOffset1);
-			int64 overlap0 = (size0.Value + srcValOffset0) - minOffset;
-			int64 overlap1 = (size1.Value + srcValOffset1) - minOffset;
+			int64 overlap0 = ((int64)size0.Value + srcValOffset0) - minOffset;
+			int64 overlap1 = ((int64)size1.Value + srcValOffset1) - minOffset;
 			let loc0 = size0.IsScalable ? size0 : LocationSize.Precise((uint64)overlap0);
 			let loc1 = size1.IsScalable ? size1 : LocationSize.Precise((uint64)overlap1);
-			if (mBatchAA.IsNoAlias(MemoryLocation(muc0.mMMO.Value, loc0, cUseTBAA ?
-				muc0.mMMO.mAAInfo : AAMDNodes()), MemoryLocation(muc1.mMMO.Value, loc1, cUseTBAA ? muc1.mMMO.mAAInfo : AAMDNodes())))
+			if (mAA.IsNoAlias(MemoryLocation(muc0.mMMO.Value, loc0, muc0.mMMO.mAAInfo), MemoryLocation(muc1.mMMO.Value, loc1, muc1.mMMO.mAAInfo)))
 				return false;
 		}
 		// Otherwise we have to assume they alias.
@@ -343,7 +345,7 @@ extension DAGCombiner
 			let ptr = BaseIndexOffset.Match(chain, mDAG);
 			// Check that the base pointer is the same as the original one.
 			int64 offset = 0;
-			if (!basePtr.EqualBaseIndex(ptr, mDAG, ref offset))
+			if (!basePtr.EqualBaseIndex(ptr, mDAG, out offset))
 				break;
 			int64 length = (chain.mMemoryVT.Bits + 7) / 8;
 			// Make sure we don't overlap with other intervals by checking the ones to

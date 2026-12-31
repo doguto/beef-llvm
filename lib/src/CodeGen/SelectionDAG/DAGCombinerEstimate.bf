@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp
 using System;
 using System.Collections;
@@ -132,7 +136,7 @@ extension DAGCombiner
 			// TODO: We may also be able to support negative powers of 2 here.
 			if (c.APIntValue.IsPowerOf2)
 			{
-				pow2Constants.Add(.(c.APIntValue));
+				pow2Constants.Add(c.APIntValue);
 				return true;
 			}
 			return false;
@@ -146,10 +150,10 @@ extension DAGCombiner
 				return dag.GetSplat(type, loc, dag.GetConstant((uint64)pow2Constants.Back.LogBase2, loc, type.Scalar));
 			let log2Ops = scope List<SDValue>();
 			for (let pow2 in pow2Constants)
-				log2Ops.Add(.(dag.GetConstant((uint64)pow2.LogBase2, loc, type.Scalar)));
+				log2Ops.Add(dag.GetConstant((uint64)pow2.LogBase2, loc, type.Scalar));
 			return dag.GetBuildVector(type, loc, log2Ops);
 		}
-		if (depth >= dag.mMaxRecursionDepth)
+		if (depth >= SelectionDAG.cMaxRecursionDepth)
 			return default;
 		SDValue CastToVT(EVT newVT, SDValue toCast)
 		{
@@ -241,12 +245,12 @@ extension DAGCombiner
 		// If estimates are explicitly disabled for this function, we're done.
 		let mf = mDAG.mMF;
 		let enabled = mTLI.GetRecipEstimateDivEnabled(type, mf);
-		if (enabled == mTLI.mDisabled)
+		if (enabled == TargetLoweringBase.ReciprocalEstimate.Disabled)
 			return default;
 		// Estimates may be explicitly enabled for this type with a custom number of
 		// refinement steps.
 		var iterations = mTLI.GetDivRefinementSteps(type, mf);
-		var est = mTLI.GetRecipEstimate(op, mDAG, enabled, ref iterations);
+		var est = mTLI.GetRecipEstimate(op, mDAG, (int)enabled, ref iterations);
 		if (est.IsValid)
 		{
 			AddToWorklist(est.mNode);
@@ -369,13 +373,13 @@ extension DAGCombiner
 		// If estimates are explicitly disabled for this function, we're done.
 		let mf = mDAG.mMF;
 		let enabled = mTLI.GetRecipEstimateSqrtEnabled(type, mf);
-		if (enabled == mTLI.mDisabled)
+		if (enabled == TargetLoweringBase.ReciprocalEstimate.Disabled)
 			return default;
 		// Estimates may be explicitly enabled for this type with a custom number of
 		// refinement steps.
 		var iterations = mTLI.GetSqrtRefinementSteps(type, mf);
 		var useOneConstNR = false;
-		var est = mTLI.GetSqrtEstimate(op, mDAG, enabled, ref iterations, ref useOneConstNR, reciprocal);
+		var est = mTLI.GetSqrtEstimate(op, mDAG, (int)enabled, ref iterations, ref useOneConstNR, reciprocal);
 		if (est.IsValid)
 		{
 			AddToWorklist(est.mNode);

@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp
 using System;
 using System.Collections;
@@ -29,7 +33,7 @@ extension DAGCombiner
 		let c1 = shift[1];
 		let c1Node = SDPattern.IsConstOrConstSplat(c1);
 		let c1Val = c1Node.APIntValue;
-		bool MatchFirstShift(SDValue v, ref SDValue shiftOp, ref APInt* shiftAmtVal)
+		bool MatchFirstShift(SDValue v, ref SDValue shiftOp, ref APInt shiftAmtVal)
 		{
 			if ((v.Opcode != shiftOpcode) || !v.HasOneUse)
 				return false;
@@ -38,7 +42,7 @@ extension DAGCombiner
 				return false;
 			// Capture the shifted operand and shift amount value.
 			shiftOp = v[0];
-			shiftAmtVal = &shiftCNode.APIntValue;
+			shiftAmtVal = shiftCNode.APIntValue;
 			// Shift amount types do not have to match their operand type, so check that
 			// the constants are the same width.
 			if (shiftAmtVal.Width != c1Val.Width)
@@ -46,7 +50,7 @@ extension DAGCombiner
 			// The fold is not valid if the sum of the shift values doesn't fit in the
 			// given shift amount type.
 			var overflow = false;
-			let newShiftAmt = c1Val.UaddOv(*shiftAmtVal, ref overflow);
+			let newShiftAmt = c1Val.UAddOv(shiftAmtVal, out overflow);
 			if (overflow)
 				return false;
 			// The fold is not valid if the sum of the shift values exceeds bitwidth.
@@ -57,7 +61,7 @@ extension DAGCombiner
 		// Logic ops are commutative, so check each operand for a match.
 		SDValue x = default;
 		SDValue y = default;
-		APInt* c0Val = null;
+		APInt c0Val = default;
 		if (MatchFirstShift(logicOp[0], ref x, ref c0Val))
 			y = logicOp[1];
 		else if (MatchFirstShift(logicOp[1], ref x, ref c0Val))
@@ -68,7 +72,7 @@ extension DAGCombiner
 		SDLoc loc = shift;
 		let type = shift.GetType(0);
 		let shiftAmtVT = shift[1].Type;
-		let shiftSumC = dag.GetConstant(*c0Val + c1Val, loc, shiftAmtVT);
+		let shiftSumC = dag.GetConstant(c0Val + c1Val, loc, shiftAmtVT);
 		let newShift1 = dag.GetNode(shiftOpcode, loc, type, x, shiftSumC);
 		let newShift2 = dag.GetNode(shiftOpcode, loc, type, y, c1);
 		return dag.GetNode(logicOpcode, loc, type, newShift1, newShift2, logicOp.mNode.mFlags);
@@ -352,7 +356,7 @@ extension DAGCombiner
 			{
 				var c1 = lhs.APIntValue;
 				var c2 = rhs.APIntValue;
-				ZeroExtendToMatch(c1, c2);
+				ZeroExtendToMatch(ref c1, ref c2);
 				return c1.ULt((uint64)type.ScalarBits) && (c1 == c2);
 			}
 			if (SDPattern.MatchBinaryPredicate(innerShiftAmt, n1, scope => MatchEqual, false, true))
@@ -495,7 +499,7 @@ extension DAGCombiner
 		{
 			let c0 = n0.GetConstantOperandAPInt(0);
 			let c1 = n1c.APIntValue;
-			return mDAG.GetVScale(loc, type, c0 << c1);
+			return mDAG.GetVScale(loc, type, c0.Shl(c1));
 		}
 		SDValue x = default;
 		APInt vs0 = default;
@@ -504,17 +508,17 @@ extension DAGCombiner
 		{
 			SDNodeFlags flags = default;
 			flags = flags.With(.NoUnsignedWrap, n.mFlags.Has(.NoUnsignedWrap) && n0.mNode.mFlags.Has(.NoUnsignedWrap));
-			let vScale = mDAG.GetVScale(loc, type, vs0 << n1c.APIntValue);
+			let vScale = mDAG.GetVScale(loc, type, vs0.Shl(n1c.APIntValue));
 			return mDAG.GetNode(ISD.MUL, loc, type, x, vScale, flags);
 		}
 		// Fold (shl step_vector(C0), C1) to (step_vector(C0 << C1)).
 		APInt shlVal = default;
-		if ((n0.Opcode == ISD.STEP_VECTOR) && SDPattern.IsConstantSplatVector(n1.mNode, ref shlVal))
+		if ((n0.Opcode == ISD.STEP_VECTOR) && SDPattern.IsConstantSplatVector(n1.mNode, out shlVal))
 		{
 			let c0 = n0.GetConstantOperandAPInt(0);
 			if (shlVal.ULt((uint64)c0.Width))
 			{
-				let newStep = c0 << shlVal;
+				let newStep = c0.Shl(shlVal);
 				return mDAG.GetStepVector(loc, type, newStep);
 			}
 		}
@@ -559,7 +563,7 @@ extension DAGCombiner
 		// If the lower part of the MUL is also used and MUL_LOHI is supported
 		// do not introduce the MULH in favor of MUL_LOHI
 		int32 mulLoHiOp = isSignExt ? ISD.SMUL_LOHI : ISD.UMUL_LOHI;
-		if (!shiftOperand.HasOneUse && tli.IsOperationLegalOrCustom(mulLoHiOp, narrowVT) && Algorithms.AnyOf(shiftOperand.mNode.Users, UserOfLowerBits))
+		if (!shiftOperand.HasOneUse && tli.IsOperationLegalOrCustom(mulLoHiOp, narrowVT) && Algorithms.AnyOf(shiftOperand.mNode.Users, scope => UserOfLowerBits))
 			return default;
 		SDValue mulhRightOp = default;
 		let constant = SDPattern.IsConstOrConstSplat(rightOp);
@@ -600,7 +604,7 @@ extension DAGCombiner
 		var transformVT = narrowVT;
 		if (narrowVT.IsVector)
 		{
-			transformVT = tli.GetLegalTypeToTransformTo(dag.mContext, narrowVT);
+			transformVT = tli.GetLegalTypeToTransformTo(narrowVT);
 			if (transformVT.Scalar != narrowVT.Scalar)
 				return default;
 		}
@@ -682,7 +686,7 @@ extension DAGCombiner
 				shiftValues.Add(mDAG.GetConstant((uint64)shiftSum, loc, shiftSVT));
 				return true;
 			}
-			if (SDPattern.MatchBinaryPredicate(n1, n0[1], SumOfShifts))
+			if (SDPattern.MatchBinaryPredicate(n1, n0[1], scope => SumOfShifts))
 			{
 				SDValue shiftValue = default;
 				if (n1.Opcode == ISD.BUILD_VECTOR)
@@ -1068,10 +1072,10 @@ extension DAGCombiner
 		// processed in topological order.
 		if (n.HasOneUse)
 		{
-			var user = n.UserBegin();
+			var user = n.FirstUser;
 			// Look pass the truncate.
 			if ((user.mOpcode == ISD.TRUNCATE) && user.HasOneUse)
-				user = user.UserBegin();
+				user = user.FirstUser;
 			if ((user.mOpcode == ISD.BRCOND) || (user.mOpcode == ISD.AND) || (user.mOpcode == ISD.OR) || (user.mOpcode == ISD.XOR))
 				AddToWorklist(user);
 		}
@@ -1164,7 +1168,7 @@ extension DAGCombiner
 						uint64 ptrOff = isFSHL ? (uint64)(((bitWidth - shAmt) % bitWidth) / 8) : (uint64)(shAmt / 8);
 						let newAlign = MathExtras.CommonAlignment(rhs.Align, ptrOff);
 						int fast = 0;
-						if (mTLI.AllowsMemoryAccess(mDAG.mContext, mDAG.mDataLayout, type, rhs.AddressSpace, newAlign, rhs.mMMO.mFlags, &fast) && (fast != 0))
+						if (mTLI.AllowsMemoryAccess(mDAG.mContext, mDAG.mDataLayout, type, rhs.AddressSpace, newAlign, rhs.mMMO.mFlags, out fast) && (fast != 0))
 						{
 							let newPtr = mDAG.GetMemBasePlusOffset(rhs.BasePtr, ptrOff, loc);
 							AddToWorklist(newPtr.mNode);
@@ -1419,8 +1423,8 @@ extension DAGCombiner
 	{
 		var src;
 		let type = src.Type;
-		let lk = mTLI.GetTypeConversion(type);
-		if (((lk.0 != .Legal) && (lk.0 != .PromoteInteger)) || !mTLI.IsOperationLegalOrCustom(ISD.CTLS, lk.1))
+		let action = mTLI.GetTypeConversion(type, let actionType);
+		if (((action != .Legal) && (action != .PromoteInteger)) || !mTLI.IsOperationLegalOrCustom(ISD.CTLS, actionType))
 			return default;
 		int bitWidth = type.ScalarBits;
 		var needAdd = true;

@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp
 using System;
 using System.Collections;
@@ -57,7 +61,7 @@ extension DAGCombiner
 		// SDNodeFlags.
 		bool IsContractableFMUL(SDValue n)
 		{
-			if ( == 0)
+			if (!matcher.Match(n, ISD.FMUL))
 				return false;
 			return allowFusionGlobally || n.mNode.mFlags.Has(.AllowContract);
 		}
@@ -237,7 +241,7 @@ extension DAGCombiner
 		// SDNodeFlags.
 		bool IsContractableFMUL(SDValue n)
 		{
-			if ( == 0)
+			if (!matcher.Match(n, ISD.FMUL))
 				return false;
 			return allowFusionGlobally || n.mNode.mFlags.Has(.AllowContract);
 		}
@@ -841,7 +845,7 @@ extension DAGCombiner
 	SDValue CombineFMulOrFDivWithIntPow2(SDNode n)
 	{
 		let type = n.GetType(0);
-		if (!APFloatBase.IsIEEELikeFP(type.FloatKind))
+		if (!type.FloatKind.IsIEEELike)
 			return default;
 		SDValue constOp = default;
 		SDValue pow2Op = default;
@@ -868,21 +872,21 @@ extension DAGCombiner
 					return false;
 				// Make sure the floats exponent is within the bounds that this transform
 				// produces bitwise equals value.
-				let curExp = Ilogb(apf);
+				let curExp = apf.Ilogb();
 				// FMul by pow2 will only increase exponent.
-				int32 minExp = (n.mOpcode == ISD.FMUL) ? curExp : (curExp - maxExpChange);
+				int minExp = (n.mOpcode == ISD.FMUL) ? curExp : (curExp - maxExpChange);
 				// FDiv by pow2 will only decrease exponent.
-				int32 maxExp = (n.mOpcode == ISD.FDIV) ? curExp : (curExp + maxExpChange);
-				if ((minExp <= APFloatBase.SemanticsMinExponent(apf.mKind)) || (maxExp >= APFloatBase.SemanticsMaxExponent(apf.mKind)))
+				int maxExp = (n.mOpcode == ISD.FDIV) ? curExp : (curExp + maxExpChange);
+				if ((minExp <= apf.mKind.MinExponent) || (maxExp >= apf.mKind.MaxExponent))
 					return false;
 				// Finally make sure we actually know the mantissa for the float type.
-				int thisMantissa = APFloatBase.SemanticsPrecision(apf.mKind) - 1;
+				int thisMantissa = apf.mKind.Precision - 1;
 				if (!mantissa.HasValue)
 					mantissa = thisMantissa;
 				return (mantissa.Value == thisMantissa) && (thisMantissa > 0);
 			}
 			// TODO: We may be able to include undefs.
-			return MatchUnaryFpPredicate(constOp, scope => IsFPConstValid);
+			return SDPattern.MatchUnaryFPPredicate(constOp, scope => IsFPConstValid);
 		}
 		if (!GetConstAndPow2Ops(0) && !GetConstAndPow2Ops(1))
 			return default;
@@ -994,8 +998,8 @@ extension DAGCombiner
 			if (select.Opcode != ISD.SELECT)
 				Swap!(select, x);
 			let cond = select[0];
-			let trueOpnd = select[1].mNode as ConstantFPSDNode;
-			let falseOpnd = select[2].mNode as ConstantFPSDNode;
+			var trueOpnd = select[1].mNode as ConstantFPSDNode;
+			var falseOpnd = select[2].mNode as ConstantFPSDNode;
 			if ((trueOpnd != null) && (falseOpnd != null) && (cond.Opcode == ISD.SETCC) && (cond[0] == x) && (cond[1].mNode is ConstantFPSDNode) &&
 				((ConstantFPSDNode)cond[1].mNode).IsExactlyValue(0.0))
 			{
@@ -1100,7 +1104,7 @@ extension DAGCombiner
 			}
 			// fma (fneg x), K, y -> fma x -K, y
 			if (matcher.Match(n0, ISD.FNEG) && (mTLI.IsOperationLegal(ISD.ConstantFP, type) || (n1.HasOneUse &&
-				!mTLI.IsFPImmLegal(n1cfp.APFValue, type, mForCodeSize))))
+				!mTLI.IsFPImmLegal(n1cfp.APFValue))))
 				return matcher.GetNode(ISD.FMA, loc, type, n0[0], matcher.GetNode(ISD.FNEG, loc, type, n1), n2);
 		}
 		// FIXME: Support splat of constant.
@@ -1202,7 +1206,7 @@ extension DAGCombiner
 		}
 		// Now that we have the actual number of divisor uses, make sure it meets
 		// the minimum threshold specified by the target.
-		if ((users.Size() * numElts) < minUses)
+		if ((users.Count * numElts) < minUses)
 			return default;
 		SDLoc loc = n;
 		let fpOne = mDAG.GetConstantFP(1.0, loc, type);
@@ -1263,11 +1267,11 @@ extension DAGCombiner
 			// Compute the reciprocal 1.0 / c2.
 			let n1apf = n1cfp.APFValue;
 			var recip = APFloat.One(n1apf.mKind);
-			let st = recip.Divide(n1apf, .NearestTiesToEven);
+			let st = recip.DivStatus(n1apf, .NearestTiesToEven);
 			// Only do the transform if the reciprocal is a legal fp immediate that
 			// isn't too nasty (eg NaN, denormal, ...).
-			if ((((st == APFloatBase.opOK) && !recip.IsDenormal) || ((st == APFloatBase.opInexact) && flags.Has(.AllowReciprocal))) &&
-				(!mLegalOperations || mTLI.IsOperationLegal(ISD.ConstantFP, type) || mTLI.IsFPImmLegal(recip, type, mForCodeSize)))
+			if ((((st == FloatStatus.OK) && !recip.IsDenormal) || ((st == FloatStatus.Inexact) && flags.Has(.AllowReciprocal))) &&
+				(!mLegalOperations || mTLI.IsOperationLegal(ISD.ConstantFP, type) || mTLI.IsFPImmLegal(recip)))
 				return mDAG.GetNode(ISD.FMUL, loc, type, n0, mDAG.GetConstantFP(recip, loc, type));
 		}
 		if (flags.Has(.AllowReciprocal))

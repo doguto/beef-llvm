@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp
 using System;
 using System.Collections;
@@ -178,23 +182,21 @@ extension DAGCombiner
 		// It's fine to use TypeSize here as we know the offset will not be negative.
 		let offset = type.StoreSize * (index / numElts);
 		int? byteOffset = null;
-		if (offset.IsFixed())
-			byteOffset = (uint64)offset;
+		if (type.IsFixedLengthVector)
+			byteOffset = offset;
 		if (!tli.ShouldReduceLoadWidth(ld, ld.ExtensionType, type, byteOffset))
 			return default;
 		// The narrow load will be offset from the base address of the old load if
 		// we are extracting from something besides index 0 (little-endian).
 		// TODO: Use "BaseIndexOffset" to make this more effective.
-		let newAddr = dag.GetMemBasePlusOffset(ld.BasePtr, offset, loc);
+		let newAddr = dag.GetMemBasePlusOffset(ld.BasePtr, (uint64)offset, loc);
 		let mf = dag.mMF;
+		let memoryType = MachineMemOperand.TypeOf(LocationSize.Precise((uint64)type.StoreSize));
 		MachineMemOperand mmo = null;
-		if (false)
-		{
-			let mpi = .Unknown(ld.PointerInfo.mAddressSpace);
-			mmo = mDAG.mMF.CreateMemOperand(ld.mMMO, mpi, type.StoreSize);
-		}
+		if (type.IsScalableVector)
+			mmo = mf.CreateMemOperand(ld.mMMO, MachinePointerInfo.Unknown(ld.PointerInfo.mAddressSpace), memoryType);
 		else
-			mmo = mDAG.mMF.CreateMemOperand(ld.mMMO, offset, type.StoreSize);
+			mmo = mf.CreateMemOperand(ld.mMMO, offset, memoryType);
 		let newLd = dag.GetLoad(type, loc, ld.Chain, newAddr, mmo);
 		dag.MakeEquivalentMemoryOrdering(ld, newLd);
 		return newLd;
@@ -229,14 +231,14 @@ extension DAGCombiner
 		let wideNumElts = wideVT.Count;
 		let newMask = scope List<int32>();
 		newMask.Reserve(numEltsExtracted);
-		let demandedSubvectors = scope SetVector<(SDValue, int)>();
+		let demandedSubvectors = scope List<(SDValue vector, int index)>();
 		// Try to decode the wide mask into narrow mask from at most two subvectors.
 		for (let m in wideShuffleVector.Mask.Slice(index, numEltsExtracted))
 		{
 			if (m < 0)
 			{
 				// Does not depend on operands, does not require adjustment.
-				newMask.Add(.(ref m));
+				newMask.Add(m);
 				continue;
 			}
 			// From which operand of the shuffle does this shuffle mask element pick?
@@ -251,13 +253,15 @@ extension DAGCombiner
 			if (op.IsUndef)
 			{
 				// Picking from an undef operand. Let's adjust mask instead.
-				newMask.Add(.(-1));
+				newMask.Add(-1);
 				continue;
 			}
-			let demandedSubvector = (op, opSubvecIdx);
-			if (demandedSubvectors.Add(demandedSubvector))
+			var newOpIdx = demandedSubvectors.FindIndex(scope (subvector) => (subvector.vector == op) && (subvector.index == opSubvecIdx));
+			if (newOpIdx < 0)
 			{
-				if (demandedSubvectors.Size() > 2)
+				newOpIdx = demandedSubvectors.Count;
+				demandedSubvectors.Add((op, opSubvecIdx));
+				if (demandedSubvectors.Count > 2)
 					return default;
 				// We can't handle more than two subvectors.
 				// How many elements into the WideVT does this subvector start?
@@ -267,12 +271,11 @@ extension DAGCombiner
 					return default;
 			}
 			// Ok, but from which operand of the new shuffle will this element pick?
-			int newOpIdx = GetFirstIndexOf(demandedSubvectors.GetArrayRef(), demandedSubvector);
 			int adjM = opEltIdxInSubvec + (newOpIdx * numEltsExtracted);
-			newMask.Add(.(ref adjM));
+			newMask.Add((int32)adjM);
 		}
 		// Did we discover that the shuffle does not actually depend on operands?
-		if (demandedSubvectors.Empty())
+		if (demandedSubvectors.IsEmpty)
 			return dag.GetUndef(narrowVT);
 		// Profitability check: only deal with extractions from the first subvector
 		// unless the mask becomes an identity mask.
@@ -280,7 +283,7 @@ extension DAGCombiner
 		{
 			for (let demandedSubvector in demandedSubvectors)
 			{
-				if (demandedSubvector.1 != 0)
+				if (demandedSubvector.index != 0)
 					return default;
 			}
 		}
@@ -293,13 +296,13 @@ extension DAGCombiner
 		for (let demandedSubvector in demandedSubvectors)
 		{
 			// How many elements into the WideVT does this subvector start?
-			int index = numEltsExtracted * demandedSubvector.1;
+			int index = numEltsExtracted * demandedSubvector.index;
 			let indexC = dag.GetVectorIdxConstant((uint64)index, loc);
-			newOps.Add(.(dag.GetNode(ISD.EXTRACT_SUBVECTOR, loc, narrowVT, demandedSubvector.0, indexC)));
+			newOps.Add(dag.GetNode(ISD.EXTRACT_SUBVECTOR, loc, narrowVT, demandedSubvector.vector, indexC));
 		}
 		// If we ended up with only one operand, pad with an undef.
 		if (newOps.Count == 1)
-			newOps.Add(.(dag.GetUndef(narrowVT)));
+			newOps.Add(dag.GetUndef(narrowVT));
 		return dag.GetVectorShuffle(narrowVT, loc, newOps[0], newOps[1], newMask);
 	}
 
@@ -450,7 +453,7 @@ extension DAGCombiner
 						return mDAG.GetBitcast(nvt, src);
 					}
 					// Extract the pieces from the original build_vector.
-					let buildVec = mDAG.GetBuildVector(extractVT, loc, v.mNode.Operands.Slice(idxVal, numElems));
+					let buildVec = mDAG.GetBuildVector(extractVT, loc, scope List<SDValue>(v.mNode.Operands.Skip(idxVal))..Resize(numElems));
 					return mDAG.GetBitcast(nvt, buildVec);
 				}
 			}

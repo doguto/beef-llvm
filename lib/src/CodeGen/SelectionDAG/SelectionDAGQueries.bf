@@ -19,6 +19,10 @@ extension SelectionDAG
 	/// With poisonOnly, undefined values that are not poison are fine.
 	public bool IsGuaranteedNotToBeUndefOrPoison(SDValue value, bool poisonOnly = false, int depth = 0) =>
 		(value.Opcode == ISD.FREEZE) || IsGuaranteedNotToBeUndefOrPoison(value, AllElements(value.Type), poisonOnly, depth);
+	/// The value itself if the wanted elements cannot be poison (or, without poisonOnly, undef) anyway.
+	public SDValue GetFreeze(SDValue value, APInt demanded, bool poisonOnly) =>
+		IsGuaranteedNotToBeUndefOrPoison(value, demanded, poisonOnly) ? value : GetFreeze(value);
+
 	public bool IsGuaranteedNotToBePoison(SDValue value, int depth = 0) => IsGuaranteedNotToBeUndefOrPoison(value, true, depth);
 	public bool IsGuaranteedNotToBePoison(SDValue value, APInt demanded, int depth = 0) => IsGuaranteedNotToBeUndefOrPoison(value, demanded, true, depth);
 
@@ -420,7 +424,7 @@ extension SelectionDAG
 		(a == b) || (((a.mNode as ConstantFPSDNode)?.IsZero == true) && ((b.mNode as ConstantFPSDNode)?.IsZero == true));
 
 	/// The value whose complement this is, at least in the bits of the mask.
-	static SDValue GetBitwiseNotOperand(SDValue value, SDValue mask, bool allowUndefs)
+	public static SDValue GetBitwiseNotOperand(SDValue value, SDValue mask, bool allowUndefs)
 	{
 		if (SDPattern.IsBitwiseNot(value, allowUndefs))
 			return value[0];

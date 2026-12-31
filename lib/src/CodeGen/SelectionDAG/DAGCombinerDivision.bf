@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp
 using System;
 using System.Collections;
@@ -14,7 +18,7 @@ extension DAGCombiner
 	/// Return true if divmod libcall is available.
 	bool IsDivRemLibcallAvailable(SDNode node, bool isSigned, TargetLowering tli)
 	{
-		let lc = scope Libcall();
+		RTLIB lc;
 		let nodeType = node.GetType(0);
 		if (!nodeType.IsSimple)
 			return false;
@@ -34,7 +38,7 @@ extension DAGCombiner
 		default:
 			return false;
 		}
-		return tli.mTLI.HasLibcall(lc);
+		return tli.HasLibcall(lc);
 	}
 
 	/// Issue divrem if both quotient and remainder are needed.
@@ -117,7 +121,7 @@ extension DAGCombiner
 		// X / 0 -> undef
 		// X % 0 -> undef
 		// NOTE: This includes vectors where any divisor element is zero/undef.
-		if (dag.IsUndef(opc, SDValue[?](n0, n1)))
+		if (SelectionDAG.IsUndef(opc, n1))
 			return dag.GetUndef(type);
 		// undef / X -> 0
 		// undef % X -> 0

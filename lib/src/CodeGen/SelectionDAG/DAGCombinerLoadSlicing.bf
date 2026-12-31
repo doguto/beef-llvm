@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp
 using System;
 using System.Collections;
@@ -134,7 +138,7 @@ extension DAGCombiner
 		/// Get the size of the slice to be loaded in bytes.
 		public int GetLoadedSize()
 		{
-			let sliceSize = GetUsedBits().PopCount;
+			let sliceSize = GetUsedBits().PopCount();
 			return sliceSize / 8;
 		}
 
@@ -245,18 +249,18 @@ extension DAGCombiner
 		{
 			if ((mInst == null) || !mInst.HasOneUse)
 				return false;
-			let user = mInst.UserBegin();
+			let user = mInst.FirstUser;
 			if (user.mOpcode != ISD.BITCAST)
 				return false;
 			let tli = mDAG.mTLI;
 			let resVT = user.GetType(0);
-			let resRC = tli.GetRegClassFor(resVT.Simple, user.IsDivergent());
-			let argRC = tli.GetRegClassFor(user[0].Type.Simple, user[0].mNode.IsDivergent());
+			let resRC = tli.GetRegClassFor(resVT.Simple, false);
+			let argRC = tli.GetRegClassFor(user[0].Type.Simple, false);
 			if ((argRC == resRC) || !tli.IsOperationLegal(ISD.LOAD, resVT))
 				return false;
 			// At this point, we know that we perform a cross-register-bank copy.
 			// Check if it is expensive.
-			let tri = mSubtarget.RegisterInfo;
+			let tri = mDAG.mMF.mRegisterInfo;
 			// Assume bitcasts are cheap, unless both register classes do not
 			// explicitly share a common sub class.
 			if ((tri == null) || (tri.GetCommonSubClass(argRC, resRC) != null))
@@ -307,7 +311,7 @@ extension DAGCombiner
 	/// paring capabilities and the layout of the slices.
 	/// \pre \p GlobalLSCost should account for at least as many loads as
 	/// there is in the slices in \p LoadedSlices.
-	void AdjustCostForPairing(List<LoadedSlice> loadedSlices, ref Cost globalLSCost)
+	void AdjustCostForPairing(List<LoadedSlice> loadedSlices, ref LoadedSlice.Cost globalLSCost)
 	{
 		let numberOfSlices = loadedSlices.Count;
 		// If there is less than 2 elements, no pairing is possible.
@@ -315,10 +319,7 @@ extension DAGCombiner
 			return;
 		// Sort the slices so that elements that are likely to be next to each
 		// other in memory are next to each other in the list.
-		Sort(loadedSlices, scope (lhs, rhs) =>
-		{
-			return lhs.GetOffsetFromBase() < rhs.GetOffsetFromBase();
-		});
+		Algorithms.StableSort<LoadedSlice>(loadedSlices, scope (lhs, rhs) => lhs.GetOffsetFromBase() < rhs.GetOffsetFromBase());
 		let tli = loadedSlices[0].mDAG.mTLI;
 		// First (resp. Second) is the first (resp. Second) potentially candidate
 		// to be placed in a paired load.
@@ -366,8 +367,6 @@ extension DAGCombiner
 	bool IsSlicingProfitable(List<LoadedSlice> loadedSlices, APInt usedBits, bool forCodeSize)
 	{
 		let numberOfSlices = loadedSlices.Count;
-		if (cStressLoadSlicing)
-			return numberOfSlices > 1;
 		// Check (1).
 		if (numberOfSlices != 2)
 			return false;
@@ -375,15 +374,15 @@ extension DAGCombiner
 		if (!AreUsedBitsDense(usedBits))
 			return false;
 		// Check (3).
-		var origCost = Cost(forCodeSize);
-		var globalSlicingCost = Cost(forCodeSize);
+		var origCost = LoadedSlice.Cost(forCodeSize);
+		var globalSlicingCost = LoadedSlice.Cost(forCodeSize);
 		// The original code has one big load.
 		origCost.mLoads = 1;
 		for (int currSlice = 0; currSlice < numberOfSlices; currSlice++)
 		{
 			let ls = loadedSlices[currSlice];
 			// Accumulate the cost of all the slices.
-			let sliceCost = Cost(ls, forCodeSize);
+			let sliceCost = LoadedSlice.Cost(ls, forCodeSize);
 			globalSlicingCost += sliceCost;
 			// Account as cost in the original configuration the gain obtained
 			// with the current slices.
@@ -429,7 +428,7 @@ extension DAGCombiner
 			if ((user.mOpcode == ISD.SRL) && user.HasOneUse && (user[1].mNode is ConstantSDNode))
 			{
 				shift = (int)user.GetConstantOperand(1);
-				user = user.UserBegin();
+				user = user.FirstUser;
 			}
 			// At this point, User is a Truncate, iff we encountered, trunc or
 			// trunc(lshr).
@@ -578,7 +577,7 @@ extension DAGCombiner
 		if (st.IsIndexed)
 			return default;
 		// Check that the target doesn't think this is a bad idea.
-		if ((st.mMMO != null) && !tli.AllowsMemoryAccess(dag.mDataLayout, type, st.mMMO))
+		if ((st.mMMO != null) && !tli.AllowsMemoryAccess(dag.mContext, dag.mDataLayout, type, st.mMMO, ?))
 			return default;
 		// Okay, we can do this!  Replace the 'St' store with a store of IVal that is
 		// shifted by ByteShift and truncated down to NumBytes.
@@ -629,7 +628,7 @@ extension DAGCombiner
 		// Y is known to provide just those bytes.  If so, we try to replace the
 		// load + replace + store sequence with a single (narrower) store, which makes
 		// the load dead.
-		if ((opc == ISD.OR) && cEnableShrinkLoadReplaceStoreWithStore)
+		if (opc == ISD.OR)
 		{
 			(int, int) maskedLoad = default;
 			maskedLoad = CheckForMaskedLoad(value[0], ptr, chain);
@@ -648,8 +647,6 @@ extension DAGCombiner
 					return newST;
 			}
 		}
-		if (!cEnableReduceLoadOpStoreWidth)
-			return default;
 		if (value[1].Opcode != ISD.Constant)
 			return default;
 		var n0 = value[0];
@@ -676,8 +673,7 @@ extension DAGCombiner
 			var newVT = EVT.Integer(newBW);
 			// The narrowing should be profitable, the load/store operation should be
 			// legal (or custom) and the store size should be equal to the NewVT width.
-			while ((newBW < bitWidth) && ((newVT.StoreSizeInBits != newBW) || !mTLI.IsOperationLegalOrCustom(opc, newVT) ||
-				(!cReduceLoadOpStoreWidthForceNarrowingProfitable && !mTLI.IsNarrowingProfitable(n, type, newVT))))
+			while ((newBW < bitWidth) && ((newVT.StoreSizeInBits != newBW) || !mTLI.IsOperationLegalOrCustom(opc, newVT) || !mTLI.IsNarrowingProfitable(n, type, newVT)))
 			{
 				newBW = (int)MathExtras.NextPowerOf2((uint64)newBW);
 				newVT = EVT.Integer(newBW);
@@ -748,16 +744,12 @@ extension DAGCombiner
 				(st.PointerInfo.mAddressSpace != 0))
 				return default;
 			let vtSize = type.Bits;
-			// We don't know the size of scalable types at compile time so we cannot
-			// create an integer of the equivalent size.
-			if (false)
-				return default;
 			int fastLD = 0;
 			int fastST = 0;
 			let intVT = EVT.Integer(vtSize);
 			if (!mTLI.IsOperationLegal(ISD.LOAD, intVT) || !mTLI.IsOperationLegal(ISD.STORE, intVT) || !mTLI.IsDesirableToTransformToIntegerOp(ISD.LOAD, type) ||
-				!mTLI.IsDesirableToTransformToIntegerOp(ISD.STORE, type) || !mTLI.AllowsMemoryAccess(mDAG.mContext, mDAG.mDataLayout, intVT, ld.mMMO, &fastLD) ||
-				!mTLI.AllowsMemoryAccess(mDAG.mContext, mDAG.mDataLayout, intVT, st.mMMO, &fastST) || (fastLD == 0) || (fastST == 0))
+				!mTLI.IsDesirableToTransformToIntegerOp(ISD.STORE, type) || !mTLI.AllowsMemoryAccess(mDAG.mContext, mDAG.mDataLayout, intVT, ld.mMMO, out fastLD) ||
+				!mTLI.AllowsMemoryAccess(mDAG.mContext, mDAG.mDataLayout, intVT, st.mMMO, out fastST) || (fastLD == 0) || (fastST == 0))
 				return default;
 			let newLD = mDAG.GetLoad(intVT, value, ld.Chain, ld.BasePtr, ld.mMMO);
 			let newST = mDAG.GetStore(st.Chain, n, newLD, st.BasePtr, st.mMMO);

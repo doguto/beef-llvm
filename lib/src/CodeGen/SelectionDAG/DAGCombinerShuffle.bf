@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp
 using System;
 using System.Collections;
@@ -39,9 +43,9 @@ extension DAGCombiner
 				continue;
 			int m = (mask[i] < numElts) ? mask[i] : (mask[i] - halfNumElts);
 			if (i < halfNumElts)
-				mask0[i] = m;
+				mask0[i] = (int32)m;
 			else
-				mask1[i - halfNumElts] = m;
+				mask1[i - halfNumElts] = (int32)m;
 		}
 		// Ask the target if this is a valid transform.
 		let tli = dag.mTLI;
@@ -72,11 +76,10 @@ extension DAGCombiner
 		let concatVT = n0[0].Type;
 		let numElemsPerConcat = concatVT.Count;
 		int numConcats = numElts / numElemsPerConcat;
-		bool IsUndefMaskElt(int i) => i == -1;
 		// Special case: shuffle(concat(A,B)) can be more efficiently represented
 		// as concat(shuffle(A,B),UNDEF) if the shuffle doesn't set any of the high
 		// half vector elements.
-		if (((numElemsPerConcat * 2) == numElts) && n1.IsUndef && Algorithms.AllOf(mask.Slice(numElemsPerConcat, numElemsPerConcat), IsUndefMaskElt))
+		if (((numElemsPerConcat * 2) == numElts) && n1.IsUndef && Algorithms.AllOf(mask.Slice(numElemsPerConcat, numElemsPerConcat), scope (i) => i == -1))
 		{
 			n0 = dag.GetVectorShuffle(concatVT, n, n0[0], n0[1], mask.Slice(0, numElemsPerConcat));
 			n1 = dag.GetUndef(concatVT);
@@ -89,7 +92,7 @@ extension DAGCombiner
 			int begin = i * numElemsPerConcat;
 			var subMask = mask.Slice(begin, numElemsPerConcat);
 			// Make sure we're dealing with a copy.
-			if (Algorithms.AllOf(ref subMask, IsUndefMaskElt))
+			if (Algorithms.AllOf(subMask, scope (i) => i == -1))
 			{
 				ops.Add(dag.GetUndef(concatVT));
 				continue;
@@ -97,7 +100,7 @@ extension DAGCombiner
 			int opIdx = -1;
 			for (int i = 0; i != numElemsPerConcat; i++)
 			{
-				if (IsUndefMaskElt(subMask[i]))
+				if (subMask[i] == -1)
 					continue;
 				if ((subMask[i] % numElemsPerConcat) != i)
 					return default;
@@ -186,7 +189,7 @@ extension DAGCombiner
 			// generating a splat; semantically, this is fine, but it's likely to
 			// generate low-quality code if the target can't reconstruct an appropriate
 			// shuffle.
-			if (!op.IsUndef && !IsIntOrFPConstant(op))
+			if (!op.IsUndef && !SDPattern.IsIntOrFPConstant(op))
 			{
 				if (!isSplat && !duplicateOps.Add(op))
 					return default;
@@ -251,6 +254,8 @@ extension DAGCombiner
 		// TODO Add support for big-endian when we have a test case.
 		if (!type.IsInteger || isBigEndian)
 			return default;
+		let numElts = type.Count;
+		let mask = svn.Mask;
 		// shuffle<0,-1,1,-1> == (v2i64 anyextend_vector_inreg(v4i32))
 		bool IsAnyExtend(int scale)
 		{
@@ -268,7 +273,7 @@ extension DAGCombiner
 		let n0 = svn[0];
 		// Never create an illegal type. Only create unsupported operations if we
 		// are pre-legalization.
-		let outVT = CanCombineShuffleToExtendVectorInreg(opcode, type, IsAnyExtend, dag, tli, true, legalOperations);
+		let outVT = CanCombineShuffleToExtendVectorInreg(opcode, type, scope => IsAnyExtend, dag, tli, true, legalOperations);
 		if (!outVT.HasValue)
 			return default;
 		return dag.GetBitcast(type, dag.GetNode(opcode, svn, outVT.Value, n0));
@@ -287,7 +292,7 @@ extension DAGCombiner
 		let isBigEndian = dag.mDataLayout.mBigEndian;
 		if (!type.IsInteger || isBigEndian)
 			return default;
-		let mask = scope List<int>(svn.Mask);
+		let mask = scope List<int32>(svn.Mask);
 		// Which elements of which operand does this shuffle demand?
 		APInt[2] opsDemandedElts = .(APInt(numElts, 0), APInt(numElts, 0));
 		for (let indice in mask)
@@ -333,7 +338,7 @@ extension DAGCombiner
 		// But not shuffle<z,z,1,-1> and not shuffle<0,z,z,-1> ! (for same types)
 		bool IsZeroExtend(int scale)
 		{
-			var mask = scaledMask;
+			var mask = (Span<int32>)scaledMask;
 			int numSrcElts = numElts / scale;
 			for (int srcElt = 0; srcElt != numSrcElts; srcElt++)
 			{
@@ -358,7 +363,7 @@ extension DAGCombiner
 			let op = svn[!commuted ? 0 : 1];
 			if (commuted)
 				ShuffleVectorSDNode.CommuteMask(scaledMask);
-			let outVT = CanCombineShuffleToExtendVectorInreg(opcode, prescaledVT, IsZeroExtend, dag, tli, legalTypes, legalOperations);
+			let outVT = CanCombineShuffleToExtendVectorInreg(opcode, prescaledVT, scope => IsZeroExtend, dag, tli, legalTypes, legalOperations);
 			if (outVT.HasValue)
 				return dag.GetBitcast(type, dag.GetNode(opcode, svn, outVT.Value, dag.GetBitcast(prescaledVT, op)));
 		}
@@ -454,12 +459,12 @@ extension DAGCombiner
 					if ((idx < 0) || undefElts[idx])
 						continue;
 					// Ignore sentinel indices, and undef elements.
-					minNonUndefIdx = Math.Min(idx, (minNonUndefIdx ?? ~0));
+					minNonUndefIdx = minNonUndefIdx.HasValue ? Math.Min(idx, minNonUndefIdx.Value) : idx;
 				}
 				if (!minNonUndefIdx.HasValue)
 					return dag.GetUndef(type);
 				// All undef - result is undef.
-				let splatMask = scope List<int>(shuf.Mask);
+				let splatMask = scope List<int32>(shuf.Mask);
 				for (var idx in ref splatMask)
 				{
 					if (idx < 0)
@@ -467,7 +472,7 @@ extension DAGCombiner
 					// Passthrough sentinel indices.
 					// Otherwise, just pick the lowest demanded non-undef element.
 					// Or sentinel undef, if we know we'd pick a known-undef element.
-					idx = undefElts[idx] ? -1 : minNonUndefIdx.Value;
+					idx = undefElts[idx] ? -1 : (int32)minNonUndefIdx.Value;
 				}
 				return dag.GetVectorShuffle(type, shuf, shuf[0], shuf[1], splatMask);
 			}
@@ -498,7 +503,7 @@ extension DAGCombiner
 		//   In this case the composed mask includes all undef elements of SplatMask
 		//   and in addition sets element zero to undef. It is safe to simplify to
 		//   the splat-shuffle.
-		bool CanSimplifyToExistingSplat(Span<int> userMask, Span<int> splatMask)
+		bool CanSimplifyToExistingSplat(Span<int32> userMask, Span<int32> splatMask)
 		{
 			let e = userMask.Count;
 			for (int i = 0; i != e; i++)
@@ -597,7 +602,7 @@ extension DAGCombiner
 	/// operand and passing through all other elements from the second vector
 	/// operand, return the index of the mask element that is choosing an element
 	/// from the first operand. Otherwise, return -1.
-	int GetShuffleMaskIndexOfOneElementFromOp0IntoOp1(Span<int> mask)
+	int GetShuffleMaskIndexOfOneElementFromOp0IntoOp1(Span<int32> mask)
 	{
 		let maskSize = mask.Count;
 		int eltFromOp0 = -1;
@@ -631,7 +636,7 @@ extension DAGCombiner
 		// First, check if we are taking one element of a vector and shuffling that
 		// element into another vector.
 		var mask = shuf.Mask;
-		let commutedMask = scope List<int>(mask);
+		let commutedMask = scope List<int32>(mask);
 		var op0 = shuf[0];
 		var op1 = shuf[1];
 		var shufOp0Index = GetShuffleMaskIndexOfOneElementFromOp0IntoOp1(mask);
@@ -716,7 +721,15 @@ extension DAGCombiner
 		let svn = (ShuffleVectorSDNode)n;
 		// Canonicalize shuffle v, v -> v, undef
 		if (n0 == n1)
-			return mDAG.GetVectorShuffle(type, n, n0, mDAG.GetUndef(type), CreateUnaryMask(svn.Mask, numElts));
+		{
+			let unaryMask = scope List<int32>(svn.Mask);
+			for (var index in ref unaryMask)
+			{
+				if (index >= numElts)
+					index -= (int32)numElts;
+			}
+			return mDAG.GetVectorShuffle(type, n, n0, mDAG.GetUndef(type), unaryMask);
+		}
 		// Canonicalize shuffle undef, v -> v, undef.  Commute the shuffle mask.
 		if (n0.IsUndef)
 			return mDAG.GetCommutedVectorShuffle(svn);
@@ -885,7 +898,7 @@ extension DAGCombiner
 			{
 				var idx = svn.Mask[i];
 				if (idx >= halfNumElts)
-					idx -= halfNumElts;
+					idx -= (int32)halfNumElts;
 				newMask.Add(idx);
 			}
 			if (mTLI.IsShuffleMaskLegal(newMask, type))
@@ -901,7 +914,7 @@ extension DAGCombiner
 		// --> insert_subvector(lhs,rhs1,4).
 		if ((mLevel < CombineLevel.AfterLegalizeVectorOps) && mTLI.IsTypeLegal(type) && mTLI.IsOperationLegalOrCustom(ISD.INSERT_SUBVECTOR, type))
 		{
-			SDValue ShuffleToInsert(SDValue lhs, SDValue rhs, Span<int> mask)
+			SDValue ShuffleToInsert(SDValue lhs, SDValue rhs, Span<int32> mask)
 			{
 				var mask;
 				// Ensure RHS subvectors are legal.
@@ -911,7 +924,7 @@ extension DAGCombiner
 				if (!mTLI.IsTypeLegal(subVT))
 					return default;
 				// Don't bother if we have an unary shuffle (matches undef + LHS elts).
-				if (Algorithms.AllOf(ref mask, scope (m) => m < numElts))
+				if (Algorithms.AllOf(mask, scope (m) => m < numElts))
 					return default;
 				// Search [NumSubElts] spans for RHS sequence.
 				// TODO: Can we avoid nested loops to increase performance?
@@ -953,7 +966,7 @@ extension DAGCombiner
 			}
 			if (n0.Opcode == ISD.CONCAT_VECTORS)
 			{
-				let commuteMask = scope List<int>(mask);
+				let commuteMask = scope List<int32>(mask);
 				ShuffleVectorSDNode.CommuteMask(commuteMask);
 				let insertN0 = ShuffleToInsert(n1, n0, commuteMask);
 				if (insertN0.IsValid)
@@ -967,19 +980,21 @@ extension DAGCombiner
 			var isInLaneMask = true;
 			let mask = svn.Mask;
 			let clearMask = scope List<int32>()..Resize(numElts, -1);
-			let demandedLHS = APInt.Zero(numElts);
-			let demandedRHS = APInt.Zero(numElts);
+			var demandedLHS = APInt.Zero(numElts);
+			var demandedRHS = APInt.Zero(numElts);
 			for (int i = 0; i != numElts; i++)
 			{
 				let m = mask[i];
 				if (m < 0)
 					continue;
-				clearMask[i] = (m == i) ? i : (i + numElts);
+				clearMask[i] = (int32)((m == i) ? i : (i + numElts));
 				isInLaneMask &= (m == i) || (m == (i + numElts));
 				if (m != i)
 				{
-					var demanded = ref (m < numElts) ? demandedLHS : demandedRHS;
-					demanded.SetBit(m % numElts);
+					if (m < numElts)
+						demandedLHS.SetBit(m);
+					else
+						demandedRHS.SetBit(m % numElts);
 				}
 			}
 			// TODO: Should we try to mask with N1 as well?
@@ -1095,7 +1110,7 @@ extension DAGCombiner
 					continue;
 				}
 				if (commute)
-					idx = (idx < numElts) ? (idx + numElts) : (idx - numElts);
+					idx = (int32)((idx < numElts) ? (idx + numElts) : (idx - numElts));
 				SDValue currentVec = default;
 				if (idx < numElts)
 				{
@@ -1123,7 +1138,7 @@ extension DAGCombiner
 				}
 				// Canonicalize the shuffle index. We don't know yet if CurrentVec
 				// will be the first or second operand of the combined shuffle.
-				idx = idx % numElts;
+				idx = (int32)(idx % numElts);
 				if ((sv0.mNode == null) || (sv0 == currentVec))
 				{
 					// Ok. CurrentVec is the left hand side.
@@ -1137,7 +1152,7 @@ extension DAGCombiner
 					// Ok. CurrentVec is the right hand side.
 					// Update the mask accordingly.
 					sv1 = currentVec;
-					mask.Add(idx + numElts);
+					mask.Add((int32)(idx + numElts));
 					continue;
 				}
 				// Last chance - see if the vector is another shuffle and if it
@@ -1156,7 +1171,7 @@ extension DAGCombiner
 						mask.Add(-1);
 						continue;
 					}
-					innerIdx %= numElts;
+					innerIdx %= (int32)numElts;
 					if (innerVec == sv0)
 					{
 						mask.Add(innerIdx);
@@ -1164,7 +1179,7 @@ extension DAGCombiner
 					}
 					if (innerVec == sv1)
 					{
-						mask.Add(innerIdx + numElts);
+						mask.Add((int32)(innerIdx + numElts));
 						continue;
 					}
 				}
@@ -1277,7 +1292,8 @@ extension DAGCombiner
 					else
 					{
 						leftMask..Clear().AddRange(svn.Mask);
-						leftSV0 = op00, leftSV1 = op10;
+						leftSV0 = op00;
+						leftSV1 = op10;
 					}
 					var mergedRight = false;
 					SDValue rightSV0 = default;
@@ -1289,7 +1305,8 @@ extension DAGCombiner
 					else
 					{
 						rightMask..Clear().AddRange(svn.Mask);
-						rightSV0 = op01, rightSV1 = op11;
+						rightSV0 = op01;
+						rightSV1 = op11;
 					}
 					if (mergedLeft || mergedRight)
 					{

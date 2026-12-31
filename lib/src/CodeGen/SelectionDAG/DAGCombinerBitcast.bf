@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp
 using System;
 using System.Collections;
@@ -23,8 +27,8 @@ extension DAGCombiner
 	/// if load locations are consecutive.
 	SDValue CombineConsecutiveLoads(SDNode n, EVT type)
 	{
-		let ld1 = GetBuildPairElt(n, 0) as LoadSDNode;
-		let ld2 = GetBuildPairElt(n, 1) as LoadSDNode;
+		var ld1 = GetBuildPairElt(n, 0) as LoadSDNode;
+		var ld2 = GetBuildPairElt(n, 1) as LoadSDNode;
 		// A BUILD_PAIR is always having the least significant part in elt 0 and the
 		// most significant part in elt 1. So when combining into one large load, we
 		// need to consider the endianness.
@@ -37,7 +41,7 @@ extension DAGCombiner
 		let ld1vt = ld1.GetType(0);
 		int ld1Bytes = ld1vt.StoreSize;
 		if ((!mLegalOperations || mTLI.IsOperationLegal(ISD.LOAD, type)) && mDAG.AreNonVolatileConsecutiveLoads(ld2, ld1, ld1Bytes, 1) &&
-			mTLI.AllowsMemoryAccess(mDAG.mContext, mDAG.mDataLayout, type, ld1.mMMO, &ld1Fast) && (ld1Fast != 0))
+			mTLI.AllowsMemoryAccess(mDAG.mContext, mDAG.mDataLayout, type, ld1.mMMO, out ld1Fast) && (ld1Fast != 0))
 			return mDAG.GetLoad(type, n, ld1.Chain, ld1.BasePtr, ld1.PointerInfo, ld1.Align);
 		return default;
 	}
@@ -117,7 +121,7 @@ extension DAGCombiner
 			(n0.Opcode == ISD.BUILD_VECTOR) && n0.mNode.HasOneUse && ((BuildVectorSDNode)n0.mNode).IsConstant)
 			return mDAG.FoldConstantBuildVector((BuildVectorSDNode)n0.mNode, n, type.Scalar);
 		// If the input is a constant, let getNode fold it.
-		if (IsIntOrFPConstant(n0))
+		if (SDPattern.IsIntOrFPConstant(n0))
 		{
 			// If we can't allow illegal operations, we need to check that this is just
 			// a fp -> int or int -> conversion and that the resulting operation will
@@ -136,7 +140,7 @@ extension DAGCombiner
 			return mDAG.GetBitcast(type, n0[0]);
 		// fold (conv (logicop (conv x), (c))) -> (logicop x, (conv c))
 		// iff the current bitwise logicop type isn't legal
-		if (IsBitwiseLogicOp(n0.Opcode) && type.IsInteger && !mTLI.IsTypeLegal(n0[0].Type))
+		if (ISD.IsBitwiseLogicOp(n0.Opcode) && type.IsInteger && !mTLI.IsTypeLegal(n0[0].Type))
 		{
 			bool IsFreeBitcast(SDValue v) => ((v.Opcode == ISD.BITCAST) && (v[0].Type == type)) || (SDPattern.IsBuildVectorOfConstants(v.mNode) && v.mNode.HasOneUse);
 			if (IsFreeBitcast(n0[0]) && IsFreeBitcast(n0[1]))
@@ -168,9 +172,8 @@ extension DAGCombiner
 			let md = ln0.Ranges;
 			if (md != null)
 			{
-				let lower = Extract(md.GetOperand(0));
-				if ((lower.GetBitWidth() != type.ScalarBits) || !type.IsInteger)
-					ln0.mMMO.ClearRanges();
+				if ((ConstantRange.GetConstantRangeFromMetadata(md).BitWidth != type.ScalarBits) || !type.IsInteger)
+					ln0.mMMO.mRanges = null;
 			}
 			let load = mDAG.GetLoad(type, loc, ln0.Chain, ln0.BasePtr, ln0.mMMO);
 			mDAG.ReplaceAllUsesOfValueWith(n0.GetValue(1), load.GetValue(1));
@@ -336,7 +339,7 @@ extension DAGCombiner
 			for (let m in svn.Mask)
 			{
 				for (int i = 0; i != maskScale; i++)
-					newMask.Add((m < 0) ? -1 : ((m * maskScale) + i));
+					newMask.Add((int32)((m < 0) ? -1 : ((m * maskScale) + i)));
 			}
 			let legalShuffle = mTLI.BuildLegalVectorShuffle(type, n, sv0, sv1, newMask, mDAG);
 			if (legalShuffle.IsValid)
@@ -412,14 +415,15 @@ extension DAGCombiner
 		}
 		let maybePoisonOperands = scope HashSet<SDValue>();
 		let maybePoisonOperandNumbers = scope List<int32>();
-		for (let (opNo, op) in Enumerate(n0.mNode.Operands))
+		for (int opNo < n0.mNode.NumOperands)
 		{
+			let op = n0[opNo];
 			if (mDAG.IsGuaranteedNotToBeUndefOrPoison(op, false))
 				continue;
-			let hadMaybePoisonOperands = !maybePoisonOperands.Empty();
+			let hadMaybePoisonOperands = !maybePoisonOperands.IsEmpty;
 			let isNewMaybePoisonOperand = maybePoisonOperands.Add(op);
 			if (isNewMaybePoisonOperand)
-				maybePoisonOperandNumbers.Add((int)opNo);
+				maybePoisonOperandNumbers.Add((int32)opNo);
 			if (!hadMaybePoisonOperands)
 				continue;
 			if (isNewMaybePoisonOperand && !allowMultipleMaybePoisonOperands)

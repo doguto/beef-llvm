@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp
 using System;
 using System.Collections;
@@ -164,7 +168,7 @@ extension DAGCombiner
 		SDValue rhs = default;
 		SDValue cc = default;
 		if (mTLI.IsConstTrueVal(n1) && IsSetCCEquivalent(n0, ref lhs, ref rhs, ref cc, true) && !(type.IsVector && mTLI.HasAndNot(SDValue(n, 0)) &&
-			n.HasOneUse && (n.UseBegin().mUser.mOpcode == ISD.AND)))
+			n.HasOneUse && (n.FirstUser.mOpcode == ISD.AND)))
 		{
 			let notCC = ((CondCodeSDNode)cc.mNode).mCondition.GetInverse(lhs.Type);
 			if (!mLegalOperations || mTLI.IsCondCodeLegal(notCC, lhs.SimpleType))
@@ -275,7 +279,7 @@ extension DAGCombiner
 					let c = SDPattern.IsConstOrConstSplat(s[1]);
 					if (c != null)
 					{
-						if (c.APIntValue == (type.ScalarBits - 1))
+						if (c.APIntValue == (uint64)(type.ScalarBits - 1))
 							return mDAG.GetNode(ISD.ABS, loc, type, s0);
 					}
 				}
@@ -346,7 +350,7 @@ extension DAGCombiner
 						return default;
 				}
 				// Avoid the fold if the minmax operation is legal and select is expensive
-				if (mTLI.IsOperationLegal(n0.Opcode, type) && mTLI.IsPredictableSelectExpensive())
+				if (mTLI.IsOperationLegal(n0.Opcode, type) && mTLI.IsPredictableSelectExpensive)
 					return default;
 				let ccvt = GetSetCCResultType(type);
 				CondCode cc = default;

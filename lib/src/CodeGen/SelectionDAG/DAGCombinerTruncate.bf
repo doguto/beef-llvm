@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp
 using System;
 using System.Collections;
@@ -14,7 +18,7 @@ extension DAGCombiner
 	SDValue FoldExtendVectorInregToExtendOfSubvector(SDNode n, SDLoc loc, TargetLowering tli, SelectionDAG dag, bool legalOperations)
 	{
 		int32 inregOpcode = n.mOpcode;
-		int32 opcode = (int32)dag.GetOpcodeEXTEND(inregOpcode);
+		int32 opcode = SelectionDAG.GetExtendOpcode(inregOpcode);
 		var src = n[0];
 		let type = n.GetType(0);
 		let srcVT = type.ChangeVectorElementType(src.Type.Scalar);
@@ -210,7 +214,7 @@ extension DAGCombiner
 			}
 		}
 		// If this is anyext(trunc), don't fold it, allow ourselves to be folded.
-		if (n.HasOneUse && (n.UserBegin().mOpcode == ISD.ANY_EXTEND))
+		if (n.HasOneUse && (n.FirstUser.mOpcode == ISD.ANY_EXTEND))
 			return default;
 		// Fold extract-and-trunc into a narrow extract. For example:
 		//   i64 x = EXTRACT_VECTOR_ELT(v2i64 val, i32 1)

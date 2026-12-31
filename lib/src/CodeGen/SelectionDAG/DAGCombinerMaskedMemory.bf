@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp
 using System;
 using System.Collections;
@@ -58,14 +62,14 @@ extension DAGCombiner
 				index = index[0];
 				return true;
 			}
-			if (IsIndexTypeSigned(indexType))
+			if ((indexType == .SignedScaled))
 			{
 				indexType = MemIndexType.UnsignedScaled;
 				return true;
 			}
 		}
 		// It's only safe to look through sign extends when Index is signed.
-		if ((index.Opcode == ISD.SIGN_EXTEND) && IsIndexTypeSigned(indexType) && tli.ShouldRemoveExtendFromGSIndex(index, dataVT))
+		if ((index.Opcode == ISD.SIGN_EXTEND) && (indexType == .SignedScaled) && tli.ShouldRemoveExtendFromGSIndex(index, dataVT))
 		{
 			index = index[0];
 			return true;
@@ -80,7 +84,7 @@ extension DAGCombiner
 		let chain = msc.Chain;
 		var index = msc.Index;
 		let scale = msc.Scale;
-		let storeVal = msc.Val();
+		let storeVal = msc.Val;
 		var basePtr = msc.BasePtr;
 		let vl = msc.VectorLength;
 		var indexType = msc.IndexType;
@@ -210,7 +214,7 @@ extension DAGCombiner
 		let vecVT = vec.Type;
 		let hasPassthru = !passthru.IsUndef;
 		APInt splatVal = default;
-		if (SDPattern.IsConstantSplatVector(mask.mNode, ref splatVal))
+		if (SDPattern.IsConstantSplatVector(mask.mNode, out splatVal))
 			return mTLI.IsConstTrueVal(mask) ? vec : passthru;
 		if (vec.IsUndef || mask.IsUndef)
 			return passthru;
@@ -382,7 +386,7 @@ extension DAGCombiner
 		if (opc == ISD.SHL)
 		{
 			APInt c = default;
-			if (!SDPattern.IsConstantSplatVector(rhs.mNode, ref c))
+			if (!SDPattern.IsConstantSplatVector(rhs.mNode, out c))
 				return default;
 			rhs = mDAG.GetSplatVector(rhs.Type, loc, mDAG.GetConstant(APInt(c.Width, 1).Shl(c), loc, rhs.Type.Scalar));
 			opc = ISD.MUL;
@@ -411,7 +415,7 @@ extension DAGCombiner
 		// partial_reduce_*mla(acc, mul(ext(x), splat(C)), splat(1))
 		// -> partial_reduce_*mla(acc, x, C)
 		APInt c = default;
-		if (SDPattern.IsConstantSplatVector(rhs.mNode, ref c))
+		if (SDPattern.IsConstantSplatVector(rhs.mNode, out c))
 		{
 			// TODO: Make use of partial_reduce_sumla here
 			let cTrunc = c.Trunc(lhsExtOpVT.ScalarBits);
@@ -424,7 +428,7 @@ extension DAGCombiner
 			if (!mTLI.IsPartialReduceMLALegalOrCustom(newOpcode, mTLI.GetTypeToTransformTo(n.GetType(0)), mTLI.GetTypeToTransformTo(lhsExtOpVT)))
 				return default;
 			var c = mDAG.GetConstant(cTrunc, loc, lhsExtOpVT);
-			ApplyPredicate(c, lhsExtOp);
+			ApplyPredicate(ref c, ref lhsExtOp);
 			return mDAG.GetNode(newOpcode, loc, n.GetType(0), acc, lhsExtOp, c);
 		}
 		int32 rhsOpcode = rhs.mNode.mOpcode;
@@ -460,7 +464,7 @@ extension DAGCombiner
 		// the extends into the operation.
 		if (!mTLI.IsPartialReduceMLALegalOrCustom(newOpc, mTLI.GetTypeToTransformTo(n.GetType(0)), mTLI.GetTypeToTransformTo(lhsExtOpVT)))
 			return default;
-		ApplyPredicate(rhsExtOp, lhsExtOp);
+		ApplyPredicate(ref rhsExtOp, ref lhsExtOp);
 		return mDAG.GetNode(newOpc, loc, n.GetType(0), acc, lhsExtOp, rhsExtOp);
 	}
 

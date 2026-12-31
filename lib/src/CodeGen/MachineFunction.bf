@@ -390,12 +390,16 @@ class MachineFunction
 		var align = memory.mBaseAlign;
 		if (memory.mPointer.IsUnknown)
 		{
-			let bits = memory.Align | (uint64)offset;
+			let bits = memory.mBaseAlign | (uint64)offset;
 			align = bits & (0 &- bits);
 		}
-		return CreateMemOperand(memory.mPointer.WithOffset(offset), memory.mFlags, type, align, default, null, memory.mSyncScope,
+		return CreateMemOperand(memory.mPointer.WithOffset(offset), memory.mFlags, type, align, memory.mAAInfo, null, memory.mSyncScope,
 			memory.mOrdering, memory.mFailureOrdering);
 	}
+
+	/// The same access to an address of which something else is known.
+	public MachineMemOperand CreateMemOperand(MachineMemOperand memory, MachinePointerInfo pointer, LLT type) =>
+		CreateMemOperand(pointer, memory.mFlags, type, memory.mBaseAlign, default, null, memory.mSyncScope, memory.mOrdering, memory.mFailureOrdering);
 
 	/// A name that lives as long as the function, for MachineOperand.External.
 	public String CreateSymbolName(StringView name)

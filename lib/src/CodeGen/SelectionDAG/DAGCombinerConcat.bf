@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp
 using System;
 using System.Collections;
@@ -91,7 +95,7 @@ extension DAGCombiner
 		{
 			if (op.IsUndef)
 			{
-				concatOps.AddRange(firstConcat.mNode.NumOperands, dag.GetUndef(subVT));
+				concatOps.Resize(concatOps.Count + firstConcat.mNode.NumOperands, dag.GetUndef(subVT));
 				continue;
 			}
 			concatOps.AddRange(op.mNode.Operands);
@@ -115,13 +119,13 @@ extension DAGCombiner
 		var sv0 = dag.GetUndef(type);
 		var sv1 = dag.GetUndef(type);
 		let mask = scope List<int32>();
-		for (let op in n.Operands)
+		for (let operand in n.Operands)
 		{
-			op = SDPattern.PeekThroughBitcasts(op);
+			let op = SDPattern.PeekThroughBitcasts(operand);
 			// UNDEF nodes convert to UNDEF shuffle mask values.
 			if (op.IsUndef)
 			{
-				mask.AddRange(numOpElts, -1);
+				mask.Resize(mask.Count + numOpElts, -1);
 				continue;
 			}
 			if (op.Opcode != ISD.EXTRACT_SUBVECTOR)
@@ -136,7 +140,7 @@ extension DAGCombiner
 			// UNDEF nodes convert to UNDEF shuffle mask values.
 			if (extVec.IsUndef)
 			{
-				mask.AddRange(numOpElts, -1);
+				mask.Resize(mask.Count + numOpElts, -1);
 				continue;
 			}
 			// Ensure that we are extracting a subvector from a vector the same
@@ -156,13 +160,13 @@ extension DAGCombiner
 			{
 				sv0 = extVec;
 				for (int i = 0; i != numOpElts; i++)
-					mask.Add(i + extIdx);
+					mask.Add((int32)(i + extIdx));
 			}
 			else if (sv1.IsUndef || (sv1 == extVec))
 			{
 				sv1 = extVec;
 				for (int i = 0; i != numOpElts; i++)
-					mask.Add((i + extIdx) + numElts);
+					mask.Add((int32)((i + extIdx) + numElts));
 			}
 			else
 				return default;
@@ -253,7 +257,7 @@ extension DAGCombiner
 			return default;
 		// We are going to pad the shuffle operands, so any indice, that was picking
 		// from the second operand, must be adjusted.
-		let adjustedMask = scope List<int>(svn.Mask);
+		let adjustedMask = scope List<int32>(svn.Mask);
 		// Identity masks for the operands of the (padded) shuffle.
 		int32[] firstShufOpIdentityMask = scope .[opVT.Count];
 		int32[] secondShufOpIdentityMask = scope .[opVT.Count];
@@ -269,17 +273,17 @@ extension DAGCombiner
 		{
 			if (op.mNode == svn)
 			{
-				AppendRange(mask, adjustedMask);
+				mask.AddRange(adjustedMask);
 				continue;
 			}
 			if (op == svn[0])
 			{
-				AppendRange(mask, ref firstShufOpIdentityMask);
+				mask.AddRange(firstShufOpIdentityMask);
 				continue;
 			}
 			if (op == svn[1])
 			{
-				AppendRange(mask, ref secondShufOpIdentityMask);
+				mask.AddRange(secondShufOpIdentityMask);
 				continue;
 			}
 			Runtime.FatalError("Unexpected operand!");
@@ -289,18 +293,17 @@ extension DAGCombiner
 			return default;
 		// Pad the shuffle operands with UNDEF.
 		SDLoc loc = n;
-		let shufOps = scope array();
-		for (let i in Zip(svn.Operands, shufOps))
+		SDValue[2] shufOps = ?;
+		for (let i < 2)
 		{
-			let shufOp = Get(ref i);
-			var newShufOp = ref Get(ref i);
+			let shufOp = svn[i];
 			if (shufOp.IsUndef)
-				newShufOp = dag.GetUndef(type);
+				shufOps[i] = dag.GetUndef(type);
 			else
 			{
 				let shufOpParts = scope List<SDValue>()..Resize(n.NumOperands, dag.GetUndef(opVT));
 				shufOpParts[0] = shufOp;
-				newShufOp = dag.GetNode(ISD.CONCAT_VECTORS, loc, type, shufOpParts);
+				shufOps[i] = dag.GetNode(ISD.CONCAT_VECTORS, loc, type, shufOpParts);
 			}
 		}
 		// Finally, create the new wide shuffle.
@@ -333,7 +336,7 @@ extension DAGCombiner
 		if (SDPattern.AllOperandsUndef(n))
 			return mDAG.GetUndef(type);
 		// Optimize concat_vectors where all but the first of the vectors are undef.
-		if (Algorithms.AllOf(n.Operands.Slice(1), scope (op) => op.IsUndef))
+		if (Algorithms.AllOf(n.Operands.Skip(1), scope (op) => op.IsUndef))
 		{
 			let inValue = n[0];
 			// If the input is a concat_vectors, just make a larger concat by padding
@@ -389,7 +392,7 @@ extension DAGCombiner
 		// fold (concat_vectors (BUILD_VECTOR A, B, ...), (BUILD_VECTOR C, D, ...))
 		// -> (BUILD_VECTOR A, B, ..., C, D, ...)
 		bool IsBuildVectorOrUndef(SDValue op) => op.IsUndef || (ISD.BUILD_VECTOR == op.Opcode);
-		if (n.AllOperands(IsBuildVectorOrUndef))
+		if (n.AllOperands(scope => IsBuildVectorOrUndef))
 		{
 			let opnds = scope List<SDValue>();
 			let svt = type.Scalar;

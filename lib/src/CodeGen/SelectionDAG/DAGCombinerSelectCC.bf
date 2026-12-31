@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp
 using System;
 using System.Collections;
@@ -162,13 +166,13 @@ extension DAGCombiner
 			if (lld.ExtensionType == LoadExtType.NonExtLoad)
 			{
 				// FIXME: Discards pointer and AA info.
-				load = mDAG.GetLoad(theSelect.GetType(0), theSelect, lld.Chain, addr, MachinePointerInfo(addrSpace), alignment, mmoFlags);
+				load = mDAG.GetLoad(theSelect.GetType(0), theSelect, lld.Chain, addr, MachinePointerInfo.Unknown(addrSpace), alignment, mmoFlags);
 			}
 			else
 			{
 				// FIXME: Discards pointer and AA info.
 				load = mDAG.GetExtLoad((lld.ExtensionType == LoadExtType.ExtLoad) ?
-					rld.ExtensionType : lld.ExtensionType, theSelect, theSelect.GetType(0), lld.Chain, addr, MachinePointerInfo(addrSpace), lld.mMemoryVT, alignment,
+					rld.ExtensionType : lld.ExtensionType, theSelect, theSelect.GetType(0), lld.Chain, addr, MachinePointerInfo.Unknown(addrSpace), lld.mMemoryVT, alignment,
 					mmoFlags);
 			}
 			// Users of the select now use the result of the load.
@@ -215,7 +219,7 @@ extension DAGCombiner
 			return default;
 		// and (sra X, size(X)-1), A -> "and (srl X, C2), A" iff A is a single-bit
 		// constant.
-		let n2c = n2.mNode as ConstantSDNode;
+		var n2c = n2.mNode as ConstantSDNode;
 		if ((n2c != null) && ((n2c.APIntValue & (n2c.APIntValue - 1)) == 0))
 		{
 			int shCt = (xType.Bits - n2c.APIntValue.LogBase2) - 1;
@@ -356,8 +360,8 @@ extension DAGCombiner
 		if ((tv == null) || (fv == null) || !mTLI.IsTypeLegal(type))
 			return default;
 		// If a constant can be materialized without loads, this does not make sense.
-		if ((mTLI.GetOperationAction(ISD.ConstantFP, type) == .Legal) || mTLI.IsFPImmLegal(tv.APFValue, tv.GetType(0), mForCodeSize) ||
-			mTLI.IsFPImmLegal(fv.APFValue, fv.GetType(0), mForCodeSize))
+		if ((mTLI.GetOperationAction(ISD.ConstantFP, type) == .Legal) || mTLI.IsFPImmLegal(tv.APFValue) ||
+			mTLI.IsFPImmLegal(fv.APFValue))
 			return default;
 		// If both constants have multiple uses, then we won't need to do an extra
 		// load. The values are likely around in registers for other users.
@@ -367,13 +371,13 @@ extension DAGCombiner
 		let fpTy = elts[0].mType;
 		let td = mDAG.mDataLayout;
 		// Create a ConstantArray of the two constants.
-		let ca = ConstantArray.Get(ArrayType.Get(fpTy, 2), elts);
-		var cpIdx = mDAG.GetConstantPool(ca, mTLI.GetPointerTy(mDAG.mDataLayout), td.GetPrefTypeAlign(fpTy));
+		let ca = mDAG.mContext.GetAggregate(mDAG.mContext.GetArray(fpTy, 2), elts);
+		var cpIdx = mDAG.GetConstantPool(ca, mTLI.GetPointerTy(mDAG.mDataLayout), td.PreferredAlign(fpTy));
 		let alignment = ((ConstantPoolSDNode)cpIdx.mNode).mAlign;
 		// Get offsets to the 0 and 1 elements of the array, so we can select between
 		// them.
 		let zero = mDAG.GetIntPtrConstant(0, loc);
-		int eltSize = td.TypeAllocSize(elts[0].mType);
+		int eltSize = (int)td.TypeAllocSize(elts[0].mType).mSize;
 		let one = mDAG.GetIntPtrConstant((uint64)eltSize, fv);
 		let cond = mDAG.GetSetCC(loc, GetSetCCResultType(n0.Type), n0, n1, cc);
 		AddToWorklist(cond.mNode);
@@ -396,8 +400,8 @@ extension DAGCombiner
 		let cmpResVT = GetSetCCResultType(cmpOpVT);
 		let type = n2.Type;
 		let n1c = n1.mNode as ConstantSDNode;
-		let n2c = n2.mNode as ConstantSDNode;
-		let n3c = n3.mNode as ConstantSDNode;
+		var n2c = n2.mNode as ConstantSDNode;
+		var n3c = n3.mNode as ConstantSDNode;
 		// Determine if the condition we're dealing with is constant.
 		var scc = mDAG.FoldSetCC(cmpResVT, n0, n1, cc, loc);
 		if (scc.IsValid)
@@ -427,7 +431,7 @@ extension DAGCombiner
 		{
 			let andLHS = n0.mNode[0];
 			let constAndRHS = n0.mNode[1].mNode as ConstantSDNode;
-			if ((constAndRHS != null) && (constAndRHS.APIntValue.PopCount == 1))
+			if ((constAndRHS != null) && (constAndRHS.APIntValue.PopCount() == 1))
 			{
 				// Shift the tested bit over the sign bit.
 				let andMask = constAndRHS.APIntValue;

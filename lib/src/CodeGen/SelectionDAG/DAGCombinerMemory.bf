@@ -1,3 +1,7 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/CodeGen/SelectionDAG/DAGCombiner.cpp
 using System;
 using System.Collections;
@@ -11,7 +15,7 @@ namespace BeefLLVM.CodeGen;
 
 extension DAGCombiner
 {
-	bool GetCombineLoadStoreParts(SDNode n, int inc, int dec, ref bool isLoad, ref bool isMasked, ref SDValue ptr, TargetLowering tli)
+	bool GetCombineLoadStoreParts(SDNode n, MemIndexedMode inc, MemIndexedMode dec, ref bool isLoad, ref bool isMasked, ref SDValue ptr, TargetLowering tli)
 	{
 		if (let ld = n as LoadSDNode)
 		{
@@ -70,7 +74,7 @@ extension DAGCombiner
 		var isLoad = true;
 		var isMasked = false;
 		SDValue ptr = default;
-		if (!GetCombineLoadStoreParts(n, (int)MemIndexedMode.PreInc, (int)MemIndexedMode.PreDec, ref isLoad, ref isMasked, ref ptr, mTLI))
+		if (!GetCombineLoadStoreParts(n, MemIndexedMode.PreInc, MemIndexedMode.PreDec, ref isLoad, ref isMasked, ref ptr, mTLI))
 			return false;
 		// If the pointer is not an add/sub, or if it doesn't have multiple uses, bail
 		// out.  There is no reason to make this a preinc/predec.
@@ -124,14 +128,14 @@ extension DAGCombiner
 		// can be folded with this one. We should do this to avoid having to keep
 		// a copy of the original base pointer.
 		let otherUses = scope List<SDNode>();
-		let maxSteps = SelectionDAG.GetHasPredecessorMaxSteps();
+		let maxSteps = SelectionDAG.cHasPredecessorMaxSteps;
 		if (offset.mNode is ConstantSDNode)
 		{
 			for (let use in basePtr.mNode.Uses)
 			{
 				// Skip the use that is Ptr and uses of other results from BasePtr's
 				// node (important for nodes that return multiple results).
-				if ((use.mUser == ptr.mNode) || (use != basePtr))
+				if ((use.mUser == ptr.mNode) || (use.mValue != basePtr))
 					continue;
 				if (SDNode.HasPredecessorHelper(use.mUser, visited, worklist, maxSteps))
 					continue;
@@ -243,7 +247,7 @@ extension DAGCombiner
 		return true;
 	}
 
-	static bool ShouldCombineToPostInc(SDNode n, SDValue ptr, SDNode ptrUse, ref SDValue basePtr, ref SDValue offset, ref MemIndexedMode am, SelectionDAG dag,
+	bool ShouldCombineToPostInc(SDNode n, SDValue ptr, SDNode ptrUse, ref SDValue basePtr, ref SDValue offset, ref MemIndexedMode am, SelectionDAG dag,
 		TargetLowering tli)
 	{
 		if ((ptrUse == n) || ((ptrUse.mOpcode != ISD.ADD) && (ptrUse.mOpcode != ISD.SUB)))
@@ -256,7 +260,7 @@ extension DAGCombiner
 		if ((basePtr.mNode is FrameIndexSDNode) || (basePtr.mNode is RegisterSDNode))
 			return false;
 		let visited = scope HashSet<SDNode>();
-		let maxSteps = SelectionDAG.GetHasPredecessorMaxSteps();
+		let maxSteps = SelectionDAG.cHasPredecessorMaxSteps;
 		for (let user in basePtr.mNode.Users)
 		{
 			if (user == ptr.mNode)
@@ -267,7 +271,7 @@ extension DAGCombiner
 				var isLoad = true;
 				var isMasked = false;
 				SDValue otherPtr = default;
-				if (GetCombineLoadStoreParts(user, (int)MemIndexedMode.PostInc, (int)MemIndexedMode.PostDec, ref isLoad, ref isMasked, ref otherPtr, tli))
+				if (GetCombineLoadStoreParts(user, MemIndexedMode.PostInc, MemIndexedMode.PostDec, ref isLoad, ref isMasked, ref otherPtr, tli))
 				{
 					let worklist = scope List<SDNode>();
 					worklist.Add(user);
@@ -289,10 +293,10 @@ extension DAGCombiner
 		return true;
 	}
 
-	static SDNode GetPostIndexedLoadStoreOp(SDNode n, ref bool isLoad, ref bool isMasked, ref SDValue ptr, ref SDValue basePtr, ref SDValue offset,
+	SDNode GetPostIndexedLoadStoreOp(SDNode n, ref bool isLoad, ref bool isMasked, ref SDValue ptr, ref SDValue basePtr, ref SDValue offset,
 		ref MemIndexedMode am, SelectionDAG dag, TargetLowering tli)
 	{
-		if (!GetCombineLoadStoreParts(n, (int)MemIndexedMode.PostInc, (int)MemIndexedMode.PostDec, ref isLoad, ref isMasked, ref ptr, tli) ||
+		if (!GetCombineLoadStoreParts(n, MemIndexedMode.PostInc, MemIndexedMode.PostDec, ref isLoad, ref isMasked, ref ptr, tli) ||
 			ptr.mNode.HasOneUse)
 			return null;
 		// Try turning it into a post-indexed load / store except when
@@ -301,7 +305,7 @@ extension DAGCombiner
 		// 2) Op must be independent of N, i.e. Op is neither a predecessor
 		//    nor a successor of N. Otherwise, if Op is folded that would
 		//    create a cycle.
-		let maxSteps = SelectionDAG.GetHasPredecessorMaxSteps();
+		let maxSteps = SelectionDAG.cHasPredecessorMaxSteps;
 		for (let u in ptr.mNode.Uses)
 		{
 			if (u.ResNo != ptr.mResNo)
@@ -373,7 +377,7 @@ extension DAGCombiner
 		if (inc.Opcode == ISD.TargetConstant)
 		{
 			let constInc = (ConstantSDNode)inc.mNode;
-			inc = mDAG.GetConstant(constInc.mValue, inc, constInc.GetType(0));
+			inc = mDAG.GetConstant(constInc.APIntValue, inc, constInc.GetType(0));
 		}
 		int32 opc = ((am == MemIndexedMode.PreInc) || (am == MemIndexedMode.PostInc)) ? ISD.ADD : ISD.SUB;
 		return mDAG.GetNode(opc, ld, bp.SimpleType, bp, inc);
@@ -454,7 +458,7 @@ extension DAGCombiner
 					continue;
 				let basePtrLD = BaseIndexOffset.Match(ld, mDAG);
 				let basePtrST = BaseIndexOffset.Match(store, mDAG);
-				if (!basePtrST.EqualBaseIndex(basePtrLD, mDAG, ref offset))
+				if (!basePtrST.EqualBaseIndex(basePtrLD, mDAG, out offset))
 					continue;
 				// Make sure the store is not aliased with any nodes in TokenFactor.
 				GatherAllAliases(store, chain, aliases);
@@ -470,7 +474,7 @@ extension DAGCombiner
 			{
 				let basePtrLD = BaseIndexOffset.Match(ld, mDAG);
 				let basePtrST = BaseIndexOffset.Match(store, mDAG);
-				if (basePtrST.EqualBaseIndex(basePtrLD, mDAG, ref offset))
+				if (basePtrST.EqualBaseIndex(basePtrLD, mDAG, out offset))
 					st = store;
 			}
 		}
@@ -532,7 +536,7 @@ extension DAGCombiner
 					return default;
 				let idx = SplitIndexingFromLoad(ld);
 				SDValue[?] ops = .(val, idx, chain);
-				return CombineTo(ld, ops, 3);
+				return CombineTo(ld, ops);
 			}
 			return CombineTo(ld, val, chain);
 		}
@@ -664,11 +668,11 @@ extension DAGCombiner
 		if ((mOptLevel != CodeGenOptLevel.None) && ld.IsUnindexed && !ld.IsAtomic)
 		{
 			let alignment = mDAG.InferPtrAlign(ptr);
-			if (alignment.IsValid)
+			if (alignment != 0)
 			{
-				if ((alignment.Value > ld.Align) && IsAligned(alignment.Value, (uint64)ld.SrcValueOffset))
+				if ((alignment > ld.Align) && (((uint64)ld.SrcValueOffset % alignment) == 0))
 				{
-					let newLoad = mDAG.GetExtLoad(ld.ExtensionType, n, ld.GetType(0), chain, ptr, ld.PointerInfo, ld.mMemoryVT, alignment.Value, ld.mMMO.mFlags, ld.AAInfo);
+					let newLoad = mDAG.GetExtLoad(ld.ExtensionType, n, ld.GetType(0), chain, ptr, ld.PointerInfo, ld.mMemoryVT, alignment, ld.mMMO.mFlags, ld.AAInfo);
 					// NewLoad will always be N as we are only refining the alignment
 				}
 			}
