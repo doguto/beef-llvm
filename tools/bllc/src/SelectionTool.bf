@@ -15,6 +15,7 @@ namespace bllc;
 ///   -isel-check   checks the graphs that SelectionDAGBuilder makes of each function
 ///   -isel-dump    also prints them
 ///   -isel-names   selects instructions and prints their names, with a bar between blocks
+/// One of them comes first. After it, llc's options -mtriple, -mcpu, -mattr, -relocation-model, -code-model and -O are known.
 class SelectionTool
 {
 	enum Mode
@@ -23,11 +24,36 @@ class SelectionTool
 	}
 
 	Mode mMode;
+	String mTriple = new .() ~ delete _;
+	String mCPU = new .() ~ delete _;
+	String mFeatures = new .() ~ delete _;
+	RelocModel mRelocModel = .Static;
+	CodeModel mCodeModel = .Small;
+	CodeGenOptLevel mOptLevel = .Default;
 
 	public bool mIsActive => mMode != .None;
 
 	public bool ParseOption(StringView arg)
 	{
+		if (mMode != .None)
+		{
+			let equals = arg.IndexOf('=');
+			let value = (equals < 0) ? StringView() : arg.Substring(equals + 1);
+			switch ((equals < 0) ? arg : arg.Substring(0, equals))
+			{
+			case "-mtriple": mTriple.Set(value);
+			case "-mcpu": mCPU.Set(value);
+			case "-mattr": mFeatures.Set(value);
+			case "-relocation-model": mRelocModel = (value == "pic") ? .PIC : .Static;
+			case "-code-model": mCodeModel = (value == "large") ? .Large : ((value == "medium") ? .Medium : ((value == "kernel") ? .Kernel : .Small));
+			case "-O0": mOptLevel = .None;
+			case "-O1": mOptLevel = .Less;
+			case "-O2": mOptLevel = .Default;
+			case "-O3": mOptLevel = .Aggressive;
+			default: return false;
+			}
+			return true;
+		}
 		switch (arg)
 		{
 		case "-isel-check": mMode = .Check;
@@ -41,11 +67,16 @@ class SelectionTool
 	public int Run(Module module, AnalysisManager analyses)
 	{
 		// What a function is compiled for comes from its module.
+		if (!mTriple.IsEmpty)
+			module.mTargetTriple.Set(mTriple);
 		if (module.mTargetTriple.IsEmpty)
 			module.mTargetTriple.Set("x86_64-unknown-linux-gnu");
 		let context = X86MCTargetDesc.CreateContext();
 		defer delete context;
 		let machine = scope X86ELFMachine(module);
+		machine.mRelocModel = mRelocModel;
+		machine.mCodeModel = mCodeModel;
+		machine.mOptLevel = mOptLevel;
 		let output = scope String();
 		let errors = scope String();
 		bool Inspect(SelectionDAG dag, MachineBasicBlock block)
@@ -78,8 +109,10 @@ class SelectionTool
 		}
 		for (let func in module.mFunctions)
 		{
-			if (func.mFirst != null)
-				X86SelectDAG.Run(func, context, machine, analyses, scope => Print, scope => Inspect);
+			if (func.mFirst == null)
+				continue;
+			SetAttributes(func);
+			X86SelectDAG.Run(func, context, machine, analyses, scope => Print, scope => Inspect);
 			analyses.Clear();
 			Console.Write(output);
 			output.Clear();
@@ -88,5 +121,28 @@ class SelectionTool
 			return 0;
 		Console.Error.Write(errors);
 		return Program.Fail("wrong graphs");
+	}
+
+	/// The attributes of the function win over the processor, and the given features over the function's.
+	void SetAttributes(IRFunction func)
+	{
+		if (!mCPU.IsEmpty && !func.HasFnAttribute("target-cpu"))
+			func.AddFnAttr("target-cpu", mCPU);
+		if (mFeatures.IsEmpty)
+			return;
+		let features = scope String();
+		if (let old = func.GetFnAttribute("target-features"))
+			features.Append(old.mString);
+		if (!features.IsEmpty)
+			features.Append(',');
+		for (let feature in mFeatures.Split(',', .RemoveEmptyEntries))
+		{
+			if (!features.IsEmpty && !features.EndsWith(','))
+				features.Append(',');
+			if (!feature.StartsWith('+') && !feature.StartsWith('-'))
+				features.Append('+');
+			features.Append(feature);
+		}
+		func.AddFnAttr("target-features", features);
 	}
 }

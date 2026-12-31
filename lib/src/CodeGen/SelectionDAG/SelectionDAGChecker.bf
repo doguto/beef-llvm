@@ -150,8 +150,11 @@ class SelectionDAGChecker
 				continue;
 			let memory = node as MemSDNode;
 			let mayWrite = (memory != null) && ((memory.mMMO.mFlags & (.Store | .Volatile)) != 0);
-			if (mayWrite || (node.mOpcode == ISD.CopyToReg) || (node.mOpcode == ISD.CALLSEQ_START) || (node.mOpcode == ISD.CALLSEQ_END) ||
-				(node.mOpcode == ISD.INTRINSIC_VOID) || (node.mOpcode == ISD.INLINEASM) || (node.mOpcode == ISD.INLINEASM_BR) || (node.mOpcode == ISD.BR))
+			// What only prepares a register for a dead node is dead with it.
+			let isCopy = (node.mOpcode == ISD.CopyToReg) && !((node.NumValues > 1) && node.HasAnyUseOfValue(1));
+			let isAsm = ((node.mOpcode == ISD.INLINEASM) || (node.mOpcode == ISD.INLINEASM_BR)) && ((node.GetConstantOperand(3) & 1) != 0);
+			if (mayWrite || isCopy || isAsm || (node.mOpcode == ISD.CALLSEQ_START) || (node.mOpcode == ISD.CALLSEQ_END) ||
+				(node.mOpcode == ISD.INTRINSIC_VOID) || (node.mOpcode == ISD.BR))
 				Report(node, "effect does not lead to the root");
 		}
 	}
