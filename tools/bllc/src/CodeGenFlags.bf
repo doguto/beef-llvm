@@ -26,6 +26,7 @@ class CodeGenFlags
 	public CodeGenOptLevel mOptLevel = .Default;
 	uint64 mLargeDataThreshold;
 	bool? mEmulatedTLS;
+	bool? mFastISel;
 	bool mFunctionSections, mDataSections, mUniqueSectionNames = true, mSeparateNamedSections, mNoZerosInBSS, mUseConstructors, mTrapUnreachable,
 		mNoTrapAfterNoreturn, mGuaranteedTailCallOpt, mDisableTailCalls, mKeepSymbolOrder;
 	/// Options that say which passes run before selection.
@@ -76,6 +77,7 @@ class CodeGenFlags
 		case "-large-data-threshold":
 			if (!(uint64.Parse(value) case .Ok(out mLargeDataThreshold)))
 				return false;
+		case "-fast-isel": mFastISel = Flag();
 		case "-O0": mOptLevel = .None;
 		case "-O1": mOptLevel = .Less;
 		case "-O2": mOptLevel = .Default;
@@ -137,6 +139,7 @@ class CodeGenFlags
 		options.mGuaranteedTailCallOpt = mGuaranteedTailCallOpt;
 		options.mStackSymbolOrdering = !mKeepSymbolOrder;
 		options.mNoTrapAfterNoreturn = mNoTrapAfterNoreturn;
+		options.mFastISel = mFastISel;
 		if (mTrapUnreachable)
 			options.mTrapUnreachable = true;
 		if (mEmulatedTLS != null)

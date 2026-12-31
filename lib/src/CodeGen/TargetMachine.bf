@@ -40,7 +40,8 @@ class TargetOptions
 	public bool mNoZerosInBSS;
 	public bool mGuaranteedTailCallOpt;
 	public bool mStackSymbolOrdering = true;
-	public bool mEnableFastISel;
+	/// Whether to select instructions without a graph where possible. If nothing is said, only unoptimized functions do that.
+	public bool? mFastISel;
 	public bool mUseInitArray = true;
 	public bool mFunctionSections;
 	public bool mDataSections;
@@ -68,6 +69,8 @@ abstract class TargetMachine
 	public CodeModel mCodeModel = .Small;
 	public uint64 mLargeDataThreshold = 0;
 	public CodeGenOptLevel mOptLevel = .Default;
+
+	public bool EnablesFastISel => mOptions.mFastISel ?? (mOptLevel == .None);
 
 	/// Sets the options that a function chooses by its attributes. Has to be called before a function is compiled.
 	public void ResetTargetOptions(IRFunction func)

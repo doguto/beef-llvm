@@ -20,6 +20,7 @@ import subprocess
 import sys
 
 import license
+from x86_symbols import constants, convert
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 TOOLCHAIN = pathlib.Path(os.environ.get("BEEF_LLVM_TOOLCHAIN", ROOT / ".toolchain"))
@@ -35,34 +36,11 @@ else:
     text = subprocess.run([TBLGEN, "X86.td", "-I", "../../../include", "-I", ".", "-gen-dag-isel"], cwd=X86, check=True, capture_output=True, text=True).stdout
 
 header = (LLVM / "include/llvm/CodeGen/SelectionDAGISel.h").read_text()
-constants = {}
 body = re.sub(r"//.*", "", re.search(r"enum BuiltinOpcodes \{(.*?)\};", header, re.S)[1])
 opcodes = [name.strip() for name in body.split(",") if name.strip()]
 constants.update({name: i for i, name in enumerate(opcodes)})
 for name, value in re.findall(r"(OPFL_\w+) *= *([^,/]+?)\s*(?:,|//|\n)", header):
     constants[name] = eval(value)
-
-
-def read_constants(path, prefix, pattern):
-    for name, value in re.findall(pattern, (ROOT / path).read_text()):
-        constants[prefix + name] = int(value)
-
-
-CONST = r"const \w+ (\w+) = (\d+);"
-x86 = (ROOT / "lib/src/Target/X86/X86Enums.bf").read_text()
-start = x86.index("static class X86RegClass")
-end = x86.find("\nstatic class", start + 1)
-constants.update({f"X86::{name}RegClassID": int(value) for name, value in re.findall(CONST, x86[start:end if end > 0 else None])})
-# Registers, instructions and indices of subregisters share a namespace, as in C++.
-for name, value in re.findall(CONST, x86[:start]):
-    constants[f"X86::{name}"] = constants[f"TargetOpcode::{name}"] = int(value)
-read_constants("lib/src/CodeGen/SelectionDAG/ISD.bf", "ISD::", CONST)
-read_constants("lib/src/Target/X86/X86ISD.bf", "X86ISD::", CONST)
-types = re.search(r"enum MVT : uint16\n\{(.*?)public", (ROOT / "lib/src/CodeGen/MVT.bf").read_text(), re.S)[1]
-types = [name for name in re.findall(r"\w+", types.replace("case Invalid = 0;", "")) if name != "case"]
-constants.update({f"MVT::{name}": i + 1 for i, name in enumerate(types)})
-conditions = re.search(r"enum CondCode : uint8\n\{(.*?)public", (ROOT / "lib/src/CodeGen/SelectionDAG/SelectionDAGNodes.bf").read_text(), re.S)[1]
-constants.update({f"ISD::{name}": i for i, name in enumerate(name for name in re.findall(r"\w+", conditions) if name != "case")})
 
 table = text[text.index("MatcherTable[] = {") + len("MatcherTable[] = {"):]
 size = int(re.search(r"\}; // Total Array size is (\d+) bytes", table)[1])
@@ -100,30 +78,6 @@ handwritten = "".join(function(name, "\n#endif // GET_DAGISEL_BODY") for name in
 digest = hashlib.sha256(re.sub(r"\s+", " ", handwritten).encode()).hexdigest()[:16]
 if digest != HANDWRITTEN:
     sys.exit(f"The predicates of nodes, complex patterns or transformations changed ({digest}): update X86DAGMatcher.bf and then HANDWRITTEN")
-
-RULES = [
-    (r"Subtarget->getFrameLowering\(\)->hasFP\(\*MF\)", "HasFramePointer"),
-    (r"!Subtarget->isTargetWin64\(\) \|\|HasFramePointer", "!mSubtarget.IsTargetWin64 || HasFramePointer"),
-    (r"Subtarget->isCallingConvWin64\(MF->getFunction\(\)\.getCallingConv\(\)\)", "mSubtarget.IsCallingConvWin64(Source.mCallingConv)"),
-    (r"MF->getFunction\(\)\.getCallingConv\(\) (==|!=) CallingConv::HiPE", r"Source.mCallingConv \1 CallingConv.cHiPE"),
-    (r"MF->getFunction\(\)\.getParent\(\)->getModuleFlag\(\"import-call-optimization\"\)", "ImportCallOptimization"),
-    (r"MF->getFunction\(\)\.hasMinSize\(\)", "Source.HasMinSize"),
-    (r"Subtarget->getTargetTriple\(\)\.isX32\(\)", "mSubtarget.IsX32"),
-    (r"TM\.isPositionIndependent\(\)", "mTM.IsPositionIndependent"),
-    (r"TM\.getCodeModel\(\) == CodeModel::(\w+)", r"(mTM.mCodeModel == .\1)"),
-    (r"shouldOptForSize\(MF\)", "mOptForSize"),
-    (r"Subtarget->(\w)(\w*)\(\)", lambda m: f"mSubtarget.{m[1].upper()}{m[2]}"),
-]
-
-
-def convert(code):
-    for pattern, replacement in RULES:
-        code = re.sub(pattern, replacement, code)
-    code = re.sub(r"(?<!\w)\((!?[\w.]+)\)(?!\.)", r"\1", code)
-    code = re.sub(r"\|\|(?=\()", "|| ", code)
-    assert "->" not in code and "::" not in code, code
-    return code
-
 
 cases = re.findall(r"case (\d+): return (.*);", function("CheckPatternPredicate", "\n#endif // GET_DAGISEL_BODY"))
 assert [int(number) for number, _ in cases] == list(range(len(cases)))

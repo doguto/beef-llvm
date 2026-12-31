@@ -164,7 +164,8 @@ class CodeGenPrepare
 		// Eliminate blocks that contain only PHI nodes and an
 		// unconditional branch.
 		everMadeChange |= EliminateMostlyEmptyBlocks(f);
-		// Conditions of branches would be split here if there were a FastISel.
+		// Split conditions of branches early, so that FastISel can handle them.
+		everMadeChange |= SplitBranchCondition(f);
 		// Split some critical edges where one of the sources is an indirect branch,
 		// to help generate sane code for PHIs involving such edges.
 		everMadeChange |= CriticalEdges.SplitIndirectBr(f);

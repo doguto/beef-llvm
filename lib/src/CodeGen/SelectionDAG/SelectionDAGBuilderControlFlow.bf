@@ -833,17 +833,27 @@ extension SelectionDAGBuilder
 		mDAG.SetRoot(mDAG.GetNode(ISD.BRIND, Loc, MVT.Other, GetControlRoot(), GetValue(inst.GetOperand(0))));
 	}
 
+	/// Whether an unreachable instruction becomes a trap.
+	public static bool ShouldLowerToTrap(Instruction inst, TargetOptions options)
+	{
+		if (!options.mTrapUnreachable)
+			return false;
+		let call = inst.mPrev as CallBase;
+		if ((call != null) && call.DoesNotReturn)
+		{
+			if (options.mNoTrapAfterNoreturn)
+				return false;
+			// This is a trap already, unless it is a call of a function.
+			if (((call.IntrinsicID == .Trap) || (call.IntrinsicID == .Ubsantrap)) && (call.GetFnAttr("trap-func-name") == null))
+				return false;
+		}
+		return !inst.Func.HasFnAttribute(.Naked);
+	}
+
 	void VisitUnreachable(Instruction inst)
 	{
-		let options = TLI.mTM.mOptions;
-		if (!options.mTrapUnreachable)
-			return;
-		// Most calls that do not return are not followed by a trap.
-		if (options.mNoTrapAfterNoreturn && (inst.mPrev is CallBase) && ((CallBase)inst.mPrev).DoesNotReturn)
-			return;
-		if ((inst.mPrev is CallBase) && ((((CallBase)inst.mPrev).IntrinsicID == .Trap) || (((CallBase)inst.mPrev).IntrinsicID == .Ubsantrap)))
-			return;
-		mDAG.SetRoot(mDAG.GetNode(ISD.TRAP, Loc, MVT.Other, mDAG.Root));
+		if (ShouldLowerToTrap(inst, TLI.mTM.mOptions))
+			mDAG.SetRoot(mDAG.GetNode(ISD.TRAP, Loc, MVT.Other, mDAG.Root));
 	}
 
 	void VisitInvoke(CallBase inst)

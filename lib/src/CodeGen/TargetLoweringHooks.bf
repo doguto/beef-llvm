@@ -48,6 +48,8 @@ extension TargetLowering
 	}
 
 	public virtual bool IsJumpExpensive => false;
+	/// What selects instructions without a graph, or null if the target has nothing for it.
+	public virtual FastISel CreateFastISel(FunctionLoweringInfo funcInfo, TargetLibraryInfo libInfo) => null;
 	/// Whether constants look negative after an extension.
 	public virtual bool SignExtendConstant(ConstantInt value) => false;
 	/// What the entries of jump tables are.

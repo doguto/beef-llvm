@@ -321,8 +321,8 @@ static class StackProtector
 		let context = module.mContext;
 		if (lowering.GetLibcallName(.STACKPROTECTOR_CHECK_FAIL).IsEmpty || Triple(module.mTargetTriple).mOS.StartsWith("openbsd"))
 			CodeGenError.Fatal(scope $"stack protector in the function '{func.Name}' for the target '{module.mTargetTriple}'");
-		// At -O0 upstream selects without a graph, which cannot add checks.
-		bool isSelected = lowering.mTM.mOptLevel != .None;
+		// Selection without a graph cannot add checks.
+		bool isSelected = !lowering.mTM.EnablesFastISel;
 		AllocaInst slot = null;
 		BasicBlock failure = null;
 		BasicBlock next;

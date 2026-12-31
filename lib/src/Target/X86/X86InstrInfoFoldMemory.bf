@@ -389,6 +389,9 @@ extension X86InstrInfo
 		return (Commute(inst, false, first, second) != null) ? second : index;
 	}
 
+	/// Makes an instruction that has the memory at an address in place of an operand, or returns null.
+	public MachineInstr FoldAddress(MachineInstr inst, int index, Span<MachineOperand> address, int size, uint64 align) => Fold(inst, index, address, size, align, true);
+
 	MachineInstr Fold(MachineInstr inst, int index, Span<MachineOperand> address, int size, uint64 align, bool canCommute)
 	{
 		var opcode = inst.Opcode;

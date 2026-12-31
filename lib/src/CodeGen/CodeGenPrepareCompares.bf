@@ -838,4 +838,67 @@ extension CodeGenPrepare
 		andI.EraseFromParent();
 		return true;
 	}
+
+	/// Turns a branch on "a and b" or "a or b" into two branches, so that each comparison is next to its branch. Selection with a graph does
+	/// this itself.
+	bool SplitBranchCondition(IRFunction func)
+	{
+		if (!mTLI.mTM.EnablesFastISel || mTLI.IsJumpExpensive)
+			return false;
+		static bool IsCondition(Value value) => (value is CmpInst) || Match(value, m_LogicalAnd()) || Match(value, m_LogicalOr());
+		bool madeChange = false;
+		for (var block = func.mFirst; block != null; block = block.mNext)
+		{
+			let branch = block.Terminator;
+			if ((branch.mOpcode != .Br) || (branch.NumSuccessors != 2) || branch.HasMetadataOf((.)MDKind.Unpredictable))
+				continue;
+			let logic = branch.GetOperand(0) as Instruction;
+			var ifTrue = branch.GetSuccessor(0), ifFalse = branch.GetSuccessor(1);
+			if ((logic == null) || !logic.HasOneUse || (ifTrue == ifFalse))
+				continue;
+			Value first = null, second = null;
+			let isAnd = Match(logic, m_LogicalAnd(m_Value(ref first), m_Value(ref second)));
+			if (!isAnd && !Match(logic, m_LogicalOr(m_Value(ref first), m_Value(ref second))))
+				continue;
+			if (!first.HasOneUse || !second.HasOneUse || !IsCondition(first) || !IsCondition(second))
+				continue;
+
+			let added = new BasicBlock(func.mModule.mContext);
+			added.SetName(scope $"{block.Name}.cond.split");
+			func.Insert(added, block.mNext);
+			if (mIsHugeFunc)
+				mFreshBBs.Add(added);
+			branch.SetOperand(0, first);
+			logic.EraseFromParent();
+			branch.SetSuccessor(isAnd ? 0 : 1, added);
+			let builder = scope FoldingBuilder(func.mModule.mContext);
+			builder.SetInsertPoint(added);
+			let branch2 = builder.CreateCondBr(second, ifTrue, ifFalse);
+			if (let inst = second as Instruction)
+				inst.MoveBefore(branch2);
+
+			// One of the successors now has the new block as its predecessor instead, and the other one has both.
+			if (!isAnd)
+				Swap!(ifTrue, ifFalse);
+			for (let phi in ifTrue.Phis)
+			{
+				for (int i < phi.NumIncoming)
+				{
+					if (phi.GetIncomingBlock(i) == block)
+						phi.SetIncomingBlock(i, added);
+				}
+			}
+			for (let phi in ifFalse.Phis)
+				phi.AddIncoming(phi.GetValueFor(block), added);
+
+			// Upstream computes weights for each branch here, but then gives both the old ones.
+			if (ProfData.Extract(branch, let trueWeight, let falseWeight))
+			{
+				ProfData.Set(branch, scope uint64[](trueWeight, falseWeight), !isAnd && ProfData.HasOrigin(branch.GetMetadata((.)MDKind.Prof)));
+				ProfData.Set(branch2, scope uint64[](trueWeight, falseWeight));
+			}
+			madeChange = true;
+		}
+		return madeChange;
+	}
 }

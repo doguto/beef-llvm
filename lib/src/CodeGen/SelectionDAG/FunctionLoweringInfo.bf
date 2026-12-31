@@ -49,6 +49,8 @@ class FunctionLoweringInfo
 	Dictionary<Register, LiveOutInfo> mLiveOutInfo = new .() ~ DeleteDictionaryAndValues!(_);
 	/// Registers whose uses have to be replaced.
 	public Dictionary<Register, Register> mRegFixups = new .() ~ delete _;
+	/// Registers that take the place of others.
+	public HashSet<Register> mRegsWithFixups = new .() ~ delete _;
 
 	/// The block that is being lowered.
 	public MachineBasicBlock mBlock;

@@ -187,6 +187,13 @@ static class X86SelectDAG
 			used.mFrequencies = analyses.Get<BlockFrequencyInfo>(source);
 		}
 		selector.mInspector = inspector;
+		// Functions that must not be optimized have it even if others do not.
+		selector.mUseFastISel = (inspector == null) && (((level == .None) && (machine.mOptLevel != .None)) ? (machine.mOptions.mFastISel != false) : machine.EnablesFastISel);
+		for (let arg in source.mArgs)
+		{
+			if (arg.HasAttribute(.SwiftAsync))
+				selector.mUseFastISel = false;
+		}
 		selector.RunOnMachineFunction(func, dag, used);
 		consume(func);
 	}

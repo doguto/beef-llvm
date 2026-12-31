@@ -127,19 +127,76 @@ extension SelectionDAGISel
 		}
 	}
 
-	/// Makes the graph of a block and its instructions. The nodes of arguments may be there already.
-	void SelectBasicBlock(BasicBlock block)
+	/// Makes the graph of the part of a block before end and its instructions. The nodes of arguments may be there already.
+	void SelectBasicBlock(Instruction begin, Instruction end, out bool hadTailCall)
 	{
 		mDAG.mNewNodesMustHaveLegalTypes = false;
 		// Nothing after a tail call gets code.
-		for (var inst = block.FirstNonPHI; (inst != null) && !mSDB.mHasTailCall; inst = inst.mNext)
+		for (var inst = begin; (inst != end) && !mSDB.mHasTailCall; inst = inst.mNext)
 		{
 			if (!mElidedArgCopyInstrs.Contains(inst))
 				mSDB.Visit(inst);
 		}
 		mDAG.SetRoot(mSDB.GetControlRoot());
+		hadTailCall = mSDB.mHasTailCall;
 		mSDB.Clear();
 		CodeGenAndEmitDAG();
+	}
+
+	/// Whether an instruction needs no code because nothing uses it, or because it has become a part of another one.
+	bool IsFoldedOrDead(Instruction inst) => !inst.MayWriteMemory && !inst.IsTerminator && !inst.IsEHPad && !mFuncInfo.IsExported(inst);
+
+	static Instruction Before(BasicBlock block, Instruction inst) => (inst != null) ? inst.mPrev : block.mLast;
+
+	/// Selects as much of a block as possible without a graph, from its end up. Returns the end of the rest, which may be empty.
+	Instruction SelectFast(BasicBlock block, FastISel fast)
+	{
+		let begin = block.FirstNonPHI;
+		Instruction end = null;
+		while (end != begin)
+		{
+			let inst = Before(block, end);
+			if (IsFoldedOrDead(inst) || mElidedArgCopyInstrs.Contains(inst))
+			{
+				end = inst;
+				continue;
+			}
+			// The code goes before that of the instructions after it.
+			fast.RecomputeInsertPoint();
+			if (fast.SelectInstruction(inst))
+			{
+				end = inst;
+				// The instruction may take the value from memory itself.
+				var before = inst;
+				while (before != begin)
+				{
+					before = before.mPrev;
+					if (!IsFoldedOrDead(before))
+						break;
+				}
+				if ((before != inst) && (before.mOpcode == .Load) && before.HasOneUse && fast.TryToFoldLoad((MemoryInst)before, inst))
+					end = before;
+				continue;
+			}
+			mFastISelFailed = true;
+			// Calls get a graph of their own, except that bundles need the rest of the block with them.
+			let call = inst as CallBase;
+			if ((call == null) || (call.mOpcode != .Call) || ((call.mBundles != null) && !call.mBundles.IsEmpty))
+				break;
+			if (!call.mType.IsVoid && (call.mType.mKind != .Token) && call.HasUses && !mFuncInfo.mValueMap.ContainsKey(call))
+				mFuncInfo.mValueMap[call] = mFuncInfo.CreateRegs(call.mType);
+			let saved = mFuncInfo.mInsertPoint;
+			SelectBasicBlock(call, end, let hadTailCall);
+			end = call;
+			// Nothing that comes after a tail call is needed.
+			if (hadTailCall)
+			{
+				fast.RemoveDeadCode(saved, null);
+				break;
+			}
+		}
+		fast.RecomputeInsertPoint();
+		return end;
 	}
 
 	/// Emits what the builder has made besides the block itself, at the end of another block.
@@ -181,6 +238,11 @@ extension SelectionDAGISel
 			mFuncInfo.AddLiveOutRegInfo(register, signBits, mDAG.ComputeKnownBits(source));
 		}
 	}
+
+	/// Whether instructions are selected without a graph where possible.
+	public bool mUseFastISel;
+	/// Whether the function had something that needed a graph.
+	public bool mFastISelFailed;
 
 	/// Gets every graph as the builder left it, with the block that it is for. If it returns true, no instructions are selected.
 	public delegate bool(SelectionDAG dag, MachineBasicBlock block) mInspector;
@@ -261,8 +323,28 @@ extension SelectionDAGISel
 		let func = mMF.mSource;
 		SetInsertPoint(mFuncInfo.GetBlock(func.mFirst));
 		SetOptForSize(IsForSize(func.mFirst));
-		// These nodes stay for the graph of the entry block.
-		LowerArguments();
+		mFastISelFailed = false;
+		let fast = mUseFastISel ? mTLI.CreateFastISel(mFuncInfo, mDAG.mLibInfo) : null;
+		defer { delete fast; }
+		if (fast == null)
+		{
+			// These nodes stay for the graph of the entry block.
+			LowerArguments();
+		}
+		else
+		{
+			fast.StartNewBlock();
+			if (!fast.LowerArguments())
+			{
+				mFastISelFailed = true;
+				LowerArguments();
+				mDAG.SetRoot(mSDB.GetControlRoot());
+				mSDB.Clear();
+				CodeGenAndEmitDAG();
+			}
+			// All other code comes after that for the arguments.
+			fast.LastLocalValue = (mFuncInfo.mInsertPoint != null) ? mFuncInfo.mInsertPoint.mPrev : mFuncInfo.mBlock.mLast;
+		}
 
 		let order = scope List<BasicBlock>(), predecessors = scope List<BasicBlock>();
 		GraphUtils.GetReversePostOrder(func.mFirst, order);
@@ -298,9 +380,23 @@ extension SelectionDAGISel
 			mFuncInfo.mExceptionSelector = default;
 			if (block.IsEHPad)
 				PrepareEHLandingPad((LandingPadInst)block.FirstNonPHI);
+			let begin = block.FirstNonPHI;
+			Instruction end = null;
+			if (fast != null)
+			{
+				if (block != func.mFirst)
+					fast.StartNewBlock();
+				end = SelectFast(block, fast);
+			}
 			if ((mStackProtector != null) && mStackProtector.ShouldEmitSDCheck(block))
 				mStackCheck.Initialize(block, mFuncInfo.mBlock);
-			SelectBasicBlock(block);
+			if (begin != end)
+			{
+				SelectBasicBlock(begin, end, let hadTailCall);
+				if ((fast != null) && hadTailCall && (mFuncInfo.mInsertPoint != null))
+					fast.RemoveDeadCode(mFuncInfo.mInsertPoint, null);
+			}
+			fast?.FinishBasicBlock();
 			FinishBasicBlock();
 			mFuncInfo.mPHINodesToUpdate.Clear();
 			mElidedArgCopyInstrs.Clear();

@@ -41,7 +41,7 @@ E2(SelectionDAG と x86 の機械パスが既定になった。デバッグ情�
   - `tests/assembly.sh`: 本家 `test/CodeGen/X86` のアセンブリを `llc` と比べる(`scripts/compare-assembly.py`、6本に1本)。開発時に全件を通し、
     x86-64 ELF の対象2,910本のうち2,769本が、コメントを除いて `llc` と1文字も違わない。
     不一致の多くはデバッグ情報(未対応)と、`optnone` の関数(本家は別の命令選択器を使う)による。`-O0` は5本に1本を `llc -O0 -fast-isel=0` と比べる。
-  - `tests/objects.sh`: 同じファイルから作ったオブジェクトを `llc` とバイト単位で比べる(6本に1本)。開発時の全件では2,908本のうち2,760本が一致。
+  - `tests/objects.sh`: 同じファイルから作ったオブジェクトを `llc` とバイト単位で比べる(5本に1本)。開発時の全件では2,908本のうち2,760本が一致。
   - `tests/selection*.sh`、`tests/mir-passes*.sh` は、選択直後の機械命令と、機械パスごとの結果を本家と比べる。
   - 未対応(エラーで止まる): statepoint / patchpoint、funclet 形式の例外処理、SafeStack、分割スタック、
     投機実行対策のパス、AMX のタイルの割り当て、`.intel_syntax`、32ビット x86、Windows / Darwin、medium コードモデルの一部。

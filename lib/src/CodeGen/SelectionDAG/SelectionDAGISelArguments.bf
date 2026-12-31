@@ -13,8 +13,11 @@ namespace BeefLLVM.CodeGen;
 extension SelectionDAGISel
 {
 	/// Whether no other block needs the argument in a register. A switch may become several blocks.
-	static bool IsOnlyUsedInEntryBlock(Argument arg)
+	bool IsOnlyUsedInEntryBlock(Argument arg)
 	{
+		// Instructions that are selected without a graph need registers, also in the entry block.
+		if (mUseFastISel)
+			return !arg.HasUses;
 		let entry = arg.mFunc.mFirst;
 		for (let use in arg.Uses)
 		{
@@ -264,7 +267,7 @@ extension SelectionDAGISel
 			var result = mDAG.GetMergeValues(parts, loc);
 			mSDB.SetValue(arg, result);
 			// A pair that was in memory starts with its low part there.
-			if (result.Opcode == ISD.BUILD_PAIR)
+			if (!mUseFastISel && (result.Opcode == ISD.BUILD_PAIR))
 			{
 				if (let load = result[0].mNode as LoadSDNode)
 				{
