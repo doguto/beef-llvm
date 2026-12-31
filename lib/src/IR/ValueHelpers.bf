@@ -1445,8 +1445,8 @@ extension ConstantExpr
 
 extension Module
 {
-	/// The value of a module flag, or null.
-	public Value GetModuleFlag(StringView name)
+	/// The metadata of a module flag, or null.
+	public Metadata GetModuleFlagMetadata(StringView name)
 	{
 		for (let named in mNamedMetadata)
 		{
@@ -1455,10 +1455,29 @@ extension Module
 			for (let flag in named.mOperands)
 			{
 				if ((flag.mOperands.Count >= 3) && (let key = flag.mOperands[1] as MDString) && (key.mString == name))
-					return (flag.mOperands[2] as ValueAsMetadata)?.Value;
+					return flag.mOperands[2];
 			}
 		}
 		return null;
+	}
+
+	/// The value of a module flag, or null.
+	public Value GetModuleFlag(StringView name) => (GetModuleFlagMetadata(name) as ValueAsMetadata)?.Value;
+
+}
+
+extension BasicBlock
+{
+	/// How often this header of an irreducible loop was executed when profiling, if that is known.
+	public uint64? IrrLoopHeaderWeight
+	{
+		get
+		{
+			let node = Terminator?.GetMetadata((.)MDKind.IrrLoop);
+			if ((node == null) || (((MDString)node.mOperands[0]).mString != "loop_header_weight"))
+				return null;
+			return ((ConstantInt)((ValueAsMetadata)node.mOperands[1]).Value).mValue.ZExtValue;
+		}
 	}
 }
 

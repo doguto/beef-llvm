@@ -18,6 +18,18 @@ extension X86TargetLowering
 	const int cBrMergingLikelyBias = 0;
 	const int cBrMergingUnlikelyBias = -1;
 
+	public override bool HasVectorBlend => true;
+
+	public override bool ShouldTransformSignedTruncationCheck(EVT xvt, int keptBits)
+	{
+		// For vectors, we don't have a preference.
+		if (xvt.IsVector)
+			return false;
+		bool IsOk(EVT type) => (type == MVT.i8) || (type == MVT.i16) || (type == MVT.i32) || (type == MVT.i64);
+		// Byte, word and dword are what MOVS supports. The other type is the larger one.
+		return IsOk(xvt) && ((keptBits == 8) || (keptBits == 16) || (keptBits == 32) || (keptBits == 64));
+	}
+
 	public override CondMergingParams GetJumpConditionMergingParams(bool isAnd, Value lhs, Value rhs)
 	{
 		var baseCost = cBrMergingBaseCost;

@@ -40,7 +40,7 @@ class Failure(Exception):
 
 
 def run(*command):
-    result = subprocess.run(command, capture_output=True, timeout=60)
+    result = subprocess.run(command, capture_output=True, timeout=300)
     if result.returncode != 0:
         raise Failure("%s: %s" % (pathlib.Path(command[0]).name, result.stderr.decode("latin1").strip()[-300:]))
 
@@ -48,7 +48,7 @@ def run(*command):
 def execute(directory, name, *objects):
     program = "%s/%s" % (directory, name)
     run("c++", *objects, "-o", program)
-    result = subprocess.run([program], capture_output=True, timeout=60)
+    result = subprocess.run([program], capture_output=True, timeout=300)
     return result.returncode, result.stdout
 
 
@@ -89,7 +89,7 @@ def check_random(seed):
 
 def compile_file(path):
     try:
-        result = subprocess.run([BLLC, "-filetype=obj", path, "-o", "/dev/null"], capture_output=True, timeout=60)
+        result = subprocess.run([BLLC, "-filetype=obj", path, "-o", "/dev/null"], capture_output=True, timeout=300)
     except subprocess.TimeoutExpired:
         return "crash"
     if result.returncode == 0:

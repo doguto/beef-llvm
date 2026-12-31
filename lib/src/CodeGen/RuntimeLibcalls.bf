@@ -52,7 +52,7 @@ extension RTLIB
 	public static RTLIB GetSIntToFP(EVT from, EVT to) => Conversion("SINTTOFP", from, to);
 	public static RTLIB GetUIntToFP(EVT from, EVT to) => Conversion("UINTTOFP", from, to);
 
-	static RTLIB Sized(StringView operation, uint64 bytes) => Find(scope String()..AppendF($"{operation}_{bytes}"));
+	public static RTLIB Sized(StringView operation, uint64 bytes) => Find(scope String()..AppendF($"{operation}_{bytes}"));
 	public static RTLIB GetMemcpyElementUnorderedAtomic(uint64 elementSize) => Sized("MEMCPY_ELEMENT_UNORDERED_ATOMIC", elementSize);
 	public static RTLIB GetMemmoveElementUnorderedAtomic(uint64 elementSize) => Sized("MEMMOVE_ELEMENT_UNORDERED_ATOMIC", elementSize);
 	public static RTLIB GetMemsetElementUnorderedAtomic(uint64 elementSize) => Sized("MEMSET_ELEMENT_UNORDERED_ATOMIC", elementSize);

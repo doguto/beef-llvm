@@ -317,6 +317,9 @@ abstract class SelectionDAGISel
 		mTII = func.mInstrInfo;
 	}
 
+	/// Has to be called before a block is selected.
+	protected virtual void SetOptForSize(bool optForSize) => mDAG.mOptForSize = optForSize;
+
 	public this(TargetMachine tm, CodeGenOptLevel optLevel)
 	{
 		mTM = tm;
@@ -744,13 +747,16 @@ abstract class SelectionDAGISel
 		mDAG.RemoveDeadNode(n);
 	}
 
+	/// Upstream reads the string up to the first zero byte.
+	static StringView RegisterName(StringView text) => text.Contains('\0') ? text.Substring(0, text.IndexOf('\0')) : text;
+
 	void SelectREADREGISTER(SDNode op)
 	{
 		SDLoc loc = op;
 		let md = (MDNodeSDNode)op[1].mNode;
 		let regStr = ((MDString)md.mMD.mOperands[0]).mString;
 		let type = op.GetType(0);
-		let reg = mTLI.GetRegisterByName(regStr, type, mDAG.mMF);
+		let reg = mTLI.GetRegisterByName(RegisterName(regStr), type, mDAG.mMF);
 		SDValue newValue;
 		if (reg == 0)
 			CodeGenError.Fatal(scope $"invalid register \"{regStr}\" for llvm.read_register");
@@ -767,7 +773,7 @@ abstract class SelectionDAGISel
 		let md = (MDNodeSDNode)op[1].mNode;
 		let regStr = ((MDString)md.mMD.mOperands[0]).mString;
 		let type = op[2].Type;
-		let reg = mTLI.GetRegisterByName(regStr, type, mDAG.mMF);
+		let reg = mTLI.GetRegisterByName(RegisterName(regStr), type, mDAG.mMF);
 		if (reg == 0)
 			CodeGenError.Fatal(scope $"invalid register \"{regStr}\" for llvm.write_register");
 		let newValue = mDAG.GetCopyToReg(op[0], loc, reg, op[2]);

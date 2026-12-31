@@ -3,23 +3,16 @@ every 6
 CodeGen/X86/dbg-list-dependencies.ll 0 of 1, 1 diff
 CodeGen/X86/fp128-g.ll 2 of 6, 4 diff
 CodeGen/X86/frame-order.ll 0 of 1, 1 diff
-CodeGen/X86/immediate_merging.ll 4 of 5, 1 diff
 CodeGen/X86/large-displacements.ll 0 of 2, 2 diff
 CodeGen/X86/machinesink-null-debuginfo.ll 0 of 1, 1 diff
-CodeGen/X86/mmx-arith.ll 6 of 13, 7 no IR type for x86mmx
 CodeGen/X86/ms-inline-asm-array.ll 0 of 1, 1 diff
 CodeGen/X86/patchpoint-invoke.ll 0 of 1, 1 invoke of the intrinsic 'llvm.experimental.patchpoint.i64' in the code generator
-CodeGen/X86/powi-const.ll 4 of 5, 1 diff
 CodeGen/X86/pr149841.ll 0 of 1, 1 diff
 CodeGen/X86/pr40730.ll 1 of 2, 1 diff
 CodeGen/X86/sadd_sat_vec.ll 23 of 25, 2 diff
-CodeGen/X86/splat-for-size.ll 17 of 25, 8 diff
-CodeGen/X86/stack-folding-fp-avx512fp16.ll 120 of 136, 16 diff
 CodeGen/X86/statepoint-allocas.ll 0 of 2, 2 intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
 CodeGen/X86/statepoint-forward.ll 0 of 4, 4 intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
 CodeGen/X86/statepoint-ra-no-ls.ll 0 of 1, 1 intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
 CodeGen/X86/statepoint-stack-usage.ll 0 of 4, 3 intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator, 1 invoke of the intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generat
 CodeGen/X86/statepoint-vector.ll 0 of 5, 5 intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
-CodeGen/X86/vector-shift-lshr-256.ll 25 of 26, 1 diff
-CodeGen/X86/vector-shuffle-sse1.ll 27 of 29, 2 diff
 CodeGen/X86/xor-combine-debugloc.ll 0 of 1, 1 diff

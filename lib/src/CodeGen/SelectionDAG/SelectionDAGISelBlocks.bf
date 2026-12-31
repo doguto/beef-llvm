@@ -34,13 +34,21 @@ extension SelectionDAGISel
 		public AAResults mAliases;
 		public BranchProbabilityInfo mProbabilities;
 		public SSPLayoutInfo mStackProtector;
+		/// Both are null without a profile.
+		public ProfileSummaryInfo mProfile;
+		public BlockFrequencyInfo mFrequencies;
 	}
+
+	ProfileSummaryInfo mProfile;
+	BlockFrequencyInfo mFrequencies;
 
 	/// Selects instructions for a whole function.
 	public void RunOnMachineFunction(MachineFunction func, SelectionDAG dag, Analyses analyses)
 	{
 		let source = func.mSource;
 		mStackProtector = analyses.mStackProtector;
+		mProfile = analyses.mProfile;
+		mFrequencies = analyses.mFrequencies;
 		mStackCheck = default;
 		SetFunction(func, dag);
 		// Of the targets here, it is x86-64 that has them.
@@ -246,10 +254,13 @@ extension SelectionDAGISel
 			mFuncInfo.mExceptionSelector = block.AddLiveInCopy(selector.Physical, regClass);
 	}
 
+	bool IsForSize(BasicBlock block) => (mProfile != null) ? mProfile.ShouldOptimizeForSize(block, mFrequencies) : block.mFunc.HasOptSize;
+
 	void SelectAllBasicBlocks()
 	{
 		let func = mMF.mSource;
 		SetInsertPoint(mFuncInfo.GetBlock(func.mFirst));
+		SetOptForSize(IsForSize(func.mFirst));
 		// These nodes stay for the graph of the entry block.
 		LowerArguments();
 
@@ -282,6 +293,7 @@ extension SelectionDAGISel
 			}
 			PreserveFakeUses(block);
 			SetInsertPoint(mFuncInfo.GetBlock(block));
+			SetOptForSize(IsForSize(block));
 			mFuncInfo.mExceptionPointer = default;
 			mFuncInfo.mExceptionSelector = default;
 			if (block.IsEHPad)

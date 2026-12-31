@@ -1,0 +1,34 @@
+tool bldwarfdump llvm-dwarfdump
+options --all -v
+options --all --show-form
+options --verify
+options --debug-info=0x2a --debug-line=0 --debug-loc=0 --eh-frame=0 --debug-loclists=0xc --debug-types=0x17 --lookup=0x4
+options -n foo -n main -n int -p -c -t DW_TAG_formal_parameter
+assemble DebugInfo/*
+every 12
+assemble tools/*
+every 3
+assemble MC/*
+every 40
+damage-debug 400 1
+messages damaged-1-194:tools/llvm-readobj/ELF/ARM/dwarf-cfi.s [0]
+messages damaged-1-194:tools/llvm-readobj/ELF/ARM/dwarf-cfi.s [1]
+messages damaged-1-195:DebugInfo/X86/dwarfdump-str-offsets.s [0]
+messages damaged-1-195:DebugInfo/X86/dwarfdump-str-offsets.s [1]
+messages damaged-1-195:DebugInfo/X86/dwarfdump-str-offsets.s [2]
+messages damaged-1-195:DebugInfo/X86/dwarfdump-str-offsets.s [4]
+output damaged-1-282:tools/llvm-objdump/BPF/core-relo-type-info.ll [0]
+output damaged-1-282:tools/llvm-objdump/BPF/core-relo-type-info.ll [1]
+upstream damaged-1-151:tools/llvm-symbolizer/frame-loclist.s [0]
+upstream damaged-1-151:tools/llvm-symbolizer/frame-loclist.s [1]
+upstream damaged-1-151:tools/llvm-symbolizer/frame-loclist.s [2]
+upstream damaged-1-347:tools/llvm-dwarfdump/X86/prettyprint_types.s [0]
+upstream damaged-1-347:tools/llvm-dwarfdump/X86/prettyprint_types.s [1]
+upstream damaged-1-347:tools/llvm-dwarfdump/X86/prettyprint_types.s [2]
+upstream damaged-1-64:tools/llvm-symbolizer/use-debug-info-line-info.s [0]
+upstream damaged-1-64:tools/llvm-symbolizer/use-debug-info-line-info.s [1]
+upstream damaged-1-64:tools/llvm-symbolizer/use-debug-info-line-info.s [2]
+upstream damaged-1-64:tools/llvm-symbolizer/use-debug-info-line-info.s [3]
+upstream damaged-1-64:tools/llvm-symbolizer/use-debug-info-line-info.s [4]
+upstream damaged-1-68:DebugInfo/MIR/X86/dbgcall-site-interpretation.mir [2]
+upstream damaged-1-9:DebugInfo/X86/basic-block-sections-debug-loc-const-value-1.ll [2]

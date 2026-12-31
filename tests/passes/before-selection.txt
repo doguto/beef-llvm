@@ -1,0 +1,11 @@
+glob CodeGen/X86/*atomic*.ll
+glob CodeGen/X86/*cmpxchg*.ll
+glob CodeGen/X86/*masked*.ll
+glob CodeGen/X86/*rmw*.ll
+glob Transforms/AtomicExpand/X86/*.ll
+glob Transforms/ScalarizeMaskedMemIntrin/X86/*.ll
+pipeline atomic-expand,scalarize-masked-mem-intrin -mtriple=x86_64-linux-gnu
+pipeline atomic-expand,scalarize-masked-mem-intrin -mtriple=x86_64-linux-gnu -mattr=+cx16
+pipeline atomic-expand,scalarize-masked-mem-intrin -mtriple=x86_64-linux-gnu -mattr=+avx2
+pipeline atomic-expand,scalarize-masked-mem-intrin -mtriple=x86_64-linux-gnu -mcpu=skx
+diff CodeGen/X86/masked_gather_scatter.ll

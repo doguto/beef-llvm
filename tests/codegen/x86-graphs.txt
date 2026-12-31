@@ -1,9 +1,6 @@
 glob CodeGen/X86/*.ll
 unsupported CodeGen/X86/align-branch-boundary-noautopadding.ll: intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
 unsupported CodeGen/X86/align-branch-boundary-suppressions.ll: intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
-unsupported CodeGen/X86/atomic-load-store.ll: cannot generate unaligned atomic load
-unsupported CodeGen/X86/atomic-unaligned.ll: cannot generate unaligned atomic load
-unsupported CodeGen/X86/atomic-unordered.ll: cannot generate unaligned atomic load
 unsupported CodeGen/X86/avx-intrinsics-x86-upgrade.ll: upgrading 'llvm.x86.avx.sqrt.pd.256' is not supported yet
 unsupported CodeGen/X86/avx-intrinsics-x86.ll: upgrading 'llvm.x86.avx.movnt.dq.256' is not supported yet
 unsupported CodeGen/X86/avx-vinsertf128.ll: upgrading 'llvm.x86.avx.vinsertf128.pd.256' is not supported yet

@@ -30,7 +30,7 @@ fetch_ref() {
     /llvm/test/Assembler /llvm/test/Verifier /llvm/test/CodeGen/{X86,MIR} /llvm/test/TableGen /llvm/utils/TableGen \
     "/llvm/tools/*/*.td" "/llvm/unittests/Option/*.td" "/llvm/examples/*/*.td" /llvm/test/Transforms/{Mem2Reg,SROA,InstCombine,SimplifyCFG,GVN,DCE,LICM,SCCP,InstSimplify,ADCE,BDCE,EarlyCSE,Reassociate} \
     /llvm/test/Transforms/{LoopSimplify,LCSSA,LoopDeletion,LoopRotate,LoopUnroll,LoopIdiom,LoopVectorize,IndVarSimplify,JumpThreading,StructurizeCFG} \
-    /llvm/test/Transforms/{DeadStoreElimination,MemCpyOpt,PhaseOrdering,Util,BreakCriticalEdges,UnifyLoopExits} \
+    /llvm/test/Transforms/{DeadStoreElimination,MemCpyOpt,PhaseOrdering,Util,BreakCriticalEdges,UnifyLoopExits,AtomicExpand/X86,ScalarizeMaskedMemIntrin/X86} \
     /llvm/test/Analysis/{BasicAA,TypeBasedAliasAnalysis,ScopedNoAliasAA,MemorySSA,AliasSet,MemoryDependenceAnalysis,ScalarEvolution} \
     /llvm/test/Analysis/{Dominators,PostDominators,LoopInfo,ValueTracking,GlobalsModRef,Lint}
   git -C llvm-project checkout -q

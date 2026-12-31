@@ -122,6 +122,16 @@ class TargetTransformInfo : IAnalysis<TargetTransformInfo>
 	public virtual bool ShouldBuildLookupTablesForConstant(Constant constant) => true;
 	/// Whether there are loads (or stores) that a condition turns off. Without a type: for any type at all.
 	public virtual bool HasConditionalLoadStoreForType(IRType type, bool isStore) => false;
+	// Whether there are instructions for the masked memory intrinsics.
+	public virtual bool IsLegalMaskedLoad(IRType type, uint64 align) => false;
+	public virtual bool IsLegalMaskedStore(IRType type, uint64 align) => false;
+	public virtual bool IsLegalMaskedGather(IRType type, uint64 align) => false;
+	public virtual bool IsLegalMaskedScatter(IRType type, uint64 align) => false;
+	public virtual bool ForceScalarizeMaskedGather(IRType type, uint64 align) => false;
+	public virtual bool ForceScalarizeMaskedScatter(IRType type, uint64 align) => false;
+	public virtual bool IsLegalMaskedExpandLoad(IRType type, uint64 align) => false;
+	public virtual bool IsLegalMaskedCompressStore(IRType type, uint64 align) => false;
+	public virtual bool IsLegalMaskedVectorHistogram(IRType addressType, IRType dataType) => false;
 	/// For the address global + offset + base register + scale * index register.
 	public virtual bool IsLegalAddressingMode(IRType accessType, GlobalValue global, int offset, bool hasBase, int scale, int addressSpace) =>
 		(global == null) && (offset == 0) && ((scale == 0) || (scale == 1));

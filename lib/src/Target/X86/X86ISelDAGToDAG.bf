@@ -105,10 +105,19 @@ class X86DAGToDAGISel : SelectionDAGISel
 		mSubtarget = ((X86CodeGenSubtarget)func.mSubtarget).mFeatures;
 		mIndirectTlsSegRefs = func.mSource.HasFnAttribute("indirect-tls-seg-refs");
 		mOptForMinSize = Source.HasMinSize;
-		mOptForSize = Source.HasOptSize;
+		mOptForSize = dag.ShouldOptForSize;
 		ComputePatternPredicates();
 		if (sMatcherTable == null)
 			sMatcherTable = LoadMatcherTable();
+	}
+
+	protected override void SetOptForSize(bool optForSize)
+	{
+		base.SetOptForSize(optForSize);
+		if (mOptForSize == optForSize)
+			return;
+		mOptForSize = optForSize;
+		ComputePatternPredicates();
 	}
 
 	IRFunction Source => mMF.mSource;

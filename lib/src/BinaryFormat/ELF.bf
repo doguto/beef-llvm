@@ -92,6 +92,7 @@ static class ELF
 	public const uint32 SHF_EXCLUDE = 0x80000000;
 
 	public const uint32 GRP_COMDAT = 1;
+	public const uint32 CREL_HDR_ADDEND = 4;
 
 	public const uint32 R_X86_64_NONE = 0;
 	public const uint32 R_X86_64_64 = 1;

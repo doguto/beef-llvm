@@ -9,7 +9,9 @@ using BeefLLVM.Analysis;
 using BeefLLVM.CodeGen;
 using BeefLLVM.IR;
 using BeefLLVM.MC;
+using BeefLLVM.Passes;
 using BeefLLVM.TargetParser;
+using BeefLLVM.Transforms.Scalar;
 
 namespace BeefLLVM.Target;
 
@@ -25,13 +27,39 @@ class X86ELFMachine : TargetMachine
 	}
 }
 
+/// Expands the atomic operations that an x86 processor doesn't have.
+class X86AtomicExpandPass : FunctionPass
+{
+	public override PreservedAnalyses Run(IRFunction func, AnalysisManager analyses)
+	{
+		let machine = scope X86ELFMachine(func.mModule);
+		let lowering = scope X86TargetLowering(scope X86Subtarget(func, analyses, machine));
+		return AtomicExpand.Run(func, lowering) ? PreservedAnalyses.None() : PreservedAnalyses.All();
+	}
+}
+
 /// Selects instructions through a SelectionDAG.
 static class X86SelectDAG
 {
+	/// Rewrites what the selection of instructions cannot handle.
+	public static void PrepareIR(IRFunction source, AnalysisManager analyses)
+	{
+		void Run(FunctionPass pass)
+		{
+			let preserved = pass.Run(source, analyses);
+			analyses.Invalidate(source, preserved);
+			delete preserved;
+		}
+
+		Run(scope X86AtomicExpandPass());
+		Run(scope ScalarizeMaskedMemIntrinPass());
+	}
+
 	/// Turns a function into machine instructions with virtual registers and hands them to use.
 	public static void Run(IRFunction source, MCContext context, TargetMachine machine, AnalysisManager analyses, delegate void(MachineFunction) consume,
 		delegate bool(SelectionDAG dag, MachineBasicBlock block) inspector = null)
 	{
+		machine.ResetTargetOptions(source);
 		let features = scope X86Subtarget(source, analyses, machine);
 		let func = scope MachineFunction(source, context, scope X86CodeGenSubtarget(features));
 		let lowering = scope X86TargetLowering(features);
@@ -53,6 +81,12 @@ static class X86SelectDAG
 			used.mProbabilities = analyses.Get<BranchProbabilityInfo>(source);
 		}
 		used.mStackProtector = protector;
+		let profile = scope ProfileSummaryInfo(source.mModule);
+		if (profile.HasProfileSummary && (level != .None))
+		{
+			used.mProfile = profile;
+			used.mFrequencies = analyses.Get<BlockFrequencyInfo>(source);
+		}
 		selector.mInspector = inspector;
 		selector.RunOnMachineFunction(func, dag, used);
 		consume(func);

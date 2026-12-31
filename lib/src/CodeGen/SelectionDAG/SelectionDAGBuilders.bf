@@ -15,7 +15,8 @@ namespace BeefLLVM.CodeGen;
 extension SelectionDAG
 {
 	public uint64 GetEVTAlign(EVT type) => mDataLayout.ABIAlign((type == .iPTR) ? mContext.GetPointer(0) : type.GetType(mContext));
-	public bool ShouldOptForSize => Source.HasOptSize;
+	/// Whether the block that is being selected should become small, by an attribute or the profile.
+	public bool ShouldOptForSize => mOptForSize;
 
 	// Constants
 

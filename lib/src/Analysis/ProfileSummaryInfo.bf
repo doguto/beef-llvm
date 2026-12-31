@@ -1,0 +1,241 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+// Port of llvm/lib/Analysis/ProfileSummaryInfo.cpp, llvm/lib/IR/ProfileSummary.cpp and llvm/include/llvm/Transforms/Utils/SizeOpts.h
+using System;
+using System.Collections;
+using BeefLLVM.IR;
+
+namespace BeefLLVM.Analysis;
+
+/// What a profile of the whole program says about execution counts, read from the flags of a module.
+class ProfileSummary
+{
+	public enum Kind : uint8
+	{
+		case Instr, CSInstr, Sample;
+	}
+
+	/// The largest counts make up this part of the total, in millionths. The smallest one of them is mMinCount, and there are mNumCounts.
+	public struct Entry : this(uint64 mCutoff, uint64 mMinCount, uint64 mNumCounts)
+	{
+	}
+
+	public Kind mKind;
+	public List<Entry> mDetailed = new .() ~ delete _;
+	public bool mIsPartial;
+	public double mPartialRatio;
+
+	/// The second operand of a pair, if the first one is this name.
+	static Metadata GetPair(Metadata pair, StringView key)
+	{
+		let node = pair as MDNode;
+		return ((node != null) && (node.mOperands.Count == 2) && ((node.mOperands[0] as MDString)?.mString == key)) ? node.mOperands[1] : null;
+	}
+
+	static Value GetValue(Metadata pair, StringView key) => (GetPair(pair, key) as ValueAsMetadata)?.Value;
+
+	/// Reads a summary. Returns null if it has another form.
+	public static ProfileSummary FromMetadata(MDNode tuple)
+	{
+		if ((tuple == null) || (tuple.mOperands.Count < 8) || (tuple.mOperands.Count > 10))
+			return null;
+		let format = GetPair(tuple.mOperands[0], "ProfileFormat") as MDString;
+		if (format == null)
+			return null;
+		Kind kind;
+		switch (format.mString)
+		{
+		case "SampleProfile": kind = .Sample;
+		case "InstrProf": kind = .Instr;
+		case "CSInstrProf": kind = .CSInstr;
+		default: return null;
+		}
+		int index = 1;
+		for (let key in String[?]("TotalCount", "MaxCount", "MaxInternalCount", "MaxFunctionCount", "NumCounts", "NumFunctions"))
+		{
+			if (!(GetValue(tuple.mOperands[index++], key) is ConstantInt))
+				return null;
+		}
+		let summary = scope ProfileSummary();
+		summary.mKind = kind;
+		if (let partial = GetValue(tuple.mOperands[index], "IsPartialProfile") as ConstantInt)
+		{
+			summary.mIsPartial = !partial.mValue.IsZero;
+			index++;
+		}
+		if (index == tuple.mOperands.Count)
+			return null;
+		if (let ratio = GetValue(tuple.mOperands[index], "PartialProfileRatio") as ConstantFP)
+		{
+			summary.mPartialRatio = ratio.mValue.ToDouble();
+			index++;
+		}
+		if (index == tuple.mOperands.Count)
+			return null;
+		let entries = GetPair(tuple.mOperands[index], "DetailedSummary") as MDNode;
+		if (entries == null)
+			return null;
+		let result = new ProfileSummary();
+		result.mKind = kind;
+		result.mIsPartial = summary.mIsPartial;
+		result.mPartialRatio = summary.mPartialRatio;
+		for (let operand in entries.mOperands)
+		{
+			let entry = operand as MDNode;
+			uint64[3] values = default;
+			bool isValid = (entry != null) && (entry.mOperands.Count == 3);
+			for (int i = 0; isValid && (i < 3); i++)
+			{
+				if (let value = (entry.mOperands[i] as ValueAsMetadata)?.Value as ConstantInt)
+					values[i] = value.mValue.ZExtValue;
+				else
+					isValid = false;
+			}
+			if (!isValid)
+			{
+				delete result;
+				return null;
+			}
+			result.mDetailed.Add(.(values[0], values[1], values[2]));
+		}
+		return result;
+	}
+
+	/// The first entry that covers this part of the total.
+	public Entry GetEntry(uint64 percentile)
+	{
+		if (percentile == 0)
+			return .(0, uint64.MaxValue, 0);
+		for (let entry in mDetailed)
+		{
+			if (entry.mCutoff >= percentile)
+				return entry;
+		}
+		Runtime.FatalError("Desired percentile exceeds the maximum cutoff");
+	}
+}
+
+/// Tells hot from cold counts by the summary of the profile, if the module has one.
+class ProfileSummaryInfo
+{
+	const uint64 cCutoffHot = 990000;
+	const uint64 cCutoffCold = 999999;
+	const uint64 cHugeWorkingSet = 15000;
+	const uint64 cLargeWorkingSet = 12500;
+	const double cPartialSampleScale = 0.008;
+	/// The cutoffs to decide what is optimized for size.
+	const uint64 cSizeCutoffInstr = 950000;
+	const uint64 cSizeCutoffSample = 990000;
+
+	ProfileSummary mSummary ~ delete _;
+	uint64 mHotCount, mColdCount;
+	bool mHasHugeWorkingSet, mHasLargeWorkingSet;
+
+	public this(Module module)
+	{
+		for (let key in String[?]("CSProfileSummary", "ProfileSummary"))
+		{
+			mSummary = ProfileSummary.FromMetadata(module.GetModuleFlagMetadata(key) as MDNode);
+			if (mSummary != null)
+				break;
+		}
+		if (mSummary == null)
+			return;
+		let hot = mSummary.GetEntry(cCutoffHot);
+		mHotCount = hot.mMinCount;
+		mColdCount = mSummary.GetEntry(cCutoffCold).mMinCount;
+		// A count must not be both.
+		if (mHotCount == mColdCount)
+		{
+			if (mColdCount > 0)
+				mColdCount--;
+			else
+				mHotCount++;
+		}
+		var count = hot.mNumCounts;
+		if (HasPartialSampleProfile)
+			count = (uint64)((double)count * mSummary.mPartialRatio * cPartialSampleScale);
+		mHasHugeWorkingSet = count > cHugeWorkingSet;
+		mHasLargeWorkingSet = count > cLargeWorkingSet;
+	}
+
+	public bool HasProfileSummary => mSummary != null;
+	public bool HasSampleProfile => (mSummary != null) && (mSummary.mKind == .Sample);
+	public bool HasInstrumentationProfile => (mSummary != null) && (mSummary.mKind == .Instr);
+	public bool HasPartialSampleProfile => HasSampleProfile && mSummary.mIsPartial;
+	public bool HasHugeWorkingSetSize => mHasHugeWorkingSet;
+	public bool HasLargeWorkingSetSize => mHasLargeWorkingSet;
+
+	public bool IsHotCount(uint64? count) => (mSummary != null) && count.HasValue && (count.Value >= mHotCount);
+	public bool IsColdCount(uint64? count) => (mSummary != null) && count.HasValue && (count.Value <= mColdCount);
+	public bool IsHotCount(uint64 percentile, uint64? count) => (mSummary != null) && count.HasValue && (count.Value >= mSummary.GetEntry(percentile).mMinCount);
+	public bool IsColdCount(uint64 percentile, uint64? count) => (mSummary != null) && count.HasValue && (count.Value <= mSummary.GetEntry(percentile).mMinCount);
+
+	public bool IsFunctionHotnessUnknown(IRFunction func) => func.EntryCount == null;
+
+	/// Whether the entry or any block is hot.
+	bool IsFunctionHot(IRFunction func, BlockFrequencyInfo frequencies, delegate bool(uint64? count) isHot)
+	{
+		if (mSummary == null)
+			return false;
+		if (isHot(func.EntryCount?.mValue.ZExtValue))
+			return true;
+		for (let block in func.Blocks)
+		{
+			if (isHot(frequencies.GetProfileCount(block)))
+				return true;
+		}
+		return false;
+	}
+
+	/// Whether all that has counts is cold.
+	bool IsFunctionCold(IRFunction func, BlockFrequencyInfo frequencies, delegate bool(uint64? count) isCold)
+	{
+		if ((mSummary == null) || ((func.EntryCount != null) && !isCold(func.EntryCount.mValue.ZExtValue)))
+			return false;
+		for (let block in func.Blocks)
+		{
+			if (!isCold(frequencies.GetProfileCount(block)))
+				return false;
+		}
+		return true;
+	}
+
+	public bool IsFunctionHotInCallGraph(IRFunction func, BlockFrequencyInfo frequencies) =>
+		IsFunctionHot(func, frequencies, scope (count) => IsHotCount(count));
+	public bool IsFunctionColdInCallGraph(IRFunction func, BlockFrequencyInfo frequencies) =>
+		IsFunctionCold(func, frequencies, scope (count) => IsColdCount(count));
+
+	bool SizeOptimizesOnlyColdCode => !mHasLargeWorkingSet;
+
+	/// Whether the profile suggests to make a function small rather than fast.
+	public bool ShouldOptimizeForSize(IRFunction func, BlockFrequencyInfo frequencies)
+	{
+		if (func.HasOptSize)
+			return true;
+		if ((mSummary == null) || (frequencies == null))
+			return false;
+		if (SizeOptimizesOnlyColdCode)
+			return IsFunctionColdInCallGraph(func, frequencies);
+		if (HasSampleProfile)
+			return IsFunctionCold(func, frequencies, scope (count) => IsColdCount(cSizeCutoffSample, count));
+		return !IsFunctionHot(func, frequencies, scope (count) => IsHotCount(cSizeCutoffInstr, count));
+	}
+
+	/// The same for a block with this count.
+	public bool ShouldOptimizeForSize(uint64? count)
+	{
+		if (mSummary == null)
+			return false;
+		if (SizeOptimizesOnlyColdCode)
+			return IsColdCount(count);
+		if (HasSampleProfile)
+			return IsColdCount(cSizeCutoffSample, count);
+		return !IsHotCount(cSizeCutoffInstr, count);
+	}
+
+	public bool ShouldOptimizeForSize(BasicBlock block, BlockFrequencyInfo frequencies) =>
+		block.mFunc.HasOptSize || ((frequencies != null) && (mSummary != null) && ShouldOptimizeForSize(frequencies.GetProfileCount(block)));
+}

@@ -94,8 +94,11 @@ class Regex
 	public bool IsValid => mError == null;
 	public StringView Error => mError;
 
-	public this(StringView pattern)
+	readonly bool mIgnoresCase;
+
+	public this(StringView pattern, bool ignoresCase = false)
 	{
+		mIgnoresCase = ignoresCase;
 		mPattern.Set(pattern);
 		ParseAlternatives('\0');
 		Emit(.Match);
@@ -327,7 +330,22 @@ class Regex
 		}
 		ByteSet set = default;
 		set.Add((.)c);
+		AddOtherCase(ref set);
 		EmitSet(set);
+	}
+
+	void AddOtherCase(ref ByteSet set)
+	{
+		if (!mIgnoresCase)
+			return;
+		for (uint8 c = (.)'A'; c <= (.)'Z'; c++)
+		{
+			if (set.Has(c) || set.Has(c + 32))
+			{
+				set.Add(c);
+				set.Add(c + 32);
+			}
+		}
 	}
 
 	bool Eat(StringView text)
@@ -361,6 +379,7 @@ class Regex
 			Fail("brackets ([ ]) not balanced");
 			return;
 		}
+		AddOtherCase(ref set);
 		if (invert)
 			set.Invert();
 		EmitSet(set);

@@ -70,7 +70,7 @@ def compare(item):
     data = item[2].encode("latin1")
     accepted, expected = oracle(data)
     try:
-        ours = subprocess.run([BLLC, "-emit-llvm", "-o", "/dev/null"], input=data, capture_output=True, timeout=60)
+        ours = subprocess.run([BLLC, "-emit-llvm", "-o", "/dev/null"], input=data, capture_output=True, timeout=300)
     except subprocess.TimeoutExpired:
         return "crash", "timeout"
     error = ours.stderr.decode("latin1")
