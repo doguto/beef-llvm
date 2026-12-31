@@ -1,0 +1,20 @@
+tool blreadobj llvm-readobj
+options --elf-output-style=LLVM -h -S -l -d -r -s --dyn-syms -V -g -I -n -A --dyn-relocations --hash-symbols --needed-libs --addrsig --cg-profile --stackmap --stack-sizes --memtag --dependent-libraries --elf-linker-options --gnu-hash-table --hash-table -u
+options --elf-output-style=GNU -h -S -l -d -r -s --dyn-syms -V -g -I -n -A --dyn-relocations --hash-symbols --needed-libs --addrsig --cg-profile --stackmap --stack-sizes --memtag --dependent-libraries --elf-linker-options --gnu-hash-table --hash-table -u
+options --elf-output-style=GNU -t -X -s --expand-relocs -r --sd --st --sr -S
+assemble MC/*
+every 9
+assemble DebugInfo/*
+every 11
+assemble tools/*
+every 3
+assemble CodeGen/*stackmap*.ll
+damage 500 1
+output damaged-1-198:tools/llvm-readobj/ELF/ARM/unwind.s [0]
+output damaged-1-198:tools/llvm-readobj/ELF/ARM/unwind.s [1]
+unsupported DebugInfo/AMDGPU/variable-locations.ll [0]
+unsupported DebugInfo/AMDGPU/variable-locations.ll [1]
+unsupported MC/AMDGPU/hsa-gfx12-v4.s [0]
+unsupported MC/AMDGPU/hsa-gfx12-v4.s [1]
+unsupported damaged-1-434:MC/AMDGPU/hsa-gfx12-v4.s [0]
+unsupported damaged-1-434:MC/AMDGPU/hsa-gfx12-v4.s [1]

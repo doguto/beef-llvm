@@ -1,5 +1,5 @@
 FileVersion = 1
-Projects = {BeefLLVM = {Path = "lib"}, bllc = {Path = "tools/bllc"}, blfuzz = {Path = "tools/blfuzz"}, bltblgen = {Path = "tools/bltblgen"}}
+Projects = {BeefLLVM = {Path = "lib"}, bllc = {Path = "tools/bllc"}, blfuzz = {Path = "tools/blfuzz"}, bltblgen = {Path = "tools/bltblgen"}, blreadobj = {Path = "tools/blreadobj"}}
 
 [Workspace]
 StartupProject = "bllc"
