@@ -196,7 +196,8 @@ class Converter:
         canonical = type.get_canonical()
         if canonical.kind != T.LVALUEREFERENCE or canonical.get_pointee().is_const_qualified():
             return False
-        return not self.is_class(self.type(type))
+        # A reference to a pointer lets the callee change which object it is.
+        return canonical.get_pointee().kind == T.POINTER or not self.is_class(self.type(type))
 
     # ---- Expressions
 
@@ -268,6 +269,9 @@ class Converter:
         bare = self.bare(cursor)
         if bare.kind == K.UNARY_OPERATOR and unary_operator(bare) == "!":
             return self.condition(self.children(bare)[0], not negate)
+        if bare.kind == K.CALL_EXPR and not bare.spelling and self.source[bare.extent.start.offset:bare.extent.start.offset + 1] == b"!":
+            # In a template whose types are not known yet.
+            return self.condition(self.children(bare)[-1], not negate)
         if bare.kind == K.CALL_EXPR and (bare.spelling or "").startswith("operator") and bare.spelling in ("operator bool", "operator!"):
             inner = self.children(bare)[0]
             if inner.kind == K.MEMBER_REF_EXPR:
@@ -295,6 +299,8 @@ class Converter:
         text = self.operand(cursor)
         if type.kind == T.BOOL:
             return self.condition(cursor, negate)
+        if type.kind == T.DEPENDENT:
+            return ("!" if negate else "") + text
         equal = "==" if negate else "!="
         if type.kind in (T.POINTER, T.NULLPTR, T.MEMBERPOINTER) or class_name(type) in ("unique_ptr", "function_ref", "function") or type.spelling.endswith("*"):
             match = re.fullmatch(r"\((.*) as (\w+)\)", text)
@@ -396,7 +402,7 @@ class Converter:
         """A call of a method."""
         children = self.children(member)
         referenced = member.referenced or cursor.referenced
-        name = member.spelling or (referenced.spelling if referenced else "")
+        name = member.spelling or (referenced.spelling if referenced else "") or self.dependent_name(member)
         arguments = self.arguments(cursor)
         owner_cursor = referenced.semantic_parent if referenced is not None else None
         owners = [class_name(children[0].type)] if children and children[0].kind.is_expression() else []
@@ -411,6 +417,15 @@ class Converter:
                 extra = f".Skip({begin[2][3:]})" if begin[2] else ""
                 operands = ".Operands" if "op_begin" in begin[0] else ""
                 return f"{object}.AddRange({begin[1]}{operands}{extra})"
+        if name in ("erase", "assign") and len(arguments) == 2:
+            first, last = (re.fullmatch(r"\(?(.*?)\.⟦(begin|end)⟧(?: \+ (.*?))?\)?", self.expression(argument)) for argument in arguments)
+            if first and last and first[1] == last[1]:
+                start = first[3] or "0"
+                if name == "erase":
+                    count = f"{object}.Count - ({start})" if last[2] == "end" else last[3] if start == "0" else f"({last[3]}) - ({start})"
+                    return f"{object}.RemoveRange({start}, {count})"
+                if start == "0" and last[2] == "end":
+                    return f"{object}..Clear().AddRange({first[1]})"
         if name in ("begin", "end", "op_begin", "op_end", "rbegin", "rend"):
             return f"{object}.⟦{name}⟧"
         texts = self.argument_list(cursor, arguments)
@@ -428,6 +443,12 @@ class Converter:
         if not (implicit and self.is_local(referenced)):
             self.missing[f"{owners[-1] if len(owners) == 1 else (owners[1] if len(owners) > 1 else '?')}.{name}"] += 1
         return f"{prefix}{full}({', '.join(texts)})"
+
+    def dependent_name(self, cursor):
+        """The name that a call in a template has before its types are known."""
+        text = re.sub(r"<[^<>]*>$", "", self.source[cursor.extent.start.offset:cursor.extent.end.offset].decode(errors="replace"))
+        match = re.search(r"(?:^|\.|->|::|\s)\s*([A-Za-z_]\w*)$", text)
+        return match[1] if match else ""
 
     def is_local(self, cursor):
         return cursor is not None and cursor.location.file is not None and cursor.location.file.name == self.path
@@ -463,7 +484,7 @@ class Converter:
         if callee is not None and callee.kind == K.MEMBER_REF_EXPR:
             return self.member_call(cursor, callee)
         arguments = self.arguments(cursor)
-        name = spelling or (callee.spelling if callee is not None else "")
+        name = spelling or (callee.spelling if callee is not None else "") or (self.dependent_name(callee) if callee is not None else "")
         if name in ("cast", "dyn_cast", "dyn_cast_or_null", "cast_or_null", "dyn_cast_if_present", "cast_if_present", "isa", "isa_and_nonnull", "isa_and_present") and arguments:
             return self.cast(cursor, name, arguments[0])
         if name in ("__builtin_unreachable", "llvm_unreachable_internal"):
@@ -472,6 +493,11 @@ class Converter:
             message = "".join(re.findall(r'"((?:\\.|[^"\\])*)"', match[1])) if match else "unreachable"
             return f'Runtime.FatalError("{message}")'
         texts = self.argument_list(cursor, arguments)
+        if name == "iota" and len(texts) == 3:
+            return f"Algorithms.Iota({texts[0].replace('.⟦begin⟧', '')}, {texts[1]}, {texts[2]})"
+        if not spelling and callee is not None and not callee.spelling and name:
+            template = names.FUNCTIONS.get(name) or names.FUNCTIONS.get("SDPatternMatch." + name)
+            return self.fill(template, None, texts) if template else f"{name if name.startswith('m_') else pascal(name)}({', '.join(texts)})"
         if referenced is None or referenced.kind not in (K.FUNCTION_DECL, K.CXX_METHOD, K.FUNCTION_TEMPLATE):
             return f"{self.expression(children[0]) if children else pascal(name)}({', '.join(texts)})"
         if name in ("isInt", "isUInt", "SignExtend32", "SignExtend64", "maskTrailingOnes", "maskLeadingOnes", "isShiftedInt", "isShiftedUInt"):
@@ -490,8 +516,8 @@ class Converter:
             if template is not None and (key != name or parent.kind == K.NAMESPACE or not scope):
                 return self.fill(template, None, [f"({text})" if "{*}" not in template and re.search(r" (as|\?|\+|&&) ", text) and not self.enclosed(text) else text for text in texts])
         full = pascal(name)
-        if name in ("m_Value", "m_Specific"):
-            pass
+        if scope in ("SDPatternMatch", "PatternMatch") and name.startswith("m_"):
+            return f"{name}({', '.join(texts)})"
         for candidate in (full, re.sub(r"^Get(?=[A-Z])", "", full)):
             if self.index.find(self.owner, candidate):
                 return f"{candidate}({', '.join(texts)})"
@@ -1296,7 +1322,13 @@ class Converter:
     def while_statement(self, cursor):
         children = self.children(cursor)
         if children[0].kind == K.VAR_DECL:
-            return [f"while ({self.declaration(children[0])})"] + self.body(children[-1])
+            declaration = self.declaration(children[0])
+            name = re.match(r"(?:let|var|[\w<>?]+) (\w+)", declaration)[1]
+            type = strip_type(children[0].type)
+            stop = f"!{name}.HasValue" if class_name(type) == "optional" else f"!{name}.IsValid" if type.kind == T.RECORD else f"{name} == null" if type.kind == T.POINTER else f"{name} == 0"
+            body = self.body(children[-1])
+            body = body[1:-1] if body and body[0] == "{" else body
+            return ["while (true)", "{", f"\t{declaration};", f"\tif ({stop})", "\t\tbreak;"] + body + ["}"]
         return self.wrap(f"while ({self.condition(children[0])})", 2) + self.body(children[-1])
 
     def do_statement(self, cursor):

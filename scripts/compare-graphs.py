@@ -5,9 +5,9 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 """Builds the selection graphs of upstream's tests for x86-64 ELF and has bllc check them.
 
-usage: compare-graphs.py [--jobs=<n>] check [--update] <expectation file>
-       compare-graphs.py [--jobs=<n>] run <.ll file>...
-       compare-graphs.py [--jobs=<n>] random <first seed> <count>
+usage: compare-graphs.py [--combine] [--jobs=<n>] check [--update] <expectation file>
+       compare-graphs.py [--combine] [--jobs=<n>] run <.ll file>...
+       compare-graphs.py [--combine] [--jobs=<n>] random <first seed> <count>
 
 run and random (see random-ir.py) have bllc interpret the graphs of whole programs, at several levels, and compare what
 that prints with the program that llc makes.
@@ -17,6 +17,7 @@ The expectation file has lines "glob <pattern>" and one line for each file that 
   unsupported  bllc names something it does not support
   graph        a graph is wrong
   crash        bllc ended in another way
+With --combine, the graphs are checked or run after the first run of the combiner.
 Files that llc rejects with the same options are left out.
 """
 import collections
@@ -35,6 +36,7 @@ TOOLCHAIN = pathlib.Path(os.environ.get("BEEF_LLVM_TOOLCHAIN", ROOT / ".toolchai
 LLC = TOOLCHAIN / "llvm/bin/llc"
 BLLC = os.environ.get("BLLC", str(ROOT / "build/Release_Linux64/bllc/bllc"))
 TESTS = str(TOOLCHAIN / "llvm-project/llvm/test") + "/"
+COMBINE = ["-isel-combine"] if "--combine" in sys.argv else []
 OTHER_SYSTEM = re.compile("darwin|macos|apple|ios|win32|windows|mingw|cygwin|uefi|coff|macho|gnux32|x32")
 
 
@@ -79,7 +81,7 @@ def check(path):
     if options is None:
         return "skipped", ""
     try:
-        result = subprocess.run([BLLC, "-isel-check", *options, path], capture_output=True, timeout=60)
+        result = subprocess.run([BLLC, "-isel-check", *COMBINE, *options, path], capture_output=True, timeout=60)
     except subprocess.TimeoutExpired:
         return "crash", "timeout"
     if result.returncode == 0:
@@ -103,7 +105,7 @@ def interpret(path):
         expected = subprocess.run([base], capture_output=True, timeout=60)
         for options in ([], ["-O0"], ["-relocation-model=pic", "-O1"]):
             try:
-                result = subprocess.run([BLLC, "-isel-run", *options, path], capture_output=True, timeout=300)
+                result = subprocess.run([BLLC, "-isel-run", *COMBINE, *options, path], capture_output=True, timeout=300)
             except subprocess.TimeoutExpired:
                 return "%s %s: timeout" % (path, options)
             if (result.returncode, result.stdout) != (expected.returncode, expected.stdout):
@@ -123,7 +125,7 @@ def interpret_random(seed):
 def main():
     arguments = sys.argv[1:]
     jobs = next((int(argument[7:]) for argument in arguments if argument.startswith("--jobs=")), os.cpu_count())
-    mode, *arguments = [argument for argument in arguments if not argument.startswith("--jobs=")]
+    mode, *arguments = [argument for argument in arguments if argument != "--combine" and not argument.startswith("--jobs=")]
     if mode != "check":
         items = arguments if mode == "run" else range(int(arguments[0]), int(arguments[0]) + int(arguments[1]))
         assert items

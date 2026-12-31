@@ -34,6 +34,8 @@ class GraphNode
 	/// A global address, or what a register mask points to.
 	public GlobalValue mGlobal;
 	public BasicBlock mSource;
+	/// Constants belong to the context, not to the graph.
+	public Constant mConstantValue;
 	public String mSymbol ~ delete _;
 	public int64 mOffset;
 	public int mIndex;
@@ -184,6 +186,11 @@ class GraphFunction
 			result.mIndex = slot.mIndex;
 		else if (let table = node as JumpTableSDNode)
 			result.mIndex = table.mIndex;
+		else if (let pool = node as ConstantPoolSDNode)
+		{
+			result.mConstantValue = pool.mValue;
+			result.mOffset = pool.mOffset;
+		}
 		else if (let address = node as BlockAddressSDNode)
 			result.mSource = address.mAddress.Block;
 		else if (let block = node as BasicBlockSDNode)

@@ -30,6 +30,8 @@ extension APInt
 
 	/// A number of the width of the other operand.
 	public static Self operator-(int a, Self b) => APInt(b.Width, (uint64)a) - b;
+	/// Without this, Beef takes the operands of APInt - uint64 the wrong way round.
+	public static Self operator-(uint64 a, Self b) => APInt(b.Width, a) - b;
 
 	public void SetBit(int bit) mut { this = WithBit(bit, true); }
 	public void ClearBit(int bit) mut { this = WithBit(bit, false); }

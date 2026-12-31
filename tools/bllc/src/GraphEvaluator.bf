@@ -244,7 +244,10 @@ static class GraphEvaluator
 				result[i] = In(0)[i];
 				let extended = (opcode == ISD.AssertSext) ? result[i].Trunc(small).SExt(width) : result[i].Trunc(small).ZExt(width);
 				if (result[i] != extended)
-					Runtime.FatalError("a value does not have the bits that a graph asserts");
+				{
+					Console.Error.WriteLine(scope $"bllc: interpreter: a value {result[i]} of type {type} does not have the bits that {ISD.GetName(opcode)} to {small} bits promises");
+					Environment.Exit(1);
+				}
 			}
 		case ISD.FREEZE, ISD.AssertAlign, ISD.MERGE_VALUES, ISD.AssertNoFPClass, ISD.ADDRSPACECAST:
 			for (int j < node.mResults.Count)
@@ -323,6 +326,24 @@ static class GraphEvaluator
 				result[i] = value;
 				slots[node.mResults[1].mSlot + i] = .(node.mResults[1].mType.ScalarBits, overflow ? 1 : 0);
 			}
+		case ISD.SDIVREM, ISD.UDIVREM:
+			let remainder = &slots[node.mResults[1].mSlot];
+			for (int i < count)
+			{
+				let a = In(0)[i];
+				let b = In(1)[i];
+				result[i] = (opcode == ISD.SDIVREM) ? a.SDiv(b) : a.UDiv(b);
+				remainder[i] = (opcode == ISD.SDIVREM) ? a.SRem(b) : a.URem(b);
+			}
+		case ISD.SMUL_LOHI, ISD.UMUL_LOHI:
+			let high = &slots[node.mResults[1].mSlot];
+			for (int i < count)
+			{
+				let a = In(0)[i];
+				let b = In(1)[i];
+				result[i] = a * b;
+				high[i] = (opcode == ISD.SMUL_LOHI) ? APIntOps.MulHS(a, b) : APIntOps.MulHU(a, b);
+			}
 		case ISD.SMULFIX, ISD.UMULFIX:
 			let scale = (int)In(2)[0].ZExtValue;
 			for (int i < count)
@@ -339,8 +360,10 @@ static class GraphEvaluator
 				result[i] = (order == 0) ? .Zero(width) : ((order < 0) ? .AllOnes(width) : .One(width));
 			}
 		case ISD.SETCC:
+			// True has all bits in vectors on x86.
+			let isTrue = type.IsVector ? APInt.AllOnes(width) : APInt.One(width);
 			for (int i < count)
-				result[i] = .(width, Compare(slots, node.mInputs[0], node.mInputs[1], i, node.mInputs[2].mNode.mCondition) ? 1 : 0);
+				result[i] = Compare(slots, node.mInputs[0], node.mInputs[1], i, node.mInputs[2].mNode.mCondition) ? isTrue : .Zero(width);
 		case ISD.SELECT:
 			let chosen = In(In(0)[0][0] ? 1 : 2);
 			for (int i < count)

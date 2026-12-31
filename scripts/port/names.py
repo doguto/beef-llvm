@@ -155,6 +155,7 @@ FUNCTIONS = {
     "ISD.getSetCCInverse": "{0}.GetInverse({1})", "ISD.getSetCCSwappedOperands": "{0}.Swapped", "ISD.isSignedIntSetCC": "{0}.IsSignedInt", "ISD.isUnsignedIntSetCC": "{0}.IsUnsignedInt",
     "ISD.isIntEqualitySetCC": "{0}.IsIntEquality", "ISD.isFPEqualitySetCC": "{0}.IsFPEquality", "ISD.isTrueWhenEqual": "{0}.IsTrueWhenEqual", "ISD.getUnorderedFlavor": "{0}.UnorderedFlavor",
     "ISD.getSetCCOrOperation": "CondCode.Or({*})", "ISD.getSetCCAndOperation": "CondCode.And({*})",
+    "SDPatternMatch.sd_match": "SDMatch({*})", "SDPatternMatch.sd_context_match": "SDContextMatch({*})",
     "ISD.matchUnaryPredicate": "SDPattern.MatchUnaryPredicate({*})", "ISD.matchBinaryPredicate": "SDPattern.MatchBinaryPredicate({*})",
     "MachinePointerInfo.getFixedStack": "MachinePointerInfo.FixedStack({*})",
 }

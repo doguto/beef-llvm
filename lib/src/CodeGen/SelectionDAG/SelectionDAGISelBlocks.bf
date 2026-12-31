@@ -185,12 +185,19 @@ extension SelectionDAGISel
 			return;
 		}
 		mDAG.mNewNodesMustHaveLegalTypes = false;
-		// The combiner goes before and after each step.
-		mDAG.LegalizeTypes();
+		mDAG.Combine(.BeforeLegalizeTypes, mSDB.mAA, mOptLevel);
+		let changed = mDAG.LegalizeTypes();
+		// Only allow creation of legal node types.
 		mDAG.mNewNodesMustHaveLegalTypes = true;
+		if (changed)
+			mDAG.Combine(.AfterLegalizeTypes, mSDB.mAA, mOptLevel);
 		if (mDAG.LegalizeVectors())
+		{
 			mDAG.LegalizeTypes();
+			mDAG.Combine(.AfterLegalizeVectorOps, mSDB.mAA, mOptLevel);
+		}
 		mDAG.Legalize();
+		mDAG.Combine(.AfterLegalizeDAG, mSDB.mAA, mOptLevel);
 		if (mOptLevel != .None)
 			ComputeLiveOutVRegInfo();
 		DoInstructionSelection();

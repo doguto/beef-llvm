@@ -14,6 +14,30 @@ namespace BeefLLVM.CodeGen;
 
 extension TargetLowering
 {
+	/// Lets target to control the following reassociation of operands: (op (op x,
+	/// c1), y) -> (op (op x, y), c1) where N0 is (op x, c1) and N1 is y. By
+	/// default consider profitable any case where N0 has single use.
+	public virtual bool IsReassocProfitable(SelectionDAG dag, SDValue n0, SDValue n1) => n0.HasOneUse;
+	/// Whether to form op(vecreduce(x), vecreduce(y)) from vecreduce(op(x, y)) and back.
+	public virtual bool ShouldReassociateReduction(int32 redOpc, EVT type) => true;
+	/// Whether an index of a gather or scatter need not be extended.
+	public virtual bool ShouldRemoveExtendFromGSIndex(SDValue extend, EVT dataVT) => false;
+	/// Whether to use branches in place of selects whose condition is unlikely to be predicted right.
+	public bool IsPredictableSelectExpensive => mPredictableSelectIsExpensive;
+	/// Whether the FMAD that would come out of combining the node is legal.
+	public virtual bool IsFMADLegal(SelectionDAG dag, SDNode n) => IsOperationLegal(ISD.FMAD, n.GetType(0));
+	/// Return true when the decision to generate FMA's (or FMS, FMLA etc) rather
+	/// than FMUL and ADD is delegated to the machine combiner.
+	public virtual bool GenerateFMAsInMachineCombiner(EVT type, CodeGenOptLevel optLevel) => false;
+	/// Whether accesses whose target flags differ may become one.
+	public virtual bool AreTwoSDNodeTargetMMOFlagsMergeable(MemSDNode x, MemSDNode y) => true;
+	/// Return true if the target supplies and combines to a paired load
+	/// two loaded values of type LoadedType next to each other in memory.
+	/// RequiredAlignment gives the minimal alignment constraints that must be met
+	/// to be able to select this paired load.
+	public virtual bool HasPairedLoad(EVT loadedType, ref uint64 requiredAlignment) => false;
+	public virtual MachineMemOperand.Flags GetTargetMMOFlags(MemSDNode node) => .None;
+
 	/// Return the preferred type to use for a shift opcode, given the shifted
 	/// amount type is \p ShiftValueTy.
 	/// Returns the type to be used for the EVL/AVL operand of VP nodes:

@@ -28,6 +28,7 @@ class GraphInterpreter
 	readonly Dictionary<GlobalValue, uint8*> mAddresses = new .() ~ delete _;
 	readonly Dictionary<int, GlobalValue> mGlobalAt = new .() ~ delete _;
 	readonly Dictionary<BasicBlock, int> mBlockAddresses = new .() ~ delete _;
+	readonly Dictionary<Constant, uint8*> mConstants = new .() ~ delete _;
 	readonly List<uint8*> mMemory = new .() ~ delete _;
 	/// Of the machine, by the number of the largest register that a register is part of.
 	uint8* mPhysical;
@@ -419,6 +420,13 @@ class GraphInterpreter
 			Set(-mSymbolNames.Count);
 		case ISD.FrameIndex, ISD.TargetFrameIndex:
 			Set(frame.mObjects[node.mIndex]);
+		case ISD.ConstantPool, ISD.TargetConstantPool:
+			if (mConstants.TryAdd(node.mConstantValue, let key, let value))
+			{
+				*value = Allocate((int)mLayout.AllocSize(node.mConstantValue.mType) + 64);
+				Initialize(*value, node.mConstantValue);
+			}
+			Set((int)(void*)mConstants[node.mConstantValue] + node.mOffset);
 		case ISD.JumpTable, ISD.TargetJumpTable:
 			Set(node.mIndex);
 		case ISD.BlockAddress, ISD.TargetBlockAddress:

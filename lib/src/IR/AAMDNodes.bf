@@ -39,6 +39,14 @@ struct AAMDNodes
 		return result;
 	}
 
+	/// For an access that covers both of two others, which are next to each other. What describes the type is lost.
+	public Self Concat(Self other)
+	{
+		var result = Merge(other);
+		result.mTBAA = null;
+		return result;
+	}
+
 	/// For an access of another length that starts at the same address. A negative one stands for an unknown length.
 	public Self ExtendTo(int64 length)
 	{

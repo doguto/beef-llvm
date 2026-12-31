@@ -79,6 +79,15 @@ struct TargetLoweringOpt
 	}
 }
 
+extension TargetLowering
+{
+	/// Combines a node for which SetTargetDAGCombine was called, or one of the target. The result is
+	/// - null: nothing changed (or the nodes were already replaced through the info)
+	/// - the node itself: it was changed, but is not dead
+	/// - anything else: what to replace the node with.
+	public virtual SDValue PerformDAGCombine(SDNode node, DAGCombinerInfo info) => default;
+}
+
 /// What a target sees of the DAGCombiner, or of the legalizer if that asks it.
 class DAGCombinerInfo
 {
@@ -114,14 +123,4 @@ class DAGCombinerInfo
 	}
 	public bool RecursivelyDeleteUnusedNodes(SDNode node) => mCombiner.RecursivelyDeleteUnusedNodes(node);
 	public void CommitTargetLoweringOpt(TargetLoweringOpt tlo) => mCombiner.CommitTargetLoweringOpt(tlo);
-}
-
-/// What others ask of the DAGCombiner.
-abstract class DAGCombiner
-{
-	public abstract void AddToWorklist(SDNode node, bool isCandidateForPruning = true, bool skipIfCombinedBefore = false);
-	/// Replaces all results of the node. Returns the node itself, to say that it is done.
-	public abstract SDValue CombineTo(SDNode node, Span<SDValue> to, bool addTo = true);
-	public abstract bool RecursivelyDeleteUnusedNodes(SDNode node);
-	public abstract void CommitTargetLoweringOpt(TargetLoweringOpt tlo);
 }

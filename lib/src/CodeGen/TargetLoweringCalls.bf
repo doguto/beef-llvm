@@ -222,6 +222,8 @@ extension TargetLowering
 
 	public virtual bool IsTruncateFree(IRType from, IRType to) => false;
 	public virtual bool IsTruncateFree(EVT from, EVT to) => false;
+	/// The same for a certain value, whose node may make a difference.
+	public virtual bool IsTruncateFree(SDValue value, EVT to) => IsTruncateFree(value.Type, to);
 	public virtual bool IsZExtFree(IRType from, IRType to) => false;
 	/// The same as for types, unless the target knows that value is already extended.
 	public virtual bool IsZExtFree(SDValue value, EVT to) => IsZExtFree(value.Type, to);
