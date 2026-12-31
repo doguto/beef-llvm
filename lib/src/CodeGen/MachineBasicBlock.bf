@@ -107,7 +107,7 @@ class MachineBasicBlock : IHashable, IGraphNode<MachineBasicBlock>
 	public bool IsEmpty => mFirst == null;
 	public bool IsEntry => mFunc.FirstBlock == this;
 	public bool IsIRBlockAddressTaken => mAddressTakenSource != null;
-	public bool HasAddressTaken => mIsMachineBlockAddressTaken || IsIRBlockAddressTaken;
+	public bool HasAddressTaken => mIsMachineBlockAddressTaken || IsIRBlockAddressTaken || mIsInlineAsmBrIndirectTarget;
 	public bool IsReturnBlock => (mLast != null) && mLast.BundleStart.IsReturn;
 	public bool IsEHScopeReturnBlock => (mLast != null) && mLast.BundleStart.IsEHScopeReturn;
 
@@ -810,8 +810,8 @@ class MachineBasicBlock : IHashable, IGraphNode<MachineBasicBlock>
 		}
 	}
 
-	/// The next block if the end of this one can be reached, or null. By default a branch to the next block does not count.
-	public MachineBasicBlock GetFallThrough(bool jumpToFallThrough = false)
+	/// The next block if the end of this one can be reached, or null. Without jumpToFallThrough a branch to the next block does not count.
+	public MachineBasicBlock GetFallThrough(bool jumpToFallThrough = true)
 	{
 		let next = mNext;
 		if ((next == null) || !IsSuccessor(next))

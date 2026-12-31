@@ -90,6 +90,8 @@ class MachineFunction
 	public uint64 mAlign;
 
 	/// The label of a jump table.
+	/// Marks the place that position-independent addresses are relative to.
+	public MCSymbol PICBaseSymbol => mContext.GetOrCreateSymbol(scope $"{mContext.mAsmInfo.mPrivateGlobalPrefix}{mNumber}$pb");
 	public MCSymbol GetJTISymbol(int index) => mContext.GetOrCreateSymbol(scope $"{mContext.mAsmInfo.mPrivateGlobalPrefix}JTI{mNumber}_{index}");
 
 	MachineBasicBlock mFirst;
@@ -183,7 +185,7 @@ class MachineFunction
 		{
 			if (mSource.HasOptSize)
 				return true;
-			if ((mSource.mModule.GetModuleFlag("ProfileSummary") != null) || (mSource.mModule.GetModuleFlag("CSProfileSummary") != null))
+			if ((mSource.mModule.GetModuleFlagMetadata("ProfileSummary") != null) || (mSource.mModule.GetModuleFlagMetadata("CSProfileSummary") != null))
 				Runtime.FatalError("profile summaries are not supported yet in machine passes");
 			return false;
 		}
@@ -198,6 +200,22 @@ class MachineFunction
 			mProperties |= property;
 		else
 			mProperties &= ~property;
+	}
+
+	/// Whether unwind information is needed for every instruction of prologues.
+	public bool NeedsFrameMoves
+	{
+		get
+		{
+			if (mSource.HasFnAttribute(.UWTable) || !mSource.HasFnAttribute(.NoUnwind) || (mSource.Personality != null))
+				return true;
+			for (let node in mSource.mModule.mNamedMetadata)
+			{
+				if (node.mName == "llvm.dbg.cu")
+					return !node.mOperands.IsEmpty;
+			}
+			return false;
+		}
 	}
 
 	// Blocks

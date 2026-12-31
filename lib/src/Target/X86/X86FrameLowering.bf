@@ -70,19 +70,8 @@ class X86FrameLowering : TargetFrameLowering
 	/// Whether the 128 bytes below the stack pointer belong to the function.
 	public bool HasRedZone(MachineFunction func) => (func.mSource.mCallingConv != CallingConv.cWin64) && !func.mSource.HasFnAttribute(.NoRedZone);
 
-	/// Whether unwind information is needed for every instruction of prologues.
-	public static bool NeedsFrameMoves(MachineFunction func)
-	{
-		let source = func.mSource;
-		if (source.HasFnAttribute(.UWTable) || !source.HasFnAttribute(.NoUnwind) || (source.Personality != null))
-			return true;
-		for (let node in source.mModule.mNamedMetadata)
-		{
-			if (node.mName == "llvm.dbg.cu")
-				return !node.mOperands.IsEmpty;
-		}
-		return false;
-	}
+	public override int64 InitialCFAOffset => X86RegisterInfo.cSlotSize;
+	public override MCRegister InitialCFARegister => X86.RSP;
 
 	public static bool HasInlineStackProbe(MachineFunction func) =>
 		!func.mSource.HasFnAttribute("no-stack-arg-probe") && (func.mSource.GetFnAttribute("probe-stack")?.mString == "inline-asm");

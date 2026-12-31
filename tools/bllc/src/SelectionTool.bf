@@ -103,6 +103,8 @@ class SelectionTool
 		machine.mOptLevel = mOptLevel;
 		let output = scope String();
 		let errors = scope String();
+		if (!mPasses.IsEmpty)
+			X86MachinePasses.Register();
 		let functions = scope Dictionary<IRFunction, GraphFunction>();
 		defer { for (let func in functions.Values) delete func; }
 		GraphFunction current = null;

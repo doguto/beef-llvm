@@ -1,0 +1,7 @@
+from CodeGen/X86/domain-reassignment*.ll
+from CodeGen/X86/avx512*mask*.ll
+from CodeGen/X86/*kmov*.ll
+from CodeGen/X86/*movmsk*.ll
+from CodeGen/X86/bitcast*.ll
+before x86-domain-reassignment
+run x86-domain-reassignment

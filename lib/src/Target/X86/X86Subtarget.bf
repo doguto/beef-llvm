@@ -161,8 +161,6 @@ class X86Subtarget
 	public this(IRFunction func, AnalysisManager analyses, TargetMachine machine = null, StringView defaultTriple = "")
 	{
 		mTM = machine;
-		if (let align = func.mModule.GetModuleFlag("override-stack-alignment") as ConstantInt)
-			mStackAlignOverride = align.ZExtValue;
 		mTriple = func.mModule.mTargetTriple;
 		if (mTriple.IsEmpty)
 			mTriple = defaultTriple;

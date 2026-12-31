@@ -179,7 +179,7 @@ class MachineLICM
 			for (let operand in ref preheader.FirstTerminator.mOperands)
 			{
 				if (operand.IsReg)
-					AddUnits(ofTerminator, operand.Reg.Physical);
+					AddUnits(ofTerminator, operand.Reg.PhysicalOrNone);
 			}
 		}
 		// Now all definitions in the loop are known.

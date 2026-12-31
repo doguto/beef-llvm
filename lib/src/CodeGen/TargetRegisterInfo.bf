@@ -231,12 +231,13 @@ namespace BeefLLVM.CodeGen
 			regClass.mPressureSets = ParseList(fields[15]);
 		}
 
-		/// In the order of upstream's MCRegAliasIterator: by unit, root, and then the root's super-registers; the register itself is included once.
+		/// In the order of upstream's MCRegAliasIterator, on which the order of live registers depends: by number, but the register itself is the last one.
 		void ComputeAliases()
 		{
 			let aliases = scope List<MCRegister>();
-			for (var extra in ref mExtras)
+			for (int register < mExtras.Count)
 			{
+				var extra = ref mExtras[register];
 				aliases.Clear();
 				for (let unit in extra.mUnits)
 				{
@@ -251,6 +252,9 @@ namespace BeefLLVM.CodeGen
 						}
 					}
 				}
+				aliases.Sort();
+				if (aliases.Remove((.)register))
+					aliases.Add((.)register);
 				let copy = new:mTables MCRegister[aliases.Count]*;
 				if (!aliases.IsEmpty)
 					aliases.CopyTo(.(copy, aliases.Count));

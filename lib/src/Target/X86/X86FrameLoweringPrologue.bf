@@ -231,7 +231,7 @@ extension X86FrameLowering
 		var stackSize = (int64)frame.mStackSize;
 		let hasFP = HasFP(func);
 		let isRealigned = registerInfo.HasStackRealignment(func);
-		let needsCFI = NeedsFrameMoves(func);
+		let needsCFI = func.NeedsFrameMoves;
 		// There is no location, so that debuggers find the end of the prologue at the first one.
 		var builder = X86FrameBuilder(this, block, block.mFirst, null);
 
@@ -423,7 +423,7 @@ extension X86FrameLowering
 		let savedSize = (int64)info.CalleeSavedFrameSize;
 		let tailCallReserve = (int64)-info.mTailCallReturnAddressDelta;
 		let hasFP = HasFP(func);
-		let needsCFI = NeedsFrameMoves(func);
+		let needsCFI = func.NeedsFrameMoves;
 
 		let save = info.mStackPointerSave;
 		if (save != null)
@@ -613,7 +613,7 @@ extension X86FrameLowering
 			return next;
 		}
 		amount = (.)MathExtras.AlignTo((.)amount, mStackAlign);
-		let needsCFI = NeedsFrameMoves(func);
+		let needsCFI = func.NeedsFrameMoves;
 		// The unwinder has to pop the arguments of a call before it jumps to a landing pad.
 		if (!func.mLandingPads.IsEmpty && !isDestroy && Info(func).mHasPushSequences)
 			builder.CFIOffset(.GnuArgsSize, amount, .None);

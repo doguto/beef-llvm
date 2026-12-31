@@ -453,6 +453,21 @@ class X86InstrInfo : TargetInstrInfo
 		}
 	}
 
+	public static bool HasLockPrefix(MachineInstr inst) => (inst.mDesc.mTSFlags & X86II.LOCK) != 0;
+
+	/// Whether an address computation adds up a base, an index and an offset.
+	public static bool IsThreeOperandsLEA(MachineInstr inst)
+	{
+		switch (inst.Opcode)
+		{
+		case X86.LEA32r, X86.LEA64r, X86.LEA64_32r, X86.LEA16r:
+		default: return false;
+		}
+		let displacement = ref inst.mOperands[1 + X86.AddrDisp];
+		return inst.mOperands[1 + X86.AddrBaseReg].IsReg && inst.mOperands[1 + X86.AddrBaseReg].Reg.IsValid && inst.mOperands[1 + X86.AddrIndexReg].IsReg &&
+			inst.mOperands[1 + X86.AddrIndexReg].Reg.IsValid && ((displacement.IsImm && (displacement.Imm != 0)) || displacement.IsGlobal);
+	}
+
 	public static int GetOppositeCondition(int condition)
 	{
 		if (condition < 16)
@@ -670,6 +685,45 @@ class X86InstrInfo : TargetInstrInfo
 		case X86.TCRETURNdi, X86.TCRETURNri, X86.TCRETURNmi, X86.TCRETURNdi64, X86.TCRETURNri64, X86.TCRETURNri64_ImpCall, X86.TCRETURNmi64: return true;
 		default: return false;
 		}
+	}
+
+	public override bool CanMakeTailCallConditional(List<MachineOperand> condition, MachineInstr tailCall)
+	{
+		let func = tailCall.mParent.mFunc;
+		// The kernel patches calls of thunks, which must not be conditional.
+		if ((func.TargetMachine?.mCodeModel == .Kernel) && tailCall[0].IsExternalSymbol && (tailCall[0].SymbolName == "__x86_indirect_thunk_r11"))
+			return false;
+		// Only direct calls that leave the stack as it is.
+		return ((tailCall.Opcode == X86.TCRETURNdi) || (tailCall.Opcode == X86.TCRETURNdi64)) && (condition[0].Imm < X86.COND_NE_OR_P) &&
+			(((X86MachineFunctionInfo)func.mInfo).mTailCallReturnAddressDelta == 0) && (tailCall[1].Imm == 0);
+	}
+
+	public override void ReplaceBranchWithTailCall(MachineBasicBlock block, List<MachineOperand> condition, MachineInstr tailCall)
+	{
+		var branch = block.LastBundle;
+		while (branch.IsDebugInstr || (GetBranchCondition(branch) != condition[0].Imm))
+			branch = branch.PrevBundle;
+		let opcode = (tailCall.Opcode == X86.TCRETURNdi) ? X86.TCRETURNdicc : X86.TCRETURNdi64cc;
+		let call = block.mFunc.Build(block, branch, opcode, MachineBasicBlock.FindDebugLoc(branch));
+		call.Add(tailCall[0]);
+		call.Imm(0);
+		call.Add(condition[0]);
+		for (int i = tailCall.mDesc.NumOperands; i < tailCall.NumOperands; i++)
+		{
+			if (tailCall[i].IsRegMask || (tailCall[i].IsReg && tailCall[i].IsImplicit))
+				call.Add(tailCall[i]);
+		}
+		// Whatever the call may clobber is still live if the branch is not taken.
+		let live = scope LivePhysRegs(mRegisterInfo);
+		live.AddLiveOuts(block);
+		let clobbers = scope List<(MCRegister register, MachineOperand* operand)>();
+		live.StepForward(call, clobbers);
+		for (let clobber in clobbers)
+		{
+			call.ImplicitUse(clobber.register);
+			call.ImplicitDef(clobber.register);
+		}
+		branch.Erase();
 	}
 
 	static int GetJumpTable(MachineInstr inst)

@@ -5,6 +5,7 @@
 // Port of llvm/include/llvm/CodeGen/MachineLoopInfo.h and llvm/lib/CodeGen/MachineLoopInfo.cpp
 using System;
 using System.Collections;
+using BeefLLVM.IR;
 using BeefLLVM.Support;
 
 namespace BeefLLVM.CodeGen;
@@ -17,6 +18,25 @@ class MachineLoop : GenericLoop<MachineBasicBlock>
 
 	public Self Parent => (Self)mParent;
 	public bool Contains(MachineInstr inst) => Contains(inst.mParent);
+
+	/// The metadata about the loop on the branches of the source that go back to the header, or null.
+	public MDNode LoopID
+	{
+		get
+		{
+			MDNode id = null;
+			for (let pred in Header.mPredecessors)
+			{
+				if (!Contains(pred))
+					continue;
+				let node = pred.mSource?.Terminator?.GetMetadata((.)MDKind.Loop);
+				if ((node == null) || ((id != null) && (id != node)))
+					return null;
+				id = node;
+			}
+			return ((id != null) && !id.mOperands.IsEmpty && (id.mOperands[0] == id)) ? id : null;
+		}
+	}
 
 	/// The first block of the loop in the order of the code, without gaps up to the header.
 	public MachineBasicBlock TopBlock

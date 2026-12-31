@@ -1459,7 +1459,10 @@ extension ConstantExpr
 
 extension Module
 {
-	/// The metadata of a module flag, or null.
+	/// The value of a module flag, or null if there is none or it is not a constant.
+	public Value GetModuleFlag(StringView name) => (GetModuleFlagMetadata(name) as ValueAsMetadata)?.Value;
+
+	/// What a module flag holds, or null.
 	public Metadata GetModuleFlagMetadata(StringView name)
 	{
 		for (let named in mNamedMetadata)
@@ -1474,10 +1477,6 @@ extension Module
 		}
 		return null;
 	}
-
-	/// The value of a module flag, or null.
-	public Value GetModuleFlag(StringView name) => (GetModuleFlagMetadata(name) as ValueAsMetadata)?.Value;
-
 }
 
 extension BasicBlock

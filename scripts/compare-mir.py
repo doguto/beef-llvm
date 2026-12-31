@@ -15,6 +15,9 @@ The expectation file starts with settings:
   before <pass>     the input is the machine IR upstream has before this pass at -O2, and
   after <pass>      the input is the machine IR upstream has after this pass
                     the last one of "run" may be like print<live-intervals>, which prints an analysis instead of the machine IR
+  range <first> <end> <passes>
+                    like "before <first>" and "run <passes>", but upstream runs all of its passes from the first one up to the end, which is needed
+                    for passes that upstream cannot run on their own
   every <n>         take only one of n files of "from"
 The rest lists every file whose result is not the same as upstream's: "<result> <path>". The check fails when the results
 differ from the list in either direction; --update rewrites it, --show prints the differences of the files. Results:
@@ -131,6 +134,10 @@ def cases(path, settings):
         code, text, _ = oracle(data, [option])
         if code == 0 and text.startswith("---"):
             found += [(text.encode("latin1"), ["-run-pass=" + run.split()[0]] + run.split()[1:]) for run in settings["run"]]
+    for first, end, passes in map(str.split, settings["range"]):
+        code, text, _ = oracle(data, ["-stop-before=" + first])
+        if code == 0 and text.startswith("---"):
+            found.append((text.encode("latin1"), ["-run-pass=" + passes, "-start-before=" + first, "-stop-before=" + end]))
     return found
 
 
@@ -138,7 +145,9 @@ def compare(path, settings, show):
     worst = "skipped"
     report = []
     for data, options in cases(path, settings):
-        code, want, messages = (analysis if "print<" in options[0] else oracle)(data, options + ["-x=mir"])
+        upstream = options[1:] if options[1:] and options[1].startswith("-start-before=") else options
+        options = options[:1] if upstream is not options else options
+        code, want, messages = (analysis if "print<" in options[0] else oracle)(data, upstream + ["-x=mir"])
         ours = ir.run([ir.BLLC, "-x=mir", "-o", "-", *options, "-"], data)
         if ours[0] == 1:
             result = "unsupported" if "not supported yet" in ours[2] else "same" if code != 0 else "reject"
@@ -173,7 +182,7 @@ def find(pattern):
 
 def main():
     expectation = pathlib.Path(sys.argv[-1])
-    settings = {key: [] for key in ("glob", "run", "lines", "from", "before", "after", "every")}
+    settings = {key: [] for key in ("glob", "run", "lines", "from", "before", "after", "range", "every")}
     header, expected = [], set()
     for line in expectation.read_text().splitlines():
         key, _, value = line.partition(" ")

@@ -1,0 +1,7 @@
+from CodeGen/X86/movtopush*.ll
+from CodeGen/X86/push*.ll
+from CodeGen/X86/fold-push.ll
+from CodeGen/X86/*byval*.ll
+before x86-cf-opt
+run x86-cf-opt
+unsupported CodeGen/X86/fastcc-byval.ll

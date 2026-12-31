@@ -133,6 +133,12 @@ class SUnit
 	/// # of reg defs with no scheduled use.
 	public int32 mNumRegDefsLeft;
 	public int32 mLatency;
+	/// How the processor runs the instruction, or null if that is not known.
+	public MCSchedClass mSchedClass;
+	/// Whether it needs a resource without a buffer for a while.
+	public bool mHasReservedResource;
+	/// Whether it uses a resource whose instructions run in order.
+	public bool mIsUnbuffered;
 
 	/// May use and def the same vreg.
 	public bool mIsVRegCycle;

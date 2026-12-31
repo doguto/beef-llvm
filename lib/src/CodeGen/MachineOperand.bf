@@ -97,11 +97,11 @@ struct MachineOperand
 		RegisterLiveOut,
 		Metadata,
 		Symbol,
-		DbgInstrRef,
 		CFIIndex,
 		IntrinsicID,
 		Predicate,
 		ShuffleMask,
+		DbgInstrRef,
 		LaneMask,
 		/// An InlineAsm of IR, only from the simple instruction selector.
 		Asm

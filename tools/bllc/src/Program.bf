@@ -60,6 +60,9 @@ class Program
 					passes = arg.Substring(8);
 					break;
 				}
+				// The level at which code generation passes run here anyway.
+				if (arg == "-codegen-opt-level=2")
+					break;
 				if (arg.StartsWith("-aa-pipeline="))
 				{
 					analyses.mAliasAnalyses = new .();

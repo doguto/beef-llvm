@@ -46,7 +46,7 @@ extension X86InstrInfo
 		const int cPushed = 8;
 		let block = inst.mParent;
 		let lowering = (X86FrameLowering)func.mFrameLowering;
-		let needsCFI = !lowering.HasFP(func) && X86FrameLowering.NeedsFrameMoves(func);
+		let needsCFI = !lowering.HasFP(func) && func.NeedsFrameMoves;
 		func.Build(block, inst, X86.PUSH64i32, inst.mDebugLoc).Imm(inst[1].Imm);
 		inst.mDesc = Get(X86.POP64r);
 		inst[0].Reg = X86Operand.GetSubSuperRegister(inst[0].Reg.Physical, 64);

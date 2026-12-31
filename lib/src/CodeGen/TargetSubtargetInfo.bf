@@ -21,9 +21,18 @@ abstract class TargetSubtargetInfo
 	/// Of functions, unless the attributes ask for more.
 	public virtual uint64 MinFunctionAlign => 1;
 	public virtual uint64 PrefFunctionAlign => 1;
+	public virtual uint64 PrefLoopAlign => 1;
 	/// The information of the target about a function, which the function deletes.
 	public virtual MachineFunctionInfo CreateFunctionInfo(MachineFunction func) => null;
 	public virtual bool EnableSubRegLiveness => false;
+	/// Of the processor to optimize for.
+	public virtual MCSchedModel SchedModel => .sDefault;
+	/// Whether a condition of the scheduling model holds for an instruction.
+	public virtual bool HoldsSchedPredicate(int condition, MachineInstr inst) => Runtime.FatalError("the scheduling model has no conditions");
+	/// Whether the processor may run a branch together with the instruction in front of it. That may be null, to ask whether there is any.
+	public virtual bool CanFuse(MachineInstr first, MachineInstr branch) => false;
+	/// The registers for the largest legal integers, or null.
+	public virtual TargetRegisterClass LargestIntClass => null;
 	/// For GlobalISel.
 	public virtual Span<RegisterBank> RegBanks => .();
 	/// The target flags for a reference to a function that is not called.

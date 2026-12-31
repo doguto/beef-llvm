@@ -36,6 +36,7 @@ class MachinePassManager
 	public function void Pass(MachineFunction func, MachinePassManager manager);
 
 	static Dictionary<StringView, (Pass mPass, MachineAnalyses mPreserved)> sPasses = new .() ~ delete _;
+	static Dictionary<StringView, StringView> sPipelines = new .() ~ delete _;
 
 	List<(StringView mName, Pass mPass, MachineAnalyses mPreserved)> mPasses = new .() ~ delete _;
 	MachineFunction mFunc;
@@ -66,9 +67,11 @@ class MachinePassManager
 	{
 		Register("finalize-isel", => FinalizeISel.Run, .None);
 		Register("opt-phis", => OptimizePHIs.Run, .CFG);
+		Register("lrshrink", => LiveRangeShrink.Run, .CFG);
 		Register("dead-mi-elimination", => DeadMachineInstructionElim.Run, .CFG);
 		Register("early-tailduplication", => TailDuplicator.RunEarly, .None);
 		Register("tailduplication", => TailDuplicator.RunLate, .None);
+		Register("stack-coloring", => StackColoring.Run, .CFG);
 		Register("machine-cse", => MachineCSE.Run, .CFG);
 		Register("early-machinelicm", => MachineLICM.RunEarly, .Loops);
 		Register("machinelicm", => MachineLICM.RunLate, .Loops);
@@ -77,13 +80,25 @@ class MachinePassManager
 		Register("peephole-opt", => PeepholeOptimizer.Run, .CFG);
 		Register("processimpdefs", => ProcessImplicitDefs.Run, .CFG);
 		Register("unreachable-mbb-elimination", => UnreachableMachineBlockElim.Run, .CFG);
+		Register("init-undef", => InitUndef.Run, .CFG);
 		Register("livevars", => RunLiveVariables, .All);
 		Register("phi-node-elimination", => PHIElimination.Run, .All);
 		Register("twoaddressinstruction", => TwoAddressInstructionPass.Run, .All);
 		Register("register-coalescer", => RegisterCoalescer.Run, .CFG | .SlotIndexes | .LiveIntervals);
+		Register("machine-scheduler", => MachineScheduler.Run, .CFG | .SlotIndexes | .LiveIntervals);
 		Register("greedy", => RegAllocGreedy.Run, .CFG | .SlotIndexes | .LiveIntervals | .RegAllocation | .LiveStacks);
 		Register("virtregrewriter", => VirtRegRewriter.Run, .CFG | .SlotIndexes | .LiveIntervals | .LiveStacks);
+		Register("stack-slot-coloring", => StackSlotColoring.Run, .CFG | .SlotIndexes | .LiveIntervals);
+		Register("machine-latecleanup", => MachineLateInstrsCleanup.Run, .CFG);
+		Register("machine-cp", => MachineCopyPropagation.Run, .CFG);
+		Register("shrink-wrap", => ShrinkWrap.Run, .None);
 		Register("prologepilog", => PrologEpilogInserter.Run, .None);
+		Register("branch-folder", => BranchFolder.Run, .None);
+		Register("post-RA-sched", => PostRASchedulerList.Run, .CFG);
+		Register("break-false-deps", => BreakFalseDeps.Run, .CFG);
+		Register("block-placement", => MachineBlockPlacement.Run, .None);
+		Register("cfi-instr-inserter", => CFIInstrInserter.Run, .All);
+		Register("machine-combiner", => MachineCombiner.Run, .CFG);
 		Register("postrapseudos", => ExpandPostRAPseudos.Run, .CFG);
 		Register("slotindexes", (func, manager) => { let indexes = manager.Indexes; }, .All);
 		Register("liveintervals", (func, manager) => { let intervals = manager.Intervals; }, .All);
@@ -99,9 +114,21 @@ class MachinePassManager
 	/// Adds a pass with the name for -run-pass, and says what is still right after it.
 	public static void Register(StringView name, Pass pass, MachineAnalyses preserved) => sPasses[name] = (pass, preserved);
 
+	/// Adds a name for several passes, whose names are separated by spaces.
+	public static void RegisterPipeline(StringView name, StringView passes) => sPipelines[name] = passes;
+
 	/// Adds a pass by the name it has in -run-pass.
 	public bool Add(StringView name)
 	{
+		if (sPipelines.TryGetValue(name, let passes))
+		{
+			for (let pass in passes.Split(' '))
+			{
+				if (!Add(pass))
+					return false;
+			}
+			return true;
+		}
 		// Does nothing, so that input is just read and printed.
 		if (name == "none")
 			return true;

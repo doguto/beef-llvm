@@ -6,6 +6,7 @@
 using System;
 using BeefLLVM.CodeGen;
 using BeefLLVM.IR;
+using BeefLLVM.MC;
 
 namespace BeefLLVM.Target;
 
@@ -38,6 +39,11 @@ class X86CodeGenSubtarget : TargetSubtargetInfo
 	public override TargetRegisterInfo RegisterInfo => X86MCTargetDesc.RegisterInfo;
 	public override TargetFrameLowering FrameLowering => mFrameLowering;
 	public override uint64 PrefFunctionAlign => 16;
+	public override uint64 PrefLoopAlign => 16;
+	public override MCSchedModel SchedModel => X86SchedModels.Get(mFeatures.mSchedModel);
+	public override bool HoldsSchedPredicate(int condition, MachineInstr inst) => X86SchedPredicates.Holds(condition, inst);
+	public override bool CanFuse(MachineInstr first, MachineInstr branch) => X86MacroFusion.CanFuse(mFeatures, first, branch);
+	public override TargetRegisterClass LargestIntClass => X86MCTargetDesc.RegisterInfo.GetRegClass(X86RegClass.GR64);
 	public override MachineFunctionInfo CreateFunctionInfo(MachineFunction func) => new X86MachineFunctionInfo();
 	public override MachineBasicBlock EmitInstrWithCustomInserter(MachineInstr inst, MachineBasicBlock block) => X86CustomInserter(mFeatures, inst, block).Run();
 }

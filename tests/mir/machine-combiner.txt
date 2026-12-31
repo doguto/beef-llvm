@@ -1,0 +1,11 @@
+from CodeGen/X86/machine-combiner*.ll
+from CodeGen/X86/vector-reduce*.ll
+from CodeGen/X86/*vnni*.ll
+from CodeGen/X86/fma*.ll
+from CodeGen/X86/madd.ll
+from CodeGen/X86/mul*.ll
+before machine-combiner
+run machine-combiner
+unsupported CodeGen/X86/fma-do-not-commute.ll
+unsupported CodeGen/X86/mul-legalize.ll
+unsupported CodeGen/X86/mult-alt-generic-i686.ll

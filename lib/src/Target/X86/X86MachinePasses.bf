@@ -1,0 +1,57 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+// Port of llvm/lib/Target/X86/X86.h
+using System;
+using BeefLLVM.CodeGen;
+
+namespace BeefLLVM.Target;
+
+/// The machine passes that only exist for X86.
+static class X86MachinePasses
+{
+	/// All passes that upstream runs at -O2 between instruction selection and the assembly printer, except those that do nothing for programs for Linux without
+	/// debug information and without functions that ask for special protection. For -run-pass.
+	public const String cPipelineName = "x86-machine-passes";
+	const String cPipeline = "x86-missing-passes x86-local-dynamic-tls-cleanup x86-global-base-reg finalize-isel x86-domain-reassignment early-tailduplication opt-phis stack-coloring" +
+		" dead-mi-elimination machine-combiner x86-cmov-conversion early-machinelicm machine-cse machine-sink peephole-opt dead-mi-elimination lrshrink" +
+		" x86-fixup-setcc x86-optimize-leas x86-cf-opt x86-avoid-sfb x86-flags-copy-lowering x86-dyn-alloca-expander machine-loops init-undef processimpdefs unreachable-mbb-elimination livevars" +
+		" phi-node-elimination twoaddressinstruction register-coalescer machine-scheduler greedy virtregrewriter stack-slot-coloring machine-cp machinelicm" +
+		" x86-fp-stackifier postra-machine-sink shrink-wrap prologepilog machine-latecleanup branch-folder tailduplication machine-cp postrapseudos" +
+		" x86-expand-pseudo post-RA-sched block-placement x86-execution-domain-fix break-false-deps x86-indirect-branch-tracking x86-vzeroupper" +
+		" x86-fixup-bw-insts x86-pad-short-functions x86-fixup-leas x86-fixup-inst-tuning x86-fixup-vector-constants x86-compress-evex x86-insert-wait" +
+		" x86-return-thunks cfi-instr-inserter";
+
+	/// Makes them known by their names.
+	public static void Register()
+	{
+		MachinePassManager.Register("x86-missing-passes", => X86MissingPasses.Run, .All);
+		MachinePassManager.Register("x86-fixup-setcc", => X86FixupSetCC.Run, .CFG);
+		MachinePassManager.Register("x86-execution-domain-fix",
+			(func, manager) => ExecutionDomainFix.Run(func, func.mRegisterInfo.GetRegClass(X86RegClass.VR128X)), .All);
+		MachinePassManager.Register("x86-indirect-branch-tracking", => X86IndirectBranchTracking.Run, .CFG);
+		MachinePassManager.Register("x86-vzeroupper", => X86VZeroUpper.Run, .CFG);
+		MachinePassManager.Register("x86-fixup-bw-insts", => X86FixupBWInsts.Run, .CFG);
+		MachinePassManager.Register("x86-pad-short-functions", => X86PadShortFunction.Run, .CFG);
+		MachinePassManager.Register("x86-fixup-leas", => X86FixupLEAs.Run, .CFG);
+		MachinePassManager.Register("x86-fixup-inst-tuning", => X86FixupInstTuning.Run, .CFG);
+		MachinePassManager.Register("x86-fixup-vector-constants", => X86FixupVectorConstants.Run, .CFG);
+		MachinePassManager.Register("x86-compress-evex", => X86CompressEVEX.Run, .CFG);
+		MachinePassManager.Register("x86-insert-wait", => X86InsertWait.Run, .CFG);
+		MachinePassManager.Register("x86-return-thunks", => X86ReturnThunks.Run, .CFG);
+		MachinePassManager.Register("x86-cmov-conversion", => X86CmovConversion.Run, .None);
+		MachinePassManager.Register("x86-optimize-leas", => X86OptimizeLEAs.Run, .CFG);
+		MachinePassManager.Register("x86-avoid-sfb", => X86AvoidStoreForwardingBlocks.Run, .CFG);
+		// Upstream has no names for these two, which need what instruction selection has noted for the function.
+		MachinePassManager.Register("x86-local-dynamic-tls-cleanup", => X86CleanupLocalDynamicTLS.Run, .CFG);
+		MachinePassManager.Register("x86-global-base-reg", => X86GlobalBaseReg.Run, .CFG);
+		MachinePassManager.Register("x86-domain-reassignment", => X86DomainReassignment.Run, .CFG);
+		MachinePassManager.Register("x86-cf-opt", => X86CallFrameOptimization.Run, .None);
+		MachinePassManager.Register("x86-dyn-alloca-expander", => X86DynAllocaExpander.Run, .CFG);
+		MachinePassManager.Register("x86-flags-copy-lowering", => X86FlagsCopyLowering.Run, .None);
+		MachinePassManager.Register("x86-fp-stackifier", => X86FloatingPoint.Run, .CFG);
+		MachinePassManager.Register("x86-expand-pseudo", => X86ExpandPseudo.Run, .None);
+		MachinePassManager.RegisterPipeline(cPipelineName, cPipeline);
+	}
+}
