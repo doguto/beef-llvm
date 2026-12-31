@@ -79,7 +79,7 @@ class IPSCCPPass : ModulePass
 			}
 		}
 		specializer.RemoveDeadFunctions();
-		return changed ? .CFG() : .All();
+		return changed ? .None() : .All();
 	}
 
 	static bool Rewrite(IRFunction func, SCCPSolver solver)

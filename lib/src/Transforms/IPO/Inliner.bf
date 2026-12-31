@@ -128,7 +128,7 @@ class InlinerPass : CGSCCPass
 		mSizeLevel = sizeLevel;
 	}
 
-	static bool WasInlined(IRFunction func, int history, List<(IRFunction mFunc, int mOuter)> histories)
+	public static bool WasInlined(IRFunction func, int history, List<(IRFunction mFunc, int mOuter)> histories)
 	{
 		for (var index = history; index != -1; index = histories[index].mOuter)
 		{

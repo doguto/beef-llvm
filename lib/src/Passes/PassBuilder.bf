@@ -32,7 +32,7 @@ class PassBuilder
 		"indvars-post-increment-ranges", "unroll-count", "unroll-threshold", "unroll-threshold-default", "unroll-threshold-aggressive",
 		"lvi-per-pred-ranges", "vectorize-loops", "aggressive-instcombine-max-scan-instrs", "enable-loop-distribute", "enable-mem-access-versioning", "max-dependences", "max-forked-scev-depth",
 		"runtime-check-per-loop-load-elim",
-		"force-specialization", "funcspec-for-literal-constant", "funcspec-on-address", "funcspec-max-clones", "funcspec-min-function-size", "funcspec-max-codesize-growth",
+		"inline-priority-mode", "module-inliner-top-priority-threshold", "force-specialization", "funcspec-for-literal-constant", "funcspec-on-address", "funcspec-max-clones", "funcspec-min-function-size", "funcspec-max-codesize-growth",
 		"funcspec-min-codesize-savings", "funcspec-min-latency-savings", "funcspec-min-inlining-bonus", "funcspec-max-iters", "funcspec-max-block-predecessors",
 		"funcspec-max-incoming-phi-values", "funcspec-max-discovery-iterations",
 		 "loop-load-elimination-scev-check-threshold", "strncmp-inline-threshold", "memchr-inline-threshold", "vectorize-slp", "vector-combine-max-scan-instrs", "disable-vector-combine", "disable-binop-extract-shuffle", "constraint-elimination-max-rows", "callsite-splitting-duplication-threshold", "enable-nontrivial-unswitch", "unswitch-threshold", "enable-unswitch-cost-multiplier",
@@ -345,6 +345,12 @@ class PassBuilder
 			return new RequireProfileSummaryPass();
 		if ((name == "require") && (options == "globals-aa"))
 			return new GlobalsAAPass(false);
+		if ((name == "scc-oz-module-inliner") && options.IsEmpty)
+		{
+			let text = scope String();
+			DefaultPipeline.WriteInliner("Oz", text);
+			return (Parse(text, mError) case .Ok(let passes)) ? passes : null;
+		}
 		if (name == "default")
 		{
 			// Upstream turns a level into passes at once.
@@ -396,6 +402,7 @@ class PassBuilder
 		case "elim-avail-extern": return new EliminateAvailableExternallyPass();
 		case "forceattrs": return new ForceFunctionAttrsPass();
 		case "globalopt": return new GlobalOptPass();
+		case "module-inline": return new ModuleInlinerPass();
 		case "always-inline": return new AlwaysInlinerPass();
 		case "inliner-wrapper": return CreateInliner(true);
 		case "inliner-wrapper-no-mandatory-first": return CreateInliner(false);

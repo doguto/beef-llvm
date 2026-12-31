@@ -21,6 +21,15 @@ class DefaultPipeline
 
 	const String cInstCombine = "instcombine<max-iterations=1;no-verify-fixpoint>";
 
+	/// scc-oz-module-inliner: only the pipeline around the inliner
+	public static void WriteInliner(StringView level, String text)
+	{
+		let pipeline = scope DefaultPipeline() { mName = level, mText = text };
+		if (level == "Oz")
+			pipeline.mSizeLevel = 2;
+		pipeline.WriteInliner();
+	}
+
 	/// Fails for names that are not a level. O0 has a pipeline as well.
 	public static bool Write(StringView level, String text)
 	{

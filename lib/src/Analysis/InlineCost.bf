@@ -89,11 +89,21 @@ struct InlineCost
 	public int mCost;
 	public int mThreshold;
 	public int mStaticBonus;
+	/// What the analysis of the profile found, if there was one (CostBenefitPair)
+	public struct Benefit : this(APInt mSize, APInt mSavings);
+	public Benefit? mBenefit;
 	/// Of the callers of the inliner's remarks. Null for a cost compared with a threshold.
 	public StringView mReason;
 
 	public static Self Always(StringView reason) => .() { mCost = cAlways, mReason = reason };
 	public static Self Never(StringView reason) => .() { mCost = cNever, mReason = reason };
+
+	public Self With(Benefit? benefit)
+	{
+		var result = this;
+		result.mBenefit = benefit;
+		return result;
+	}
 
 	public bool IsAlways => mCost == cAlways;
 	public bool IsNever => mCost == cNever;
@@ -169,6 +179,7 @@ class InlineCostAnalyzer
 	bool mIsDecidedByCost;
 	/// Whether the profile decided for inlining.
 	bool? mBenefitDecision;
+	InlineCost.Benefit? mBenefit;
 	Dictionary<Instruction, Detail> mDetails ~ delete _;
 
 	public this(CallBase call, IRFunction callee, InlineParams params_, AnalysisManager analyses, ProfileSummaryInfo summary, bool useAnalyses = true,
@@ -304,9 +315,9 @@ class InlineCostAnalyzer
 		let analyzer = scope Self(call, callee, params_, analyses, summary, useAnalyses);
 		let reason = analyzer.Analyze();
 		if (analyzer.mBenefitDecision.HasValue)
-			return analyzer.mBenefitDecision.Value ? .Always("benefit over cost") : .Never("cost over benefit");
+			return (analyzer.mBenefitDecision.Value ? InlineCost.Always("benefit over cost") : InlineCost.Never("cost over benefit")).With(analyzer.mBenefit);
 		if (analyzer.mIsDecidedByCost)
-			return .() { mCost = analyzer.mCost, mThreshold = analyzer.mThreshold, mStaticBonus = analyzer.mStaticBonus };
+			return .() { mCost = analyzer.mCost, mThreshold = analyzer.mThreshold, mStaticBonus = analyzer.mStaticBonus, mBenefit = analyzer.mBenefit };
 		return reason.HasValue ? .Never(reason.Value) : .Always("empty function");
 	}
 
@@ -519,6 +530,7 @@ class InlineCostAnalyzer
 			savings = APInt(128, (uint64)forced);
 		if (let forced = GetNumber(mCall, "inline-runtime-cost-for-test"))
 			size = forced;
+		mBenefit = .(APInt(128, (uint64)size), savings);
 
 		let threshold = APInt(128, mSummary.HotCountThreshold ?? uint64.MaxValue) * APInt(128, (uint64)size);
 		let upper = mAnalyses.GetOption("inline-savings-multiplier", mTarget.InlineSavingsMultiplier);
