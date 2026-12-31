@@ -134,7 +134,10 @@ def compare(path, settings, show):
     worst = "same" if chosen else "skipped"
     report = []
     for pipeline, options in chosen:
-        code, module, messages = oracle(data, pipeline, options, use_stderr)
+        try:
+            code, module, messages = oracle(data, pipeline, options, use_stderr)
+        except RuntimeError as error:
+            raise RuntimeError("%s: %s" % (path, error)) from None
         if code != 0:
             continue
         changes = tuple(option for option in options if MODULE.match(option))

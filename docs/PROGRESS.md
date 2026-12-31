@@ -62,6 +62,12 @@ M7(最適化パス)、E2(TableGen のバックエンド、SelectionDAG)。M5 の
     `-gen-directive-decl`、`-gen-directive-impl`、`-gen-dxil-operation`。これで本家 `llvm-tblgen` の `-gen-*` は全て揃った。
     命令選択のパターン(`CodeGenDAGPatterns`: 型推論、断片の展開、可換・結合による変形、命令のフラグの推定)も読む。
     全25ターゲットと、これらを使う `test/TableGen` のファイルで `llvm-tblgen` と一致する(`tests/tablegen-*.sh`)。
+- E4(途中): ELF のオブジェクトとアーカイブ、DWARF の読み取り(`lib/src/Object`、`lib/src/DebugInfo/DWARF`)と、
+  `blreadobj`、`blnm`、`blsize`、`blobjdump`、`bldwarfdump`。`llc` が作ったオブジェクトなどについて、本家の同名のツールと出力を比べる
+  (`tests/readobj.sh`、`tests/binutils.sh`、`tests/dwarfdump.sh`)。
+  - 未対応: zlib / zstd の圧縮、`-C`(デマングル)、COFF / Mach-O / Wasm / XCOFF、`blreadobj` の JSON 出力、`blobjdump` の逆アセンブル、
+    `bldwarfdump` の `--statistics` と `--manually-generate-unit-index`。`blnm` の出力3件と `--verify` の1件は、不一致の原因が分かっていない
+  - ProfileData と ORC JIT は未着手
 - M7(途中): 共有の解析(ValueTracking、InstructionSimplify、ConstantFolding、AssumptionCache、TargetLibraryInfo、DemandedBits、
   BasicAA / TBAA / ScopedNoAlias、MemorySSA、MemoryDependenceAnalysis ほか)と、次のパス。
   結果は `tests/passes/*.txt` に、本家と一致しない入力だけを並べる
