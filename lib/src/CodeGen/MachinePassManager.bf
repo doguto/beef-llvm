@@ -19,9 +19,10 @@ enum MachineAnalyses : uint32
 	case LiveVariables = 8;
 	case SlotIndexes = 16;
 	case LiveIntervals = 32;
+	case BlockFrequencies = 64;
 
 	/// What only depends on blocks and the edges between them.
-	public const MachineAnalyses CFG = Dominators | PostDominators | Loops;
+	public const MachineAnalyses CFG = Dominators | PostDominators | Loops | BlockFrequencies;
 	public const MachineAnalyses All = CFG | LiveVariables | SlotIndexes | LiveIntervals;
 }
 
@@ -40,6 +41,7 @@ class MachinePassManager
 	public MachineDominatorTree mDominators ~ delete _;
 	public MachinePostDominatorTree mPostDominators ~ delete _;
 	public MachineLoopInfo mLoops ~ delete _;
+	public MachineBlockFrequencyInfo mFrequencies ~ delete _;
 	public LiveVariables mLiveVariables ~ delete _;
 	public SlotIndexes mSlotIndexes ~ delete _;
 	public LiveIntervals mLiveIntervals ~ delete _;
@@ -66,6 +68,9 @@ class MachinePassManager
 		Register("slotindexes", (func, manager) => { let indexes = manager.Indexes; }, .All);
 		Register("liveintervals", (func, manager) => { let intervals = manager.Intervals; }, .All);
 		Register("print<live-intervals>", (func, manager) => manager.mOutput.AppendF($"Live intervals for machine function: {func.mSource.mName}:\n{manager.Intervals}"), .All);
+		Register("machine-block-freq", (func, manager) => { let frequencies = manager.Frequencies; }, .All);
+		Register("print<machine-block-freq>",
+			(func, manager) => manager.mOutput.AppendF($"Machine block frequency for machine function: {func.mSource.mName}\n{manager.Frequencies}"), .All);
 		Register("machinedomtree", (func, manager) => { let tree = manager.Dominators; }, .All);
 		Register("machinepostdomtree", (func, manager) => { let tree = manager.PostDominators; }, .All);
 		Register("machine-loops", (func, manager) => { let tree = manager.Loops; }, .All);
@@ -114,6 +119,8 @@ class MachinePassManager
 	public LiveIntervals Intervals => mLiveIntervals ?? (mLiveIntervals = new .(mFunc, Indexes, Dominators));
 	public MachineLoopInfo Loops => mLoops ?? (mLoops = new .(Dominators));
 
+	public MachineBlockFrequencyInfo Frequencies => mFrequencies ?? (mFrequencies = new .(mFunc, Loops));
+
 	static void RunLiveVariables(MachineFunction func, MachinePassManager manager)
 	{
 		UnreachableMachineBlockElim.Run(func, manager);
@@ -133,6 +140,9 @@ class MachinePassManager
 			DeleteAndNullify!(mDominators);
 		if (analyses.HasFlag(.PostDominators))
 			DeleteAndNullify!(mPostDominators);
+		// Frequencies keep the loops.
+		if (analyses.HasFlag(.BlockFrequencies) || analyses.HasFlag(.Loops))
+			DeleteAndNullify!(mFrequencies);
 		if (analyses.HasFlag(.Loops))
 			DeleteAndNullify!(mLoops);
 		// They refer to the indices.
@@ -154,6 +164,7 @@ class MachinePassManager
 	{
 		mDominators?.SplitBlock(added);
 		Forget(.PostDominators);
+		mFrequencies?.OnEdgeSplit(from, added);
 		let source = mLoops?.GetLoop(from);
 		let dest = mLoops?.GetLoop(to);
 		if ((source == null) || (dest == null))

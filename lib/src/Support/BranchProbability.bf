@@ -93,6 +93,25 @@ struct BranchProbability
 		return result;
 	}
 
+	/// value * numerator / denominator, or the largest number if that is too large.
+	static uint64 Scale(uint64 value, uint32 numerator, uint32 denominator)
+	{
+		if ((value == 0) || (numerator == denominator))
+			return value;
+		// The product has 96 bits.
+		let high = (value >> 32) * numerator, low = (value & uint32.MaxValue) * numerator;
+		var rest = high + (low >> 32);
+		let upper = rest / denominator;
+		if (upper > uint32.MaxValue)
+			return uint64.MaxValue;
+		rest = ((rest % denominator) << 32) | (low & uint32.MaxValue);
+		let lower = rest / denominator;
+		let quotient = (upper << 32) &+ lower;
+		return (quotient < lower) ? uint64.MaxValue : quotient;
+	}
+	public uint64 Scale(uint64 value) => Scale(value, mNumerator, (uint32)cDenominator);
+	public uint64 ScaleByInverse(uint64 value) => Scale(value, (uint32)cDenominator, mNumerator);
+
 	/// At most 1.
 	public static Self operator +(Self a, Self b) => .((uint32)Math.Min((uint64)a.mNumerator + b.mNumerator, cDenominator));
 	public static Self operator -(Self a, Self b) => .((a.mNumerator < b.mNumerator) ? 0 : (a.mNumerator - b.mNumerator));
