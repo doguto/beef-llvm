@@ -4,5 +4,5 @@ glob Transforms/Util/**/*.ll
 glob Transforms/InstCombine/[l-s]*.ll
 glob DebugInfo/**/*.ll
 pipeline sroa
-diff Transforms/Util/clone-dicompileunit.ll
-diff Transforms/Util/strip-nonlinetable-debuginfo-cus.ll
+diff DebugInfo/Generic/assignment-tracking/sroa/arglist.ll
+diff DebugInfo/Generic/sroa-extract-bits.ll

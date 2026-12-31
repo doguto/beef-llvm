@@ -263,6 +263,12 @@ class BasicBlock : Value, IGraphNode<BasicBlock>
 	/// Appends the block as an operand prints it, without its type.
 	public void PrintName(String strBuffer) => AsmWriter.PrintOperand(this, strBuffer, false);
 
+	public int GetNumber(out int end)
+	{
+		end = mFunc.mNextBlockNumber;
+		return mNumber;
+	}
+
 	/// Set while mOrder of the instructions is increasing.
 	public bool mOrderValid;
 

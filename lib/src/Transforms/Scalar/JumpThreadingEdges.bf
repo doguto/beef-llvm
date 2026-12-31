@@ -81,7 +81,9 @@ extension JumpThreadingPass
 				else
 					successor.RemovePredecessor(block);
 			}
+			let successors = block.GetSuccessors(.. scope .());
 			ReplaceTerminator(end, onlyDest);
+			DeleteEdges(block, successors);
 			GetProbabilities()?.EraseBlock(block);
 			if (let inst = condition as Instruction)
 			{
@@ -407,6 +409,8 @@ extension JumpThreadingPass
 		RedirectEdges(from, pred, newBlock);
 		AddPhiEntries(predBranch.GetSuccessor(0), pred, newBlock, map);
 		AddPhiEntries(predBranch.GetSuccessor(1), pred, newBlock, map);
+		mUpdater.ApplyUpdatesPermissive(scope CFGUpdate[](.Insert(newBlock, predBranch.GetSuccessor(0)), .Insert(newBlock, predBranch.GetSuccessor(1)),
+			.Insert(from, newBlock), .Delete(from, pred)));
 		RemapAtoms(newBlock.mFirst, null, map);
 		UpdateSSA(pred, newBlock, map);
 		// The copy may be simple now, and the original too, as it has one predecessor less.
@@ -447,6 +451,7 @@ extension JumpThreadingPass
 		RemapRecords(jump, map);
 		AddPhiEntries(dest, block, newBlock, map);
 		RedirectEdges(pred, block, newBlock);
+		mUpdater.ApplyUpdatesPermissive(scope CFGUpdate[](.Insert(newBlock, dest), .Insert(pred, newBlock), .Delete(pred, block)));
 		RemapAtoms(newBlock.mFirst, null, map);
 		UpdateSSA(block, newBlock, map);
 		Local.SimplifyInstructionsInBlock(newBlock, mLibrary);
@@ -470,18 +475,27 @@ extension JumpThreadingPass
 		for (let pred in block.GetPredecessors(.. scope .()))
 			old.Add(pred);
 		let result = BasicBlockUtils.SplitBlockPredecessors(block, preds, suffix);
-		if (frequencies != null)
+		let newBlocks = scope List<BasicBlock>()..Add(result);
+		for (let newBlock in block.GetPredecessors(.. scope .()))
 		{
-			for (let newBlock in block.GetPredecessors(.. scope .()))
-			{
-				if (old.Contains(newBlock))
-					continue;
-				var sum = BlockFrequency(0);
-				for (let pred in newBlock.GetPredecessors(.. scope .()))
-					sum = sum + BlockFrequency(edges.TryGetValue(pred, let edge) ? edge : 0);
-				frequencies[newBlock] = sum;
-			}
+			if (!old.Contains(newBlock) && (newBlock != result))
+				newBlocks.Add(newBlock);
 		}
+		let updates = scope List<CFGUpdate>();
+		for (let newBlock in newBlocks)
+		{
+			updates.Add(.Insert(newBlock, block));
+			var sum = BlockFrequency(0);
+			for (let pred in newBlock.GetPredecessors(.. scope .()))
+			{
+				updates.Add(.Delete(pred, block));
+				updates.Add(.Insert(pred, newBlock));
+				sum = sum + BlockFrequency(edges.TryGetValue(pred, let edge) ? edge : 0);
+			}
+			if (frequencies != null)
+				frequencies[newBlock] = sum;
+		}
+		mUpdater.ApplyUpdatesPermissive(updates);
 		return result;
 	}
 
@@ -524,10 +538,15 @@ extension JumpThreadingPass
 		if (mLoopHeaders.Contains(block) || (GetDuplicationCost(block, block.Terminator) > mThreshold))
 			return false;
 		var pred = (preds.Length == 1) ? preds[0] : SplitPreds(block, preds, ".thr_comm");
+		let updates = scope List<CFGUpdate>()..Add(.Delete(pred, block));
 		var jump = pred.Terminator;
 		if ((jump.mOpcode != .Br) || jump.IsConditional)
 		{
+			let oldPred = pred;
 			pred = BasicBlockUtils.SplitEdge(pred, block);
+			updates.Add(.Insert(oldPred, pred));
+			updates.Add(.Insert(pred, block));
+			updates.Add(.Delete(oldPred, block));
 			jump = pred.Terminator;
 		}
 		let map = scope ValueMap();
@@ -560,11 +579,15 @@ extension JumpThreadingPass
 		let branch = block.Terminator;
 		AddPhiEntries(branch.GetSuccessor(0), block, pred, map);
 		AddPhiEntries(branch.GetSuccessor(1), block, pred, map);
+		// In the order of the operands upstream
+		updates.Add(.Insert(pred, branch.GetSuccessor(1)));
+		updates.Add(.Insert(pred, branch.GetSuccessor(0)));
 		RemapAtoms((last != null) ? last.mNext : pred.mFirst, jump, map);
 		UpdateSSA(block, pred, map);
 		block.RemovePredecessor(pred);
 		jump.EraseFromParent();
 		GetProbabilities()?.CopyEdgeProbabilities(block, pred);
+		mUpdater.ApplyUpdatesPermissive(updates);
 		return true;
 	}
 
@@ -609,6 +632,7 @@ extension JumpThreadingPass
 		if (let frequencies = GetFrequencies())
 			frequencies[newBlock] = Scale(frequencies[pred], .Get(trueWeight, trueWeight + falseWeight));
 		select.EraseFromParent();
+		mUpdater.ApplyUpdatesPermissive(scope CFGUpdate[](.Insert(newBlock, block), .Insert(pred, newBlock)));
 		for (let other in block.Phis)
 		{
 			if (other != phi)
@@ -708,6 +732,14 @@ extension JumpThreadingPass
 			merged.DebugLoc = select.DebugLoc;
 			select.ReplaceAllUsesWith(merged);
 			select.EraseFromParent();
+			let rest = merged.mParent;
+			let updates = scope List<CFGUpdate>() { .Insert(block, rest), .Insert(block, newBlock), .Insert(newBlock, rest) };
+			for (let successor in rest.GetSuccessors(.. scope .()))
+			{
+				updates.Add(.Delete(block, successor));
+				updates.Add(.Insert(rest, successor));
+			}
+			mUpdater.ApplyUpdatesPermissive(updates);
 			return true;
 		}
 		return false;
@@ -746,7 +778,9 @@ extension JumpThreadingPass
 			return false;
 		let guardedMap = scope ValueMap(), unguardedMap = scope ValueMap();
 		let guarded = Cloning.DuplicateInSplitEdge(block, guardedPred, after, guardedMap);
+		mUpdater.ApplyUpdates(scope CFGUpdate[](.Delete(guardedPred, block), .Insert(guardedPred, guarded), .Insert(guarded, block)));
 		let unguarded = Cloning.DuplicateInSplitEdge(block, unguardedPred, guard, unguardedMap);
+		mUpdater.ApplyUpdates(scope CFGUpdate[](.Delete(unguardedPred, block), .Insert(unguardedPred, unguarded), .Insert(unguarded, block)));
 		let old = scope List<Instruction>();
 		for (var inst = block.FirstNonPhi; inst != after; inst = inst.mNext)
 			old.Add(inst);

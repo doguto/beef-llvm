@@ -4,7 +4,6 @@ glob Transforms/InstSimplify/**/*.ll
 glob Transforms/LoopVectorize/**/*.ll
 every 2
 pipeline function(vector-combine)
-unsupported Transforms/InstCombine/2011-02-14-InfLoop.ll
 unsupported Transforms/InstCombine/AArch64/VectorUtils_heuristics.ll
 unsupported Transforms/InstCombine/AArch64/dmb-intrinsics.ll
 unsupported Transforms/InstCombine/AArch64/neon-shift-intrinsics.ll
@@ -31,7 +30,6 @@ unsupported Transforms/InstCombine/ARM/tbl.ll
 unsupported Transforms/InstCombine/Hexagon/simplify-hvx-qvq.ll
 unsupported Transforms/InstCombine/PowerPC/aligned-altivec.ll
 unsupported Transforms/InstCombine/bitcast-bigendian.ll
-unsupported Transforms/InstCombine/bitcast-inseltpoison.ll
 unsupported Transforms/InstCombine/catchswitch-phi.ll
 unsupported Transforms/InstCombine/malloc_free_delete_nvptx.ll
 unsupported Transforms/InstCombine/mem-gep-zidx.ll
@@ -169,8 +167,4 @@ unsupported Transforms/PhaseOrdering/ARM/arm_add_q7.ll
 unsupported Transforms/PhaseOrdering/ARM/arm_mean_q7.ll
 unsupported Transforms/PhaseOrdering/ARM/mve-floatreduce.ll
 unsupported Transforms/PhaseOrdering/SystemZ/sub-xor.ll
-unsupported Transforms/PhaseOrdering/X86/shuffle-inseltpoison.ll
-unsupported Transforms/PhaseOrdering/X86/vec-load-combine.ll
-unsupported Transforms/PhaseOrdering/X86/vector-reductions-expanded.ll
-unsupported Transforms/PhaseOrdering/X86/vector-reductions.ll
 unsupported Transforms/PhaseOrdering/reassociate-after-unroll.ll

@@ -14,6 +14,8 @@ interface IGraphNode<T>
 	void GetSuccessors(List<T> successors);
 	void GetPredecessors(List<T> predecessors);
 	void PrintName(String strBuffer);
+	/// A number within the graph, and one above all numbers given so far.
+	int GetNumber(out int end);
 }
 
 static class GraphUtils

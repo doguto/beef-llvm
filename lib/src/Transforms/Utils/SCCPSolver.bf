@@ -1446,7 +1446,7 @@ class SCCPSolver
 	}
 
 	/// Deletes the ways that are never taken. A switch whose default is never taken gets one that is unreachable, shared by the function.
-	public bool RemoveNonFeasibleEdges(BasicBlock block, ref BasicBlock unreachable)
+	public bool RemoveNonFeasibleEdges(BasicBlock block, ref BasicBlock unreachable, DomTreeUpdater updater = null)
 	{
 		let successors = block.GetSuccessors(.. scope .());
 		let feasible = scope HashSet<BasicBlock>();
@@ -1462,6 +1462,7 @@ class SCCPSolver
 			return false;
 
 		let end = block.Terminator;
+		let updates = scope List<CFGUpdate>();
 		if (feasible.Count <= 1)
 		{
 			// Without any successor the condition is undef or poison, and with one, only that remains.
@@ -1474,7 +1475,10 @@ class SCCPSolver
 				if ((successor == only) && !hasSeen)
 					hasSeen = true;
 				else
+				{
 					successor.RemovePredecessor(block, true);
+					updates.Add(.Delete(block, successor));
+				}
 			}
 			let builder = scope FoldingBuilder(end);
 			if (only == null)
@@ -1482,6 +1486,7 @@ class SCCPSolver
 			else
 				builder.Br(only).DebugLoc = end.DebugLoc;
 			end.EraseFromParent();
+			updater?.ApplyUpdatesPermissive(updates);
 			return true;
 		}
 
@@ -1498,6 +1503,8 @@ class SCCPSolver
 			}
 			defaultBlock.RemovePredecessor(block, true);
 			end.SetOperand(1, unreachable);
+			updates.Add(.Delete(block, defaultBlock));
+			updates.Add(.Insert(block, unreachable));
 		}
 		for (int i = 0; i < end.NumCases; )
 		{
@@ -1509,7 +1516,9 @@ class SCCPSolver
 			}
 			target.RemovePredecessor(block, true);
 			profile.RemoveCase(i);
+			updates.Add(.Delete(block, target));
 		}
+		updater?.ApplyUpdatesPermissive(updates);
 		return true;
 	}
 

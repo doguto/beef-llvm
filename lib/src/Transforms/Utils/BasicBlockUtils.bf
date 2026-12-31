@@ -98,7 +98,10 @@ static class BasicBlockUtils
 			return result;
 		}
 		var pred = block;
-		let result = SplitBlockPredecessors(successor, .(&pred, 1), "", tree, loops);
+		let result = SplitBlockPredecessors(successor, .(&pred, 1), "");
+		tree?.ApplyUpdates(scope CFGUpdate[](.Insert(result, successor), .Insert(block, result), .Delete(block, successor)));
+		if (let loop = loops?.GetLoop(successor))
+			loops.AddBlock(result, loop);
 		// Upstream splits the successor behind its debug records.
 		result.Terminator.AbsorbDbgRecords(successor.FirstNonPhi.mDbgRecords, false);
 		result.SetName(name.IsEmpty ? scope:: $"{successor.Name}.split" : name);
@@ -118,9 +121,18 @@ static class BasicBlockUtils
 	/// Splits the block in front of an instruction. When the condition holds, control passes a new block on the way, or
 	/// another new one otherwise if withElse is set. Dominator trees must be recalculated.
 	public static void SplitBlockAndInsertIfThenElse(Value condition, Instruction before, bool withElse, MDNode weights, out BasicBlock ifTrue,
-		out BasicBlock ifFalse)
+		out BasicBlock ifFalse, DomTreeUpdater updater = null)
 	{
 		let head = before.mParent;
+		let successors = scope List<BasicBlock>();
+		if (updater != null)
+		{
+			for (let successor in head.GetSuccessors(.. scope .()))
+			{
+				if (!successors.Contains(successor))
+					successors.Add(successor);
+			}
+		}
 		let tail = SplitBasicBlock(before);
 		ifTrue = AddBranchBlock(tail, before.DebugLoc);
 		ifFalse = withElse ? AddBranchBlock(tail, before.DebugLoc) : tail;
@@ -130,6 +142,16 @@ static class BasicBlockUtils
 		branch.DebugLoc = old.DebugLoc;
 		branch.InsertBefore(old);
 		old.EraseFromParent();
+		if (updater == null)
+			return;
+		let updates = scope List<CFGUpdate>() { .Insert(head, ifTrue), .Insert(head, ifFalse), .Insert(ifTrue, tail) };
+		if (withElse)
+			updates.Add(.Insert(ifFalse, tail));
+		for (let successor in successors)
+			updates.Add(.Insert(tail, successor));
+		for (let successor in successors)
+			updates.Add(.Delete(head, successor));
+		updater.ApplyUpdates(updates);
 	}
 
 	static Instruction AddBranch(BasicBlock from, BasicBlock to, MDNode location)
@@ -391,7 +413,8 @@ static class BasicBlockUtils
 	}
 
 	/// Appends block to its only predecessor if that goes nowhere else, and erases it.
-	public static bool MergeBlockIntoPredecessor(BasicBlock block, DominatorTree tree = null, LoopInfo loops = null, MemorySSAUpdater memory = null)
+	public static bool MergeBlockIntoPredecessor(BasicBlock block, DominatorTree tree = null, LoopInfo loops = null, MemorySSAUpdater memory = null,
+		DomTreeUpdater updater = null)
 	{
 		let pred = block.UniquePredecessor;
 		if ((pred == null) || (pred == block) || (pred.UniqueSuccessor != block))
@@ -424,6 +447,24 @@ static class BasicBlockUtils
 			for (let child in children)
 				tree.ChangeImmediateDominator(child.mBlock, pred);
 		}
+		let updates = scope List<CFGUpdate>();
+		if (updater != null)
+		{
+			let successors = scope List<BasicBlock>();
+			for (let successor in block.GetSuccessors(.. scope .()))
+			{
+				if (!successors.Contains(successor))
+					successors.Add(successor);
+			}
+			for (let successor in successors)
+			{
+				if (successor != block)
+					updates.Add(.Insert(pred, successor));
+			}
+			for (let successor in successors)
+				updates.Add(.Delete(block, successor));
+			updates.Add(.Delete(pred, block));
+		}
 		// Records in front of the jump go to the first instruction moved here.
 		jump.EraseFromParent();
 		let first = block.mFirst;
@@ -439,7 +480,14 @@ static class BasicBlockUtils
 		loops?.RemoveBlock(block);
 		if (tree?.GetNode(block) != null)
 			tree.EraseNode(block);
-		block.EraseFromParent();
+		if (updater != null)
+		{
+			block.Insert(new Instruction(.Unreachable, block.Context.VoidType));
+			updater.ApplyUpdates(updates);
+			updater.DeleteBlock(block);
+		}
+		else
+			block.EraseFromParent();
 		return true;
 	}
 
@@ -532,6 +580,21 @@ static class BasicBlockUtils
 	}
 
 	/// Erases blocks that only branch to each other. Phi nodes left with one entry are folded if foldPhis is set.
+	/// Deletes a block without predecessors that is no exception pad.
+	public static void DeleteDeadBlock(BasicBlock block, DomTreeUpdater updater)
+	{
+		let updates = scope List<CFGUpdate>();
+		for (let successor in block.GetSuccessors(.. scope .()))
+		{
+			if (!updates.Contains(.Delete(block, successor)))
+				updates.Add(.Delete(block, successor));
+		}
+		ReplaceByUnreachable(block, true);
+		ForgetAddress(block);
+		updater.ApplyUpdates(updates);
+		updater.DeleteBlock(block);
+	}
+
 	public static void DeleteDeadBlocks(Span<BasicBlock> blocks, bool foldPhis = true)
 	{
 		DetachDeadBlocks(blocks, foldPhis);

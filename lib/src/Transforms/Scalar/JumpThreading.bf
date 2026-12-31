@@ -26,6 +26,7 @@ class JumpThreadingPass : FunctionPass
 	TargetLibraryInfo mLibrary;
 	TargetTransformInfo mTarget;
 	LazyValueInfo mValues;
+	DomTreeUpdater mUpdater;
 	DataLayout mLayout;
 	/// Null until they are needed or if there are none.
 	BranchProbabilityInfo mProbabilities;
@@ -62,6 +63,7 @@ class JumpThreadingPass : FunctionPass
 		mPhiThreshold = analyses.GetOption("jump-threading-phi-threshold", 76);
 		mImplicationThreshold = analyses.GetOption("jump-threading-implication-search-threshold", 3);
 		let tree = analyses.Get<DominatorTree>(func);
+		mUpdater = scope .(tree);
 		mUnreachable.Clear();
 		for (let block in func.Blocks)
 		{
@@ -82,7 +84,7 @@ class JumpThreadingPass : FunctionPass
 		let linkedIDs = DebugInfo.GetLinkedIDs(func, .. scope .());
 		for (let block in func.Blocks)
 			BasicBlockUtils.RemoveRedundantDbgRecords(block, linkedIDs);
-		tree.Recalculate(func);
+		mUpdater.Flush();
 		return PreservedAnalyses.None()..Preserve<LazyValueInfo>()..Preserve<DominatorTree>();
 	}
 
@@ -100,12 +102,12 @@ class JumpThreadingPass : FunctionPass
 				changed = mHasChangedSinceUpdate = true;
 			let current = block;
 			block = block.mNext;
-			if (current.IsEntry)
+			if (current.IsEntry || mUpdater.IsPendingDeletion(current))
 				continue;
 			if (!current.HasPredecessors)
 			{
 				Forget(current);
-				BasicBlockUtils.DeleteDeadBlocks(scope BasicBlock[](current));
+				BasicBlockUtils.DeleteDeadBlock(current, mUpdater);
 				changed = mHasChangedSinceUpdate = true;
 				continue;
 			}
@@ -118,7 +120,7 @@ class JumpThreadingPass : FunctionPass
 			if (!first.IsTerminator || mLoopHeaders.Contains(current) || mLoopHeaders.Contains(end.GetSuccessor(0)))
 				continue;
 			// The block is gone afterwards if this works.
-			if (Local.TryToSimplifyUncondBranchFromEmptyBlock(current))
+			if (Local.TryToSimplifyUncondBranchFromEmptyBlock(current, mUpdater))
 			{
 				Forget(current);
 				changed = mHasChangedSinceUpdate = true;
@@ -193,7 +195,7 @@ class JumpThreadingPass : FunctionPass
 		if (!mHasChangedSinceUpdate)
 			return;
 		mHasChangedSinceUpdate = false;
-		mAnalyses.Get<DominatorTree>(mFunc).Recalculate(mFunc);
+		mUpdater.Flush();
 		let preserved = PreservedAnalyses.None()..Preserve<LazyValueInfo>()..Preserve<DominatorTree>()..Preserve<BranchProbabilityInfo>()..Preserve<BlockFrequencyInfo>();
 		mAnalyses.Invalidate(mFunc, preserved);
 		delete preserved;
@@ -330,11 +332,20 @@ class JumpThreadingPass : FunctionPass
 			mLoopHeaders.Add(block);
 		mValues.EraseBlock(pred);
 		Forget(pred);
-		Local.MergeBasicBlockIntoOnlyPred(block);
+		Local.MergeBasicBlockIntoOnlyPred(block, mUpdater);
 		// Facts about block may come from the end of it, and not hold everywhere in the longer one.
 		if (!ValueTracking.IsGuaranteedToTransferExecutionToSuccessor(block))
 			mValues.EraseBlock(block);
 		return true;
+	}
+
+	/// The edges from a block to successors that it had may be gone.
+	void DeleteEdges(BasicBlock block, Span<BasicBlock> successors)
+	{
+		let updates = scope List<CFGUpdate>();
+		for (let successor in successors)
+			updates.Add(.Delete(block, successor));
+		mUpdater.ApplyUpdatesPermissive(updates);
 	}
 
 	/// Replaces a terminator by a branch to one of its successors.
@@ -406,13 +417,17 @@ class JumpThreadingPass : FunctionPass
 				if (i != best)
 					end.GetSuccessor(i).RemovePredecessor(block);
 			}
-			ReplaceTerminator(end, end.GetSuccessor(best));
+			let successors = block.GetSuccessors(.. scope .());
+			ReplaceTerminator(end, successors[best]);
+			DeleteEdges(block, successors);
 			freeze?.EraseFromParent();
 			return true;
 		}
 		if (GetKnownConstant(condition, wantAddress) != null)
 		{
+			let successors = block.GetSuccessors(.. scope .());
 			Local.ConstantFoldTerminator(block, true);
+			DeleteEdges(block, successors);
 			GetProbabilities()?.EraseBlock(block);
 			return true;
 		}
@@ -515,9 +530,11 @@ class JumpThreadingPass : FunctionPass
 				implied = isTrue;
 			if (implied.HasValue)
 			{
-				branch.GetSuccessor(implied.Value ? 1 : 0).RemovePredecessor(block, true);
+				var removed = branch.GetSuccessor(implied.Value ? 1 : 0);
+				removed.RemovePredecessor(block, true);
 				ReplaceTerminator(branch, branch.GetSuccessor(implied.Value ? 0 : 1));
 				freeze?.EraseFromParent();
+				DeleteEdges(block, .(&removed, 1));
 				GetProbabilities()?.EraseBlock(block);
 				return true;
 			}

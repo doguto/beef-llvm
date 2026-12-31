@@ -136,6 +136,8 @@ class CallSiteSplittingPass : FunctionPass
 
 	void Split(CallBase call, Span<Pred> preds)
 	{
+		let updater = scope DomTreeUpdater(mTree);
+		defer updater.Flush();
 		let block = call.mParent;
 		let func = block.mFunc;
 		let isMustTail = call.mTailKind == .MustTail;
@@ -149,7 +151,9 @@ class CallSiteSplittingPass : FunctionPass
 		let splits = scope BasicBlock[2];
 		for (int i < 2)
 		{
-			let split = splits[i] = Cloning.DuplicateInSplitEdge(block, preds[i].mBlock, call.mNext, maps[i]);
+			let pred = preds[i].mBlock;
+			let split = splits[i] = Cloning.DuplicateInSplitEdge(block, pred, call.mNext, maps[i]);
+			updater.ApplyUpdates(scope CFGUpdate[](.Delete(pred, block), .Insert(pred, split), .Insert(split, block)));
 			let newCall = (CallBase)split.Terminator.mPrev;
 			AddConditions(newCall, preds[i]);
 			for (let phi in block.Phis)
@@ -170,8 +174,9 @@ class CallSiteSplittingPass : FunctionPass
 			{
 				block.RemovePredecessor(split);
 				split.Terminator.EraseFromParent();
+				updater.ApplyUpdates(scope CFGUpdate[](.Delete(split, block)));
 			}
-			BasicBlockUtils.DeleteDeadBlocks(scope BasicBlock[](block));
+			BasicBlockUtils.DeleteDeadBlock(block, updater);
 			return;
 		}
 		let first = block.mFirst;
@@ -284,11 +289,7 @@ class CallSiteSplittingPass : FunctionPass
 				if ((callee == null) || callee.IsDeclaration)
 					continue;
 				let isMustTail = call.mTailKind == .MustTail;
-				if (TrySplit(call))
-				{
-					changed = true;
-					mTree.Recalculate(func);
-				}
+				changed |= TrySplit(call);
 				if (isMustTail)
 					break;
 			}

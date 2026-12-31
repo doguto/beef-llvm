@@ -23,7 +23,7 @@ class SROA
 	DominatorTree mTree;
 	AssumptionCache mAssumptions;
 	bool mPreserveCFG;
-	bool mTreeOutdated;
+	DomTreeUpdater mUpdater ~ delete _;
 
 	/// Allocas to look at.
 	public SetVector<AllocaInst> mWorklist = new .() ~ delete _;
@@ -45,6 +45,7 @@ class SROA
 		mLayout = func.mModule.mDataLayout;
 		mContext = func.Context;
 		mTree = tree;
+		mUpdater = new .(tree);
 		mAssumptions = assumptions;
 		mPreserveCFG = preserveCFG;
 	}
@@ -90,7 +91,7 @@ class SROA
 			Swap!(mWorklist, mPostPromotionWorklist);
 		}
 		while (!mWorklist.IsEmpty);
-		UpdateTree();
+		mUpdater.Flush();
 
 		if (changed && DebugInfo.IsAssignmentTrackingEnabled(mFunc.mModule))
 		{
@@ -101,18 +102,11 @@ class SROA
 		return changed;
 	}
 
-	void UpdateTree()
-	{
-		if (mTreeOutdated)
-			mTree.Recalculate(mFunc);
-		mTreeOutdated = false;
-	}
-
 	bool Promote()
 	{
 		if (mPromotable.IsEmpty)
 			return false;
-		UpdateTree();
+		mUpdater.Flush();
 		PromoteMem2Reg.Promote(mPromotable.mItems, mTree, mAssumptions);
 		mPromotable.Clear();
 		return true;
@@ -250,8 +244,8 @@ class SROA
 			let accesses = mSelectAccesses.GetAndRemove(select).Value.value;
 			defer delete accesses;
 			mDead.Remove(select);
-			if (SROASpeculation.RewriteSelect(select, accesses))
-				changedCFG = mTreeOutdated = true;
+			if (SROASpeculation.RewriteSelect(select, accesses, mUpdater))
+				changedCFG = true;
 		}
 		return changed;
 	}

@@ -102,6 +102,12 @@ class MachineBasicBlock : IHashable, IGraphNode<MachineBasicBlock>
 	public void GetSuccessors(List<MachineBasicBlock> successors) => successors.AddRange(mSuccessors);
 	public void GetPredecessors(List<MachineBasicBlock> predecessors) => predecessors.AddRange(mPredecessors);
 	public void PrintName(String strBuffer) => strBuffer.AppendF($"%bb.{mNumber}");
+
+	public int GetNumber(out int end)
+	{
+		end = mNumber + 1;
+		return mNumber;
+	}
 	public override void ToString(String strBuffer) => PrintName(strBuffer);
 
 	public bool IsEmpty => mFirst == null;
