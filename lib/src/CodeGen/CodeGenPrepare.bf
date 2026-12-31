@@ -130,10 +130,14 @@ class CodeGenPrepare
 	{
 		var everMadeChange = false;
 		mOptSize = f.HasOptSize;
+		// Use the basic-block-sections profile to promote hot functions to .text.hot.
+		let machine = mTLI.mTM;
+		if (CodeGenTuning.sUsesSectionsForPrefix && (machine.mOptions.mBlockSections == .List) && machine.GetBlockSectionsProfile(f.mModule).IsFunctionHot(f.Name))
+			SetSectionPrefix(f, "hot");
 		// The hot attribute overwrites profile count based hotness while profile
 		// counts based hotness overwrite the cold attribute.
 		// This is a conservative behabvior.
-		if (f.HasFnAttribute(.Hot) || mPSI.IsFunctionHotInCallGraph(f, mBFI))
+		else if (f.HasFnAttribute(.Hot) || mPSI.IsFunctionHotInCallGraph(f, mBFI))
 			SetSectionPrefix(f, "hot");
 		// If PSI shows this function is not hot, we will placed the function
 		// into unlikely section if (1) PSI shows this is a cold function, or

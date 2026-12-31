@@ -139,13 +139,19 @@ class CFIInstrInserter
 		{
 			if (block.IsEntry)
 				continue;
-			if (block.mIsBeginSection)
-				CodeGenError.Fatal("cfi-instr-inserter: sections for basic blocks are not supported yet");
 			let info = mInfos[block.mNumber];
 			let place = block.mFirst;
 			let debugLoc = MachineBasicBlock.FindDebugLoc(place);
 			void Add(MCCFIInstruction rule) => mFunc.Build(block, place, TargetOpcode.CFI_INSTRUCTION, debugLoc).Add(.CFI(mFunc.AddFrameInst(rule)));
 
+			// If the current MBB will be placed in a unique section, a full DefCfa must be emitted.
+			if (block.mIsBeginSection)
+			{
+				Add(new .(.DefCfa) { mRegister = info.mInRegister, mOffset = info.mInOffset });
+				mFunc.mFrameLowering.EmitFullCFA(block, place);
+				previous = info;
+				continue;
+			}
 			let hasOtherOffset = previous.mOutOffset != info.mInOffset;
 			let hasOtherRegister = previous.mOutRegister != info.mInRegister;
 			if (hasOtherOffset || hasOtherRegister)

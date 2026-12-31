@@ -30,10 +30,26 @@ enum FPOpFusion : uint8
 	case Fast, Standard, Strict;
 }
 
+/// Which blocks of a function get sections of their own.
+enum BasicBlockSection : uint8
+{
+	case None, All, List;
+}
+
 /// Settings that all targets have.
 class TargetOptions
 {
 	public bool mNoTrappingFPMath = true;
+	public BasicBlockSection mBlockSections;
+	/// The contents and the name of the profile that has the sections for BasicBlockSection.List.
+	public String mBlockSectionsProfile = new .() ~ delete _;
+	public String mBlockSectionsProfileName = new .() ~ delete _;
+	/// Sections for blocks get names instead of numbers.
+	public bool mUniqueBlockSectionNames;
+	/// Emit a section that maps blocks to their addresses.
+	public bool mBlockAddressMap;
+	/// Move cold blocks into a section of their own.
+	public bool mSplitsFunctions;
 	public bool mNoSignedZerosFPMath;
 	/// Do not set a bit in the frame pointer for frames with a context for asynchronous functions of Swift.
 	public bool mNeverMarksSwiftAsyncFrames;
@@ -101,6 +117,21 @@ abstract class TargetMachine
 {
 	public String mTriple = new .() ~ delete _;
 	public String mCPU = new .() ~ delete _;
+
+	BasicBlockSectionsProfileReader mBlockSectionsProfile ~ delete _;
+	Module mProfiledModule;
+
+	/// The profile with the sections for the blocks of a module.
+	public BasicBlockSectionsProfileReader GetBlockSectionsProfile(Module module)
+	{
+		if (mProfiledModule != module)
+		{
+			delete mBlockSectionsProfile;
+			mBlockSectionsProfile = new .(mOptions.mBlockSectionsProfile, mOptions.mBlockSectionsProfileName, module);
+			mProfiledModule = module;
+		}
+		return mBlockSectionsProfile;
+	}
 	public TargetOptions mOptions = new .() ~ delete _;
 	public RelocModel mRelocModel = .Static;
 	public CodeModel mCodeModel = .Small;

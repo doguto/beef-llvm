@@ -50,8 +50,31 @@ class EHStreamer
 	List<GlobalValue> mPersonalities = new .() ~ delete _;
 
 	bool mHasFrame;
-	/// The label of the current function's table, or null if it has none.
-	MCSymbol mTable;
+	/// The one of the current function if it needs a table, or null.
+	GlobalValue mPersonality;
+	/// The label of the table of each section.
+	Dictionary<MBBSectionID, MCSymbol> mTables = new .() ~ delete _;
+
+	/// The calls in a section, which have a table of their own.
+	struct CallSiteRange
+	{
+		public MBBSectionID mSection;
+		public int mFirst;
+		/// Behind the last one.
+		public int mEnd;
+		/// Whether this has the landing pads.
+		public bool mHasPads;
+	}
+
+	MCSymbol GetTable(MBBSectionID section)
+	{
+		if (!mTables.TryGetValue(section, var table))
+		{
+			table = mContext.CreateTempSymbol("exception");
+			mTables[section] = table;
+		}
+		return table;
+	}
 
 	public this(AsmPrinter printer)
 	{
@@ -63,7 +86,8 @@ class EHStreamer
 
 	public void BeginFunction(MachineFunction func)
 	{
-		mTable = null;
+		mPersonality = null;
+		mTables.Clear();
 		let source = func.mSource;
 		let needsTable = AsmPrinter.NeedsUnwindTable(source);
 		let personality = source.Personality?.StripPointerCasts() as GlobalValue;
@@ -72,17 +96,32 @@ class EHStreamer
 		mHasFrame = hasPersonality || needsTable;
 		if (!mHasFrame)
 			return;
-		mStreamer.EmitCFIStartProc();
-		if (!hasPersonality)
-			return;
-		if (!mPersonalities.Contains(personality))
-			mPersonalities.Add(personality);
-		mStreamer.EmitCFIPersonality(mObjectFile.GetPersonalityReference(personality), mObjectFile.mPersonalityEncoding);
-		mTable = mContext.CreateTempSymbol("exception");
-		mStreamer.EmitCFILsda(mTable, mObjectFile.mLSDAEncoding);
+		if (hasPersonality)
+		{
+			mPersonality = personality;
+			if (!mPersonalities.Contains(personality))
+				mPersonalities.Add(personality);
+		}
+		StartFrame((func.FirstBlock != null) ? func.FirstBlock.mSection : MBBSectionID(.Default));
 	}
 
-	/// Called behind the last instruction.
+	void StartFrame(MBBSectionID section)
+	{
+		mStreamer.EmitCFIStartProc();
+		if (mPersonality == null)
+			return;
+		mStreamer.EmitCFIPersonality(mObjectFile.GetPersonalityReference(mPersonality), mObjectFile.mPersonalityEncoding);
+		mStreamer.EmitCFILsda(GetTable(section), mObjectFile.mLSDAEncoding);
+	}
+
+	/// Called at the start of a block with a section of its own.
+	public void BeginSection(MachineBasicBlock block)
+	{
+		if (mHasFrame)
+			StartFrame(block.mSection);
+	}
+
+	/// Called behind the last instruction of each section.
 	public void EndFrame()
 	{
 		if (mHasFrame)
@@ -91,7 +130,7 @@ class EHStreamer
 
 	public void EndFunction(MachineFunction func)
 	{
-		if (mTable == null)
+		if (mPersonality == null)
 			return;
 		let pads = scope List<LandingPadInfo>();
 		for (let pad in func.mLandingPads)
@@ -111,8 +150,9 @@ class EHStreamer
 		let firstActions = scope List<int>();
 		ComputeActions(func, pads, actions, firstActions);
 		let sites = scope List<CallSite>();
-		ComputeCallSites(func, pads, firstActions, sites);
-		EmitTable(func, actions, sites);
+		let ranges = scope List<CallSiteRange>();
+		ComputeCallSites(func, pads, firstActions, sites, ranges);
+		EmitTable(func, actions, sites, ranges);
 	}
 
 	static int Compare(List<int> a, List<int> b)
@@ -225,7 +265,7 @@ class EHStreamer
 	}
 
 	/// Calls that may throw but have no landing pad need an entry too, or the runtime terminates the program.
-	void ComputeCallSites(MachineFunction func, List<LandingPadInfo> pads, List<int> firstActions, List<CallSite> sites)
+	void ComputeCallSites(MachineFunction func, List<LandingPadInfo> pads, List<int> firstActions, List<CallSite> sites, List<CallSiteRange> parts)
 	{
 		// Invokes and nounwind calls have entries in PadMap (due to being bracketed by try-range labels when lowered). Ordinary calls do not, so
 		// appropriate try-ranges for them need to be deduced so we can put them in the LSDA.
@@ -247,6 +287,16 @@ class EHStreamer
 		bool mayThrow = false, previousIsInvoke = false;
 		for (let block in func.Blocks)
 		{
+			// We start a call-site range upon function entry and at the beginning of every basic block section.
+			if (block.IsEntry || block.mIsBeginSection)
+			{
+				parts.Add(.() { mSection = block.mSection, mFirst = sites.Count });
+				previousIsInvoke = false;
+				mayThrow = false;
+				lastLabel = null;
+			}
+			if (block.mIsEHPad)
+				parts[parts.Count - 1].mHasPads = true;
 			for (let inst in block.Instructions)
 			{
 				if (inst.Opcode != TargetOpcode.EH_LABEL)
@@ -281,11 +331,18 @@ class EHStreamer
 				sites.Add(.() { mBegin = begin, mEnd = lastLabel, mPad = pad, mAction = action });
 				previousIsInvoke = true;
 			}
+			// We end the call-site range upon function exit and at the end of every basic block section.
+			if ((block.mNext != null) && !block.mIsEndSection)
+				continue;
+			// If some instruction between the previous try-range and the end of the function may throw, create a call-site entry with no landing pad for the
+			// region following the try-range.
+			if (mayThrow)
+			{
+				sites.Add(.() { mBegin = lastLabel });
+				mayThrow = false;
+			}
+			parts[parts.Count - 1].mEnd = sites.Count;
 		}
-		// If some instruction between the previous try-range and the end of the function may throw, create a call-site entry with no landing pad for the
-		// region following the try-range.
-		if (mayThrow)
-			sites.Add(.() { mBegin = lastLabel });
 	}
 
 	void Comment(StringView text) => mStreamer.AddComment(text);
@@ -333,21 +390,32 @@ class EHStreamer
 		}
 	}
 
-	/// Emits the landing pads and actions of a function, see "The LSDA" in the Itanium C++ ABI's exception handling supplement.
-	void EmitTable(MachineFunction func, List<Action> actions, List<CallSite> sites)
+	/// Emits the table for the calls of a section. The start of the landing pads is null if it is that of the function, or if there are none.
+	void EmitCallSites(CallSiteRange part, List<CallSite> sites, MCSymbol typeBase, MCSymbol sitesEnd, MCSymbol explicitPadBegin, MCSymbol padBegin)
 	{
 		let isVerbose = mStreamer.IsVerboseAsm;
-		let hasTypes = !func.mTypeInfos.IsEmpty || !func.mFilterIDs.IsEmpty;
-		let functionBegin = mPrinter.mFunctionBegin;
-		mStreamer.SwitchSection(mObjectFile.GetLSDASection(func.mSource));
-		mStreamer.EmitValueToAlignment(4);
-		mStreamer.EmitLabel(mContext.GetOrCreateSymbol(scope $"GCC_except_table{func.mNumber}"));
-		let sitesEnd = mContext.CreateTempSymbol("cst_end");
-		let typeBase = hasTypes ? mContext.CreateTempSymbol("ttbase") : null;
-		mStreamer.EmitLabel(mTable);
-		EmitEncoding(MCDwarf.DW_EH_PE_omit, "@LPStart");
-		EmitEncoding(hasTypes ? mObjectFile.mTypeEncoding : MCDwarf.DW_EH_PE_omit, "@TType");
-		if (hasTypes)
+		let (sectionBegin, sectionEnd) = mPrinter.mSectionRanges[part.mSection];
+		// The first range is already aligned due to the exception table alignment.
+		if (part.mFirst != 0)
+			mStreamer.EmitValueToAlignment(4);
+		mStreamer.EmitLabel(GetTable(part.mSection));
+		if (explicitPadBegin == null)
+			EmitEncoding(MCDwarf.DW_EH_PE_omit, "@LPStart");
+		else if (!mPrinter.mMachine.IsPositionIndependent)
+		{
+			// For non-PIC we can simply use the absolute value.
+			EmitEncoding(MCDwarf.DW_EH_PE_absptr, "@LPStart");
+			mStreamer.EmitSymbolValue(explicitPadBegin, 8);
+		}
+		else
+		{
+			EmitEncoding(MCDwarf.DW_EH_PE_pcrel, "@LPStart");
+			let place = mContext.CreateTempSymbol();
+			mStreamer.EmitLabel(place);
+			mStreamer.EmitValue(MCBinaryExpr.CreateSub(explicitPadBegin, place, mContext), 8);
+		}
+		EmitEncoding((typeBase != null) ? mObjectFile.mTypeEncoding : MCDwarf.DW_EH_PE_omit, "@TType");
+		if ((typeBase != null))
 		{
 			// N.B.: There is a dependency loop between the size of the TTBase uleb128 here and the amount of padding before the aligned type table. The
 			// assembler must sometimes pad this uleb128 or insert extra padding before the type table.
@@ -359,13 +427,14 @@ class EHStreamer
 		EmitEncoding(MCDwarf.DW_EH_PE_uleb128, "Call site");
 		EmitDifference(sitesEnd, sitesBegin);
 		mStreamer.EmitLabel(sitesBegin);
-		for (let site in sites)
+		for (int index = part.mFirst; index < part.mEnd; index++)
 		{
-			let begin = site.mBegin ?? functionBegin, end = site.mEnd ?? mPrinter.mFunctionEnd;
+			let site = sites[index];
+			let begin = site.mBegin ?? sectionBegin, end = site.mEnd ?? sectionEnd;
 			// Offset of the call site relative to the start of the procedure.
 			if (isVerbose)
-				Comment(scope $">> Call Site {@site.Index + 1} <<");
-			EmitDifference(begin, functionBegin);
+				Comment(scope $">> Call Site {index + 1} <<");
+			EmitDifference(begin, sectionBegin);
 			if (isVerbose)
 				Comment(scope $"  Call between {begin.mName} and {end.mName}");
 			EmitDifference(end, begin);
@@ -379,7 +448,7 @@ class EHStreamer
 			{
 				if (isVerbose)
 					Comment(scope $"    jumps to {site.mPad.mLabel.mName}");
-				EmitDifference(site.mPad.mLabel, functionBegin);
+				EmitDifference(site.mPad.mLabel, padBegin);
 			}
 			// Offset of the first associated action record, relative to the start of the action table. This value is biased by 1 (1 indicates the start of
 			// the action table), and 0 indicates that there are no actions.
@@ -389,6 +458,28 @@ class EHStreamer
 				Comment(scope $"  On action: {(site.mAction - 1) / 2 + 1}");
 			mStreamer.EmitULEB128IntValue((.)site.mAction);
 		}
+	}
+
+	/// Emits the landing pads and actions of a function, see "The LSDA" in the Itanium C++ ABI's exception handling supplement.
+	void EmitTable(MachineFunction func, List<Action> actions, List<CallSite> sites, List<CallSiteRange> parts)
+	{
+		let isVerbose = mStreamer.IsVerboseAsm;
+		let hasTypes = !func.mTypeInfos.IsEmpty || !func.mFilterIDs.IsEmpty;
+		mStreamer.SwitchSection(mObjectFile.GetLSDASection(func.mSource));
+		mStreamer.EmitValueToAlignment(4);
+		mStreamer.EmitLabel(mContext.GetOrCreateSymbol(scope $"GCC_except_table{func.mNumber}"));
+		let sitesEnd = mContext.CreateTempSymbol((parts.Count > 1) ? "action_table_base" : "cst_end");
+		let typeBase = hasTypes ? mContext.CreateTempSymbol("ttbase") : null;
+		// All landing pads are in one section, whose start their offsets count from.
+		int padPart = -1;
+		for (let part in parts)
+		{
+			if (part.mHasPads)
+				padPart = @part.Index;
+		}
+		let padBegin = (padPart >= 0) ? mPrinter.mSectionRanges[parts[padPart].mSection].mBegin : null;
+		for (let part in parts)
+			EmitCallSites(part, sites, typeBase, sitesEnd, (parts.Count > 1) ? padBegin : null, padBegin);
 		mStreamer.EmitLabel(sitesEnd);
 		for (let action in actions)
 		{

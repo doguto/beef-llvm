@@ -19,7 +19,7 @@ struct RegisterMaskPair
 }
 
 /// The section that a block is emitted to.
-struct MBBSectionID
+struct MBBSectionID : IHashable
 {
 	public enum Type : uint8
 	{
@@ -36,13 +36,17 @@ struct MBBSectionID
 	}
 
 	public static bool operator==(Self a, Self b) => (a.mType == b.mType) && (a.mNumber == b.mNumber);
+	public int GetHashCode() => mNumber * 4 + mType.Underlying;
 }
 
 /// Number of a block that stays the same when blocks are moved or copied.
-struct UniqueBBID
+struct UniqueBBID : IHashable
 {
 	public int32 mBase;
 	public int32 mClone;
+
+	public static bool operator==(Self a, Self b) => (a.mBase == b.mBase) && (a.mClone == b.mClone);
+	public int GetHashCode() => (int)mBase * 1024 + mClone;
 }
 
 /// Straight code. Instructions are a linked list through MachineInstr.mNext, in which null stands for the place behind the last one.
@@ -68,7 +72,10 @@ class MachineBasicBlock : IHashable, IGraphNode<MachineBasicBlock>
 	/// Address of an indirect branch in IR, or null.
 	public BasicBlock mAddressTakenSource;
 	public MBBSectionID mSection = .(.Default);
+	/// Only if a profile or a map to addresses needs it.
 	public UniqueBBID? mUniqueID;
+	/// The calls behind which there is something to prefetch, with 0 for the start of the block. Null if there are none.
+	public List<int32> mPrefetchTargets ~ delete _;
 	/// Irreducible loop headers have the weight of their profile.
 	public uint64? mIrrLoopHeaderWeight;
 	public uint64 mAlign = 1;
@@ -107,7 +114,26 @@ class MachineBasicBlock : IHashable, IGraphNode<MachineBasicBlock>
 	public bool IsEmpty => mFirst == null;
 	public bool IsEntry => mFunc.FirstBlock == this;
 	/// The label of the block in assembly.
-	public MCSymbol Symbol => mFunc.mContext.GetOrCreateSymbol(scope $"{mFunc.mContext.mAsmInfo.mPrivateGlobalPrefix}BB{mFunc.mNumber}_{mNumber}");
+	public MCSymbol Symbol
+	{
+		get
+		{
+			if (!mFunc.mHasSections || !mIsBeginSection)
+				return mFunc.mContext.GetOrCreateSymbol(scope $"{mFunc.mContext.mAsmInfo.mPrivateGlobalPrefix}BB{mFunc.mNumber}_{mNumber}");
+			// We emit a non-temporary symbol -- with a descriptive name -- if it begins a section. The part of the name tells symbolizers that this is a part
+			// of another function.
+			let suffix = scope String();
+			if (mSection.mType == .Cold)
+				suffix.Append(".cold");
+			else if (mSection.mType == .Exception)
+				suffix.Append(".eh");
+			else
+				suffix.AppendF($".__part.{mSection.mNumber}");
+			return mFunc.mContext.GetOrCreateSymbol(scope $"{mFunc.mSource.Name}{suffix}");
+		}
+	}
+	/// The label behind the block.
+	public MCSymbol EndSymbol => mFunc.mContext.GetOrCreateSymbol(scope $"{mFunc.mContext.mAsmInfo.mPrivateGlobalPrefix}BB_END{mFunc.mNumber}_{mNumber}");
 	public bool IsIRBlockAddressTaken => mAddressTakenSource != null;
 	public bool HasAddressTaken => mIsMachineBlockAddressTaken || IsIRBlockAddressTaken || mIsInlineAsmBrIndirectTarget;
 	public bool IsReturnBlock => (mLast != null) && mLast.BundleStart.IsReturn;

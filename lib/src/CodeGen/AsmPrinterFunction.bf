@@ -19,7 +19,7 @@ extension AsmPrinter
 	/// Whether something refers to the start and the end of a function.
 	static bool NeedsFunctionLabels(MachineFunction func)
 	{
-		if (func.HasDebugInfo || func.TargetMachine.mOptions.mEmitStackSizeSection || func.mSource.HasFnAttribute("patchable-function-entry") || func.mSource.HasFnAttribute("function-instrument") ||
+		if (func.HasDebugInfo || func.TargetMachine.mOptions.mEmitStackSizeSection || func.TargetMachine.mOptions.mBlockAddressMap || func.mSource.HasFnAttribute("patchable-function-entry") || func.mSource.HasFnAttribute("function-instrument") ||
 			func.mSource.HasFnAttribute("xray-instruction-threshold") || !func.mLandingPads.IsEmpty || func.mHasEHFunclets ||
 			(func.mSource.GetMetadata((.)MDKind.PCSections) != null))
 			return true;
@@ -32,17 +32,8 @@ extension AsmPrinter
 	public static bool NeedsUnwindTable(IRFunction func) =>
 		func.HasFnAttribute(.UWTable) || !func.HasFnAttribute(.NoUnwind) || (func.Personality != null);
 
-	/// Reports what a function asks for that has no output yet.
-	void CheckFunction(MachineFunction func)
-	{
-		let source = func.mSource;
-		if (func.mHasSections)
-			CodeGenError.Fatal(scope $"'{source.Name}': sections for basic blocks are not supported yet");
-	}
-
 	public void EmitFunction(MachineFunction func)
 	{
-		CheckFunction(func);
 		mFunc = func;
 		mHasSplitStack |= func.ShouldSplitStack;
 		mHasNoSplitStack |= !func.ShouldSplitStack || !func.mFrame.NeedsSplitStackPrologue;
@@ -50,7 +41,10 @@ extension AsmPrinter
 		mStreamer.mMaxNopSize = (.)MaxNopSize;
 		mFunctionBegin = NeedsFunctionLabels(func) ? mContext.CreateTempSymbol("func_begin") : null;
 		mFunctionLocal = null;
+		StartSections();
 		EmitFunctionHeader();
+		if (func.FirstBlock != null)
+			mSectionRanges[func.FirstBlock.mSection] = (mBegin: mFunctionBegin, mEnd: null);
 		if (mIsVerbose)
 		{
 			DeleteAndNullify!(mLoops);
@@ -61,8 +55,8 @@ extension AsmPrinter
 		for (let block in func.Blocks)
 		{
 			EmitBlockStart(block);
-			for (let inst in block.Instructions)
-				EmitAnyInstruction(inst);
+			EmitBlockInstructions(block);
+			FinishBlockSection(block);
 			EmitBlockEnd(block);
 		}
 		EmitFunctionEnd();
@@ -134,7 +128,7 @@ extension AsmPrinter
 			Comment(scope $"-- Begin function {source.Name.StartsWith('\x01') ? source.Name.Substring(1) : source.Name}");
 		// Print out constants referenced by the function.
 		EmitConstantPool();
-		mFunctionSection = mObjectFile.GetSection(source, .Text);
+		mFunctionSection = mObjectFile.GetSection(source, .Text, (mFunc.FirstBlock != null) && mFunc.FirstBlock.mIsBeginSection);
 		mStreamer.SwitchSection(mFunctionSection);
 		EmitVisibility(mFunctionSymbol, source.mVisibility);
 		EmitLinkage(source, mFunctionSymbol);
@@ -203,9 +197,13 @@ extension AsmPrinter
 		mStreamer.EmitELFSize(mFunctionSymbol, size);
 		if (mFunctionLocal != null)
 			mStreamer.EmitELFSize(mFunctionLocal, size);
-		mExceptions.EndFrame();
+		if ((mFunc.LastBlock == null) || !mFunc.LastBlock.mIsEndSection)
+			mExceptions.EndFrame();
+		if (mFunc.FirstBlock != null)
+			mSectionRanges[mFunc.FirstBlock.mSection] = (mBegin: mFunctionBegin, mEnd: mFunctionEnd);
 		EmitJumpTables();
 		mExceptions.EndFunction(mFunc);
+		EmitAddressMap();
 		EmitPCSections();
 		EmitStackSizeSection();
 		EmitPatchableEntries();
@@ -325,6 +323,7 @@ extension AsmPrinter
 	{
 		if (block.mIsEHFuncletEntry)
 			CodeGenError.Fatal(scope $"'{mFunc.mSource.Name}': funclets are not supported yet");
+		SwitchToBlockSection(block);
 		// Emit an alignment directive for this block, if needed.
 		EmitAlignment(block.mAlign, null, block.mMaxBytesForAlignment);
 		// If the block has its address taken, emit any labels that were used to reference the block. It is possible that there is more than one label
@@ -346,7 +345,7 @@ extension AsmPrinter
 			EmitLoopComments(block);
 		}
 		// Print the main label for the block.
-		if (!block.mPredecessors.IsEmpty && (!IsOnlyReachableByFallthrough(block) || block.mIsLabelMustBeEmitted))
+		if (((MapsAddresses || block.mIsBeginSection) && !block.IsEntry) || (!block.mPredecessors.IsEmpty && (!IsOnlyReachableByFallthrough(block) || block.mIsLabelMustBeEmitted)))
 		{
 			if (block.mIsLabelMustBeEmitted)
 				Comment("Label of block must be emitted");
@@ -355,6 +354,9 @@ extension AsmPrinter
 		else if (mIsVerbose)
 			// NOTE: Want this comment at start of line, don't emit with AddComment.
 			mStreamer.EmitRawComment(scope $" %bb.{block.mNumber}:", false);
+		// With BB sections, each basic block must handle CFI information on its own if it begins a section.
+		if (StartsOtherSection(block))
+			mExceptions.BeginSection(block);
 	}
 
 	/// Tells where a block is in the loops around it.

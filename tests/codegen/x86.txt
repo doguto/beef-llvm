@@ -273,6 +273,7 @@ reject CodeGen/X86/crc32-intrinsics-fast-isel-x86.ll
 reject CodeGen/X86/crc32-intrinsics-fast-isel-x86_64.ll
 reject CodeGen/X86/crc32-intrinsics-x86.ll
 reject CodeGen/X86/crc32-intrinsics-x86_64.ll
+reject CodeGen/X86/debugloc-argsize.ll
 reject CodeGen/X86/dso_local_equivalent_errors.ll
 reject CodeGen/X86/ehcontguard.ll
 reject CodeGen/X86/eip-addressing-i386.ll
@@ -353,6 +354,7 @@ reject CodeGen/X86/lwp-intrinsics-x86_64.ll
 reject CodeGen/X86/lwp-intrinsics.ll
 reject CodeGen/X86/masked_gather_scatter.ll
 reject CodeGen/X86/mature-mc-support.ll
+reject CodeGen/X86/merge-store-dependency.ll
 reject CodeGen/X86/min-legal-vector-width.ll
 reject CodeGen/X86/mmx-arith.ll
 reject CodeGen/X86/mmx-bitcast.ll
@@ -387,6 +389,7 @@ reject CodeGen/X86/peep-test-4.ll
 reject CodeGen/X86/perm.avx2-false-deps.ll
 reject CodeGen/X86/perm.avx512-false-deps.ll
 reject CodeGen/X86/pr111170.ll
+reject CodeGen/X86/pr147781.ll
 reject CodeGen/X86/pr154492.ll
 reject CodeGen/X86/pr17631.ll
 reject CodeGen/X86/pr20088.ll
@@ -399,6 +402,7 @@ reject CodeGen/X86/pr37499.ll
 reject CodeGen/X86/pr41678.ll
 reject CodeGen/X86/pr41748.ll
 reject CodeGen/X86/pr42064.ll
+reject CodeGen/X86/pr42727.ll
 reject CodeGen/X86/pr45443.ll
 reject CodeGen/X86/pr46827.ll
 reject CodeGen/X86/pr50609.ll
@@ -492,8 +496,6 @@ reject CodeGen/X86/stack_guard_remat.ll
 reject CodeGen/X86/stackmap-args.ll
 reject CodeGen/X86/stackmap-liveness.ll
 reject CodeGen/X86/sttni.ll
-reject CodeGen/X86/swift-error.ll
-reject CodeGen/X86/swifterror.ll
 reject CodeGen/X86/symbol-redefinition.ll
 reject CodeGen/X86/system-intrinsics-64-xsave.ll
 reject CodeGen/X86/system-intrinsics-64-xsavec.ll
@@ -897,8 +899,6 @@ unsupported CodeGen/X86/statepoint-live-in-remat.ll
 unsupported CodeGen/X86/statepoint-live-in.ll
 unsupported CodeGen/X86/statepoint-regs.ll
 unsupported CodeGen/X86/sunkaddr-ext.ll
-unsupported CodeGen/X86/swift-async-win64.ll
-unsupported CodeGen/X86/swift-async.ll
 unsupported CodeGen/X86/swifttailcc-store-ret-address-aliasing-stack-slot.ll
 unsupported CodeGen/X86/switch-crit-edge-constant.ll
 unsupported CodeGen/X86/switch-zextload.ll

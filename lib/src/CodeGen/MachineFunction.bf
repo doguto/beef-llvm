@@ -268,11 +268,28 @@ class MachineFunction
 	}
 
 	/// A block that is not in the function yet. Belongs to the caller until it is inserted.
-	public MachineBasicBlock CreateBlock(BasicBlock source = null)
+	public MachineBasicBlock CreateBlock(BasicBlock source = null) => CreateBlock(source, null);
+
+	int32 mNextBlockID;
+
+	/// Whether blocks have numbers that stay the same.
+	public bool HasUniqueBlockIDs => TargetMachine.mOptions.mBlockAddressMap || (TargetMachine.mOptions.mBlockSections == .List);
+
+	/// Gives a block a new number if blocks have some.
+	public void AssignUniqueID(MachineBasicBlock block)
+	{
+		if (HasUniqueBlockIDs)
+			block.mUniqueID = UniqueBBID() { mBase = mNextBlockID++ };
+	}
+
+	/// The number is a new one if it is null.
+	public MachineBasicBlock CreateBlock(BasicBlock source, UniqueBBID? id)
 	{
 		let block = new MachineBasicBlock();
 		block.mFunc = this;
 		block.mSource = source;
+		if (HasUniqueBlockIDs)
+			block.mUniqueID = id ?? UniqueBBID() { mBase = mNextBlockID++ };
 		return block;
 	}
 

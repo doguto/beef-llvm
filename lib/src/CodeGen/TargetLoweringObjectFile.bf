@@ -468,8 +468,10 @@ class TargetLoweringObjectFile
 	}
 
 	/// Chooses the number of a section with a given name, so that everything in a section fits together.
-	uint32 GetUniqueID(GlobalObject object, StringView name, SectionKind kind, ref uint32 flags, bool isRetained)
+	uint32 GetUniqueID(GlobalObject object, StringView name, SectionKind kind, ref uint32 flags, bool isRetained, bool isUnique)
 	{
+		if (isUnique)
+			return mNextUniqueID++;
 		// A section can have at most one associated section.
 		if (GetMetadata(object, .Associated) != null)
 		{
@@ -503,8 +505,8 @@ class TargetLoweringObjectFile
 		return mNextUniqueID++;
 	}
 
-	/// The section for a definition.
-	public MCSection GetSection(GlobalObject object, SectionKind objectKind)
+	/// The section for a definition, which nothing else gets into if isAlwaysUnique is set.
+	public MCSection GetSection(GlobalObject object, SectionKind objectKind, bool isAlwaysUnique = false)
 	{
 		GetObjectInfo(object, let group, let isComdat, let extraFlags);
 		let isRetained = mUsed.Contains(object);
@@ -513,7 +515,7 @@ class TargetLoweringObjectFile
 		{
 			let kind = GetKindForName(explicitName, objectKind);
 			var flags = kind.Flags | extraFlags;
-			let uniqueID = GetUniqueID(object, explicitName, kind, ref flags, isRetained);
+			let uniqueID = GetUniqueID(object, explicitName, kind, ref flags, isRetained, isAlwaysUnique);
 			let entrySize = mMachine.mOptions.HasAssembler(235) ? kind.EntrySize : 0;
 			let section = mContext.GetELFSection(explicitName, GetType(explicitName, kind), flags, entrySize, group, isComdat, uniqueID,
 				GetLinkedToSymbol(object));
@@ -524,7 +526,7 @@ class TargetLoweringObjectFile
 
 		var flags = objectKind.Flags | extraFlags;
 		// -ffunction-sections and -fdata-sections put each global into a section of its own.
-		var isUnique = object.mComdat != null;
+		var isUnique = isAlwaysUnique || (object.mComdat != null);
 		if (((flags & ELF.SHF_MERGE) == 0) && (objectKind != .Common))
 			isUnique |= (objectKind == .Text) ? mMachine.mOptions.mFunctionSections : mMachine.mOptions.mDataSections;
 		let linkedTo = GetLinkedToSymbol(object);
@@ -611,6 +613,31 @@ class TargetLoweringObjectFile
 				name.AppendF($".{65535 - priority:D5}");
 		}
 		return mContext.GetELFSection(name, type, ELF.SHF_ALLOC | ELF.SHF_WRITE | ((key != null) ? ELF.SHF_GROUP : 0), 0, (key != null) ? key.mName : "", true);
+	}
+
+	/// The section for a block that starts one.
+	public MCSection GetBlockSection(MachineBasicBlock block, MCSection funcSection)
+	{
+		let func = block.mFunc.mSource;
+		let name = scope String(funcSection.mName);
+		uint32 uniqueID = MCSection.cNonUniqueID;
+		if ((name == ".text") || name.StartsWith(".text."))
+		{
+			// All cold blocks for the same function go to the same section, and all exception blocks too.
+			if (block.mSection.mType == .Cold)
+				name..Set(CodeGenTuning.sColdTextPrefix)..Append(func.Name);
+			else if (block.mSection.mType == .Exception)
+				name..Set(".text.eh.")..Append(func.Name);
+			else if (mMachine.mOptions.mUniqueBlockSectionNames)
+				name..Append(name.EndsWith('.') ? "" : ".")..Append(block.Symbol.mName);
+			else
+				uniqueID = mNextUniqueID++;
+		}
+		else
+			// If the original function has a custom non-dot-text section, then emit all basic block sections into that section too, each with a unique id.
+			uniqueID = mNextUniqueID++;
+		let hasComdat = func.mComdat != null;
+		return mContext.GetELFSection(name, ELF.SHT_PROGBITS, ELF.SHF_ALLOC | ELF.SHF_EXECINSTR | (hasComdat ? ELF.SHF_GROUP : 0), 0, hasComdat ? func.mComdat.mName : "", hasComdat, uniqueID);
 	}
 
 	/// The section for the exception table of a function.

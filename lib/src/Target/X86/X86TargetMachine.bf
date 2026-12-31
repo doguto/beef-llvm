@@ -108,6 +108,8 @@ static class X86TargetMachine
 				passes.Limit(machine);
 				if (!passes.Run(func))
 					CodeGenError.Fatal(passes.mError);
+				// The output does not ask, but others may be up to this.
+				machine.RunsPass("x86-asm-printer");
 				if (passes.Contains("x86-indirect-thunks"))
 					X86IndirectThunks.AddFunctions(func, added);
 				if (!context.HadError)

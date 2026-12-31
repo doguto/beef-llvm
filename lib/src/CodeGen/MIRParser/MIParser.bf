@@ -442,7 +442,9 @@ class MIParser
 		let place = Token.mPos;
 		let name = Token.mText;
 		Next();
-		let block = mFunc.AddBlock();
+		let block = mFunc.CreateBlock(null, .());
+		mFunc.InsertBlock(block);
+		bool hasID = false;
 		if (Eat(.LParen))
 		{
 			repeat
@@ -482,9 +484,12 @@ class MIParser
 				}
 				else if (IsWord("bb_id"))
 				{
-					// Only an option that asks for an address map keeps the number.
-					if (!ParseBlockID(?))
+					if (!ParseBlockID(let blockID))
 						return false;
+					hasID = true;
+					// Only an option that asks for an address map keeps the number.
+					if (mFunc.HasUniqueBlockIDs)
+						block.mUniqueID = blockID;
 				}
 				else if (EatWord("call-frame-size"))
 				{
@@ -498,6 +503,8 @@ class MIParser
 			if (!Expect(.RParen))
 				return false;
 		}
+		if (!hasID)
+			mFunc.AssignUniqueID(block);
 		if (!Expect(.Colon))
 			return false;
 		if (!name.IsEmpty)

@@ -5,6 +5,7 @@
 // Port of llvm/lib/CodeGen/CommandFlags.cpp
 using System;
 using System.Collections;
+using System.IO;
 using BeefLLVM.Analysis;
 using BeefLLVM.CodeGen;
 using BeefLLVM.IR;
@@ -37,6 +38,10 @@ class CodeGenFlags
 	Allocator mAllocator;
 	bool? mDisableTailCalls, mOptimizeRegisterAllocation, mNoNaNs, mNoSignedZeros;
 	bool mUsesIntegratedAssembler = true, mRealignsStack, mEnableTLSDESC, mEmitStackSizes, mRelaxRelocations = true, mNeverMarksSwiftAsyncFrames;
+	BasicBlockSection mBlockSections;
+	String mBlockSectionsProfile = new .() ~ delete _;
+	String mBlockSectionsProfileName = new .() ~ delete _;
+	bool mBlockAddressMap, mUniqueBlockSectionNames, mSplitsFunctions;
 	int mBinutilsVersion = 226;
 	FPOpFusion mFusion = .Standard;
 	/// The names are constants.
@@ -192,6 +197,21 @@ class CodeGenFlags
 			case "never": mNeverMarksSwiftAsyncFrames = true;
 			default: return false;
 			}
+		case "-basic-block-sections":
+			mBlockSections = .None;
+			if (value == "all")
+				mBlockSections = .All;
+			else if (value != "none")
+			{
+				mBlockSections = .List;
+				mBlockSectionsProfileName.Set(value);
+				mBlockSectionsProfile.Clear();
+				if (File.ReadAllText(value, mBlockSectionsProfile, true) case .Err)
+					CodeGenError.Fatal(scope $"Error loading basic block sections function list file: {value}");
+			}
+		case "-basic-block-address-map": mBlockAddressMap = Flag();
+		case "-unique-basic-block-section-names": mUniqueBlockSectionNames = Flag();
+		case "-split-machine-functions": mSplitsFunctions = Flag();
 		case "-enable-tlsdesc": mEnableTLSDESC = Flag();
 		case "-stack-size-section": mEmitStackSizes = Flag();
 		case "-x86-relax-relocations": mRelaxRelocations = Flag();
@@ -313,6 +333,12 @@ class CodeGenFlags
 		if ((mAllocator == .Greedy || mAllocator == .Basic) && !optimizesAllocation)
 			CodeGenError.Fatal("must use fast (default) register allocator for unoptimized regalloc");
 		options.mNeverMarksSwiftAsyncFrames = mNeverMarksSwiftAsyncFrames;
+		options.mBlockSections = mBlockSections;
+		options.mBlockSectionsProfile.Set(mBlockSectionsProfile);
+		options.mBlockSectionsProfileName.Set(mBlockSectionsProfileName);
+		options.mBlockAddressMap = mBlockAddressMap;
+		options.mUniqueBlockSectionNames = mUniqueBlockSectionNames;
+		options.mSplitsFunctions = mSplitsFunctions;
 		options.mEnableTLSDESC = mEnableTLSDESC;
 		options.mEmitStackSizeSection = mEmitStackSizes;
 		options.mX86RelaxRelocations = mRelaxRelocations;

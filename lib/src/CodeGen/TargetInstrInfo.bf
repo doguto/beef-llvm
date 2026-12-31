@@ -581,6 +581,8 @@ abstract class TargetInstrInfo
 	public abstract MCRegister StackPointer { get; }
 	/// Checks what the generic verifier cannot know. Appends a text if something is wrong.
 	public virtual bool VerifyInstruction(MachineInstr inst, String error) => true;
+	/// Whether a block can be far away from the rest of the function.
+	public virtual bool IsSafeToSplitToCold(MachineBasicBlock block) => true;
 	public virtual void InsertNoop(MachineBasicBlock block, MachineInstr before) => Runtime.FatalError("the target has no noop");
 
 	// Execution domains and dependencies

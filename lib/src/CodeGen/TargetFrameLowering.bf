@@ -41,6 +41,9 @@ abstract class TargetFrameLowering
 	public virtual bool CanSimplifyCallFramePseudos(MachineFunction func) => HasReservedCallFrame(func) || HasFP(func);
 	public virtual bool NeedsFrameIndexResolution(MachineFunction func) => func.mFrame.HasObjects;
 
+	/// Tells where all registers are that the prologue saved, for a block that the unwinder sees on its own.
+	public virtual void EmitFullCFA(MachineBasicBlock block, MachineInstr before) => CodeGenError.Fatal("the target has no unwind information for sections of blocks");
+
 	/// The canonical frame address on entry to a function is this far from a register.
 	public abstract int64 InitialCFAOffset { get; }
 	public abstract MCRegister InitialCFARegister { get; }

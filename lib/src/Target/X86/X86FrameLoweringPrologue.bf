@@ -381,6 +381,16 @@ extension X86FrameLowering
 		func.mHasWinCFI = false;
 	}
 
+	public override void EmitFullCFA(MachineBasicBlock block, MachineInstr before)
+	{
+		let func = block.mFunc;
+		var builder = X86FrameBuilder(this, block, before, null);
+		// Offset = space for return address + size of the frame pointer itself.
+		if (HasFP(func))
+			builder.CFI(.Offset, func.mRegisterInfo.GetFrameRegister(func), -2 * X86RegisterInfo.cSlotSize, .None);
+		builder.CalleeSavedMoves(true);
+	}
+
 	static bool NeedsClearDirection(MachineFunction func)
 	{
 		for (let block in func.Blocks)
