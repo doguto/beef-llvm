@@ -14,6 +14,7 @@ The expectation file starts with settings:
   triple <regex>    leave out RUN lines with another -mtriple
   output stderr     compare what the passes print instead of the module
   varies <path>     upstream's output for this file differs from run to run, as it goes through a set of pointers: accept "diff"
+  skip <path>       leave this file out: upstream itself takes hours for it or prints hundreds of megabytes
 The rest lists every file whose result is not the same as upstream's: "<result> <path>". The check fails when the results
 differ from the list in either direction; --update rewrites it, --show prints the differences of the files. Results:
   unsupported  bllc names something it does not support yet
@@ -67,18 +68,20 @@ SHARED = re.compile("-(aa-pipeline=.*|print-all-alias-modref-info|evaluate-aa-me
 MODULE = re.compile("-(mtriple|mcpu|mattr|data-layout)=")
 
 
-def oracle(data, pipeline, options):
-    """Exit code, module and messages of opt. Kept on disk, as upstream never changes."""
+def oracle(data, pipeline, options, need_messages=False):
+    """Exit code, module and messages of opt. Kept on disk, as upstream never changes. The messages are None unless some check needed them."""
     key = " ".join((pipeline,) + options)
     path = ir.CACHE / hashlib.sha256(key.encode() + b"\0" + data).hexdigest()
     if path.exists():
         result = json.loads(path.read_text())
-        if result[0] != "timeout":
+        if result[0] != "timeout" and not (need_messages and result[2] is None):
             return result
     # A busy machine can take long. Without an answer from upstream there is nothing to compare with.
-    result = ir.run([ir.ORACLE / "opt", "-S", "-o", "-", "-passes=" + pipeline, *options], data, timeout=900)
+    result = (ir.run if need_messages else ir.run_with_tail)([ir.ORACLE / "opt", "-S", "-o", "-", "-passes=" + pipeline, *options], data, timeout=1800)
     if result[0] == "timeout":
         raise RuntimeError("opt took too long: " + key)
+    if not need_messages:
+        result = (result[0], result[1], None)
     ir.CACHE.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".%d" % os.getpid())
     temporary.write_text(json.dumps(result))
@@ -131,16 +134,20 @@ def compare(path, settings, show):
     worst = "same" if chosen else "skipped"
     report = []
     for pipeline, options in chosen:
-        code, module, messages = oracle(data, pipeline, options)
+        try:
+            code, module, messages = oracle(data, pipeline, options, use_stderr)
+        except RuntimeError as error:
+            raise RuntimeError("%s: %s" % (path, error)) from None
         if code != 0:
             continue
         changes = tuple(option for option in options if MODULE.match(option))
         source = oracle(data, "no-op-module", changes)[1].encode("latin1") if changes else with_layout(data, module)
-        ours = ir.run([ir.BLLC, "-emit-llvm", "-passes=" + pipeline, *(option for option in options if option not in changes)], source)
+        ours = (ir.run if use_stderr else ir.run_with_tail)([ir.BLLC, "-emit-llvm", "-passes=" + pipeline, *(option for option in options if option not in changes)], source, timeout=1800)
         if ours[0] == 1:
             result = "unsupported" if "not supported yet" in ours[2] else "reject"
             report.append(ours[2])
         elif ours[0] != 0:
+            # Also if there was no answer in time: the first line of the report says "timeout" then.
             result = "crash"
             report.append("%s\n%s" % (ours[0], ours[2][-1500:]))
         else:
@@ -155,7 +162,9 @@ def compare(path, settings, show):
                     if check[0] != 0:
                         result = "invalid"
                         report.append(check[2][:1500])
-                report.extend(difflib.unified_diff(want.split("\n"), got.split("\n"), "upstream", "bllc", lineterm=""))
+                # This can take gigabytes.
+                if show:
+                    report.extend(difflib.unified_diff(want.split("\n"), got.split("\n"), "upstream", "bllc", lineterm=""))
         if result != "same":
             report.append("--- %s with %s" % (result, " ".join((pipeline,) + options)))
         worst = max(worst, result, key=SEVERITY.index)
@@ -167,7 +176,7 @@ def compare(path, settings, show):
 def main():
     expectation = pathlib.Path(sys.argv[-1])
     show = "--show" in sys.argv
-    settings = {"glob": [], "passes": [], "pipeline": [], "triple": [], "output": [], "varies": []}
+    settings = {"glob": [], "passes": [], "pipeline": [], "triple": [], "output": [], "varies": [], "skip": []}
     header, expected = [], set()
     for line in expectation.read_text().splitlines():
         key, _, value = line.partition(" ")
@@ -177,6 +186,7 @@ def main():
         elif line:
             expected.add(line)
     files = sorted({file for pattern in settings["glob"] for file in glob.glob(ir.TESTS + pattern, recursive=True)})
+    files = [file for file in files if file[len(ir.TESTS):] not in settings["skip"]]
     assert files
     with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as executor:
         results = list(executor.map(lambda file: compare(file, settings, show), files))

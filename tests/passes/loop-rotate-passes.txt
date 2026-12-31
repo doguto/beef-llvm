@@ -7,7 +7,12 @@ glob Transforms/LCSSA/**/*.ll
 glob Analysis/ScalarEvolution/**/*.ll
 glob Transforms/LoopRotate/**/*.ll
 glob Transforms/LoopDeletion/**/*.ll
+skip Analysis/ScalarEvolution/cache_loop_exit_limit.ll
 pipeline print<scalar-evolution>,loop-mssa(licm,loop-rotate,licm,loop-deletion),verify<scalar-evolution>,verify<memoryssa>
+skip Analysis/ScalarEvolution/pr18606-min-zeros.ll
+skip Analysis/ScalarEvolution/pr18606.ll
+skip Transforms/IndVarSimplify/X86/huge_muls.ll
+skip Transforms/LoopUnroll/X86/znver3.ll
 unsupported Transforms/IndVarSimplify/2011-10-27-lftrnull.ll
 unsupported Transforms/IndVarSimplify/AArch64/fold-ext-add.ll
 unsupported Transforms/IndVarSimplify/AArch64/loop-guards.ll

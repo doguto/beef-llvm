@@ -44,6 +44,17 @@ def run(command, data, timeout=240):
     return result.returncode, result.stdout.decode("latin1"), result.stderr.decode("latin1")
 
 
+def run_with_tail(command, data, timeout=240):
+    """Like run, but keeps only the end of the messages, which can be gigabytes."""
+    with subprocess.Popen(["tail", "-c", "65536"], stdin=subprocess.PIPE, stdout=subprocess.PIPE) as tail:
+        try:
+            result = subprocess.run(command, input=data, stdout=subprocess.PIPE, stderr=tail.stdin, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            result = None
+        messages = tail.communicate()[0].decode("latin1")
+    return (result.returncode, result.stdout.decode("latin1"), messages) if result else ("timeout", "", "")
+
+
 def oracle(data):
     """What opt prints, and what survives a round trip through bitcode. Kept on disk, as upstream never changes."""
     path = CACHE / hashlib.sha256(data).hexdigest()

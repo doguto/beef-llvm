@@ -34,7 +34,7 @@ TOO_LARGE = ("big-array-init.ll", "global-with-max-align.ll")
 
 def assemble(command, source, output):
     """Returns the lines with errors and the error output."""
-    result = subprocess.run([*command, source, "-o", output], capture_output=True, text=True, errors="replace", timeout=60)
+    result = subprocess.run([*command, source, "-o", output], capture_output=True, text=True, errors="replace", timeout=300)
     errors = {int(line): message for line, message in re.findall(r"^(?:bllc: error: )?%s:(\d+):\d+: (?:error: )?(.*)$" % re.escape(source), result.stderr, re.M)
               if not message.startswith("warning:")}
     if result.returncode < 0 or (result.returncode != 0 and not errors):
@@ -113,7 +113,7 @@ def check_llc(path):
     with tempfile.TemporaryDirectory() as directory:
         source = directory + "/input.s"
         try:
-            if subprocess.run([ORACLE / "llc", "-relocation-model=pic", path, "-o", source], capture_output=True, timeout=60).returncode != 0:
+            if subprocess.run([ORACLE / "llc", "-relocation-model=pic", path, "-o", source], capture_output=True, timeout=300).returncode != 0:
                 return path, "left out", ""
             if assemble(MC, source, directory + "/other.o"):
                 return path, "left out", ""
