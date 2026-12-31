@@ -112,8 +112,10 @@ class Instruction : User
 		List<DbgRecord> records = null;
 		if (keepRecords)
 			Swap!(records, mDbgRecords);
+		// Only the records stay behind if the instruction is there already.
+		let position = (next == this) ? mNext : next;
 		mParent.Unlink(this);
-		block.Insert(this, next, keepRecords || atHead);
+		block.Insert(this, position, keepRecords || atHead);
 		if (keepRecords)
 			mDbgRecords = records;
 	}

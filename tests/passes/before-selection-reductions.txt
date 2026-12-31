@@ -1,0 +1,8 @@
+glob CodeGen/X86/*reduc*.ll
+glob CodeGen/X86/*horizontal*.ll
+glob CodeGen/X86/*memcmp*.ll
+glob CodeGen/X86/*sqrt*.ll
+glob CodeGen/X86/*const*.ll
+pipeline expand-reductions -mtriple=x86_64-linux-gnu
+pipeline mergeicmps,expand-memcmp -mtriple=x86_64-linux-gnu -mattr=+avx2
+pipeline consthoist,partially-inline-libcalls -mtriple=x86_64-linux-gnu

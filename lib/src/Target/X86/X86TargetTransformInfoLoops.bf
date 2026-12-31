@@ -38,7 +38,71 @@ extension X86TTIImpl
 
 	public override InstructionCost GetIntImmCost(APInt value, IRType type, TargetCostKind kind) => GetIntImmCost(value);
 
-	public override InstructionCost GetIntImmCostInst(Opcode opcode, int operand, APInt value, IRType type, TargetCostKind kind)
+	public override InstructionCost GetIntImmCostIntrin(IntrinsicID id, int operand, APInt value, IRType type, TargetCostKind kind)
+	{
+		let bits = value.Width;
+		switch (id)
+		{
+		case .SaddWithOverflow, .UaddWithOverflow, .SsubWithOverflow, .UsubWithOverflow, .SmulWithOverflow, .UmulWithOverflow:
+			if ((operand == 1) && (bits <= 64) && value.IsSignedIntN(32))
+				return cFree;
+		case .ExperimentalStackmap:
+			if ((operand < 2) || (bits <= 64))
+				return cFree;
+		case .ExperimentalPatchpointVoid, .ExperimentalPatchpoint:
+			if ((operand < 4) || (bits <= 64))
+				return cFree;
+		default:
+			return cFree;
+		}
+		return GetIntImmCost(value);
+	}
+
+	public override bool IsLegalAddImmediate(int64 value) => value == (int32)value;
+
+	public override bool PreferToKeepConstantsAttached(Instruction inst, IRFunction func)
+	{
+		switch (inst.mOpcode)
+		{
+		case .SDiv, .SRem, .UDiv, .URem:
+			// Division by a constant becomes a multiplication, except where size counts most and no vector is divided.
+			return (inst.GetOperand(1) is ConstantInt) && !func.HasMinSize;
+		default:
+			return false;
+		}
+	}
+
+	public override void EnableMemCmpExpansion(bool optSize, bool isZeroCmp, MemCmpExpansionOptions options)
+	{
+		options.mMaxNumLoads = 2;
+		options.mNumLoadsPerBlock = 2;
+		// All GPR and vector loads can be unaligned.
+		options.mAllowOverlappingLoads = true;
+		if (isZeroCmp)
+		{
+			// Only enable vector loads for equality comparison. Right now the vector
+			// version is not as fast for three way compare (see #33329).
+			let width = mSubtarget.PreferVectorWidth;
+			if ((width >= 512) && Has(.AVX512))
+				options.mLoadSizes.Add(64);
+			if ((width >= 256) && Has(.AVX))
+				options.mLoadSizes.Add(32);
+			if ((width >= 128) && Has(.SSE2))
+				options.mLoadSizes.Add(16);
+		}
+		if (mSubtarget.mIs64Bit)
+			options.mLoadSizes.Add(8);
+		options.mLoadSizes.Add(4);
+		options.mLoadSizes.Add(2);
+		options.mLoadSizes.Add(1);
+	}
+
+	/// The square root is available for every type that has registers.
+	public override bool HaveFastSqrt(IRType type) => IsTypeLegal(type);
+	public override bool IsFCmpOrdCheaperThanFCmpZero(IRType type) => false;
+
+	public override InstructionCost GetIntImmCostInst(Opcode opcode, int operand, APInt value, IRType type, TargetCostKind kind,
+		Instruction inst = null)
 	{
 		let isWide = (operand == 1) && (value.Width == 64);
 		int immediate = -1;
@@ -51,6 +115,9 @@ extension X86TTIImpl
 		case .ICmp:
 			// Whether a value fits in 32 bits is tested by a shift.
 			if (isWide && ((value.ZExtValue == 0x100000000) || (value.ZExtValue == 0xFFFFFFFF)))
+				return cFree;
+			if (isWide && (let compare = inst as CmpInst) && compare.mPredicate.IsEquality &&
+				(ValueTracking.ComputeKnownBits(compare.GetOperand(0), compare.DataLayout).CountMinTrailingZeros >= 32))
 				return cFree;
 			immediate = 1;
 		case .And:

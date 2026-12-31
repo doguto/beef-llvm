@@ -6,6 +6,7 @@
 using System;
 using System.Collections;
 using BeefLLVM.Analysis;
+using BeefLLVM.CodeGen;
 using BeefLLVM.IR;
 using BeefLLVM.Target;
 using BeefLLVM.Transforms.InstCombine;
@@ -118,6 +119,11 @@ class PassBuilder
 		case "gvn": return GVNOptions.Parse(options, let gvnOptions) ? new GVNPass(gvnOptions) : null;
 		case "adce": return new ADCEPass();
 		case "atomic-expand": return new X86AtomicExpandPass();
+		case "consthoist": return new ConstantHoistingPass();
+		case "mergeicmps": return new MergeICmpsPass();
+		case "expand-memcmp": return new ExpandMemCmpPass();
+		case "expand-reductions": return new ExpandReductionsPass();
+		case "partially-inline-libcalls": return new PartiallyInlineLibCallsPass();
 		case "codegenprepare": return new X86CodeGenPreparePass();
 		case "scalarize-masked-mem-intrin": return new ScalarizeMaskedMemIntrinPass();
 		case "bdce": return new BDCEPass();
@@ -163,6 +169,7 @@ class PassBuilder
 			case "no-allowspeculation": return new LICMPass(false);
 			default: return null;
 			}
+		case "canon-freeze": return options.IsEmpty ? new CanonicalizeFreezeInLoopsPass() : null;
 		case "indvars":
 			switch (options)
 			{
