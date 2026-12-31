@@ -1203,7 +1203,9 @@ extension DAGTypeLegalizer
 		SDLoc loc = n;
 		(loVT, hiVT) = mDAG.GetSplitDestVTs(n.GetType(0));
 		let loNumElts = loVT.Count;
-		let loOps = scope List<SDValue>(n.Operands);
+		let loOps = scope List<SDValue>();
+		for (int i < loNumElts)
+			loOps.Add(n[i]);
 		lo = mDAG.GetBuildVector(loVT, loc, loOps);
 		let hiOps = scope List<SDValue>(n.Operands.Skip(loNumElts));
 		hi = mDAG.GetBuildVector(hiVT, loc, hiOps);
@@ -1222,7 +1224,9 @@ extension DAGTypeLegalizer
 		EVT loVT = default;
 		EVT hiVT = default;
 		(loVT, hiVT) = mDAG.GetSplitDestVTs(n.GetType(0));
-		let loOps = scope List<SDValue>(n.Operands);
+		let loOps = scope List<SDValue>();
+		for (int i < numSubvectors)
+			loOps.Add(n[i]);
 		lo = mDAG.GetNode(ISD.CONCAT_VECTORS, loc, loVT, loOps);
 		let hiOps = scope List<SDValue>(n.Operands.Skip(numSubvectors));
 		hi = mDAG.GetNode(ISD.CONCAT_VECTORS, loc, hiVT, hiOps);

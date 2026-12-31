@@ -94,6 +94,34 @@ struct SDValue : IHashable, IEquatable<SDValue>
 	/// About this result, not about the node.
 	public bool UseEmpty => !mNode.HasAnyUseOfValue(mResNo);
 	public bool HasOneUse => mNode.HasNUsesOfValue(1, mResNo);
+	/// Whether this chain leads to the other one without passing a node with side effects. Looks only a few nodes far.
+	public bool ReachesChainWithoutSideEffects(SDValue target, int depth = 2)
+	{
+		if (this == target)
+			return true;
+		if (depth == 0)
+			return false;
+		// Nothing orders what a token factor combines.
+		if (mNode.mOpcode == ISD.TokenFactor)
+		{
+			if (target.HasOneUse)
+			{
+				for (let operand in mNode.Operands)
+				{
+					if (operand == target)
+						return true;
+				}
+			}
+			for (let operand in mNode.Operands)
+			{
+				if (!operand.ReachesChainWithoutSideEffects(target, depth - 1))
+					return false;
+			}
+			return true;
+		}
+		let load = mNode as LoadSDNode;
+		return (load != null) && load.IsUnordered && load.Chain.ReachesChainWithoutSideEffects(target, depth - 1);
+	}
 	public bool IsOperandOf(SDNode node)
 	{
 		for (let use in node.Operands)

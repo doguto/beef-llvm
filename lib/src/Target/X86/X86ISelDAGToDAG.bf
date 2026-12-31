@@ -2807,10 +2807,9 @@ class X86DAGToDAGISel : SelectionDAGISel
 
 	/// Check whether or not the chain ending in StoreNode is suitable for doing
 	/// the {load; op; store} to modify transformation.
-	static bool IsFusableLoadOpStorePattern(StoreSDNode storeNode, SDValue storedVal, SelectionDAG dag, int loadOpNo, LoadSDNode loadNode,
+	static bool IsFusableLoadOpStorePattern(StoreSDNode storeNode, SDValue storedVal, SelectionDAG dag, int loadOpNo, ref LoadSDNode loadNode,
 		ref SDValue inputChain)
 	{
-		var loadNode;
 		// Is the stored value result 0 of the operation?
 		if (storedVal.mResNo != 0)
 			return false;
@@ -2945,13 +2944,13 @@ class X86DAGToDAGISel : SelectionDAGISel
 		int loadOpNo = isNegate ? 1 : 0;
 		LoadSDNode loadNode = null;
 		SDValue inputChain = default;
-		if (!IsFusableLoadOpStorePattern(storeNode, storedVal, mDAG, loadOpNo, loadNode, ref inputChain))
+		if (!IsFusableLoadOpStorePattern(storeNode, storedVal, mDAG, loadOpNo, ref loadNode, ref inputChain))
 		{
 			if (!isCommutable)
 				return false;
 			// This operation is commutable, try the other operand.
 			loadOpNo = 1;
-			if (!IsFusableLoadOpStorePattern(storeNode, storedVal, mDAG, loadOpNo, loadNode, ref inputChain))
+			if (!IsFusableLoadOpStorePattern(storeNode, storedVal, mDAG, loadOpNo, ref loadNode, ref inputChain))
 				return false;
 		}
 		SDValue baseValue = default;
@@ -3952,9 +3951,9 @@ class X86DAGToDAGISel : SelectionDAGISel
 		}
 		var b = foldableOp[0];
 		var c = foldableOp[1];
-		let parentA = n;
-		let parentB = foldableOp.mNode;
-		let parentC = foldableOp.mNode;
+		var parentA = n;
+		var parentB = foldableOp.mNode;
+		var parentC = foldableOp.mNode;
 		// We can build the appropriate control immediate by performing the logic
 		// operation we're matching using these constants for A, B, and C.
 		uint8 ternlogMagicA = 0xf0;
@@ -3963,9 +3962,8 @@ class X86DAGToDAGISel : SelectionDAGISel
 		// Some of the inputs may be inverted, peek through them and invert the
 		// magic values accordingly.
 		// TODO: There may be a bitcast before the xor that we should peek through.
-		void PeekThroughNot(ref SDValue op, SDNode parent, ref uint8 magic)
+		void PeekThroughNot(ref SDValue op, ref SDNode parent, ref uint8 magic)
 		{
-			var parent;
 			if ((op.Opcode == ISD.XOR) && op.HasOneUse && SDPattern.IsBuildVectorAllOnes(op[1].mNode))
 			{
 				magic = ~magic;
@@ -3973,9 +3971,9 @@ class X86DAGToDAGISel : SelectionDAGISel
 				op = op[0];
 			}
 		}
-		PeekThroughNot(ref a, parentA, ref ternlogMagicA);
-		PeekThroughNot(ref b, parentB, ref ternlogMagicB);
-		PeekThroughNot(ref c, parentC, ref ternlogMagicC);
+		PeekThroughNot(ref a, ref parentA, ref ternlogMagicA);
+		PeekThroughNot(ref b, ref parentB, ref ternlogMagicB);
+		PeekThroughNot(ref c, ref parentC, ref ternlogMagicC);
 		uint8 imm = 0;
 		switch (foldableOp.Opcode)
 		{

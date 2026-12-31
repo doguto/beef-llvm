@@ -43,22 +43,4 @@ abstract class TargetLowering : TargetLoweringBase
 
 	/// The constant that a load gets from the constant pool.
 	public virtual Constant GetTargetConstantFromLoad(LoadSDNode load) => null;
-	public virtual void ComputeKnownBitsForTargetNode(SDValue op, ref KnownBits known, APInt demanded, SelectionDAG dag, int depth) => known.ResetAll();
-	public virtual void ComputeKnownBitsForFrameIndex(int index, ref KnownBits known, MachineFunction func) =>
-		known.mZero.SetLowBits(APInt(64, func.mFrame[index].mAlign).LogBase2);
-	public virtual int ComputeNumSignBitsForTargetNode(SDValue op, APInt demanded, SelectionDAG dag, int depth) => 1;
-	public virtual bool IsSplatValueForTargetNode(SDValue op, APInt demanded, ref APInt undefs, SelectionDAG dag, int depth) => false;
-	public virtual bool IsKnownNeverNaNForTargetNode(SDValue op, APInt demanded, SelectionDAG dag, bool isSignaling, int depth) => false;
-	public virtual bool CanCreateUndefOrPoisonForTargetNode(SDValue op, APInt demanded, SelectionDAG dag, bool poisonOnly, bool considerFlags, int depth) => true;
-	public virtual bool IsGuaranteedNotToBeUndefOrPoisonForTargetNode(SDValue op, APInt demanded, SelectionDAG dag, bool poisonOnly, int depth)
-	{
-		if (CanCreateUndefOrPoisonForTargetNode(op, demanded, dag, poisonOnly, true, depth))
-			return false;
-		for (let operand in op.mNode.Operands)
-		{
-			if (!dag.IsGuaranteedNotToBeUndefOrPoison(operand, poisonOnly, depth + 1))
-				return false;
-		}
-		return true;
-	}
 }
