@@ -144,6 +144,7 @@ class PassBuilder
 		case "callbr-prepare": return new CallBrPreparePass();
 		case "ee-instrument": return ((options == "") || (options == "post-inline")) ? new EntryExitInstrumenterPass(options != "") : null;
 		case "codegenprepare": return new X86CodeGenPreparePass();
+		case "safe-stack": return new X86LoweringPass(=> X86LoweringPass.RunSafeStack, true);
 		case "scalarize-masked-mem-intrin": return new ScalarizeMaskedMemIntrinPass();
 		case "bdce": return new BDCEPass();
 		case "sccp": return new SCCPPass();

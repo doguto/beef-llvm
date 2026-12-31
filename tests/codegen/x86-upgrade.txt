@@ -4,4 +4,3 @@ glob CodeGen/X86/vector-shuffle-combining*.ll
 glob CodeGen/X86/blend-of-shift.ll
 glob CodeGen/X86/shuffle-of-shift.ll
 whole -disable-lsr -disable-select-optimize
-CodeGen/X86/vector-shuffle-combining.ll 143 of 144, 1 diff

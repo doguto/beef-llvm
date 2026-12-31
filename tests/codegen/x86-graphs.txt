@@ -5,8 +5,6 @@ unsupported CodeGen/X86/combineIncDecVector-crash.ll: intrinsic 'llvm.experiment
 unsupported CodeGen/X86/icall-branch-funnel.ll: intrinsic 'llvm.icall.branch.funnel' in the code generator
 unsupported CodeGen/X86/patchpoint-invoke.ll: invoke of the intrinsic 'llvm.experimental.patchpoint.i64' in the code generator
 unsupported CodeGen/X86/pr33010.ll: intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
-unsupported CodeGen/X86/safestack.ll: the attribute 'safestack'
-unsupported CodeGen/X86/safestack_ssp.ll: the attribute 'safestack'
 unsupported CodeGen/X86/stackmap-large-location-size.ll: operand bundle 'deopt' in the code generator
 unsupported CodeGen/X86/statepoint-allocas.ll: intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
 unsupported CodeGen/X86/statepoint-call-lowering.ll: intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator

@@ -82,6 +82,7 @@ class X86LoweringPass : FunctionPass
 		X86PartialReduction.Run(func, lowering.mSubtarget);
 	public static bool RunIndirectBrExpand(IRFunction func, X86TargetLowering lowering, AnalysisManager analyses) =>
 		lowering.mSubtarget.UseIndirectThunkBranches && IndirectBrExpand.Run(func);
+	public static bool RunSafeStack(IRFunction func, X86TargetLowering lowering, AnalysisManager analyses) => SafeStack.Run(func, lowering, analyses);
 }
 
 /// select-optimize with what X86 supports.
@@ -124,8 +125,6 @@ static class X86SelectDAG
 				pass.RunAndInvalidate(source, analyses);
 		}
 
-		if (source.HasFnAttribute(.SafeStack))
-			CodeGenError.Fatal("the attribute 'safestack'");
 		Require(scope X86LoweringPass(=> X86LoweringPass.RunExpandIRInsts));
 		Require(scope X86AtomicExpandPass());
 		if (!source.HasFnAttribute(.OptimizeNone) && !analyses.HasFlag("disable-lsr"))
@@ -152,6 +151,8 @@ static class X86SelectDAG
 		Optimize(scope X86CodeGenPreparePass());
 		Require(scope DwarfEHPreparePass(source.HasFnAttribute(.OptimizeNone) ? .None : level));
 		Require(scope CallBrPreparePass());
+		if (source.HasFnAttribute(.SafeStack))
+			Require(scope X86LoweringPass(=> X86LoweringPass.RunSafeStack));
 	}
 
 	/// Turns a function into machine instructions with virtual registers and hands them to consume. number tells the symbols of functions apart.

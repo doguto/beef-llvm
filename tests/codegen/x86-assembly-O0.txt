@@ -13,7 +13,6 @@ diff CodeGen/X86/selectiondag-debug-loc.ll
 diff CodeGen/X86/stack-protector.ll
 diff CodeGen/X86/xray-custom-log.ll
 reject CodeGen/X86/ms-inline-asm-variables-x64-nopic.ll: <inline asm>:N:N: unknown or unsupported directive '.intel_syntax'
-reject CodeGen/X86/safestack.ll: the attribute 'safestack'
 reject CodeGen/X86/speculative-load-hardening.ll: machine pass 'x86-slh', which the function 'test_trivial_entry_load' asks for, i
 reject CodeGen/X86/statepoint-call-lowering.ll: intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator
 reject CodeGen/X86/statepoint-forward.ll: intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator

@@ -457,9 +457,7 @@ reject CodeGen/X86/rdseed.ll
 reject CodeGen/X86/read-fp-no-frame-pointer.ll
 reject CodeGen/X86/regalloc-spill-at-ehpad.ll
 reject CodeGen/X86/rtm.ll
-reject CodeGen/X86/safestack.ll
 reject CodeGen/X86/safestack_inline.ll
-reject CodeGen/X86/safestack_ssp.ll
 reject CodeGen/X86/seh-catch-all-win32.ll
 reject CodeGen/X86/seh-catch-all.ll
 reject CodeGen/X86/seh-finally.ll

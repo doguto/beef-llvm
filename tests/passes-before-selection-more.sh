@@ -6,3 +6,6 @@
 for list in before-selection-{scalar,reductions,intrinsics,late,late-x86} expand-ir-insts codegenprepare codegenprepare-x86; do
   scripts/compare-passes.py "tests/passes/$list.txt"
 done
+# The unsafe stack pointer lives in a thread-local variable, or in a slot of Android's thread control block.
+scripts/compare-passes.py tests/passes/safe-stack.txt
+scripts/compare-passes.py tests/passes/safe-stack-android.txt

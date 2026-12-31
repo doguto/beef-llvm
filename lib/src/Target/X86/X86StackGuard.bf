@@ -27,14 +27,15 @@ extension X86TargetLowering
 		if (!HasStackGuardSlotTLS)
 			return null;
 		let context = module.mContext;
-		var space = (mTM.mCodeModel == .Kernel) ? X86AS.GS : X86AS.FS;
+		let is64Bit = Triple(mSubtarget.mTriple).IsX86_64;
+		var space = (!is64Bit || (mTM.mCodeModel == .Kernel)) ? X86AS.GS : X86AS.FS;
 		Value At(int64 offset, int space) =>
 			ConstantFold.GetCast(.IntToPtr, context.GetInt(context.Int32Type, (uint64)offset), context.GetPointer(space));
 		if (Triple(mSubtarget.mTriple).mOS.StartsWith("fuchsia"))
 			return At(0x10, space);
 
 		// Options may change the place.
-		let offset = (module.GetModuleFlag("stack-protector-guard-offset") as ConstantInt)?.mValue.SExtValue ?? 0x28;
+		let offset = (module.GetModuleFlag("stack-protector-guard-offset") as ConstantInt)?.mValue.SExtValue ?? (is64Bit ? 0x28 : 0x14);
 		let register = StackProtector.GetStringFlag(module, "stack-protector-guard-reg");
 		if (register == "fs")
 			space = X86AS.FS;
@@ -48,6 +49,22 @@ extension X86TargetLowering
 		let guard = module.AddGlobal(symbol, context.Int64Type, false, .External, null, space);
 		guard.mDSOLocal = StackProtector.HasDirectAccessToExternalData(module);
 		return guard;
+	}
+
+	public override Value GetSafeStackPointerLocation(FoldingBuilder builder)
+	{
+		let triple = Triple(mSubtarget.mTriple);
+		int64 offset;
+		if (triple.IsAndroid)
+			offset = triple.IsX86_64 ? 0x48 : 0x24;
+		else if (triple.mOS.StartsWith("fuchsia"))
+			offset = 0x18;
+		else
+			return base.GetSafeStackPointerLocation(builder);
+		// Kernels keep their data in the other segment, and so do 32-bit programs.
+		let space = (!triple.IsX86_64 || (mTM.mCodeModel == .Kernel)) ? X86AS.GS : X86AS.FS;
+		let context = builder.mContext;
+		return ConstantFold.GetCast(.IntToPtr, context.GetInt(context.Int32Type, (uint64)offset), context.GetPointer(space));
 	}
 
 	public override void InsertSSPDeclarations(Module module)

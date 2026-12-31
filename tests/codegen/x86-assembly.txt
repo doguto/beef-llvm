@@ -17,7 +17,6 @@ reject CodeGen/X86/asm-dialect.ll: <inline asm>:N:N: unknown or unsupported dire
 reject CodeGen/X86/lvi-hardening-loads.ll: machine pass 'x86-lvi-load', which the function 'test' asks for, is not supporte
 reject CodeGen/X86/ms-inline-asm-PR44272.ll: <inline asm>:N:N: unknown or unsupported directive '.intel_syntax'
 reject CodeGen/X86/patchpoint-invoke.ll: invoke of the intrinsic 'llvm.experimental.patchpoint.i64' in the code generator
-reject CodeGen/X86/safestack_ssp.ll: the attribute 'safestack'
 reject CodeGen/X86/speculative-load-hardening-gather.ll: machine pass 'x86-slh', which the function 'test_llvm_x86_avx2_gather_d_ps' asks
 reject CodeGen/X86/stackmap-large-location-size.ll: operand bundle 'deopt' in the code generator
 reject CodeGen/X86/statepoint-far-call.ll: intrinsic 'llvm.experimental.gc.statepoint.p0' in the code generator

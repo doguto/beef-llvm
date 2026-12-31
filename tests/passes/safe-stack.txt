@@ -1,0 +1,2 @@
+glob Transforms/SafeStack/X86/*.ll
+pipeline safe-stack -mtriple=x86_64-pc-linux-gnu
