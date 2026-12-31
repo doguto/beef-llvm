@@ -118,7 +118,7 @@ class Program
 		if (machine.mHasOptions)
 			return Fail("options for machine passes need machine IR as input");
 
-		let context = scope Context();
+		let context = scope Context() { mUniquesDebugTypes = !passes.IsEmpty };
 		let error = scope String();
 		let name = (input == "-") ? "<stdin>" : input;
 		let layout = (emitIR || emitBitcode) ? "" : X86TargetMachine.cDataLayout;

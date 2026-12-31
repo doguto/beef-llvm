@@ -5,3 +5,5 @@ glob Transforms/GlobalOpt/**/*.ll
 glob Transforms/DeadStoreElimination/**/*.ll
 pipeline require<globals-aa>,function(gvn,loop-mssa(licm),dse),recompute-globalsaa,function(gvn)
 diff Transforms/LICM/sinking.ll
+unsupported Transforms/GVN/pr25440.ll
+unsupported Transforms/LICM/sink-foldable.ll

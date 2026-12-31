@@ -112,10 +112,18 @@ static class CloneFunction
 			if (block.HasName)
 				copy.SetName(scope $"{block.Name}{mSuffix}");
 			mMap.Set(block, copy);
-			for (let use in block.Uses)
+			// It is only legal to clone a function if a block address within that function is never referenced outside of the function. Given that, we want to
+			// map block addresses from the old function to block addresses in the clone. (This is different from the generic ValueMapper implementation, which
+			// generates an invalid blockaddress when cloning a function.)
+			if (block.HasAddressTaken)
 			{
-				if (use.mUser is BlockAddress)
-					Runtime.FatalError(scope $"copying block '{block.Name}' of '{mFrom.Name}', whose address is taken, is not supported yet");
+				let address = block.Context.GetBlockAddress(mFrom, block);
+				for (let use in address.Uses)
+				{
+					if (use.mUser is Constant)
+						Runtime.FatalError(scope $"copying block '{block.Name}' of '{mFrom.Name}', of which the address is part of a constant, is not supported yet");
+				}
+				mMap.Set(address, block.Context.GetBlockAddress(mTo, copy));
 			}
 
 			let end = block.Terminator;
@@ -143,6 +151,8 @@ static class CloneFunction
 				}
 				if (inst.HasName)
 					result.SetName(scope:: $"{inst.Name}{mSuffix}");
+				else if (mIsStrict && (result.mOpcode != inst.mOpcode))
+					result.SetName(".strict");
 				mMap.Set(inst, result);
 				if ((inst.mOpcode == .Call) && (((CallBase)inst).IntrinsicID != .Pseudoprobe))
 				{
@@ -212,9 +222,38 @@ static class CloneFunction
 			{
 				let name = GetConstrainedIntrinsic(inst);
 				if (name.HasValue)
-					Runtime.FatalError(scope $"inlining {name.Value} into '{mTo.Name}', which is strictfp, is not supported yet");
+					return CreateConstrained(inst, name.Value);
 			}
 			return inst.Clone();
+		}
+
+		/// Instead of cloning the instruction, a call to a constrained intrinsic is created. It is not in a block.
+		Instruction CreateConstrained(Instruction inst, StringView name)
+		{
+			let context = inst.Context;
+			let intrinsic = Intrinsic.Lookup(scope $"llvm.experimental.constrained.{name}");
+			// The first arguments of constrained intrinsics are the same as the operands of the original instruction.
+			let args = scope List<Value>();
+			for (int i < (inst.mOpcode == .Call) ? ((CallBase)inst).mNumArgs : inst.NumOperands)
+				args.Add(inst.GetOperand(i));
+			if (inst.mOpcode == .FCmp)
+				args.Add(context.GetMetadataValue(context.GetMDString(((CmpInst)inst).mPredicate.Name)));
+			// The last arguments of a constrained intrinsic are metadata that represent rounding mode (absents in some intrinsics) and exception behavior. The
+			// inlined function uses default settings.
+			switch (name)
+			{
+			case "fcmp", "fpext", "fptosi", "fptoui", "ceil", "floor", "lround", "llround", "maxnum", "minnum", "maximum", "minimum", "round", "roundeven", "trunc":
+			default: args.Add(context.GetMetadataValue(context.GetMDString("round.tonearest")));
+			}
+			args.Add(context.GetMetadataValue(context.GetMDString("fpexcept.ignore")));
+			let types = scope List<IRType>();
+			for (let arg in args)
+				types.Add(arg.mType);
+			let overloads = scope List<IRType>();
+			let type = context.GetFunction(inst.mType, types, false);
+			if (!intrinsic.MatchSignature(type, overloads))
+				Runtime.FatalError(scope $"wrong types for {intrinsic.mName}");
+			return new CallBase(.Call, type, intrinsic.Declare(mTo.mModule, params overloads), args);
 		}
 
 		static StringView? GetConstrainedIntrinsic(Instruction inst)
@@ -235,9 +274,10 @@ static class CloneFunction
 			case .FPToUI: return "fptoui";
 			case .Call:
 				let intrinsic = ((CallBase)inst).IntrinsicBase;
-				if (!intrinsic.StartsWith("llvm.") || (Intrinsic.Lookup(scope $"llvm.experimental.constrained.{intrinsic.Substring(5)}") == null))
+				if (!intrinsic.StartsWith("llvm."))
 					return null;
-				return intrinsic;
+				let name = scope $"llvm.experimental.constrained.{intrinsic.Substring(5)}";
+				return (Intrinsic.Lookup(name)?.mName == name) ? intrinsic.Substring(5) : null;
 			default: return null;
 			}
 		}

@@ -47,9 +47,40 @@ static class NodeUniquer
 		}
 	}
 
+	/// Keeps one type for each identifier, with a definition if there is one. (DICompositeType::buildODRType)
+	static void MergeTypes(List<MDNode> nodes, Dictionary<MDNode, MDNode> merged)
+	{
+		let types = scope Dictionary<StringView, MDNode>();
+		bool IsForward(MDNode type) => type.GetField("flags")?.mText?.Contains("DIFlagFwdDecl") ?? false;
+		for (let node in nodes)
+		{
+			if ((node.mKind == null) || (node.mKind.mName != "DICompositeType"))
+				continue;
+			let identifier = node.GetField("identifier");
+			if ((identifier == null) || (identifier.mText == null))
+				continue;
+			if (types.TryAdd(identifier.mText, ?, var type))
+			{
+				*type = node;
+				node.mDistinct = true;
+				continue;
+			}
+			let known = *type;
+			if (known.GetField("tag").mText != node.GetField("tag").mText)
+				continue;
+			// Only change it if it's a forward declaration and the new one isn't.
+			if (IsForward(known) && !IsForward(node))
+				Swap!(known.mFields, node.mFields);
+			merged[node] = known;
+		}
+	}
+
 	/// Replaces nodes by their uniqued equals everywhere. All nodes are defined by now. The replacements are added to replaced.
 	public static void Run(Module module, List<MDNode> nodes, Dictionary<MDNode, MDNode> replaced = null)
 	{
+		let merged = scope Dictionary<MDNode, MDNode>();
+		if (module.mContext.mUniquesDebugTypes)
+			MergeTypes(nodes, merged);
 		let order = scope List<MDNode>();
 		let state = scope Dictionary<MDNode, bool>();
 		bool hasCycle = false;
@@ -93,7 +124,6 @@ static class NodeUniquer
 				node.mDistinct = true;
 		}
 
-		let merged = scope Dictionary<MDNode, MDNode>();
 		Metadata Resolve(Metadata metadata)
 		{
 			var node = metadata as MDNode;

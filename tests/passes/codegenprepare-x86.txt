@@ -1,4 +1,3 @@
 glob CodeGen/X86/*.ll
 every 12
 pipeline require<profile-summary>,function(codegenprepare) -mtriple=x86_64-linux-gnu
-unsupported CodeGen/X86/avx10_2_512convert-intrinsics.ll

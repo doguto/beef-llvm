@@ -1,6 +1,4 @@
 glob Transforms/ArgumentPromotion/**/*.ll
 passes argpromotion
-unsupported Transforms/ArgumentPromotion/2008-09-07-CGUpdate.ll
 unsupported Transforms/ArgumentPromotion/BPF/argpromotion.ll
-unsupported Transforms/ArgumentPromotion/crash.ll
 unsupported Transforms/ArgumentPromotion/invalidation.ll

@@ -110,8 +110,6 @@ class InlineFunction
 
 	void CheckSupported()
 	{
-		if (mCall.GetOperandBundle("clang.arc.attachedcall").HasValue)
-			Unsupported("at a call with an attached ARC call", mCallee);
 		for (let block in mCallee.Blocks)
 		{
 			for (let inst in block.Instructions)
@@ -120,28 +118,6 @@ class InlineFunction
 					Unsupported("with memprof metadata", mCallee);
 			}
 		}
-		if (DebugInfo.IsAssignmentTrackingEnabled(mCaller.mModule) && HasEscapedAssignments())
-			Unsupported("with tracked variables passed to it", mCallee);
-	}
-
-	/// Whether the call gets the address of a variable whose assignments are linked to stores.
-	bool HasEscapedAssignments()
-	{
-		for (int i < mCall.mNumArgs)
-		{
-			let inst = mCall.GetOperand(i) as Instruction;
-			if ((inst == null) || !inst.mType.IsPointer)
-				continue;
-			let base_ = ValueTracking.GetUnderlyingObject(inst) as AllocaInst;
-			if (base_ == null)
-				continue;
-			for (let record in DebugInfo.GetAssignMarkers(base_, .. scope .()))
-			{
-				if (DebugInfo.GetNode(record.DebugLoc, "inlinedAt") == null)
-					return true;
-			}
-		}
-		return false;
 	}
 
 	void Inline(bool mergeAttributes, bool insertLifetime)
@@ -182,6 +158,8 @@ class InlineFunction
 		let scopes = scope ScopeCloner(mCallee);
 		CloneFunction.CloneAndPruneInto(mCaller, mCallee, mMap, mReturns, ".i", mCode);
 		mFirst = last.mNext;
+		if (mCall.GetOperandBundle("clang.arc.attachedcall").HasValue)
+			InlineAttachedCall();
 		if (mInfo.mUpdateProfile)
 			UpdateProfile();
 
@@ -196,7 +174,12 @@ class InlineFunction
 		MergeDeoptBundles();
 		FixLineNumbers();
 		if (DebugInfo.IsAssignmentTrackingEnabled(mCaller.mModule))
+		{
+			// Interpret inlined stores to caller-local variables as assignments.
+			AssignmentTracking.TrackEscaped(mCall, mFirst, mLayout);
+			// Update DIAssignID metadata attachments and uses so that they are unique to this inlined instance.
 			RenewAssignIDs();
+		}
 		scopes.Remap(mFirst);
 		AddAliasScopes();
 		AddReturnAttributes();
@@ -338,6 +321,101 @@ class InlineFunction
 			mCaller.mSymbols.SetName(alloca, scope $"{argument.Name}");
 		mInfo.mStaticAllocas.Add(alloca);
 		return alloca;
+	}
+
+	/// What an Objective-C pointer refers to, behind calls that return their argument (GetRCIdentityRoot)
+	static Value GetRCIdentityRoot(Value value)
+	{
+		var result = value;
+		while (true)
+		{
+			result = result.StripPointerCasts();
+			let call = result as CallBase;
+			if ((call == null) || (call.mOpcode != .Call))
+				return result;
+			switch (call.IntrinsicID)
+			{
+			case .ObjcRetain, .ObjcRetainAutoreleasedReturnValue, .ObjcUnsafeClaimAutoreleasedReturnValue, .ObjcAutorelease, .ObjcAutoreleaseReturnValue,
+				.ObjcRetainedObject, .ObjcUnretainedObject, .ObjcUnretainedPointer: result = call.GetOperand(0);
+			default: return result;
+			}
+		}
+	}
+
+	/// An operand bundle "clang.arc.attachedcall" on a call indicates the call result is implicitly consumed by a call to retainRV or claimRV immediately after
+	/// the call. This function inlines the retainRV/claimRV calls.
+	///
+	/// There are three cases to consider:
+	///
+	/// 1. If there is a call to autoreleaseRV that takes a pointer to the returned object in the callee return block, the autoreleaseRV call and the
+	///    retainRV/claimRV call in the caller cancel out. If the call in the caller is a claimRV call, a call to objc_release is emitted.
+	///
+	/// 2. If there is a call in the callee return block that doesn't have operand bundle "clang.arc.attachedcall", the operand bundle on the original call is
+	///    transferred to the call in the callee.
+	///
+	/// 3. Otherwise, a call to objc_retain is inserted if the call in the caller is a retainRV call.
+	void InlineAttachedCall()
+	{
+		let attached = mCall.GetBundleInput(mCall.GetOperandBundle("clang.arc.attachedcall").Value, 0);
+		let name = attached.Name;
+		bool isRetain = false;
+		switch (name)
+		{
+		case "llvm.objc.retainAutoreleasedReturnValue", "objc_retainAutoreleasedReturnValue": isRetain = true;
+		case "llvm.objc.unsafeClaimAutoreleasedReturnValue", "objc_unsafeClaimAutoreleasedReturnValue":
+		default: Unsupported(scope $"at a call with '{name}' attached", mCallee);
+		}
+		for (let ret in mReturns)
+		{
+			let operand = GetRCIdentityRoot(ret.GetOperand(0));
+			bool insertsRetain = isRetain;
+			let builder = scope FoldingBuilder(mContext) { mNoFolding = true };
+			// Walk backwards through the basic block looking for either a matching autoreleaseRV call or an unannotated call.
+			for (var inst = ret.mPrev; inst != null; inst = inst.mPrev)
+			{
+				if (inst.IsCast)
+					continue;
+				let call = inst as CallBase;
+				if ((call == null) || (call.mOpcode != .Call))
+					break;
+				if (call.CalledFunction?.IsIntrinsic ?? false)
+				{
+					if ((call.IntrinsicID != .ObjcAutoreleaseReturnValue) || call.HasUses || (GetRCIdentityRoot(call.GetOperand(0)) != operand))
+						break;
+					// If we've found a matching authoreleaseRV call: if claimRV is attached to the call, insert a call to objc_release and erase the autoreleaseRV
+					// call. If retainRV is attached to the call, just erase the autoreleaseRV call.
+					if (!isRetain)
+					{
+						builder.SetInsertPoint(call);
+						builder.CreateIntrinsic(.ObjcRelease, default, scope Value[](operand));
+					}
+					call.EraseFromParent();
+					insertsRetain = false;
+					break;
+				}
+				if ((GetRCIdentityRoot(call) != operand) || (!call.mType.IsVoid && call.GetOperandBundle("clang.arc.attachedcall").HasValue))
+					break;
+				// If we've found an unannotated call that defines RetOpnd, add a "clang.arc.attachedcall" operand bundle.
+				let copy = call.CloneWithoutBundles();
+				copy.CopyBundles(call);
+				copy.AddBundle("clang.arc.attachedcall", scope Value[](attached));
+				copy.CopyMetadata(call);
+				copy.InsertBefore(call);
+				if (call.HasName)
+					mCaller.mSymbols.SetName(copy, scope:: $"{call.Name}");
+				call.ReplaceAllUsesWith(copy);
+				call.EraseFromParent();
+				insertsRetain = false;
+				break;
+			}
+			if (insertsRetain)
+			{
+				// The retainRV is attached to the call and we've failed to find a matching autoreleaseRV or an annotated call in the callee. Emit a call to
+				// objc_retain.
+				builder.SetInsertPoint(ret);
+				builder.CreateIntrinsic(.ObjcRetain, default, scope Value[](operand));
+			}
+		}
 	}
 
 	/// Calls with deoptimization state get that of the call site in front.

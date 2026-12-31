@@ -94,6 +94,9 @@ class Context
 
 	/// Types with the same identifier are one, as in opt. llc keeps them apart.
 	public bool mMergesDebugTypes = true;
+	/// Composite types with an identifier become distinct when a module is read, and there is one for each identifier.
+	/// (LLVMContext::enableDebugTypeODRUniquing) opt does so, but not the tools that only convert modules.
+	public bool mUniquesDebugTypes;
 
 	BumpAllocator mKeys = new .() ~ delete _;
 	Dictionary<String, InlineAsm> mInlineAsm = new .() ~ DeleteDictionaryAndKeys!(_);
