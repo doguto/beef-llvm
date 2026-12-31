@@ -897,6 +897,8 @@ extension SelectionDAGBuilder
 
 	void VisitLandingPad(LandingPadInst inst)
 	{
+		if (inst.mType.IsToken)
+			return;
 		let loc = Loc;
 		let types = scope List<EVT>();
 		CodeGenAnalysis.ComputeValueVTs(TLI, Layout, inst.mType, types);

@@ -160,10 +160,8 @@ def registers(text_enums, text_mc, text_target, defs):
         name: [numbers[r] for r in re.findall(r"X86::(\w+)", body)]
         for name, body in re.findall(r"const MCPhysReg (\w+)\[\] = \{(.*?)\};", text_mc, re.S)
     }
-    types = dict(
-        (int(offset), re.findall(r"MVT::(\w+)", body)[:-1])
-        for offset, body in re.findall(r"/\* (\d+) \*/ (.*)", block(text_target, "VTLists[] ="))
-    )
+    # A list may begin in the middle of another one. Each ends with Other.
+    type_table = re.findall(r"MVT::(\w+)", block(text_target, "VTLists[] ="))
     infos = block(text_target, "RegClassInfos[] =").split("// Mode = ")
     mode = next(info for info in infos if "(X86_64)" in info)
     sizes = {name: values for *values, name in re.findall(r"\{ (\d+), (\d+), (\d+), /\*VTLists\+\*/(\d+) \},\s*// (\w+)", mode)}
@@ -172,8 +170,8 @@ def registers(text_enums, text_mc, text_target, defs):
         r"\{ (\w+), \w+Bits, \d+, \d+, sizeof\(\w+\), X86::\w+RegClassID, \d+, (-?\d+), (true|false), ", block(text_mc, "X86MCRegisterClasses[]")
     ):
         size, spill_size, spill_alignment, type_offset = sizes[name]
-        # Any type of the list is a machine value type.
-        type_list = types.get(int(type_offset)) or []
+        start = int(type_offset)
+        type_list = type_table[start:type_table.index("Other", start)]
         classes.append(name)
         out.append("C %s %s %s %s %s %d %s %s" % (
             name, size, spill_size, spill_alignment, copy_cost, allocatable == "true",

@@ -255,7 +255,8 @@ class SelectionDAGBuilder
 		{
 			// Nested aggregates have several values.
 			let values = scope List<SDValue>();
-			for (int i < (int)constant.mType.NumElements)
+			let count = constant.mType.IsStruct ? constant.mType.mContained.Count : (int)constant.mType.NumElements;
+			for (int i < count)
 			{
 				let node = GetValue(constant.GetElement(i)).mNode;
 				if (node == null)
@@ -417,7 +418,7 @@ class SelectionDAGBuilder
 		// These have been lowered with the blocks before.
 		case .PHI:
 		// Exception handling removes these before.
-		default: CodeGenError.Fatal(scope $"instruction '{user}' in the code generator");
+		default: CodeGenError.Fatal(scope $"instruction '{opcode}' in the code generator");
 		}
 	}
 }

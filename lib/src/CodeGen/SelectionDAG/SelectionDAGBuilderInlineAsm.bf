@@ -277,9 +277,8 @@ extension SelectionDAGBuilder
 	{
 		if (output.mType == input.mType)
 			return;
-		let outputClass = TLI.GetRegForInlineAsmConstraint(output.mCode, output.mType).regClass;
-		let inputClass = TLI.GetRegForInlineAsmConstraint(input.mCode, input.mType).regClass;
-		if (((output.mType.IsInteger || output.mType.IsFloatingPoint) != (input.mType.IsInteger || input.mType.IsFloatingPoint)) || (outputClass != inputClass))
+		// Upstream also compares the register classes, but before it has chosen constraints, which makes them equal.
+		if ((output.mType.IsInteger || output.mType.IsFloatingPoint) != (input.mType.IsInteger || input.mType.IsFloatingPoint))
 			FailForAsm(call, "input constraint with a matching output constraint of incompatible type");
 		input.mType = output.mType;
 	}

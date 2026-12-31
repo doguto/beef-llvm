@@ -2231,7 +2231,7 @@ abstract class SelectionDAGISel
 	{
 		let message = scope String("Cannot select: ");
 		if ((n.mOpcode != ISD.INTRINSIC_W_CHAIN) && (n.mOpcode != ISD.INTRINSIC_WO_CHAIN) && (n.mOpcode != ISD.INTRINSIC_VOID))
-			n.ToString(message);
+			scope SelectionDAGDumper(mDAG, message).Node(n);
 		else
 		{
 			let id = n.GetConstantOperand((n[0].Type == MVT.Other) ? 1 : 0);
