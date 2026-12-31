@@ -30,7 +30,7 @@ TOOLCHAIN = pathlib.Path(os.environ.get("BEEF_LLVM_TOOLCHAIN", ROOT / ".toolchai
 LLC = TOOLCHAIN / "llvm/bin/llc"
 BLLC = os.environ.get("BLLC", str(ROOT / "build/Release_Linux64/bllc/bllc"))
 TESTS = str(TOOLCHAIN / "llvm-project/llvm/test") + "/"
-MODE = "-isel-combine" if "--combine" in sys.argv else "-isel-check"
+MODE = "-isel-names" if "--select" in sys.argv else "-isel-combine" if "--combine" in sys.argv else "-isel-check"
 OTHER_SYSTEM = re.compile("darwin|macos|apple|ios|win32|windows|mingw|cygwin|uefi|coff|macho|gnux32|x32")
 
 

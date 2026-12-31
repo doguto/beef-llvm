@@ -821,4 +821,7 @@ extension TargetLowering
 			range = range.Subtract(APInt(64, 1));
 		return Math.Max(MathExtras.PowerOf2Ceil(Math.Min(resultType.ScalarType.BitWidth, range.UnsignedMax.ActiveBits)), 8);
 	}
+
+	/// Given a set of interconnected phis of type 'from' that are loaded, stored or bitcast to type 'to', whether to convert the set to 'to'.
+	public virtual bool ShouldConvertPhiType(IRType from, IRType to) => (from.IsInteger || from.IsFloatingPoint) && (to.IsInteger || to.IsFloatingPoint);
 }
