@@ -16,7 +16,10 @@ extension X86DAGToDAGISel
 	/// The table of the patterns in base64, see scripts/gen/x86_dag.py.
 	const String cMatcherTable = Compiler.ReadText("data/x86-dag-isel.txt");
 
-	static uint8[] LoadMatcherTable()
+	static uint8[] LoadMatcherTable() => DecodeTable(cMatcherTable);
+
+	/// Decodes base64.
+	public static uint8[] DecodeTable(StringView encoded)
 	{
 		static int Digit(char8 c)
 		{
@@ -27,7 +30,8 @@ extension X86DAGToDAGISel
 			return c.IsDigit ? c - '0' + 52 : (c == '+') ? 62 : 63;
 		}
 
-		let text = StringView(cMatcherTable)..TrimEnd();
+		var text = encoded;
+		text.TrimEnd();
 		let padding = text.EndsWith("==") ? 2 : text.EndsWith('=') ? 1 : 0;
 		let table = new uint8[text.Length / 4 * 3 - padding];
 		uint32 bits = 0;
@@ -123,7 +127,7 @@ extension X86DAGToDAGISel
 			let extType = ld.ExtensionType;
 			if (extType == LoadExtType.NonExtLoad)
 				return true;
-			if ((extType == LoadExtType.ExtLoad) && cEnablePromoteAnyextLoad)
+			if ((extType == LoadExtType.ExtLoad) && CodeGenTuning.sX86PromotesAnyextLoads)
 				return (ld.Align >= 4) && ld.IsSimple;
 			return false;
 		case 11:
@@ -145,7 +149,7 @@ extension X86DAGToDAGISel
 			let extType = ld.ExtensionType;
 			if (extType == LoadExtType.NonExtLoad)
 				return true;
-			if ((extType == LoadExtType.ExtLoad) && cEnablePromoteAnyextLoad)
+			if ((extType == LoadExtType.ExtLoad) && CodeGenTuning.sX86PromotesAnyextLoads)
 				return (ld.Align >= 2) && ld.IsSimple;
 			return false;
 		case 14:

@@ -17,8 +17,9 @@ class SCCPPass : FunctionPass
 {
 	public override PreservedAnalyses Run(IRFunction func, AnalysisManager analyses)
 	{
+		let tree = analyses.Get<DominatorTree>(func);
 		let solver = scope SCCPSolver(func.DataLayout, analyses.Get<TargetLibraryInfo>(func));
-		solver.AddPredicateInfo(func, analyses.Get<DominatorTree>(func), analyses.Get<AssumptionCache>(func));
+		solver.AddPredicateInfo(func, tree, analyses.Get<AssumptionCache>(func));
 		// Results are tracked only to infer attributes.
 		if (SCCPSolver.CanTrackReturns(func))
 			solver.AddTrackedFunction(func);
@@ -37,20 +38,29 @@ class SCCPPass : FunctionPass
 				dead.Add(block);
 		}
 		changed |= !dead.IsEmpty;
+		let updater = scope DomTreeUpdater(tree);
 		for (let block in dead)
+		{
+			let updates = scope List<CFGUpdate>();
+			for (let successor in block.GetSuccessors(.. scope .()))
+			{
+				if (!updates.Contains(.Delete(block, successor)))
+					updates.Add(.Delete(block, successor));
+			}
 			Local.ChangeToUnreachable(block.FirstNonPhi);
+			updater.ApplyUpdates(updates);
+		}
 		BasicBlock unreachable = null;
 		for (let block in func.Blocks)
-			changed |= solver.RemoveNonFeasibleEdges(block, ref unreachable);
-		let erase = scope List<BasicBlock>();
+			changed |= solver.RemoveNonFeasibleEdges(block, ref unreachable, updater);
 		for (let block in dead)
 		{
 			if (!block.HasAddressTaken)
-				erase.Add(block);
+				BasicBlockUtils.DeleteDeadBlock(block, updater);
 		}
-		BasicBlockUtils.DeleteDeadBlocks(erase);
 		solver.RemoveCopies(func);
 		solver.InferReturnAttributes();
-		return changed ? .None() : .All();
+		updater.Flush();
+		return changed ? PreservedAnalyses.None()..Preserve<DominatorTree>() : .All();
 	}
 }

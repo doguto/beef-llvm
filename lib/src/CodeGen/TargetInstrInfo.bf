@@ -363,6 +363,77 @@ abstract class TargetInstrInfo
 	public virtual bool IsLegalToSplitBlockAt(MachineBasicBlock block, MachineInstr inst) => true;
 
 	public virtual bool IsPredicated(MachineInstr inst) => false;
+
+	// Outlining
+
+	public virtual bool ShouldOutlineByDefault(MachineFunction func) => false;
+	public virtual bool IsSafeToOutlineFrom(MachineFunction func, bool withLinkOnceODR) => false;
+
+	/// Fills in the costs and how the function is called, or returns false if it is not possible. Can remove candidates.
+	public virtual bool GetOutliningInfo(OutlinedFunction outlined) => Runtime.FatalError("the target has no outlining");
+	/// For instructions that have nothing against it for all targets.
+	protected virtual OutliningType GetTargetOutliningType(MachineInstr inst) => Runtime.FatalError("the target has no outlining");
+	/// Adds what the new function needs besides the instructions.
+	public virtual void BuildOutlinedFrame(MachineBasicBlock block, OutlinedFunction outlined) => Runtime.FatalError("the target has no outlining");
+	public virtual MachineInstr InsertOutlinedCall(MachineBasicBlock block, MachineInstr before, MachineFunction outlined, OutliningCandidate candidate) =>
+		Runtime.FatalError("the target has no outlining");
+
+	public OutliningType GetOutliningType(MachineInstr inst)
+	{
+		if (inst.IsCFIInstruction)
+			return GetTargetOutliningType(inst);
+		if (inst.IsInlineAsm || inst.IsLabel)
+			return .Illegal;
+		if (inst.IsDebugInstr)
+			return .Invisible;
+		switch (inst.Opcode)
+		{
+		case TargetOpcode.IMPLICIT_DEF, TargetOpcode.KILL, TargetOpcode.LIFETIME_START, TargetOpcode.LIFETIME_END: return .Invisible;
+		default:
+		}
+		// Only what leaves the function.
+		if (inst.IsTerminator && (!inst.mParent.mSuccessors.IsEmpty || IsPredicated(inst)))
+			return .Illegal;
+		for (let operand in ref inst.mOperands)
+		{
+			// These belong to the function.
+			if (operand.IsBlock || operand.IsBlockAddress || operand.IsConstantPool || operand.IsJumpTable)
+				return .Illegal;
+		}
+		return GetTargetOutliningType(inst);
+	}
+
+	/// Whether the block has no pseudo instructions that have to be at its start or end.
+	public bool IsSafeToOutlineFrom(MachineBasicBlock block)
+	{
+		let first = block.FirstNonDebug;
+		if (first == null)
+			return true;
+		if ((first.Opcode == TargetOpcode.FENTRY_CALL) || (first.Opcode == TargetOpcode.PATCHABLE_FUNCTION_ENTER))
+			return false;
+		let last = block.LastNonDebug;
+		if ((last.Opcode == TargetOpcode.PATCHABLE_RET) || (last.Opcode == TargetOpcode.PATCHABLE_TAIL_CALL))
+			return false;
+		if ((last == first) || !last.IsReturn)
+			return true;
+		let previous = last.PrevBundle;
+		return (previous.Opcode != TargetOpcode.PATCHABLE_FUNCTION_EXIT) && (previous.Opcode != TargetOpcode.PATCHABLE_TAIL_CALL);
+	}
+
+	/// Whether InsertSelect works for the condition of a branch, and how long it takes from the condition and the values to the result.
+	public virtual bool CanInsertSelect(MachineBasicBlock block, Span<MachineOperand> condition, Register dest, Register ifTrue, Register ifFalse, out int32 conditionCycles,
+		out int32 trueCycles, out int32 falseCycles)
+	{
+		conditionCycles = trueCycles = falseCycles = 0;
+		return false;
+	}
+
+	/// Sets a register to one of two others.
+	public virtual void InsertSelect(MachineBasicBlock block, MachineInstr before, MDNode debugLoc, Register dest, Span<MachineOperand> condition, Register ifTrue, Register ifFalse) =>
+		Runtime.FatalError("the target has no selects");
+
+	/// Whether two instructions that differ in their results give the same values.
+	public virtual bool ProduceSameValue(MachineInstr a, MachineInstr b) => a.IsIdenticalTo(b, .IgnoreVirtualDefs);
 	public bool IsUnpredicatedTerminator(MachineInstr inst)
 	{
 		if (!inst.IsTerminator)

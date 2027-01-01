@@ -361,9 +361,31 @@ abstract class AsmPrinter
 		if (!mModule.mTargetTriple.Contains("solaris"))
 			mStreamer.SwitchSection(isExecutable ? mContext.GetELFSection(".note.GNU-stack", ELF.SHT_PROGBITS, ELF.SHF_EXECINSTR) :
 				mContext.ObjectFileInfo.StackSection);
+		if (mMachine.mOptions.mEmitAddrsig)
+			EmitAddrsig();
 		EmitPartitions();
 		EmitEndOfFile();
 		mStreamer.Finish();
+	}
+
+	/// Lists the symbols whose addresses matter, so that the linker can merge the others.
+	void EmitAddrsig()
+	{
+		mStreamer.EmitAddrsig();
+		void Emit(GlobalValue global)
+		{
+			if (global.HasUses && (global.mThreadLocal == .None) && (global.mDLLStorage != .Import) && !global.Name.StartsWith("llvm.") &&
+				(global.mUnnamedAddr == .None))
+				mStreamer.EmitAddrsigSymbol(GetSymbol(global));
+		}
+		for (let func in mModule.mFunctions)
+			Emit(func);
+		for (let global in mModule.mGlobals)
+			Emit(global);
+		for (let alias in mModule.mAliases)
+			Emit(alias);
+		for (let ifunc in mModule.mIFuncs)
+			Emit(ifunc);
 	}
 
 	/// Lists the symbols that the linker puts into other files than the main one.

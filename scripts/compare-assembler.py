@@ -13,7 +13,7 @@ usage: compare-assembler.py lines <blfuzz x86inst output>
 
 lines  assembles the text of random instructions: both have to reject the same ones, and encode the others in the same way.
 text   prints random instructions in both syntaxes, with comments on them and their encoding, and reads those in Intel syntax.
-files  assembles files to the same bytes, or both report errors for the same lines.
+files  assembles files to the same bytes, or both report errors for the same lines. Each line "# options: ..." of a file is a run of its own.
 exact  checks that both print the same text in both syntaxes, or the same errors.
 llc    the same as files with the output of llc. Input that llc or llvm-mc does not accept is left out.
        What bllc reports as unsupported is counted, but does not fail.
@@ -47,9 +47,9 @@ def assemble(command, source, output):
     return errors if result.returncode != 0 else {}
 
 
-def both(source, directory):
-    own = assemble([BLLC, "-filetype=obj"], source, directory + "/own.o")
-    other = assemble(MC, source, directory + "/other.o")
+def both(source, directory, options=()):
+    own = assemble([BLLC, "-filetype=obj", *options], source, directory + "/own.o")
+    other = assemble([*MC, *options], source, directory + "/other.o")
     return own, other
 
 
@@ -149,9 +149,9 @@ def check_text(path):
     return failures + more + last
 
 
-def check_file(source, directory):
+def check_file(source, directory, options=()):
     """Returns the kind of the result and a message."""
-    own, other = both(source, directory)
+    own, other = both(source, directory, options)
     if other:
         differences = ["\n  line %d: bllc: %s, upstream: %s" % (line, own.get(line, "accepted"), other.get(line, "accepted"))
                        for line in sorted(own.keys() ^ other.keys())]
@@ -208,10 +208,12 @@ def main():
         print("%d files with the same text" % len(arguments))
     elif mode == "files":
         for path in arguments:
-            with tempfile.TemporaryDirectory() as directory:
-                kind, message = check_file(path, directory)
-                if kind != "same":
-                    failures.append("%s: %s" % (path, message))
+            runs = re.findall(r"^# options:(.*)$", pathlib.Path(path).read_text(), re.M)
+            for options in runs or [""]:
+                with tempfile.TemporaryDirectory() as directory:
+                    kind, message = check_file(path, directory, options.split())
+                    if kind != "same":
+                        failures.append("%s %s: %s" % (path, options, message))
         print("%d files" % len(arguments))
     else:
         every = int(arguments[0])

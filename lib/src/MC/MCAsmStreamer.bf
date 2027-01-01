@@ -59,6 +59,14 @@ class MCAsmStreamer : MCStreamer
 			mComments.Append('\n');
 	}
 
+	public override void EmitMode(uint8 mode, StringView directive)
+	{
+		base.EmitMode(mode, directive);
+		mOutput.Append('\t');
+		mOutput.Append(directive);
+		mOutput.Append('\n');
+	}
+
 	public override void EmitSyntaxDirective()
 	{
 		if (mAsmInfo.mAssemblerDialect != 1)
@@ -179,42 +187,74 @@ class MCAsmStreamer : MCStreamer
 	/// An assembler starts in .text, too, so that needs no directive.
 	public override void InitSections() => mCurrentSection = mContext.ObjectFileInfo.TextSection;
 
-	public override void SwitchSection(MCSection section)
+	public override void SwitchSection(MCSection section, uint32 subsection = 0)
 	{
-		if (!mEmittedSectionDirective || (section != mCurrentSection))
+		if (!mEmittedSectionDirective || (section != mCurrentSection) || (subsection != mCurrentSubsection))
 		{
 			mEmittedSectionDirective = true;
-			PrintSwitchToSection(section);
+			PrintSwitchToSection(section, subsection);
 		}
-		base.SwitchSection(section);
+		base.SwitchSection(section, subsection);
+	}
+
+	public override void EmitConditionalAssignment(MCSymbol symbol, MCSymbolRefExpr target)
+	{
+		mOutput.Append(".lto_set_conditional ");
+		PrintSymbol(symbol);
+		mOutput.Append(", ");
+		target.Print(mOutput, mContext.mAsmInfo);
+		EmitEOL();
+	}
+
+	public override void EmitRelocDirective(MCExpr offset, StringView name, MCExpr expr, char8* location)
+	{
+		mOutput.Append("\t.reloc ");
+		offset.Print(mOutput, mContext.mAsmInfo);
+		mOutput.AppendF(", {}", name);
+		if (expr != null)
+		{
+			mOutput.Append(", ");
+			expr.Print(mOutput, mContext.mAsmInfo);
+		}
+		EmitEOL();
 	}
 
 	public override bool PopSection()
 	{
-		let (hasSection, section) = PopSectionStack();
+		let (hasSection, section, subsection) = PopSectionStack();
 		if (!hasSection)
 			return false;
 		// Says where it is even if that is no change.
 		if (section != null)
-			PrintSwitchToSection(section);
+			PrintSwitchToSection(section, subsection);
 		return true;
 	}
 
-	void PrintSwitchToSection(MCSection section)
+	void PrintSwitchToSection(MCSection section, uint32 subsection)
 	{
 		if (!section.IsUnique && ((section.mName == ".text") || (section.mName == ".data") || (section.mName == ".bss")))
 		{
-			mOutput.AppendF("\t{}\n", section.mName);
+			mOutput.AppendF("\t{}", section.mName);
+			if (subsection != 0)
+				mOutput.AppendF("\t{}", subsection);
+			mOutput.Append('\n');
 			return;
 		}
+		PrintSectionDirective(section);
+		if (subsection != 0)
+			mOutput.AppendF("\t.subsection\t{}\n", subsection);
+	}
+
+	void PrintSectionDirective(MCSection section)
+	{
 		mOutput.Append("\t.section\t");
 		PrintSectionName(section.mName);
 		mOutput.Append(",\"");
-		const (uint32, char8)[?] cFlags = .((ELF.SHF_ALLOC, 'a'), (ELF.SHF_EXCLUDE, 'e'), (ELF.SHF_EXECINSTR, 'x'), (ELF.SHF_WRITE, 'w'),
+		(uint32, char8)[?] flags = .((ELF.SHF_ALLOC, 'a'), (ELF.SHF_EXCLUDE, 'e'), (ELF.SHF_EXECINSTR, 'x'), (ELF.SHF_WRITE, 'w'),
 			(ELF.SHF_MERGE, 'M'), (ELF.SHF_STRINGS, 'S'), (ELF.SHF_TLS, 'T'), (ELF.SHF_LINK_ORDER, 'o'), (ELF.SHF_GROUP, 'G'),
-			(ELF.SHF_GNU_RETAIN, 'R'), (ELF.SHF_X86_64_LARGE, 'l'));
+			(mContext.IsSolaris ? ELF.SHF_SUNW_NODISCARD : ELF.SHF_GNU_RETAIN, 'R'), (ELF.SHF_X86_64_LARGE, 'l'));
 		var rest = section.mFlags;
-		for (let (flag, letter) in cFlags)
+		for (let (flag, letter) in flags)
 		{
 			if ((section.mFlags & flag) != 0)
 				mOutput.Append(letter);
@@ -243,7 +283,7 @@ class MCAsmStreamer : MCStreamer
 		case ELF.SHT_LLVM_JT_SIZES: mOutput.Append("llvm_jt_sizes");
 		case ELF.SHT_LLVM_CFI_JUMP_TABLE: mOutput.Append("llvm_cfi_jump_table");
 		case ELF.SHT_LLVM_CALL_GRAPH: mOutput.Append("llvm_call_graph");
-		default: mOutput.AppendF("0x{:X}", section.mType);
+		default: mOutput.AppendF("0x{:x}", section.mType);
 		}
 		if (section.mEntrySize != 0)
 		{
@@ -358,6 +398,16 @@ class MCAsmStreamer : MCStreamer
 		mOutput.Append("\t.comm\t");
 		PrintSymbol(symbol);
 		mOutput.AppendF(",{},{}", size, alignment);
+		EmitEOL();
+	}
+
+	public override void EmitSymver(MCSymbol symbol, StringView name, bool keepsOriginal)
+	{
+		mOutput.Append(".symver ");
+		PrintSymbol(symbol);
+		mOutput.Append(", ", name);
+		if (!keepsOriginal && !name.Contains("@@@"))
+			mOutput.Append(", remove");
 		EmitEOL();
 	}
 
@@ -673,6 +723,19 @@ class MCAsmStreamer : MCStreamer
 		EmitEOL();
 	}
 
+	public override void EmitAddrsig()
+	{
+		mOutput.Append("\t.addrsig");
+		EmitEOL();
+	}
+
+	public override void EmitAddrsigSymbol(MCSymbol symbol)
+	{
+		mOutput.Append("\t.addrsig_sym ");
+		mContext.mAsmInfo.PrintName(mOutput, symbol.mName);
+		EmitEOL();
+	}
+
 	public override void EmitCGProfileEntry(MCSymbol from, MCSymbol to, uint64 count)
 	{
 		mOutput.Append("\t.cg_profile ");
@@ -789,6 +852,13 @@ class MCAsmStreamer : MCStreamer
 			LEB128.EncodeULEB128((.)instruction.mOffset, bytes);
 			PrintEscape(bytes);
 		case .ValOffset: PrintRegisterAndOffset!("\t.cfi_val_offset ");
+		case .WindowSave: mOutput.Append("\t.cfi_window_save");
+		case .DefAspaceCfa:
+			PrintRegisterAndOffset!("\t.cfi_llvm_def_aspace_cfa ");
+			mOutput.AppendF(", {}", instruction.mRegister2);
+		case .Label:
+			mOutput.Append("\t.cfi_label ");
+			PrintSymbol(instruction.mCFILabel);
 		}
 		EmitEOL();
 		base.EmitCFIInstruction(instruction);

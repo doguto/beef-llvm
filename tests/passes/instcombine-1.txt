@@ -1,6 +1,4 @@
 glob Transforms/InstCombine/[a-e]*.ll
 passes instcombine
-unsupported Transforms/InstCombine/cast-call-combine.ll
 unsupported Transforms/InstCombine/cast-mul-select.ll
 unsupported Transforms/InstCombine/debuginfo-variables.ll
-unsupported Transforms/InstCombine/early_dce_clobbers_callgraph.ll

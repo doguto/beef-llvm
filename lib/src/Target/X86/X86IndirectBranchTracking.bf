@@ -28,7 +28,7 @@ static class X86IndirectBranchTracking
 		if ((source.mModule.GetModuleFlag("cf-protection-branch") == null) && !CodeGenTuning.sEnableIndirectBranchTracking)
 			return;
 		// Large code calls everything through registers.
-		if (!source.HasFnAttribute(.NoCfCheck) && ((func.TargetMachine?.mCodeModel == .Large) || !source.mLinkage.IsLocal || SCCPSolver.HasAddressTaken(source)))
+		if (!source.HasFnAttribute(.NoCfCheck) && ((func.TargetMachine?.mCodeModel == .Large) || !source.mLinkage.IsLocal || source.HasAddressTaken))
 			Mark(func.FirstBlock, func.FirstBlock.mFirst);
 		for (let block in func.Blocks)
 		{

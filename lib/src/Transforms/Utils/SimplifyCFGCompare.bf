@@ -462,6 +462,7 @@ extension SimplifyCFG
 		let inst = new Instruction(.Switch, context.VoidType, compared, predDefault);
 		builder.Insert(inst);
 		inst.DebugLoc = predTerminator.DebugLoc;
+		inst.ReserveCases(predCases.Count);
 		for (let item in predCases)
 			inst.AddCase(item.mValue, item.mDest);
 		if (useWeights)
@@ -589,6 +590,7 @@ extension SimplifyCFG
 		{
 			let inst = new Instruction(.Switch, context.VoidType, compared, otherwise);
 			builder.Insert(inst);
+			inst.ReserveCases(values.Count);
 			for (let value in values)
 				inst.AddCase(value, edge);
 			if (hasProfile)

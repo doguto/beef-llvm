@@ -7,6 +7,12 @@ using System;
 
 namespace BeefLLVM.CodeGen;
 
+/// Which dependences between uses and later definitions of physical registers the scheduler after the register allocation removes.
+enum AntiDepMode : uint8
+{
+	case None, Critical, All;
+}
+
 /// Settings of code generation that the driver can change to try something. They hold for the whole process, as in upstream.
 static class CodeGenTuning
 {
@@ -14,13 +20,59 @@ static class CodeGenTuning
 
 	/// Null for the choice of the target.
 	public static int? sMemcmpLoadsPerBlock, sMaxLoadsPerMemcmp, sMaxLoadsPerMemcmpForSize;
-	public static bool sDisablePrepareBranches, sDisablePrepareSelects, sDisablePreheaderProtection, sDisableDeletingPHIs, sForceSplitStore;
+	public static bool sDisablePrepareBranches, sDisablePrepareRelocates, sDisablePrepareSelects, sDisablePreheaderProtection, sDisableDeletingPHIs, sForceSplitStore;
 	public static bool sEnableEqualToLessThan;
 	public static int sFrequencyRatioToSkipMerge = 2;
 	/// Whether selection adds the checks of the stack protector.
 	public static bool sEnableSelectionDAGStackProtector = true;
 	public static bool sDisableNoReturnCheck;
 	public static bool sSafeStackUsesPointerAddress;
+
+	// Early if-conversion
+
+	public static bool sX86EarlyIfConversion, sStressEarlyIfConversion;
+	/// The number of instructions in a side.
+	public static int sEarlyIfConversionLimit = 30;
+
+	// Outlining
+
+	public static OutlinerMode sOutlinerMode;
+	public static bool sOutlinesFromLinkOnceODR, sOutlinerUsesLeafDescendants = true;
+	/// How often it runs again as long as it finds something, and how many bytes an outlined function has to save.
+	public static int sOutlinerReruns, sOutlinerThreshold = 1;
+
+	// Register allocation
+
+	/// Leaves only this many registers in each class if it is not 0, to test spilling.
+	public static int sMaxRegistersPerClass;
+	/// Whether parts of registers are live on their own. No CPU of this target does it by default.
+	public static bool sTracksSubRegLiveness;
+
+	// Selection and combination
+
+	/// Exponential functions and logarithms of floats become polynomials that are exact to this many bits, if it is from 1 to 18.
+	public static int sLimitFloatPrecision;
+	public static int sTokenFactorInlineLimit = 2048;
+	/// Null for the choice of the target.
+	public static bool? sCombinerUsesAliasAnalysis;
+	public static bool sStressesLoadSlicing;
+	public static bool sX86PromotesAnyextLoads = true;
+	/// Whether instructions sink into the least frequent block rather than into that in the fewest cycles.
+	public static bool sSinkUsesFrequencies = true;
+
+	// Block placement
+
+	/// Whether loops are rotated by comparing the costs of all rotations, with a profile or always.
+	public static bool sPreciseRotationCost, sForcePreciseRotationCost;
+	public static uint32 sMisfetchCost = 1, sJumpCost = 1;
+	/// By how many percent an exit may be rarer than another one if it does not change the order of the blocks.
+	public static uint32 sExitBlockBias;
+
+	// Output
+
+	public static bool sEmitsJumpTableSizes;
+	/// Whether the assembler computes the lengths in exception tables.
+	public static bool sUsesLEB128Directives = true;
 
 	// Selection
 
@@ -52,7 +104,19 @@ static class CodeGenTuning
 	public static int? sTailDuplicatePlacementSize;
 	/// Power of two.
 	public static int sAlignAllBlocks;
-	public static bool? sEnablePostRAScheduler;
+	public static bool? sEnablePostRAScheduler, sEnablePostMachineScheduler;
+	public static AntiDepMode sAntiDepMode = .Critical;
+	/// Whether schedulers know which resources instructions need.
+	public static bool sUsesSchedModel = true;
+	/// Whether schedulers ask the alias analysis, which no supported target wants.
+	public static bool sUsesAliasesForScheduling;
+	/// Whether the machine scheduler also does the work of the scheduler for the time after register allocation.
+	public static bool sUsesPostMachineScheduler;
+	public static MISchedChoice sMachineScheduler;
+	public static MISchedDirection sPreRADirection, sPostRADirection;
+	public static bool sSchedulesForPressure = true, sAnalyzesCyclicPath = true;
+	/// More available units take too long to compare.
+	public static int sReadyListLimit = 256;
 	public static int sCombinerIncrementalThreshold = 500;
 	public static bool sSplitsLiveOutPHIEdges;
 	/// How far to look for stores in front of a load that could sink.
@@ -74,6 +138,10 @@ static class CodeGenTuning
 	public static bool sDisableCallFrameOptimization, sDisableStoreForwardingBlocks, sDisableLEAOptimization;
 	public static bool sUseBasePointer = true;
 	public static bool sEnableAPXForRelocation, sDisableNDDHints, sEnableIndirectBranchTracking, sVerifyCFI;
+	/// Speculative load hardening for all functions, with fences instead of conditional moves, with fences at calls and returns, through calls, of loads, of
+	/// their results and of indirect jumps.
+	public static bool sHardensSpeculativeLoads, sSLHUsesFences, sSLHFencesCalls;
+	public static bool sSLHIsInterprocedural = true, sSLHHardensLoads = true, sSLHHardensPostLoad = true, sSLHHardensIndirect = true;
 	public static bool sEnableSESES, sSESESOneFencePerBlock, sSESESOnlyNonConstant, sSESESOmitBranchFences;
 	public static bool sEnableBranchHint;
 	public static int sBranchHintThreshold = 50;
@@ -107,6 +175,7 @@ static class CodeGenTuning
 		case "max-loads-per-memcmp": sMaxLoadsPerMemcmp = Number();
 		case "max-loads-per-memcmp-opt-size": sMaxLoadsPerMemcmpForSize = Number();
 		case "disable-cgp-branch-opts": sDisablePrepareBranches = Flag();
+		case "disable-cgp-gc-opts": sDisablePrepareRelocates = Flag();
 		case "disable-cgp-select2branch": sDisablePrepareSelects = Flag();
 		case "disable-preheader-prot": sDisablePreheaderProtection = Flag();
 		case "disable-cgp-delete-phis": sDisableDeletingPHIs = Flag();
@@ -178,6 +247,73 @@ static class CodeGenTuning
 		case "tail-dup-placement-threshold": sTailDuplicatePlacementSize = Number();
 		case "align-all-blocks": sAlignAllBlocks = Number();
 		case "post-RA-scheduler": sEnablePostRAScheduler = Flag();
+		case "schedmodel": sUsesSchedModel = Flag();
+		case "enable-aa-sched-mi": sUsesAliasesForScheduling = Flag();
+		case "break-anti-dependencies":
+			switch (value)
+			{
+			case "critical": sAntiDepMode = .Critical;
+			case "none": sAntiDepMode = .None;
+			case "all": sAntiDepMode = .All;
+			default: return false;
+			}
+		case "use-leb128-directives": sUsesLEB128Directives = Flag();
+		case "precise-rotation-cost": sPreciseRotationCost = Flag();
+		case "force-precise-rotation-cost": sForcePreciseRotationCost = Flag();
+		case "enable-machine-outliner":
+			switch (value)
+			{
+			case "always", "": sOutlinerMode = .Always;
+			case "optimistic-pgo": sOutlinerMode = .OptimisticPGO;
+			case "conservative-pgo": sOutlinerMode = .ConservativePGO;
+			case "never": sOutlinerMode = .Never;
+			default: return false;
+			}
+		case "enable-linkonceodr-outlining": sOutlinesFromLinkOnceODR = Flag();
+		case "machine-outliner-reruns": sOutlinerReruns = Number();
+		case "outliner-benefit-threshold": sOutlinerThreshold = Number();
+		case "outliner-leaf-descendants": sOutlinerUsesLeafDescendants = Flag();
+		case "x86-early-ifcvt": sX86EarlyIfConversion = Flag();
+		case "stress-early-ifcvt": sStressEarlyIfConversion = Flag();
+		case "early-ifcvt-limit": sEarlyIfConversionLimit = Number();
+		case "stress-regalloc": sMaxRegistersPerClass = Number();
+		case "enable-subreg-liveness": sTracksSubRegLiveness = Flag();
+		case "limit-float-precision": sLimitFloatPrecision = Number();
+		case "combiner-tokenfactor-inline-limit": sTokenFactorInlineLimit = Number();
+		case "combiner-global-alias-analysis": sCombinerUsesAliasAnalysis = Flag();
+		case "combiner-stress-load-slicing": sStressesLoadSlicing = Flag();
+		case "x86-promote-anyext-load": sX86PromotesAnyextLoads = Flag();
+		case "machine-sink-bfi": sSinkUsesFrequencies = Flag();
+		case "emit-jump-table-sizes-section": sEmitsJumpTableSizes = Flag();
+		case "misfetch-cost": sMisfetchCost = (uint32)Number();
+		case "jump-inst-cost": sJumpCost = (uint32)Number();
+		case "block-placement-exit-block-bias": sExitBlockBias = (uint32)Number();
+		case "enable-post-misched": sEnablePostMachineScheduler = Flag();
+		case "misched-postra": sUsesPostMachineScheduler = Flag();
+		case "misched":
+			switch (value)
+			{
+			case "default", "converge": sMachineScheduler = .Default;
+			case "ilpmax": sMachineScheduler = .ILPMax;
+			case "ilpmin": sMachineScheduler = .ILPMin;
+			default: return false;
+			}
+		case "misched-prera-direction", "misched-postra-direction":
+			MISchedDirection direction;
+			switch (value)
+			{
+			case "topdown": direction = .TopDown;
+			case "bottomup": direction = .BottomUp;
+			case "bidirectional": direction = .Bidirectional;
+			default: return false;
+			}
+			if (option.Contains("prera"))
+				sPreRADirection = direction;
+			else
+				sPostRADirection = direction;
+		case "misched-regpressure": sSchedulesForPressure = Flag();
+		case "misched-cyclicpath": sAnalyzesCyclicPath = Flag();
+		case "misched-limit": sReadyListLimit = Number();
 		case "machine-combiner-inc-threshold": sCombinerIncrementalThreshold = Number();
 		case "no-phi-elim-live-out-early-exit": sSplitsLiveOutPHIEdges = Flag();
 		case "machine-sink-load-instrs-threshold": sSinkLoadInstrsPerBlock = Number();
@@ -197,6 +333,13 @@ static class CodeGenTuning
 		case "x86-disable-avoid-SFB": sDisableStoreForwardingBlocks = Flag();
 		case "disable-x86-lea-opt": sDisableLEAOptimization = Flag();
 		case "x86-use-base-pointer": sUseBasePointer = Flag();
+		case "x86-speculative-load-hardening": sHardensSpeculativeLoads = Flag();
+		case "x86-slh-lfence": sSLHUsesFences = Flag();
+		case "x86-slh-post-load": sSLHHardensPostLoad = Flag();
+		case "x86-slh-fence-call-and-ret": sSLHFencesCalls = Flag();
+		case "x86-slh-ip": sSLHIsInterprocedural = Flag();
+		case "x86-slh-loads": sSLHHardensLoads = Flag();
+		case "x86-slh-indirect": sSLHHardensIndirect = Flag();
 		case "x86-seses-enable-without-lvi-cfi": sEnableSESES = Flag();
 		case "x86-seses-one-lfence-per-bb": sSESESOneFencePerBlock = Flag();
 		case "x86-seses-only-lfence-non-const": sSESESOnlyNonConstant = Flag();

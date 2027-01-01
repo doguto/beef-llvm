@@ -4,4 +4,3 @@ triple (x86_64|i.86).*
 reprint yes
 unsupported Transforms/LoopStrengthReduce/Mips/long-array-initialize.ll
 unsupported Transforms/LoopStrengthReduce/RISCV/lsr-cost-compare.ll
-unsupported Transforms/LoopStrengthReduce/scev-after-loopinstsimplify.ll

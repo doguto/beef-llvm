@@ -1,0 +1,5 @@
+glob Transforms/AlignmentFromAssumptions/**/*.ll
+glob Transforms/InferAlignment/**/*.ll
+glob Transforms/PhaseOrdering/**/*.ll
+glob Transforms/Util/**/*.ll
+passes alignment-from-assumptions infer-alignment drop-unnecessary-assumes

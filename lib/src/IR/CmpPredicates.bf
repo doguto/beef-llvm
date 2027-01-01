@@ -208,9 +208,7 @@ extension CmpInst
 	public void SwapOperands()
 	{
 		mPredicate = mPredicate.Swapped;
-		let left = GetOperand(0);
-		SetOperand(0, GetOperand(1));
-		SetOperand(1, left);
+		SwapOperands(0, 1);
 	}
 
 	/// Whether the first comparison being true makes the second true or false, for the same operands. Null when it does not.

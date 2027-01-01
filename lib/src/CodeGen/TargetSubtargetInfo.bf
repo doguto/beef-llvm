@@ -27,6 +27,7 @@ abstract class TargetSubtargetInfo
 	/// The information of the target about a function, which the function deletes.
 	public virtual MachineFunctionInfo CreateFunctionInfo(MachineFunction func) => null;
 	public virtual bool EnableSubRegLiveness => false;
+	public virtual bool EnableEarlyIfConversion => false;
 	/// Of the processor to optimize for.
 	public virtual MCSchedModel SchedModel => .sDefault;
 	/// Whether a condition of the scheduling model holds for an instruction.
@@ -35,8 +36,14 @@ abstract class TargetSubtargetInfo
 	public virtual bool CanFuse(MachineInstr first, MachineInstr branch) => false;
 	/// The registers for the largest legal integers, or null.
 	public virtual TargetRegisterClass LargestIntClass => null;
-	/// For GlobalISel.
-	public virtual Span<RegisterBank> RegBanks => .();
+	/// Classes whose registers the aggressive renaming before the scheduling after register allocation only changes on the critical path.
+	public virtual void AddCriticalPathClasses(List<TargetRegisterClass> classes) { }
+	// For GlobalISel. Null if the target does not support it.
+	public virtual RegisterBankInfo RegBankInfo => null;
+	public virtual LegalizerInfo LegalizerInfo => null;
+	public virtual TargetLowering TargetLowering => null;
+	public virtual CallLowering CallLowering => null;
+	public virtual InstructionSelector InstructionSelector => null;
 	/// The target flags for a reference to a function that is not called.
 	public virtual int32 ClassifyGlobalFunctionReference(GlobalValue global) => 0;
 	/// Called when all blocks have been selected.

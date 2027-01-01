@@ -137,8 +137,9 @@ class LoopUnroller
 		Duplicate(loop, options, preheader, isComplete, exits, blocks, latches, toSimplify);
 		if (options.mCount > 1)
 			UpdateDominatorsOfExits(loop, originalBlocks, latch);
-		FoldExits(loop, options, isComplete, isComplete && isMaxOrZero, exits, latch);
-		ConnectBlocks(loop, exitingBlocks, exits, !isLatchExiting && isComplete, blocks, latches);
+		let updates = scope List<CFGUpdate>();
+		FoldExits(loop, options, isComplete, isComplete && isMaxOrZero, exits, latch, updates);
+		ConnectBlocks(updates, loop, exitingBlocks, exits, !isLatchExiting && isComplete, blocks, latches);
 		SimplifyAfterUnroll(loop, !isComplete && (options.mCount > 1), mAA);
 
 		let outer = loop.Parent;
@@ -179,7 +180,7 @@ class LoopUnroller
 
 	public void Canonicalize(Loop loop) => scope LoopSimplify(mTree, mLoops, mAssumptions, true) { mEvolution = mEvolution }.Run(loop);
 
-	static bool IsSafeToClone(Loop loop)
+	public static bool IsSafeToClone(Loop loop)
 	{
 		for (let block in loop.mBlocks)
 		{
@@ -419,7 +420,8 @@ class LoopUnroller
 	}
 
 	/// Replaces exiting branches where it is known which way they go.
-	static void FoldExits(Loop loop, UnrollOptions options, bool isComplete, bool onlyFirstMayExit, Dictionary<BasicBlock, ExitInfo> exits, BasicBlock latch)
+	static void FoldExits(Loop loop, UnrollOptions options, bool isComplete, bool onlyFirstMayExit, Dictionary<BasicBlock, ExitInfo> exits, BasicBlock latch,
+		List<CFGUpdate> updates)
 	{
 		for (let entry in exits)
 		{
@@ -440,6 +442,7 @@ class LoopUnroller
 				let index = (info.mExitOnTrue != willExit.Value) ? 1 : 0;
 				let target = branch.GetSuccessor(index);
 				branch.GetSuccessor(1 - index).RemovePredecessor(block);
+				updates.Add(.Delete(block, branch.GetSuccessor(1 - index)));
 				let jump = new Instruction(.Br, block.Context.VoidType, target);
 				jump.InsertBefore(branch);
 				jump.DebugLoc = branch.DebugLoc;
@@ -448,11 +451,12 @@ class LoopUnroller
 		}
 	}
 
-	/// Brings the dominator tree up to date and merges blocks that only jump to the next one.
-	void ConnectBlocks(Loop loop, List<BasicBlock> exitingBlocks, Dictionary<BasicBlock, ExitInfo> exits, bool endsUnreachable, List<BasicBlock> blocks,
-		List<BasicBlock> latches)
+	/// Brings the dominator tree up to date with the updates and merges blocks that only jump to the next one.
+	void ConnectBlocks(List<CFGUpdate> updates, Loop loop, List<BasicBlock> exitingBlocks, Dictionary<BasicBlock, ExitInfo> exits,
+		bool endsUnreachable, List<BasicBlock> blocks, List<BasicBlock> latches)
 	{
 		let hasSingleExit = (exitingBlocks.Count == 1) && (exits.Count == 1);
+		let updater = scope DomTreeUpdater(mTree);
 		if (hasSingleExit)
 		{
 			// Only what the exiting block dominated outside is affected.
@@ -465,6 +469,8 @@ class LoopUnroller
 					mTree.ChangeImmediateDominator(child.mBlock, first);
 			}
 		}
+		else
+			updater.ApplyUpdates(updates);
 		if (endsUnreachable)
 			Local.ChangeToUnreachable(latches.Back.Terminator, true);
 		for (int i < latches.Count)
@@ -474,7 +480,7 @@ class LoopUnroller
 				continue;
 			let next = branch.GetSuccessor(0);
 			let into = next.UniquePredecessor;
-			if (!BasicBlockUtils.MergeBlockIntoPredecessor(next, hasSingleExit ? mTree : null, mLoops))
+			if (!BasicBlockUtils.MergeBlockIntoPredecessor(next, hasSingleExit ? mTree : null, mLoops, null, hasSingleExit ? null : updater))
 				continue;
 			for (var latch in ref latches)
 			{
@@ -483,8 +489,7 @@ class LoopUnroller
 			}
 			blocks.Remove(next);
 		}
-		if (!hasSingleExit)
-			mTree.Recalculate(loop.Header.mFunc);
+		updater.Flush();
 	}
 
 	/// Whether a block that has left the outer loop uses a value from inside.

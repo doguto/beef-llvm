@@ -1,4 +1,3 @@
 glob CodeGen/X86/*.ll
 every 6
 reject CodeGen/X86/lvi-hardening-loads.ll: machine pass 'x86-lvi-load', which the function 'test' asks for, is not supporte
-reject CodeGen/X86/speculative-load-hardening-gather.ll: machine pass 'x86-slh', which the function 'test_llvm_x86_avx2_gather_d_ps' asks

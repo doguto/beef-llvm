@@ -39,6 +39,17 @@ class MachineModuleInfo
 
 	public MachineFunction Get(IRFunction func) => mBySource.TryGetValue(func, let known) ? known : null;
 
+	/// A new function for the source, in place of the one there may be.
+	public MachineFunction Recreate(IRFunction func)
+	{
+		if (mBySource.GetAndRemove(func) case .Ok(let old))
+		{
+			mFunctions.Remove(old.value);
+			delete old.value;
+		}
+		return GetOrCreate(func);
+	}
+
 	public MachineFunction GetOrCreate(IRFunction func)
 	{
 		if (mBySource.TryGetValue(func, let known))

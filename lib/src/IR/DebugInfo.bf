@@ -311,6 +311,44 @@ static class DIExpr
 static class DebugInfo
 {
 	public static MDNode GetNode(MDNode node, StringView field) => node?.GetField(field)?.mNode as MDNode;
+	/// The type of a function with another calling convention.
+	static MDNode WithCallingConvention(MDNode type, StringView convention)
+	{
+		let context = type.mContext;
+		let node = context.CreateNode();
+		node.mKind = type.mKind;
+		node.mFields = new .();
+		let position = type.mKind.IndexOf("cc");
+		bool isAdded = false;
+		void Add()
+		{
+			if (!isAdded)
+				node.mFields.Add(new DIField() { mName = type.mKind.mFields[position].mName, mText = new .(convention) });
+			isAdded = true;
+		}
+		if (type.mFields != null)
+		{
+			for (let field in type.mFields)
+			{
+				let index = type.mKind.IndexOf(field.mName);
+				if (index >= position)
+					Add();
+				if (index != position)
+					node.mFields.Add(new DIField() { mName = field.mName, mNode = field.mNode, mText = (field.mText != null) ? new .(field.mText) : null, mHidden = field.mHidden });
+			}
+		}
+		Add();
+		return context.UniqueNode(node);
+	}
+
+	/// Tells the debugger that the function cannot be called in the usual way.
+	public static void MarkNoCall(MDNode subprogram)
+	{
+		let field = subprogram?.GetField("type");
+		if (let type = field?.mNode as MDNode)
+			field.mNode = WithCallingConvention(type, "DW_CC_nocall");
+	}
+
 	public static bool IsKind(MDNode node, StringView kind) => (node?.mKind != null) && (node.mKind.mName == kind);
 
 	/// A plain number, or 0 when the field is absent.

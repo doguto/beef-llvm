@@ -63,6 +63,8 @@ class MCInst
 	public uint16 mOpcode;
 	/// Target specific, for x86 the X86.IP_ constants.
 	public uint32 mFlags;
+	/// Target specific, for x86 one of X86Mode. 0 is the usual mode of the target.
+	public uint8 mMode;
 	uint8 mCount;
 	MCOperand[cMaxOperands] mOperands;
 
@@ -103,6 +105,7 @@ class MCInst
 	{
 		mOpcode = other.mOpcode;
 		mFlags = other.mFlags;
+		mMode = other.mMode;
 		mCount = other.mCount;
 		mOperands = other.mOperands;
 	}

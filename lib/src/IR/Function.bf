@@ -69,6 +69,18 @@ class SymbolTable
 		DeleteAndNullify!(value.mName);
 	}
 
+	/// Suffixes that make names unique start from 1 again.
+	public void ResetSuffix() { mSuffix = 0; }
+
+	/// The name goes to another value, which has none.
+	public void Rebind(Value from, Value to)
+	{
+		if (from.mName == null)
+			return;
+		Swap!(from.mName, to.mName);
+		mValues[to.mName] = to;
+	}
+
 	/// Others can get the name while the value is not in the function. It is made unique when the value comes back.
 	public void Release(Value value)
 	{
@@ -169,6 +181,13 @@ class BasicBlock : Value, IGraphNode<BasicBlock>
 		inst.mNext = null;
 	}
 
+	/// Puts debug records behind the terminator in front of it.
+	public void FlushTrailingRecords()
+	{
+		if (mTrailingRecords != null)
+			mLast.AbsorbDbgRecords(mTrailingRecords, false);
+	}
+
 	/// Moves start and everything behind it to the end of target, with debug records.
 	public void MoveTail(Instruction start, BasicBlock target)
 	{
@@ -243,6 +262,12 @@ class BasicBlock : Value, IGraphNode<BasicBlock>
 
 	/// Appends the block as an operand prints it, without its type.
 	public void PrintName(String strBuffer) => AsmWriter.PrintOperand(this, strBuffer, false);
+
+	public int GetNumber(out int end)
+	{
+		end = mFunc.mNextBlockNumber;
+		return mNumber;
+	}
 
 	/// Set while mOrder of the instructions is increasing.
 	public bool mOrderValid;
@@ -336,6 +361,8 @@ class BasicBlock : Value, IGraphNode<BasicBlock>
 	/// Unlinks and frees the block with its instructions. Values defined here must have no users elsewhere.
 	public void EraseFromParent()
 	{
+		if (mIsWatched)
+			Context.NotifyWatchers(this);
 		for (var inst = mFirst; inst != null; inst = inst.mNext)
 		{
 			inst.DropAllReferences();
@@ -426,6 +453,8 @@ class IRFunction : GlobalObject
 	public IRType FunctionType => mValueType;
 	public IRType ReturnType => mValueType.ReturnType;
 	public override bool IsDeclaration => mFirst == null;
+	/// Even with such a body, calls marked builtin are assumed to do what the library function does.
+	public override bool IsNoBuiltinDefinition => (mFirst != null) && mAttributes.HasFn(.NoBuiltin);
 	public bool IsIntrinsic => Name.StartsWith("llvm.");
 	public BlockEnumerator Blocks => .(mFirst);
 

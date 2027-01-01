@@ -40,6 +40,8 @@ struct X86Operand
 	public int32 mScale = 1;
 	/// Size of memory in bits, 0 if it is not known.
 	public int32 mSize;
+	/// The size of addresses where the operand is, which decides about the instructions for absolute addresses.
+	public int32 mModeSize = 64;
 	/// The immediate, or the displacement of memory.
 	public MCExpr mExpr;
 	/// Whether an address without registers can be the target of a direct jump.
@@ -76,7 +78,7 @@ struct X86Operand
 	public bool IsMemOfSize(int size) => IsMem && ((mSize == 0) || (mSize == size));
 
 	bool IsAbsMem => IsMem && (mSegReg == 0) && (mRegister == 0) && (mIndexReg == 0) && (mScale == 1) && mMayBeBranchTarget;
-	bool IsMemOffs(int size) => IsMemOfSize(size) && (mRegister == 0) && (mIndexReg == 0) && (mScale == 1);
+	bool IsMemOffs(int size, int modeSize) => (mModeSize == modeSize) && IsMemOfSize(size) && (mRegister == 0) && (mIndexReg == 0) && (mScale == 1);
 
 	bool HasZeroDisplacement
 	{
@@ -157,15 +159,21 @@ struct X86Operand
 		case .SrcIdx16: return IsSrcIdx(16);
 		case .SrcIdx32: return IsSrcIdx(32);
 		case .SrcIdx64: return IsSrcIdx(64);
-		// Addresses of 16 and 32 bits are for other modes.
-		case .AbsMemMode16, .MemOffs16_8, .MemOffs16_16, .MemOffs16_32, .MemOffs32_8, .MemOffs32_16, .MemOffs32_32, .MemOffs32_64: return false;
+		case .AbsMemMode16: return IsAbsMem && (mModeSize == 16);
+		case .MemOffs16_8: return IsMemOffs(8, 16);
+		case .MemOffs16_16: return IsMemOffs(16, 16);
+		case .MemOffs16_32: return IsMemOffs(32, 16);
+		case .MemOffs32_8: return IsMemOffs(8, 32);
+		case .MemOffs32_16: return IsMemOffs(16, 32);
+		case .MemOffs32_32: return IsMemOffs(32, 32);
+		case .MemOffs32_64: return IsMemOffs(64, 32);
 		case .MemConstOffs64:
 			let constant = mExpr as MCConstantExpr;
-			return IsMem && IsMemOffs(mSize) && (constant != null) && !MathExtras.IsIntN(32, constant.mValue);
-		case .MemOffs64_8: return IsMemOffs(8);
-		case .MemOffs64_16: return IsMemOffs(16);
-		case .MemOffs64_32: return IsMemOffs(32);
-		case .MemOffs64_64: return IsMemOffs(64);
+			return IsMem && IsMemOffs(mSize, 64) && (constant != null) && !MathExtras.IsIntN(32, constant.mValue);
+		case .MemOffs64_8: return IsMemOffs(8, 64);
+		case .MemOffs64_16: return IsMemOffs(16, 64);
+		case .MemOffs64_32: return IsMemOffs(32, 64);
+		case .MemOffs64_64: return IsMemOffs(64, 64);
 		case .Mem8: return IsMemOfSize(8);
 		case .Mem16: return IsMemOfSize(16);
 		case .Mem32: return IsMemOfSize(32);

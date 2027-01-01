@@ -25,8 +25,15 @@ class LoopPassContext
 	List<Loop> mWork = new .() ~ delete _;
 	HashSet<Loop> mQueued = new .() ~ delete _;
 	public Loop mCurrent;
+	/// indvars computed conditions in front of the loop, so unswitching may help now. This holds until the loop has been tried, and
+	/// longer if it is visited again.
+	public bool MakesUnswitchable => mUnswitchable.Contains(mCurrent);
+	HashSet<Loop> mUnswitchable = new .() ~ delete _;
 	/// The current loop is gone or will be visited again.
 	public bool mSkipCurrent;
+
+	public void MarkUnswitchable() => mUnswitchable.Add(mCurrent);
+	public void ForgetUnswitchable() => mUnswitchable.Remove(mCurrent);
 
 	public bool HasWork => !mWork.IsEmpty;
 
@@ -67,6 +74,7 @@ class LoopPassContext
 	{
 		if (loop == mCurrent)
 			mSkipCurrent = true;
+		mUnswitchable.Remove(loop);
 		if (mQueued.Remove(loop))
 			mWork.Remove(loop);
 	}
@@ -143,10 +151,10 @@ class FunctionToLoopAdaptor : FunctionPass
 
 	public override PreservedAnalyses Run(IRFunction func, AnalysisManager analyses)
 	{
-		mCanonicalize.RunAndInvalidate(func, analyses);
+		let isCanonicalized = mCanonicalize.RunAndInvalidate(func, analyses);
 		let loops = analyses.Get<LoopInfo>(func);
 		if (loops.mTopLevel.IsEmpty)
-			return .All();
+			return .AllFunctions(isCanonicalized);
 		let context = scope LoopPassContext() { mFunc = func, mAnalyses = analyses, mTree = analyses.Get<DominatorTree>(func), mLoops = loops,
 			mEvolution = analyses.Get<ScalarEvolution>(func), mMemory = mUseMemorySSA ? analyses.Get<MemorySSA>(func) : null };
 		bool changed = false;
@@ -173,7 +181,7 @@ class FunctionToLoopAdaptor : FunctionPass
 			RunAll();
 		}
 		if (!changed)
-			return .All();
+			return .AllFunctions(isCanonicalized);
 		let preserved = PreservedAnalyses.None().Preserve<DominatorTree>().Preserve<LoopInfo>().Preserve<ScalarEvolution>();
 		return mUseMemorySSA ? preserved.Preserve<MemorySSA>() : preserved;
 	}
@@ -183,4 +191,25 @@ class FunctionToLoopAdaptor : FunctionPass
 class NoOpLoopPass : LoopPass
 {
 	public override bool Run(Loop loop, LoopPassContext context) => false;
+}
+
+/// extra-simple-loop-unswitch-passes: runs passes if indvars sees use in it.
+class ExtraUnswitchPass : LoopPass
+{
+	LoopPassManager mPasses ~ delete _;
+	public override bool IsRequired => true;
+	public override bool NeedsMemorySSA => mPasses.NeedsMemorySSA;
+
+	/// Takes ownership.
+	public this(LoopPassManager passes) { mPasses = passes; }
+
+	public override bool Run(Loop loop, LoopPassContext context)
+	{
+		if (!context.MakesUnswitchable)
+			return false;
+		let changed = mPasses.Run(loop, context);
+		if (!context.mSkipCurrent)
+			context.ForgetUnswitchable();
+		return changed;
+	}
 }

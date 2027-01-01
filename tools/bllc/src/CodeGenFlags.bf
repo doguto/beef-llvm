@@ -8,6 +8,7 @@ using System.Collections;
 using System.IO;
 using BeefLLVM.Analysis;
 using BeefLLVM.CodeGen;
+using BeefLLVM.MC;
 using BeefLLVM.IR;
 using BeefLLVM.Support;
 using BeefLLVM.TargetParser;
@@ -23,12 +24,14 @@ class CodeGenFlags
 	public String mFeatures = new .() ~ delete _;
 	String mFramePointer = new .() ~ delete _;
 	RelocModel mRelocModel = .Static;
-	/// Null for that of the module.
+	/// Without it the module decides.
 	CodeModel? mCodeModel;
 	public CodeGenOptLevel mOptLevel = .Default;
 	uint64 mLargeDataThreshold;
 	bool? mEmulatedTLS;
 	bool? mFastISel;
+	bool mGlobalISel;
+	int mGlobalISelAbort = 1;
 	bool mFunctionSections, mDataSections, mUniqueSectionNames = true, mSeparateNamedSections, mNoZerosInBSS, mUseConstructors, mTrapUnreachable,
 		mNoTrapAfterNoreturn, mGuaranteedTailCallOpt, mKeepSymbolOrder;
 	bool mEmitCallSiteInfo, mForceDwarfFrameSection;
@@ -57,6 +60,8 @@ class CodeGenFlags
 	/// Whether assembly explains itself in comments.
 	public bool mIsVerbose = true;
 	public bool mShowsEncoding;
+	public bool mRelaxesAll;
+	bool mEmitAddrsig, mPartitionsStaticData;
 	/// Syntax of assembly, which the source has at first too.
 	public bool mIsIntel;
 	/// Syntax of the instructions in the output, or -1 for the same.
@@ -118,6 +123,22 @@ class CodeGenFlags
 			if (!(uint64.Parse(value) case .Ok(out mLargeDataThreshold)))
 				return false;
 		case "-fast-isel": mFastISel = Flag();
+		case "-global-isel": mGlobalISel = Flag();
+		case "-global-isel-abort":
+			switch (value)
+			{
+			case "0", "1", "2": mGlobalISelAbort = value[0] - '0';
+			default: return false;
+			}
+		case "-regbankselect-fast": RegBankSelect.sMode = .Fast;
+		case "-regbankselect-greedy": RegBankSelect.sMode = .Greedy;
+		case "-enable-cse-in-irtranslator": IRTranslator.sCSE = Flag();
+		case "-enable-cse-in-legalizer": Legalizer.sCSE = Flag();
+		case "-pass-remarks-missed":
+			// The remarks of other passes are not there.
+			if (!value.StartsWith("gisel"))
+				return false;
+			GISel.sRemarks = true;
 		case "-O0": mOptLevel = .None;
 		case "-O1": mOptLevel = .Less;
 		case "-O2": mOptLevel = .Default;
@@ -130,6 +151,16 @@ class CodeGenFlags
 			let isBefore = arg.Contains("-before");
 			if (!mPassRange.Set(isStart ? (isBefore ? .StartBefore : .StartAfter) : (isBefore ? .StopBefore : .StopAfter), value))
 				return false;
+		case "-print-after": return MachinePassPrinting.Add(MachinePassPrinting.sAfter, value);
+		case "-print-before": return MachinePassPrinting.Add(MachinePassPrinting.sBefore, value);
+		case "-print-after-all": MachinePassPrinting.sAfterAll = Flag();
+		case "-print-before-all": MachinePassPrinting.sBeforeAll = Flag();
+		case "-print-after-isel": MachinePassPrinting.sAfterSelection = Flag();
+		case "-filter-print-funcs":
+			for (let name in value.Split(','))
+				MachinePassPrinting.sFunctions.Add(new .(name));
+		case "-addrsig": mEmitAddrsig = Flag();
+		case "-partition-static-data-sections": mPartitionsStaticData = Flag();
 		case "-function-sections": mFunctionSections = Flag();
 		case "-data-sections": mDataSections = Flag();
 		case "-unique-section-names": mUniqueSectionNames = Flag();
@@ -225,6 +256,24 @@ class CodeGenFlags
 		case "-dwarf-inlined-strings": mDwarf.mUseInlineStrings = Choice() == true;
 		case "-dwarf-op-convert": mDwarf.mUseOpConvert = Choice();
 		case "-use-unknown-locations": mDwarf.mUnknownLocations = Choice();
+		// Options of llvm-mc
+		case "-large-code-model": mIsLargeCodeModel = Flag();
+		case "-no-exec-stack": mHasNoExecStack = Flag();
+		case "-preserve-comments": mPreservesAsmComments = Flag();
+		case "-masm-integers": mHasMasmIntegers = Flag();
+		case "-crel": mUsesCrel = Flag();
+		case "-I": mIncludeDirectories.Add(new .(value));
+		case "-asm-macro-max-nesting-depth":
+			if (!(int.Parse(value) case .Ok(out mMaxMacroNesting)))
+				return false;
+		case "-defsym":
+			// 0x10 and 020 are hexadecimal and octal.
+			let assign = value.IndexOf('=');
+			if (assign <= 0)
+				return false;
+			if (!(ParseInteger(value.Substring(assign + 1)) case .Ok(let number)))
+				return false;
+			mDefinedSymbols.Add((new .(value.Substring(0, assign)), number));
 		case "-disable-lsr", "-disable-select-optimize": mPassOptions.Add(new .(arg.Substring(1)));
 		case "-x86-asm-syntax":
 			switch (value)
@@ -290,6 +339,25 @@ class CodeGenFlags
 		case "-split-machine-functions": mSplitsFunctions = Flag();
 		case "-enable-tlsdesc": mEnableTLSDESC = Flag();
 		case "-stack-size-section": mEmitStackSizes = Flag();
+		case "-x86-branches-within-32B-boundaries": X86AsmBackend.sAlignsWithin32Bytes = Flag();
+		case "-x86-align-branch-boundary":
+			if (!(uint64.Parse(value) case .Ok(let boundary)) || ((boundary & (boundary - 1)) != 0))
+				return false;
+			X86AsmBackend.sBranchBoundary = boundary;
+		case "-x86-align-branch":
+			if (!X86AsmBackend.ParseBranchKinds(value, let kinds))
+				return false;
+			X86AsmBackend.sBranchKinds = kinds;
+		case "-x86-pad-max-prefix-size":
+			if (!(int.Parse(value) case .Ok(out X86AsmBackend.sMaxPrefixSize)))
+				return false;
+		case "-x86-pad-for-align": X86AsmBackend.sPadsForAlign = Flag();
+		case "-x86-pad-for-branch-align": X86AsmBackend.sPadsForBranchAlign = Flag();
+		// These choose between two forms of the same constants in the memory of llc. There is only one here.
+		case "-use-constant-int-for-fixed-length-splat", "-use-constant-fp-for-fixed-length-splat", "-use-constant-int-for-scalable-splat",
+			"-use-constant-fp-for-scalable-splat": Flag();
+		case "-mc-relax-all": mRelaxesAll = Flag();
+		case "-save-temp-labels": MCContext.sSavesTempLabels = Flag();
 		case "-x86-relax-relocations": mRelaxRelocations = Flag();
 		case "-stackrealign": mRealignsStack = Flag();
 		case "-enable-no-nans-fp-math": mNoNaNs = Flag();
@@ -307,9 +375,8 @@ class CodeGenFlags
 			}
 		// Programs for Linux have nothing else anyway.
 		case "-exception-model": return value == "dwarf";
-		case "-global-isel": return !Flag() && isValid;
 		// These say what to do when something fails that does not fail here, or check more of what happens.
-		case "-fast-isel-abort", "-global-isel-abort", "-verify-coalescing", "-verify-regalloc", "-verify-dom-info", "-verify-loop-info", "-verify-misched", "-enable-legalize-types-checking", "-verify-each",
+		case "-fast-isel-abort", "-disable-gisel-legality-check", "-verify-coalescing", "-verify-regalloc", "-verify-dom-info", "-verify-loop-info", "-verify-misched", "-enable-legalize-types-checking", "-verify-each",
 			"-simplifycfg-require-and-preserve-domtree", "-emit-compact-unwind-non-canonical",
 			"-machine-combiner-verify-pattern-order":
 		default:
@@ -362,8 +429,75 @@ class CodeGenFlags
 			analyses.SetFlag(option);
 	}
 
+	/// Whether the output is only checked.
+	public bool mDropsOutput;
+
 	/// Whether CreateMachine chose the target, which the output of a module does not mention.
 	public bool mIsDefaultTriple;
+
+	public bool mIsLargeCodeModel;
+	bool mHasNoExecStack;
+	bool mPreservesAsmComments;
+	bool mHasMasmIntegers;
+	bool mUsesCrel;
+	int mMaxMacroNesting = 20;
+	List<String> mIncludeDirectories = new .() ~ DeleteContainerAndItems!(_);
+	List<(String name, int64 value)> mDefinedSymbols = new .() ~ {
+		for (let entry in _)
+			delete entry.name;
+		delete _;
+	};
+
+	/// 0x, 0b and 0 start numbers with other bases.
+	static Result<int64> ParseInteger(StringView text)
+	{
+		var digits = text;
+		let isNegative = digits.StartsWith('-');
+		if (isNegative)
+			digits.RemoveFromStart(1);
+		int numberBase = 10;
+		if (digits.StartsWith("0x", .OrdinalIgnoreCase))
+		{
+			numberBase = 16;
+			digits.RemoveFromStart(2);
+		}
+		else if (digits.StartsWith("0b", .OrdinalIgnoreCase))
+		{
+			numberBase = 2;
+			digits.RemoveFromStart(2);
+		}
+		else if ((digits.Length > 1) && (digits[0] == '0'))
+		{
+			numberBase = 8;
+			digits.RemoveFromStart(1);
+		}
+		if (digits.IsEmpty)
+			return .Err;
+		int64 result = 0;
+		for (let c in digits.RawChars)
+		{
+			let digit = StringExtras.DigitValue(c);
+			if ((digit < 0) || (digit >= numberBase))
+				return .Err;
+			result = result &* numberBase &+ digit;
+		}
+		return isNegative ? -result : result;
+	}
+
+	/// Passes on what only matters to assembly source.
+	public void SetAssemblerOptions(MCContext context)
+	{
+		context.mHasNoExecStack = mHasNoExecStack;
+		context.mPreservesAsmComments = mPreservesAsmComments;
+		context.mHasMasmIntegers = mHasMasmIntegers;
+		context.mUsesCrel = mUsesCrel;
+		context.mRelaxesRelocations = mRelaxRelocations;
+		context.mMaxMacroNesting = mMaxMacroNesting;
+		for (let directory in mIncludeDirectories)
+			context.mIncludeDirectories.Add(new .(directory));
+		for (let (name, value) in mDefinedSymbols)
+			context.mDefinedSymbols.Add((new .(name), value));
+	}
 
 	/// Prepares a module for these options, and returns the description of the target.
 	public X86ELFMachine CreateMachine(Module module)
@@ -380,12 +514,19 @@ class CodeGenFlags
 		}
 		let machine = new X86ELFMachine(module);
 		machine.mRelocModel = mRelocModel;
-		machine.mCodeModel = mCodeModel ?? .Small;
-		if (!mCodeModel.HasValue)
+		if (let model = module.GetModuleFlag("Code Model") as ConstantInt)
 		{
-			if (let flag = module.GetModuleFlag("Code Model") as ConstantInt)
-				machine.mCodeModel = (.)flag.ZExtValue;
+			let number = model.ZExtValue;
+			if ((number < (uint64)CodeModel.Small) || (number > (uint64)CodeModel.Large))
+			{
+				if (mCodeModel == null)
+					CodeGenError.Fatal(scope $"the code model {number} of the module is not supported");
+			}
+			else
+				machine.mCodeModel = (CodeModel)number;
 		}
+		if (mCodeModel != null)
+			machine.mCodeModel = mCodeModel.Value;
 		machine.mOptLevel = mOptLevel;
 		machine.mPassRange = mPassRange;
 		machine.mLargeDataThreshold = mLargeDataThreshold;
@@ -404,8 +545,13 @@ class CodeGenFlags
 		options.mDwarf.Set(mDwarf);
 		options.mDwarf.mSupportsEntryValues = true;
 		options.mFastISel = mFastISel;
+		options.mGlobalISel = mGlobalISel;
+		options.mGlobalISelAbort = mGlobalISelAbort == 1;
+		options.mGlobalISelWarns = mGlobalISelAbort == 2;
 		options.mUseRegistersForDeoptValues = mUseRegistersForDeoptValues;
 		options.mUseRegistersForGCPointersInLandingPad = mUseRegistersForGCPointersInLandingPad;
+		options.mEmitAddrsig = mEmitAddrsig;
+		options.mPartitionsStaticData = mPartitionsStaticData;
 		options.mPassGCPointersInCSR = mPassGCPointersInCSR;
 		options.mRestrictStatepointRemat = mRestrictStatepointRemat;
 		options.mEnableImplicitNullChecks = mEnableImplicitNullChecks;

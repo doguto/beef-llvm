@@ -67,9 +67,19 @@ class TargetOptions
 	public bool mStackSymbolOrdering = true;
 	/// Whether to select instructions without a graph where possible. If nothing is said, only unoptimized functions do that.
 	public bool? mFastISel;
+	/// Whether functions are selected by GlobalISel.
+	public bool mGlobalISel;
+	/// Whether a function that GlobalISel cannot compile ends the program. Otherwise SelectionDAG compiles it.
+	public bool mGlobalISelAbort = true;
+	/// Whether the fallback to SelectionDAG prints a warning.
+	public bool mGlobalISelWarns;
 	public bool mUseInitArray = true;
 	public bool mFunctionSections;
 	public bool mDataSections;
+	/// Whether jump tables, constants and variables go into different sections depending on how often the program uses them.
+	public bool mPartitionsStaticData;
+	/// Whether the object lists the symbols whose addresses matter.
+	public bool mEmitAddrsig;
 	/// Whether the section of a function or variable has a name of its own. If not, a number tells sections with the same name apart.
 	public bool mUniqueSectionNames = true;
 	/// Whether each symbol with a section attribute gets a section of its own.
@@ -122,6 +132,8 @@ abstract class TargetMachine
 	public String mCPU = new .() ~ delete _;
 
 	BasicBlockSectionsProfileReader mBlockSectionsProfile ~ delete _;
+	/// Null unless static data goes into sections by hotness.
+	public StaticDataProfile mStaticData ~ delete _;
 	Module mProfiledModule;
 
 	/// The profile with the sections for the blocks of a module.
@@ -146,7 +158,9 @@ abstract class TargetMachine
 	public HashSet<String> mDisabledPasses = new .() ~ DeleteContainerAndItems!(_);
 	public bool RunsPass(StringView name) => !mDisabledPasses.ContainsAlt(name) && ((mPassRange == null) || mPassRange.Takes(name));
 
-	public bool EnablesFastISel => mOptions.mFastISel ?? (mOptLevel == .None);
+	public bool EnablesFastISel => mOptions.mFastISel ?? ((mOptLevel == .None) && !mOptions.mGlobalISel);
+	/// Another choice of the way to select instructions comes first.
+	public bool EnablesGlobalISel => mOptions.mGlobalISel && (mOptions.mFastISel != true);
 
 	/// Sets the options that a function chooses by its attributes. Has to be called before a function is compiled.
 	public void ResetTargetOptions(IRFunction func)

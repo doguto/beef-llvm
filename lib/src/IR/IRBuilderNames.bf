@@ -506,5 +506,10 @@ extension FoldingBuilder
 			result.SetMetadata((.)MDKind.Unpredictable, unpredictable);
 		return result;
 	}
-	public Instruction CreateSwitch(Value value, BasicBlock otherwise) => Insert(new Instruction(.Switch, mContext.VoidType, value, otherwise));
+	public Instruction CreateSwitch(Value value, BasicBlock otherwise, int caseCount = 10)
+	{
+		let result = Insert(new Instruction(.Switch, mContext.VoidType, value, otherwise));
+		result.ReserveCases(caseCount);
+		return result;
+	}
 }

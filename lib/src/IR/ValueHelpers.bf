@@ -661,8 +661,22 @@ extension Instruction
 	public void SetCaseValue(int index, ConstantInt value) => SetOperand(index * 2 + 2, value);
 	public BasicBlock GetCaseBlock(int index) => (BasicBlock)GetOperand(index * 2 + 3);
 
+	/// Makes room for this many cases at once, which matters for the order of uses only.
+	public void ReserveCases(int count) => ReserveOperands(count * 2 + 2);
+
 	public void AddCase(ConstantInt value, BasicBlock block)
 	{
+		if (NumOperands == OperandCapacity)
+		{
+			// Upstream copies the condition and the blocks to a larger array here, which makes their uses the latest ones.
+			ReserveCases(NumCases * 3 + 4);
+			for (int i = 0; i < NumOperands; i += (i == 0) ? 1 : 2)
+			{
+				let old = GetOperand(i);
+				SetOperand(i, null);
+				SetOperand(i, old);
+			}
+		}
 		AddOperand(value);
 		AddOperand(block);
 	}
@@ -1014,6 +1028,13 @@ extension CallBase
 	public void AddRetAttr(AttrKind kind, uint64 value = 0) { mAttributes.mRet = Change(mAttributes.mRet, kind, new .(kind, value)); }
 	public void AddRangeRetAttr(ConstantRange range) { mAttributes.mRet = Change(mAttributes.mRet, .Range, .MakeRange(mType.ScalarType, range)); }
 	public void AddFnAttr(AttrKind kind, uint64 value = 0) { mAttributes.mFn = Change(mAttributes.mFn, kind, new .(kind, value)); }
+	public void AddFnAttr(StringView key, StringView value)
+	{
+		let builder = scope AttrBuilder();
+		builder.AddAll(mAttributes.mFn);
+		builder.Add(new .(key, value));
+		mAttributes.mFn = builder.Build(Context);
+	}
 
 	public void RemoveParamAttr(int index, AttrKind kind)
 	{
@@ -1025,6 +1046,17 @@ extension CallBase
 	{
 		if (mAttributes.HasFn(kind))
 			mAttributes.mFn = Change(mAttributes.mFn, kind, null);
+	}
+
+	public void RemoveFnAttr(StringView key)
+	{
+		let builder = scope AttrBuilder();
+		for (let attribute in mAttributes.mFn.mAttrs)
+		{
+			if ((attribute.mKind != .String) || (attribute.mKey != key))
+				builder.AddCopy(attribute);
+		}
+		mAttributes.mFn = builder.IsEmpty ? null : builder.Build(Context);
 	}
 
 	public void RemoveRetAttrs(params Span<AttrKind> kinds)
@@ -1460,6 +1492,16 @@ extension ConstantExpr
 extension Module
 {
 	/// The value of a module flag, or null if there is none or it is not a constant.
+	/// Symbols of the module may be replaced when it is loaded unless they are known to be local to it.
+	public bool HasSemanticInterposition
+	{
+		get
+		{
+			let flag = GetModuleFlag("SemanticInterposition") as ConstantInt;
+			return (flag != null) && !flag.IsNullValue;
+		}
+	}
+
 	public Value GetModuleFlag(StringView name) => (GetModuleFlagMetadata(name) as ValueAsMetadata)?.Value;
 
 	/// What a module flag holds, or null.

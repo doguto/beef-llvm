@@ -1,0 +1,6 @@
+glob Transforms/InstCombine/**/*.ll
+glob Transforms/PhaseOrdering/**/*.ll
+glob Transforms/LoopVectorize/**/*.ll
+glob Transforms/Util/**/*.ll
+every 3
+pipeline function(infer-alignment,alignment-from-assumptions,drop-unnecessary-assumes)

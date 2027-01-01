@@ -11,12 +11,12 @@ namespace BeefLLVM.Target;
 /// Which instructions decode to a single micro operation together with the conditional branch behind them.
 static class X86MacroFusion
 {
-	enum First
+	public enum First
 	{
 		case Test, And, Cmp, AddSub, IncDec, Invalid;
 	}
 
-	static First Classify(int opcode)
+	public static First Classify(int opcode)
 	{
 		switch (opcode)
 		{
@@ -41,11 +41,11 @@ static class X86MacroFusion
 	{
 		if (!subtarget.HasBranchFusion && !subtarget.HasMacroFusion)
 			return false;
-		bool isUnsigned = false, isSigned = false;
-		switch (X86InstrInfo.GetBranchCondition(branch))
+		let condition = X86InstrInfo.GetBranchCondition(branch);
+		switch (condition)
 		{
-		case X86.COND_E, X86.COND_NE, X86.COND_L, X86.COND_LE, X86.COND_G, X86.COND_GE: isSigned = true;
-		case X86.COND_B, X86.COND_BE, X86.COND_A, X86.COND_AE: isUnsigned = true;
+		case X86.COND_E, X86.COND_NE, X86.COND_L, X86.COND_LE, X86.COND_G, X86.COND_GE:
+		case X86.COND_B, X86.COND_BE, X86.COND_A, X86.COND_AE:
 		case X86.COND_S, X86.COND_NS, X86.COND_P, X86.COND_NP, X86.COND_O, X86.COND_NO:
 		default: return false;
 		}
@@ -54,6 +54,19 @@ static class X86MacroFusion
 		let kind = Classify(first.Opcode);
 		if (subtarget.HasBranchFusion)
 			return (kind == .Cmp) || (kind == .Test);
+		return AreFused(kind, condition);
+	}
+
+	/// condition is that of the branch.
+	public static bool AreFused(First kind, int condition)
+	{
+		bool isUnsigned = false, isSigned = false;
+		switch (condition)
+		{
+		case X86.COND_E, X86.COND_NE, X86.COND_L, X86.COND_LE, X86.COND_G, X86.COND_GE: isSigned = true;
+		case X86.COND_B, X86.COND_BE, X86.COND_A, X86.COND_AE: isUnsigned = true;
+		default:
+		}
 		switch (kind)
 		{
 		case .Test, .And: return true;

@@ -40,7 +40,19 @@ class AsmLoweringInfo
 	public bool HasMatchingInput => mConstraint.MatchingInput >= 0;
 	public bool IsMatchingInput => !mCode.IsEmpty && mCode[0].IsDigit;
 	public int MatchedOperand => int.Parse(mCode).Value;
-	public bool HasMemory => mConstraint.Codes.Contains("m") || mConstraint.Codes.Contains("o") || mConstraint.Codes.Contains("p");
+
+	/// Whether the operand accesses memory. That goes for the clobber {memory} too, without which such code could be dropped.
+	public bool AccessesMemory(TargetLowering lowering)
+	{
+		if (IsIndirect)
+			return true;
+		for (let code in mConstraint.Codes)
+		{
+			if (lowering.GetConstraintType(code) == .Memory)
+				return true;
+		}
+		return false;
+	}
 }
 
 extension TargetLowering

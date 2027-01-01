@@ -1,0 +1,4 @@
+glob Transforms/CallSiteSplitting/**/*.ll
+passes callsite-splitting
+unsupported Transforms/CallSiteSplitting/callsite-split-or-phi.ll
+unsupported Transforms/CallSiteSplitting/callsite-split.ll

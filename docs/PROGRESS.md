@@ -2,7 +2,7 @@
 
 ## 現在地
 
-E2(SelectionDAG と x86 の機械パスが既定になり、DWARF のデバッグ情報も出力する)、M7 と E3(IPO)
+E2(x86-64 ELF のコード生成は DWARF のデバッグ情報も含めてほぼ揃った。32ビットの対象を移植中)、M7 と E3(`default<O1..O3,Os,Oz>` のパイプラインまで。残りはベクトル化)
 
 ## 記録
 
@@ -22,7 +22,7 @@ E2(SelectionDAG と x86 の機械パスが既定になり、DWARF のデバッ�
   - 旧 intrinsic を更新したモジュールの Bitcode は、関数の VALUE_SYMTAB の並びだけが本家と違うことがある(消した名前がハッシュ表に残した跡を再現しない)。
   - データレイアウトの更新(`AutoUpgrade.UpgradeDataLayout`)は本家と同じく .ll では行わない。Bitcode の読み込みで使う。
 - M4: DominatorTree、PostDominatorTree、LoopInfo、AnalysisManager、パイプライン構文(`bllc -passes=...`)。
-  `print<domtree>` などの出力を本家と比べる(`tests/analyses.sh`)。支配木の差分更新は未移植で、辺が変わったら作り直す。
+  `print<domtree>` などの出力を本家と比べる(`tests/analyses.sh`)。支配木の差分更新(`CFGDiff.bf`、`DomTreeUpdater`)は子の順序も本家に合わせる。後のパスの結果がこの順序で変わるため。
   Verifier は `lib/src/IR/Verifier*.bf`。本家 `test/Verifier` の418入力全てで、受理・拒否と違反メッセージの列が `opt -passes=verify` と一致する
   (`tests/verifier.sh`)。`bllc` は読み込み後とパス実行後に検証し、`-disable-verify` で省ける。
   - メッセージに続く値の表示は本家より簡素。メタデータのノードは表示しない。
@@ -31,7 +31,7 @@ E2(SelectionDAG と x86 の機械パスが既定になり、DWARF のデバッ�
   21,390命令について乱数で作った約128万件を、本家 `llvm-mc` の逆アセンブルとアセンブルの両方向で照合(`tests/x86-encode.sh`)。
   本家の逆アセンブラ側の制限などで照合できないものは、理由つきで `tests/x86-encode.exceptions` に載せてある。
   オブジェクト出力は402本が `llvm-mc -filetype=obj` とバイト単位で一致(`tests/elf-object.sh`)。
-  - 未対応: 16/32ビットモード、Mach-O / COFF、`.reloc`、`.symver`、サブセクション。
+  - 未対応: 32ビットの対象(`i386`)、Mach-O / COFF。
 - M5 / E2: 命令選択からオブジェクト出力まで(`lib/src/CodeGen`、`lib/src/CodeGen/SelectionDAG`、`lib/src/Target/X86`)。`bllc` は既定でアセンブリを、
   `-filetype=obj` で ELF を出す。M5 の素朴な命令選択と RegAllocBasic は捨て、本家の -O2 と同じ流れに置き換えた:
   選択前の IR パス(CodeGenPrepare、AtomicExpand、ExpandMemCmp ほか)、SelectionDAG(構築、型と演算の合法化、DAGCombiner、x86 のロワリング、
@@ -39,8 +39,8 @@ E2(SelectionDAG と x86 の機械パスが既定になり、DWARF のデバッ�
   - `tests/codegen.sh`: C / C++(例外処理を含む)から作ったプログラムと乱数プログラム(`scripts/random-ir.py`)の実行結果が `llc` と一致する。
     乱数プログラムは呼び出し側と呼ばれる側を `llc` / `bllc` で別々にコンパイルして全4通りを結合する。
   - `tests/assembly.sh`: 本家 `test/CodeGen/X86` のアセンブリを `llc` と比べる(`scripts/compare-assembly.py`、6本に1本)。開発時に全件を通し、
-    x86-64 ELF の対象2,910本のうち2,769本が、コメントを除いて `llc` と1文字も違わない。
-    この数字を測った時点での不一致の多くは、デバッグ情報(当時は未対応)と、`optnone` の関数(本家は別の命令選択器を使う)による。`-O0` は5本に1本を `llc -O0 -fast-isel=0` と比べる。
+    x86-64 ELF の対象2,998本のうち2,943本が、コメントを除いて `llc` と1文字も違わない。
+    この数字を測った時点での不一致の多くは、デバッグ情報(当時は未対応)と、`optnone` の関数(本家は別の命令選択器を使う)による。`-O0` の全件では2,995本のうち2,935本が一致。
   - `tests/objects.sh`: 同じファイルから作ったオブジェクトを `llc` とバイト単位で比べる(5本に1本)。開発時の全件では2,908本のうち2,760本が一致。
   - `tests/selection*.sh`、`tests/mir-passes*.sh` は、選択直後の機械命令と、機械パスごとの結果を本家と比べる。
   - SafeStack、スタックマップ / patchpoint / statepoint、GC のルート(shadow-stack、ocaml、erlang)、`!pcsections`、エミュレーション TLS も
@@ -48,10 +48,18 @@ E2(SelectionDAG と x86 の機械パスが既定になり、DWARF のデバッ�
   - 分割スタック、HiPE のプロローグ、2 GB 以上のスタックフレーム(RegScavenger)、暗黙の NULL チェック(`-enable-implicit-null-checks`)に対応。
   - AMX: タイルのレジスタ割り当てと構成の読み込み(最適化あり・なし)、タイルとベクトルの変換、タイルを使わないループへの展開(`-enable-x86-scalar-amx`)。
     本家 `CodeGen/X86/AMX` の全 RUN 行が `llc` と一致する(`tests/codegen/x86-amx.txt`。例外は未対応の `-enable-ipra` だけ)。
-  - 未対応(エラーで止まる): funclet 形式の例外処理、投機実行対策のうち SLH と LVI のロード、32ビット x86、Windows / Darwin、
+  - 未対応(エラーで止まる): funclet 形式の例外処理、投機実行対策のうち LVI のロード、32ビット x86、Windows / Darwin、
     medium コードモデルの一部、関数間のレジスタ割り当て(`-enable-ipra`)。
-  - `-O0` は本家と同じく FastISel、RegAllocFast を使う。GlobalISel、ReplaceWithVeclib(`-vector-library`)、両方向の命令スケジューリング、ExtTSP による配置もない。
-  - `pr40730.ll` で、定数をシャッフルした結果を畳まず、命令が2つ多くなる。原因は分かっていない
+  - `-O0` は本家と同じく FastISel、RegAllocFast を使う。ReplaceWithVeclib(`-vector-library`)、ExtTSP による配置、VLIW スケジューラもない。
+  - `pr40730.ll` で、定数をシャッフルした結果を畳まず、命令が2つ多くなる。`half.ll` を AVX2 向けにすると、逆に本家が2つに分けるブレンドを1つにまとめる。
+    どちらも原因は分かっていない
+  - 本家の -O2 で既定では動かないパスとオプションも移植した: 全てのスケジューリング方針(`-misched=`、`-misched-postra`、`-post-RA-scheduler`、
+    `-break-anti-dependencies=`)、早期 if 変換(`-x86-early-ifcvt`)、関数の切り出し(`-enable-machine-outliner`)、投機ロードの保護(SLH)、`callbr`、
+    分岐の境界合わせ(`-x86-align-branch*`、`-x86-branches-within-32B-boundaries`)、
+    プロファイルによる静的データの分割(`-partition-static-data-sections`)、`-addrsig`、`-limit-float-precision`。切り出した関数の DISubprogram はまだない。
+    対応するオプションと、まだ受け付けないものは `tests/codegen/x86-options.txt`(本家テストの全 RUN 行)に載っている
+  - `-print-after=<パス>`、`-print-after-all`、`-print-before*` は本家と同じ形で機械 IR を表示する。開発時に `CodeGen/X86` の .ll 全件で
+    パスごとの表示、約248万個を `llc` と比べ、違いはデバッグ情報(当時は未対応)を持つ62ファイルだけだった
 - E2: デバッグ情報(`lib/src/CodeGen/AsmPrinter`、`lib/src/CodeGen/LiveDebugValues`、`lib/src/CodeGen/SelectionDAG/*Debug.bf`、`lib/src/MC/MCDwarfLine.bf`)。
   行番号表、型・関数・変数の DIE、範囲と位置のリスト、索引(`.debug_names`、Apple 形式、gnu_pubnames)、分割 DWARF、DWARF 2〜5。変数の位置は
   AssignmentTracking、選択、各機械パス、LiveDebugVariables、LiveDebugValues(InstrRef と VarLoc の両方)を通して追う。
@@ -70,9 +78,13 @@ E2(SelectionDAG と x86 の機械パスが既定になり、DWARF のデバッ�
   - 本家は自分が表示する `vcmpeqbf16` の形を読めないが、こちらは両方の形を読む。
   - Intel 構文: 出力は `-x86-asm-syntax=intel` か `-output-asm-variant=1`、入力は `-x86-asm-syntax=intel`、`.intel_syntax`、`inteldialect` の
     インラインアセンブリ。`tests/assembler.sh` が、乱数の命令約64,000行と手書きの2本で、両構文の表示・コメント・符号・エラーの文面を `llvm-mc` と比べる。
-    本家 `test/MC/X86` の Intel 構文のファイル(64ビット ELF 向け)は開発時に手元で照合し、違いは COFF 用の `@IMGREL` だけ。
+  - `tests/mc.sh`: 本家 `test/MC/{ELF,AsmParser,X86}` の x86-64 ELF 向けの RUN 行772本を `llvm-mc` と比べる(出力、エラーの行)。708本が一致。
+    残りは `tests/assembler/mc.txt` にあり、多くは下の未対応の機能による。`common-error3.s` では本家が異常終了し、こちらはエラーを出す。
     MASM(`llvm-ml`)と、フロントエンドが識別子を解決する Microsoft 形式のインラインアセンブリは未対応。
-  - 未対応: `.code16` / `.code32`、`.nops`、`.debug_frame`、`.symver`、サブセクション、`.cv_*`、`.seh_*`。
+  - `.code16`、`.code16gcc`、`.code32`、`.code64`: 命令の照合・符号化・表示・詰め物が各モードに従う。出力形式は x86-64 ELF のまま(`-triple=i386` は未対応)。
+    本家 `test/MC/X86` の全ファイルの先頭にこれらを付けたものも開発時に `llvm-mc` と比べ、違いは当時未対応だった機能だけ。
+    本家が32ビットモードで受け付けて REX.W なしの誤った符号を出す命令(`cvtsi2ssq` など)はエラーにする。
+  - 未対応: `.cv_*`、`.seh_*`。
 - E1: Bitcode の読み書き(`lib/src/Bitstream`、`lib/src/Bitcode`)。`bllc` は入力の先頭を見て .bc と .ll を判別し、`-emit-bc` で書き出す。
   書いたバイト列を `llvm-as` / `opt` と、読んだ結果の表示を `llvm-dis` と比べる(`tests/bitcode*.sh`、一致しないものは `tests/bitcode/*.txt`)。
   SYMTAB ブロックは出力しない。モジュール要約、複数モジュールのファイル、型付きポインタなど古い形式のレコードはエラーにする。
@@ -103,11 +115,11 @@ E2(SelectionDAG と x86 の機械パスが既定になり、DWARF のデバッ�
     `simplifycfg`、`reassociate`
   - `loop-simplify`、`lcssa`、`licm`、`break-crit-edges`、`mergereturn`
   - ScalarEvolution(`print<scalar-evolution>` と `verify<scalar-evolution>`)と、それを使う `loop-deletion`、`loop-rotate`、`indvars`、
-    `loop-unroll`、`loop-unroll-full`、`loop-idiom`、`print<hash-recognize>`。未移植: ScalarEvolutionDivision、述語付きの展開、
-    最適化の remark、`simple-loop-unswitch`、`loop-simplifycfg`、`print<block-freq>`、`verify<scalar-evolution>` の一部の検査。
+    `loop-unroll`、`loop-unroll-full`、`loop-idiom`、`print<hash-recognize>`。未移植: ScalarEvolutionDivision、
+    最適化の remark、`verify<scalar-evolution>` の一部の検査。
     x86 とターゲット指定なし以外は費用が分からず、エラーになる入力がある
   - `LICM/AMDGPU/buffer-rsrc-ptrs.ll` では、添字がポインタより狭い場合の範囲を本家より広く見積もる(意図した違い)。
-    `LoopVectorize/X86/int128_no_gather.ll` の不一致は原因が分かっていない。本家の出力が実行ごとに変わるファイルは、リストの `varies` に書く
+    `LoopVectorize/X86/int128_no_gather.ll` の不一致は、標準エラー出力に出る `+mpx` の警告だけによる。本家の出力が実行ごとに変わるファイルは、リストの `varies` に書く
   - `loop-reduce`、`loop-term-fold`、`select-optimize`(`tests/passes-loop-reduce.sh`)。`-lsr-*` などの本家のオプションも受け付ける。
     `loop-reduce` はデバッグレコードの救済(SCEV から式を作り直す)を含む。`select-optimize` の remark はない。
     命令選択の前には、本家と同じく `loop-reduce` だけが既定で動く。`select-optimize` は `-disable-select-optimize=false` のときだけ動き、`loop-term-fold` は x86 では動かない。
@@ -120,3 +132,24 @@ E2(SelectionDAG と x86 の機械パスが既定になり、DWARF のデバッ�
   - `instcombine` はライブラリ関数の変形(SimplifyLibCalls)と x86 の intrinsic の変形を含む。ほかのターゲットの intrinsic の変形、
     ヒープの熱さを渡す `operator new` への変形はない
   - 各ターゲットの intrinsic の定数畳み込みがなく、`gvn` と `early-cse<memssa>` の不一致の多くはこれによる
+- E2: GlobalISel(`-global-isel`、`-global-isel-abort=0|1|2`)。`lib/src/CodeGen/GlobalISel` と `lib/src/Target/X86/GISel`。規則の表は `scripts/gen/x86_globalisel.py` が作る。
+  `tests/globalisel.sh` が、本家 `CodeGen/X86/GlobalISel` の各段の MIR と出力を `llc` と比べ(294件一致、1件未対応)、C のプログラム13本と乱数の関数を実行する。
+  - 移植した範囲で扱えない関数は、本家と同じく SelectionDAG に戻る。x86 が使わない Localizer、LoadStoreOpt、InlineAsmLowering は未移植。
+  - `no-ret-in-x87-reg.ll` の3つめの float は本家が誤った値を返すので、わざと SelectionDAG に戻す。`pow.ll` の定数も本家の誤りで、合わせていない。
+- E3(途中): IPO と `default<O1..O3,Os,Oz>`。比べる入力は `tests/passes-ipo.sh` と `tests/passes-o2.sh` のリストにある
+  - モジュールのパス: `globaldce`、`constmerge`、`strip*`、`elim-avail-extern`、`forceattrs`、`inferattrs`、`internalize`、
+    `annotation2metadata`、`globalopt`、`ipsccp`(FunctionSpecialization を含む)、`called-value-propagation`、`deadargelim`、`always-inline`
+  - LazyCallGraph とその更新、CGSCC のパスマネージャ、`function-attrs`、`argpromotion`、InlineCost、`inline`、`module-inline`、GlobalsModRef
+  - 関数とループのパス: `jump-threading`、`correlated-propagation`、`tailcallelim`、`simple-loop-unswitch`、`loop-simplifycfg`、
+    `loop-instsimplify`、`libcalls-shrinkwrap`、`speculative-execution`、`float2int`、`div-rem-pairs`、`mldst-motion`、`lower-expect`、
+    `callsite-splitting`、`aggressive-instcombine`、`move-auto-init`、`constraint-elimination`、`loop-sink`、`loop-load-elim`、
+    `loop-distribute`、`loop-versioning`、`vector-combine`、LoopAccessAnalysis
+  - ベクトル化(`loop-vectorize`、`slp-vectorizer`)は未移植で、対象があるとエラーになる。`-vectorize-loops=false -vectorize-slp=false` を付けると
+    既定のパイプラインから外れる。照合もこの指定で行う
+  - 未移植のパスのうちコルーチン、OpenMP、`alloc-token`、`rel-lookup-table-converter`、`chr` は、仕事がないことを確かめて通り過ぎ、あればエラーになる
+  - 未対応: remark、memprof の情報に従うインライン化、`cg-profile` の間接呼び出し、`constraint-elimination` の再現用モジュール、
+    x86 以外の費用、VP と `loop.dependence` のマスクの費用
+  - 乱数で作った入力の照合(ベクトル化を外した `default<O1>`、`<O2>`、`<O3>`): `fuzz-passes.py` の種 4001〜6500 と
+    `fuzz-loops.py` の種 3501〜6000 は、5000入力とも本家と同じ
+  - 既知の不一致: 乱数で作ったループの1つ(`fuzz-loops.py` の種 1233、`default<O3>`)で、`instcombine` の途中で使った名前の数が違い、
+    `loop-unroll` の付ける番号がずれる。原因は分かっていない。LoopPeel が支配木を直す順は本家ではポインタの値で決まり、再現できない

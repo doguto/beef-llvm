@@ -260,7 +260,7 @@ class AttributeSet
 /// Collects attributes before they are uniqued. A later attribute of the same kind or key wins.
 class AttrBuilder
 {
-	List<IRAttribute> mAttrs = new .() ~ DeleteContainerAndItems!(_);
+	public List<IRAttribute> mAttrs = new .() ~ DeleteContainerAndItems!(_);
 
 	public bool IsEmpty => mAttrs.IsEmpty;
 

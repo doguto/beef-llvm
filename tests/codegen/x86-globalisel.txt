@@ -1,0 +1,2 @@
+from CodeGen/X86/GlobalISel/*
+unsupported CodeGen/X86/GlobalISel/reloc-none.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -verify-machineinstrs

@@ -5,6 +5,11 @@ accept CodeGen/X86/fast-isel-args-fail2.ll -fast-isel -fast-isel-abort=2 -mtripl
 accept CodeGen/X86/pr23273.ll -mtriple=x86_64-unknown-linux-gnu -mcpu=generic -mattr=-sse2 -fast-isel
 accept CodeGen/X86/version_directive.ll -mtriple=x86_64-unknown-linux-gnu /dev/null
 diff CodeGen/X86/machine-combiner-int.ll -mtriple=x86_64-unknown-linux-gnu -mcpu=x86-64 -stop-after machine-combiner -machine-combiner-verify-pattern-order=true
+diff CodeGen/X86/machine-outliner-debuginfo.ll -enable-machine-outliner -mtriple=x86_64-unknown-linux-gnu
+diff CodeGen/X86/machine-outliner-disubprogram.ll -verify-machineinstrs -enable-machine-outliner -mtriple=x86_64-unknown-linux-gnu -print-after=machine-outliner
+diff CodeGen/X86/machinesink-merge-debuginfo.ll -simplify-mir -stop-after=machine-sink
+diff CodeGen/X86/machinesink-null-debuginfo.ll -simplify-mir -stop-after=machine-sink
+diff CodeGen/X86/no-non-zero-debug-loc-prologue.ll -filetype=asm -mtriple=x86_64-unknown-linux-gnu -O0
 diff CodeGen/X86/opt_phis.mir -passes opt-phis -mtriple=x86_64-unknown-linux-gnu
 diff CodeGen/X86/opt_phis.mir -run-pass opt-phis -mtriple=x86_64-unknown-linux-gnu
 diff CodeGen/X86/pr57673.mir -mtriple=x86_64-unknown-linux-gnu -mcpu=x86-64 -passes=x86-optimize-leas
@@ -13,321 +18,15 @@ diff CodeGen/X86/statepoint-fixup-shared-ehpad.mir -fixup-allow-gcptr-in-csr=fal
 diff CodeGen/X86/statepoint-fixup-shared-ehpad.mir -fixup-allow-gcptr-in-csr=false -run-pass fixup-statepoint-caller-saved
 diff CodeGen/X86/statepoint-invoke-ra.mir -x mir -run-pass=twoaddressinstruction,register-coalescer,greedy -verify-regalloc
 unsupported CodeGen/X86/AMX/amx-across-func.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+amx-int8 -mattr=+avx512f -verify-machineinstrs -enable-ipra
-unsupported CodeGen/X86/GlobalISel/GV.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/GV.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -verify-machineinstrs -relocation-model=pic
-unsupported CodeGen/X86/GlobalISel/add-ext.ll -mtriple=x86_64-unknown-linux-gnu -global-isel
-unsupported CodeGen/X86/GlobalISel/add-scalar.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/add-vec.ll -mtriple=x86_64-unknown-linux-gnu -mcpu=core-avx2 -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/add-vec.ll -mtriple=x86_64-unknown-linux-gnu -mcpu=corei7-avx -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/add-vec.ll -mtriple=x86_64-unknown-linux-gnu -mcpu=skx -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/binop.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/binop.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/binop.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/binop.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -mattr=+avx512vl -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/callingconv.ll -enable-cse-in-irtranslator=0 -enable-cse-in-legalizer=0 -mtriple=x86_64-unknown-linux-gnu -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/callingconv.ll -enable-cse-in-irtranslator=0 -enable-cse-in-legalizer=0 -mtriple=x86_64-unknown-linux-gnu -mattr=+sse2 -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/calllowering-nocrashret.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -stop-after=irtranslator
-unsupported CodeGen/X86/GlobalISel/calllowering-tailcall.ll -mtriple=x86_64-unknown-linux-gnu -global-isel
-unsupported CodeGen/X86/GlobalISel/constant.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/ext-x86-64.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -verify-machineinstrs -global-isel-abort=2
-unsupported CodeGen/X86/GlobalISel/ext.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/fadd-scalar.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/fconstant.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+sse2 -global-isel -code-model=large -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/fconstant.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+sse2 -global-isel -relocation-model=pic -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/fconstant.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+sse2 -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/fdiv-scalar.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/fmul-scalar.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/fp-bitcast.ll -mtriple=x86_64-unknown-linux-gnu -global-isel
-unsupported CodeGen/X86/GlobalISel/fp-bitcast.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -mattr=+avx
-unsupported CodeGen/X86/GlobalISel/fp-bitcast.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -mattr=+avx512f
-unsupported CodeGen/X86/GlobalISel/fpext-scalar.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/frameIndex.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/fsub-scalar.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/inttoptr.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/irtranslator-callingconv.ll -O0 -mtriple=x86_64-unknown-linux-gnu -global-isel -stop-after=irtranslator
-unsupported CodeGen/X86/GlobalISel/irtranslator-callingconv.ll -O0 -mtriple=x86_64-unknown-linux-gnu -mattr=+sse2 -global-isel -stop-after=irtranslator
-unsupported CodeGen/X86/GlobalISel/isel-fcmp-i686.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+x87,-sse,-sse2 -run-pass=regbankselect,instruction-select -disable-gisel-legality-check -global-isel
-unsupported CodeGen/X86/GlobalISel/legaliz-zext.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-add-v128.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+sse2 -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-add-v256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-add-v256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx2 -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-add-v256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+sse2 -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-add-v512.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-add-v512.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-add-v512.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f,+avx512bw -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-add.mir -O0 -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-and-scalar.mir -O0 -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-and-v128.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-and-v128.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx2 -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-and-v128.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+sse2 -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-and-v256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-and-v256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx2 -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-and-v256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+sse2 -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-and-v512.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-and-v512.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx2 -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-and-v512.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-and-v512.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f,+avx512bw -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-anyext.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-ashr-scalar.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-brcond.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-bswap.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-cmp.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-constant-fold.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-constant.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+sse2 -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-constant.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-ctpop-32.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+popcnt -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-ctpop.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+popcnt -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-ext-x86-64.mir -O0 -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-ext.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-fadd-scalar.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-fcmp.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+sse2 -run-pass=legalizer -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/legalize-fcmp.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/legalize-fdiv-scalar.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-fmul-scalar.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-fneg.mir -O0 -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-fpext-scalar.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-fptrunc-scalar.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-freeze.mir -verify-machineinstrs -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-fsub-scalar.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-insert-vec256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -run-pass=legalizer -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/legalize-insert-vec256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f,+avx512vl -run-pass=legalizer -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/legalize-insert-vec512.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -run-pass=legalizer -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/legalize-leading-zeros.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+lzcnt -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-lshr-scalar.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-memop-scalar-32.mir -O0 -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-memop-scalar-64.mir -O0 -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-mul-scalar.mir -O0 -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-mul-v128.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-mul-v256.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-mul-v512.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-or-scalar.mir -O0 -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-or-v128.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-or-v128.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx2 -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-or-v128.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+sse2 -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-or-v256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-or-v256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx2 -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-or-v256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+sse2 -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-or-v512.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-or-v512.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx2 -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-or-v512.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-or-v512.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f,+avx512bw -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-phi.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-ptr-add-64.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-sdiv.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/legalize-select.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-sext.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-shl-scalar.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-srem.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/legalize-store-avx.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-store-sse.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+sse -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-sub-v128.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+sse2 -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-sub-v256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-sub-v256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx2 -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-sub-v256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+sse2 -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-sub-v512.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-sub-v512.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-sub-v512.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f,+avx512bw -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-sub.mir -O0 -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-trailing-zeros-undef.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-trailing-zeros.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+bmi -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-trunc.mir -O0 -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-udiv.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/legalize-undef-vec-scaling.mir -mtriple=x86_64-unknown-linux-gnu -mattr=avx2 -run-pass=legalizer -global-isel-abort=2
-unsupported CodeGen/X86/GlobalISel/legalize-undef-vec-scaling.mir -mtriple=x86_64-unknown-linux-gnu -mattr=avx512f -run-pass=legalizer -global-isel-abort=2
-unsupported CodeGen/X86/GlobalISel/legalize-undef-vec-scaling.mir -mtriple=x86_64-unknown-linux-gnu -mattr=sse2 -run-pass=legalizer -global-isel-abort=2
-unsupported CodeGen/X86/GlobalISel/legalize-undef.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-urem.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/legalize-xor-scalar.mir -O0 -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-xor-v128.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-xor-v128.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx2 -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-xor-v128.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+sse2 -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-xor-v256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-xor-v256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx2 -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-xor-v256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+sse2 -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-xor-v512.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-xor-v512.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx2 -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-xor-v512.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/legalize-xor-v512.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f,+avx512bw -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/lshr-scalar.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/memop-scalar-x32.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/memop-scalar-x32.ll -mtriple=x86_64-unknown-linux-gnu -regbankselect-greedy -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/memop-scalar.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/memop-scalar.ll -mtriple=x86_64-unknown-linux-gnu -regbankselect-greedy -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/memop-vec.ll -mtriple=x86_64-unknown-linux-gnu -mcpu=skx -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/memop-vec.ll -mtriple=x86_64-unknown-linux-gnu -mcpu=skx -regbankselect-greedy -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/mul-scalar.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/mul-vec.ll -mtriple=x86_64-unknown-linux-gnu -mcpu=skx -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/pr49087.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/GlobalISel/ptr-add.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/ptrtoaddr.ll -mtriple=x86_64-unknown-linux-gnu -global-isel
-unsupported CodeGen/X86/GlobalISel/ptrtoint.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/regbankselect-AVX2.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx2 -global-isel -regbankselect-greedy -run-pass=regbankselect
-unsupported CodeGen/X86/GlobalISel/regbankselect-AVX2.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx2 -global-isel -run-pass=regbankselect
-unsupported CodeGen/X86/GlobalISel/regbankselect-AVX512.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -regbankselect-greedy -run-pass=regbankselect
-unsupported CodeGen/X86/GlobalISel/regbankselect-AVX512.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -run-pass=regbankselect
-unsupported CodeGen/X86/GlobalISel/regbankselect-X32.mir -mtriple=x86_64-unknown-linux-gnu -regbankselect-greedy -run-pass=regbankselect
-unsupported CodeGen/X86/GlobalISel/regbankselect-X32.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=regbankselect
-unsupported CodeGen/X86/GlobalISel/regbankselect-X86_64.mir -mtriple=x86_64-unknown-linux-gnu -regbankselect-greedy -run-pass=regbankselect
-unsupported CodeGen/X86/GlobalISel/regbankselect-X86_64.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=regbankselect
-unsupported CodeGen/X86/GlobalISel/regbankselect-sse-intrinsics.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+sse -global-isel -stop-after=regbankselect
-unsupported CodeGen/X86/GlobalISel/regbankselect-x87.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+x87,-sse,-sse2 -global-isel -stop-after=regbankselect
 unsupported CodeGen/X86/GlobalISel/reloc-none.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/roundeven.ll -global-isel -mtriple=x86_64-unknown-linux-gnu
-unsupported CodeGen/X86/GlobalISel/select-GV-32.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-GV-64.mir -mtriple=x86_64-unknown-linux-gnu -relocation-model=pic -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-GV-64.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-add-v128.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-add-v128.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f,+avx512vl -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-add-v128.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f,+avx512vl,+avx512bw -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-add-v128.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+sse2 -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-add-v256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx2 -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-add-v256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f,+avx512vl -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-add-v256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f,+avx512vl,+avx512bw -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-add-v512.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-add-x32.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-add.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-add.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -mattr=+avx512vl -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-add.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-add.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-and-scalar.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-ashr-scalar.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-blsi.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+bmi -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-blsr.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+bmi -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-br.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-brcond.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-cmp.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-constant-fold-barrier-vec256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-constant-fold-barrier-vec512.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-constant-fold-barrier.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-constant.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-copy.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-ext-x86-64.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-ext.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-extract-vec256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-extract-vec256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f,+avx512vl -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-extract-vec512.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-fadd-scalar.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-fadd-scalar.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -mattr=+avx512vl -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-fadd-scalar.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-fadd-scalar.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-fcmp.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+sse2 -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-fcmp.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-fconstant.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+sse2 -code-model=large -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-fconstant.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+sse2 -relocation-model=pic -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-fconstant.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+sse2 -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-fdiv-scalar.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-fdiv-scalar.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -mattr=+avx512vl -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-fdiv-scalar.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-fdiv-scalar.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-fmul-scalar.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-fmul-scalar.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -mattr=+avx512vl -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-fmul-scalar.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-fmul-scalar.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-fpext-scalar.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-fptrunc-scalar.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-freeze-vec256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-freeze-vec512.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-freeze.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-fsub-scalar.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-fsub-scalar.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -mattr=+avx512vl -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-fsub-scalar.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-fsub-scalar.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-get-carry-bit.ll -mtriple=x86_64-unknown-linux-gnu -global-isel=1 -global-isel-abort=1
-unsupported CodeGen/X86/GlobalISel/select-inc.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+slow-incdec -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-inc.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-insert-vec256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-insert-vec256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f,+avx512vl -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-insert-vec512.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-leaf-constant.mir -mtriple=x86_64-unknown-linux-gnu -mcpu=haswell -mattr=-slow-incdec -run-pass=instruction-select
-unsupported CodeGen/X86/GlobalISel/select-lshr-scalar.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-memop-scalar-unordered.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-memop-scalar-unordered.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -mattr=+avx512vl -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-memop-scalar-unordered.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-memop-scalar-unordered.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-memop-scalar.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-memop-scalar.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -mattr=+avx512vl -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-memop-scalar.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-memop-scalar.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-memop-v128.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-memop-v128.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -mattr=+avx512vl -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-memop-v128.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-memop-v128.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-memop-v256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-memop-v256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -mattr=+avx512vl -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-memop-v256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-memop-v512.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-merge-vec256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-merge-vec256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f,+avx512vl -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-merge-vec512.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-mul-scalar.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-mul-vec.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-or-scalar.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-phi.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-ptr-add.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-shl-scalar.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-sub-v128.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-sub-v128.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f,+avx512vl -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-sub-v128.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f,+avx512vl,+avx512bw -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-sub-v128.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+sse2 -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-sub-v256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx2 -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-sub-v256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f,+avx512vl -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-sub-v256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f,+avx512vl,+avx512bw -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-sub-v512.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-sub.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-sub.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -mattr=+avx512vl -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-sub.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-sub.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-trunc.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-undef.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-unmerge-vec256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-unmerge-vec256.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f,+avx512vl -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-unmerge-vec512.mir -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/select-xor-scalar.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/shl-scalar-widening.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/sqrt.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=regbankselect,instruction-select
-unsupported CodeGen/X86/GlobalISel/stacksave-stackrestore.ll -global-isel=1 -mtriple=x86_64-unknown-linux-gnu
-unsupported CodeGen/X86/GlobalISel/sub-scalar.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/sub-vec.ll -mtriple=x86_64-unknown-linux-gnu -mcpu=skx -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/trunc.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/undef.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/x32-irtranslator.ll -global-isel -mtriple=x86_64-unknown-linux-gnu -stop-after=irtranslator -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/x86-legalize-ptrtoint.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/x86-select-ptrtoint.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/x86-select-trap.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/x86_64-irtranslator-struct-return.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -stop-after=irtranslator
-unsupported CodeGen/X86/GlobalISel/x86_64-irtranslator.ll -mtriple=x86_64-unknown-linux-gnu -O0 -global-isel -stop-after=irtranslator -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/x86_64-legalize-GV.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer
-unsupported CodeGen/X86/GlobalISel/x86_64-legalize-fptosi.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/x86_64-legalize-inttoptr.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/x86_64-legalize-ptrtoint.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/x86_64-legalize-sitofp.mir -O0 -mtriple=x86_64-unknown-linux-gnu -global-isel -run-pass=legalizer -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/x86_64-legalize-zext.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=legalizer -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/x86_64-select-fptosi.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/x86_64-select-frameIndex.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/x86_64-select-inttoptr.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/x86_64-select-ptrtoint.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/x86_64-select-sitofp.mir -mtriple=x86_64-unknown-linux-gnu -global-isel -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/GlobalISel/x86_64-select-zext.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=instruction-select -verify-machineinstrs
-unsupported CodeGen/X86/MachineBranchProb.ll -mtriple=x86_64-unknown-linux-gnu -print-after=finalize-isel
 unsupported CodeGen/X86/O0-pipeline.ll -mtriple=x86_64-unknown-linux-gnu -O0 -debug-pass=Structure
-unsupported CodeGen/X86/addrsig.ll -mtriple=x86_64-unknown-linux-gnu -addrsig
-unsupported CodeGen/X86/align-branch-boundary-noautopadding.ll -verify-machineinstrs -O3 -mcpu=skylake -x86-align-branch-boundary=32 -x86-align-branch=call -filetype=obj
-unsupported CodeGen/X86/align-branch-boundary-suppressions-tls.ll -mtriple=x86_64-unknown-linux-gnu -relocation-model=pic -x86-branches-within-32B-boundaries
-unsupported CodeGen/X86/align-branch-boundary-suppressions.ll -verify-machineinstrs -O3 -enable-implicit-null-checks -mcpu=skylake -x86-align-branch-boundary=32 -x86-align-branch=call+jmp+indirect+ret+jcc
-unsupported CodeGen/X86/allow-check.ll -mtriple=x86_64-unknown-linux-gnu -global-isel=1 -fast-isel=0
 unsupported CodeGen/X86/amx-across-func-tilemovrow.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+amx-int8 -mattr=+avx10.2 -mattr=+amx-avx512 -verify-machineinstrs -enable-ipra
-unsupported CodeGen/X86/asm-label.ll -filetype=obj -mtriple=x86_64-unknown-linux-gnu -O0 -save-temp-labels
 unsupported CodeGen/X86/basic-block-address-map-with-emit-bb-hash.ll -mtriple=x86_64-unknown-linux-gnu -function-sections -unique-section-names=true -basic-block-address-map -emit-bb-hash
-unsupported CodeGen/X86/break-anti-dependencies.ll -mtriple=x86_64-unknown-linux-gnu -mcpu=atom -enable-misched=false -post-RA-scheduler -pre-RA-sched=list-burr -break-anti-dependencies=none
-unsupported CodeGen/X86/break-anti-dependencies.ll -mtriple=x86_64-unknown-linux-gnu -mcpu=atom -post-RA-scheduler -break-anti-dependencies=critical
 unsupported CodeGen/X86/bypass-slow-division-tune.ll -profile-summary-huge-working-set-size-threshold=1 -mtriple=x86_64-unknown-linux-gnu -mcpu=skylake
 unsupported CodeGen/X86/call-graph-section-addrtaken.ll -mtriple=x86_64-unknown-linux-gnu -call-graph-section
 unsupported CodeGen/X86/call-graph-section-assembly.ll -mtriple=x86_64-unknown-linux-gnu -call-graph-section
 unsupported CodeGen/X86/call-graph-section-tailcall.ll -mtriple=x86_64-unknown-linux-gnu -call-graph-section -filetype=obj
 unsupported CodeGen/X86/call-graph-section.ll -mtriple=x86_64-unknown-linux-gnu -call-graph-section -filetype=obj
-unsupported CodeGen/X86/callbr-asm-outputs-indirect-isel-m32.ll -mtriple=x86_64-unknown-linux-gnu -stop-after=finalize-isel -verify-machineinstrs=0 -start-before=x86-isel
-unsupported CodeGen/X86/callbr-asm-outputs-indirect-isel.ll -mtriple=x86_64-unknown-linux-gnu -stop-after=finalize-isel -verify-machineinstrs=0 -start-before=x86-isel
-unsupported CodeGen/X86/callbr-asm-outputs-pred-succ.ll -stop-after=finalize-isel -print-after=finalize-isel -mtriple=x86_64-unknown-linux-gnu
 unsupported CodeGen/X86/calleetypeid-directcall-mismatched.ll -call-graph-section -mtriple=x86_64-unknown-linux-gnu -stop-after=finalize-isel
 unsupported CodeGen/X86/callsite-emit-calleetypeid-tailcall.ll -call-graph-section -mtriple=x86_64-unknown-linux-gnu -stop-after=finalize-isel
 unsupported CodeGen/X86/callsite-emit-calleetypeid.ll -call-graph-section -mtriple=x86_64-unknown-linux-gnu -stop-after=finalize-isel
@@ -340,36 +39,26 @@ unsupported CodeGen/X86/code_placement_ext_tsp_large.ll -mcpu=corei7 -mtriple=x8
 unsupported CodeGen/X86/code_placement_ext_tsp_large.ll -mcpu=corei7 -mtriple=x86_64-unknown-linux-gnu -verify-machineinstrs -enable-ext-tsp-block-placement -ext-tsp-chain-split-threshold=1
 unsupported CodeGen/X86/code_placement_ext_tsp_large.ll -mcpu=corei7 -mtriple=x86_64-unknown-linux-gnu -verify-machineinstrs -enable-ext-tsp-block-placement -ext-tsp-chain-split-threshold=128
 unsupported CodeGen/X86/code_placement_ext_tsp_size.ll -mcpu=corei7 -mtriple=x86_64-unknown-linux-gnu -verify-machineinstrs -apply-ext-tsp-for-size
-unsupported CodeGen/X86/code_placement_loop_rotation.ll -mcpu=corei7 -mtriple=x86_64-unknown-linux-gnu -precise-rotation-cost
-unsupported CodeGen/X86/code_placement_loop_rotation2.ll -mcpu=corei7 -mtriple=x86_64-unknown-linux-gnu -precise-rotation-cost
-unsupported CodeGen/X86/code_placement_loop_rotation3.ll -mcpu=corei7 -mtriple=x86_64-unknown-linux-gnu -force-precise-rotation-cost
 unsupported CodeGen/X86/codegen-prepare-replacephi.mir -run-pass=codegenprepare
 unsupported CodeGen/X86/codegen-prepare-replacephi2.mir -run-pass=codegenprepare
-unsupported CodeGen/X86/combine-concatvectors.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -use-constant-fp-for-fixed-length-splat
-unsupported CodeGen/X86/combine-concatvectors.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+avx2 -use-constant-fp-for-fixed-length-splat
-unsupported CodeGen/X86/constant-pool-partition.ll -mtriple=x86_64-unknown-linux-gnu -partition-static-data-sections -function-sections -data-sections -unique-section-names
-unsupported CodeGen/X86/constant-pool-partition.ll -mtriple=x86_64-unknown-linux-gnu -partition-static-data-sections -function-sections -data-sections -unique-section-names=false
-unsupported CodeGen/X86/constant-pool-partition.ll -mtriple=x86_64-unknown-linux-gnu -partition-static-data-sections -function-sections=false -data-sections=false -unique-section-names=false
-unsupported CodeGen/X86/cpus-other.ll -filetype=null -mtriple=x86_64-unknown-linux-gnu -mcpu=x86-64-v2
-unsupported CodeGen/X86/cpus-other.ll -filetype=null -mtriple=x86_64-unknown-linux-gnu -mcpu=x86-64-v3
-unsupported CodeGen/X86/cpus-other.ll -filetype=null -mtriple=x86_64-unknown-linux-gnu -mcpu=x86-64-v4
-unsupported CodeGen/X86/critical-anti-dep-breaker.ll -mtriple=x86_64-unknown-linux-gnu -relocation-model=pic -post-RA-scheduler=1 -break-anti-dependencies=critical
 unsupported CodeGen/X86/cycle-info.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=print-machine-cycles
 unsupported CodeGen/X86/dag-combine-counter.ll -mtriple=x86_64-unknown-linux-gnu -debug-counter=dagcombine=0-5
-unsupported CodeGen/X86/dagcombine-tokenfactor-limit-crash.ll -combiner-tokenfactor-inline-limit=5
+unsupported CodeGen/X86/dbg-value-superreg-copy.mir -O1 -start-after register-coalescer -experimental-debug-variable-locations=false
+unsupported CodeGen/X86/dbg-value-superreg-copy2.mir -O1 -start-after register-coalescer -experimental-debug-variable-locations=true
+unsupported CodeGen/X86/debug-loclists-lto.ll -dwarf64 -mtriple=x86_64-unknown-linux-gnu -filetype=asm -function-sections
+unsupported CodeGen/X86/debug-spilled-snippet.ll -mtriple=x86_64-unknown-linux-gnu -stop-after=livedebugvalues
 unsupported CodeGen/X86/debug-spilled-snippet.mir -mtriple=x86_64-unknown-linux-gnu -start-before=greedy -stop-after=livedebugvars
-unsupported CodeGen/X86/early-ifcvt-crash.ll -x86-early-ifcvt -mcpu=k8 -verify-machineinstrs
-unsupported CodeGen/X86/early-ifcvt-crash.ll -x86-early-ifcvt -stress-early-ifcvt -verify-machineinstrs
-unsupported CodeGen/X86/early-ifcvt-crash.ll -x86-early-ifcvt -verify-machineinstrs
-unsupported CodeGen/X86/early-ifcvt-remarks.ll -x86-early-ifcvt -mcpu=k8
-unsupported CodeGen/X86/early-ifcvt.ll -x86-early-ifcvt -stress-early-ifcvt
-unsupported CodeGen/X86/exp10-libcall-names.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/exp10l-libcall-names.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
+unsupported CodeGen/X86/dwarf-aranges-available-externally.ll -generate-arange-section
+unsupported CodeGen/X86/dwarf-aranges-zero-size.ll -generate-arange-section
+unsupported CodeGen/X86/dwarf-headers.ll -dwarf-version=4 -generate-type-units -filetype=obj -O0 -mtriple=x86_64-unknown-linux-gnu
+unsupported CodeGen/X86/dwarf-headers.ll -dwarf-version=5 -generate-type-units -filetype=obj -O0 -mtriple=x86_64-unknown-linux-gnu
+unsupported CodeGen/X86/dwarf-headers.ll -split-dwarf-file=foo.dwo -dwarf-version=5 -generate-type-units -filetype=obj -O0 -mtriple=x86_64-unknown-linux-gnu
 unsupported CodeGen/X86/expand-call-rvmarker.mir -passes=x86-expand-pseudo -verify-machineinstrs
 unsupported CodeGen/X86/expand-call-rvmarker.mir -run-pass=x86-expand-pseudo -verify-machineinstrs
 unsupported CodeGen/X86/fast-isel-abort-warm.ll -fast-isel -fast-isel-report-on-fallback
-unsupported CodeGen/X86/finite-libcalls.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/flt-rounds.ll -mtriple=x86_64-unknown-linux-gnu -global-isel=1 -global-isel-abort=1 -verify-machineinstrs
+unsupported CodeGen/X86/fast-regalloc-live-out-debug-values.mir -O0 -mtriple=x86_64-unknown-linux-gnu -start-before=regallocfast -stop-after=livedebugvalues -verify-machineinstrs -experimental-debug-variable-locations=true
+unsupported CodeGen/X86/fold-sext-trunc.ll -O0 -mtriple=x86_64-unknown-linux-gnu -mcpu=x86-64 -stop-after livedebugvalues
+unsupported CodeGen/X86/fold-zext-trunc.ll -O0 -mtriple=x86_64-unknown-linux-gnu -mcpu=x86-64 -stop-after livedebugvalues
 unsupported CodeGen/X86/fsafdo_probe.ll -enable-fs-discriminator -improved-fs-discriminator=false
 unsupported CodeGen/X86/fsafdo_probe.ll -enable-fs-discriminator -improved-fs-discriminator=true
 unsupported CodeGen/X86/fsafdo_test1.ll -enable-fs-discriminator -improved-fs-discriminator=false
@@ -378,11 +67,6 @@ unsupported CodeGen/X86/fsafdo_test2.ll -enable-fs-discriminator -improved-fs-di
 unsupported CodeGen/X86/fsafdo_test2.ll -enable-fs-discriminator -improved-fs-discriminator=true
 unsupported CodeGen/X86/fsafdo_test4.ll -enable-fs-discriminator -improved-fs-discriminator=false
 unsupported CodeGen/X86/fsafdo_test4.ll -enable-fs-discriminator -improved-fs-discriminator=true
-unsupported CodeGen/X86/global-variable-partition.ll -mtriple=x86_64-unknown-linux-gnu -relocation-model=pic -partition-static-data-sections=true -data-sections=false -unique-section-names=false
-unsupported CodeGen/X86/global-variable-partition.ll -mtriple=x86_64-unknown-linux-gnu -relocation-model=pic -partition-static-data-sections=true -data-sections=true -unique-section-names=false
-unsupported CodeGen/X86/global-variable-partition.ll -mtriple=x86_64-unknown-linux-gnu -relocation-model=pic -partition-static-data-sections=true -data-sections=true -unique-section-names=true
-unsupported CodeGen/X86/gnu-eh-alternative.ll -verify-machineinstrs -mtriple=x86_64-unknown-linux-gnu -use-leb128-directives=false -filetype=asm
-unsupported CodeGen/X86/gnu-eh-alternative.ll -verify-machineinstrs -mtriple=x86_64-unknown-linux-gnu -use-leb128-directives=true -filetype=asm
 unsupported CodeGen/X86/hoist-invariant-load.ll -debug-entry-values -stop-after=machineverifier
 unsupported CodeGen/X86/indirect-branch-tracking-eh.ll -mtriple=x86_64-unknown-linux-gnu -exception-model sjlj -verify-machineinstrs=0
 unsupported CodeGen/X86/indirect-branch-tracking-eh2.ll -mtriple=x86_64-unknown-linux-gnu -exception-model sjlj -verify-machineinstrs=0 -simplifycfg-require-and-preserve-domtree=1
@@ -392,118 +76,21 @@ unsupported CodeGen/X86/ipra-local-linkage.ll -enable-ipra
 unsupported CodeGen/X86/ipra-reg-alias.ll -mtriple=x86_64-unknown-linux-gnu -enable-ipra
 unsupported CodeGen/X86/ipra-reg-usage.ll -enable-ipra -print-regusage
 unsupported CodeGen/X86/ipra-transform.ll -enable-ipra
-unsupported CodeGen/X86/isel-and.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-arg-attrs.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-br.ll -O0 -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-br.ll -O0 -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1 -verify-machineinstrs
-unsupported CodeGen/X86/isel-brcond-fcmp.ll -global-isel -global-isel-abort=1 -mtriple=x86_64-unknown-linux-gnu
-unsupported CodeGen/X86/isel-brcond-icmp.ll -global-isel -global-isel-abort=1 -mtriple=x86_64-unknown-linux-gnu -verify-machineinstrs
-unsupported CodeGen/X86/isel-buildvector-avx.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+avx -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-buildvector-avx.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-buildvector-sse.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+sse,-sse2 -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-buildvector-sse2.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+sse2 -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-ceil.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-fabs-x87.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+x87,-sse2,-sse -global-isel -global-isel-abort=0
-unsupported CodeGen/X86/isel-fabs-x87.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+x87,-sse2,-sse -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-fabs.ll -mtriple=x86_64-unknown-linux-gnu -mattr=-x87,+sse,+sse2 -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-fcmp-x87.ll -global-isel -global-isel-abort=1 -mtriple=x86_64-unknown-linux-gnu -mattr=+x87,-sse,-sse2 -verify-machineinstrs
-unsupported CodeGen/X86/isel-fcmp.ll -global-isel -global-isel-abort=1 -mtriple=x86_64-unknown-linux-gnu -mattr=+sse,+sse2,-x87 -verify-machineinstrs
-unsupported CodeGen/X86/isel-floor.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-fneg.ll -mtriple=x86_64-unknown-linux-gnu -global-isel=1 -global-isel-abort=2 -mattr=+sse
-unsupported CodeGen/X86/isel-fp-to-int.ll -global-isel -global-isel-abort=1 -mattr=+avx512f -mtriple=x86_64-unknown-linux-gnu -verify-machineinstrs
-unsupported CodeGen/X86/isel-fp-to-int.ll -global-isel -global-isel-abort=1 -mtriple=x86_64-unknown-linux-gnu -verify-machineinstrs
-unsupported CodeGen/X86/isel-fp-to-sint-x87.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+x87,-sse,-sse2 -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-fp-to-sint-x87.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+x87,-sse,-sse2 -global-isel -global-isel-abort=2
-unsupported CodeGen/X86/isel-fpclass.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=2
-unsupported CodeGen/X86/isel-ftrunc.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-icmp.ll -global-isel -global-isel-abort=1 -mtriple=x86_64-unknown-linux-gnu
-unsupported CodeGen/X86/isel-int-to-fp.ll -global-isel -global-isel-abort=1 -mattr=+avx512f -mtriple=x86_64-unknown-linux-gnu -verify-machineinstrs
-unsupported CodeGen/X86/isel-int-to-fp.ll -global-isel -global-isel-abort=1 -mtriple=x86_64-unknown-linux-gnu -verify-machineinstrs
-unsupported CodeGen/X86/isel-llvm.acos.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-llvm.asin.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-llvm.atan.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-llvm.atan2.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-llvm.cos.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-llvm.cosh.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-llvm.set.rounding.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-llvm.set.rounding.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1 -mattr=-sse
-unsupported CodeGen/X86/isel-llvm.sin.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-llvm.sincos.ll -mtriple=x86_64-unknown-linux-gnu -global-isel=1 -global-isel-abort=1
-unsupported CodeGen/X86/isel-llvm.sincos.ll -mtriple=x86_64-unknown-linux-gnu -global-isel=1 -global-isel-abort=2
-unsupported CodeGen/X86/isel-llvm.sinh.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-llvm.tan.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-llvm.tanh.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-or.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-phi.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1 -verify-machineinstrs
-unsupported CodeGen/X86/isel-sdiv.ll -global-isel -global-isel-abort=1 -mtriple=x86_64-unknown-linux-gnu
-unsupported CodeGen/X86/isel-select-cmov.ll -global-isel -global-isel-abort=1 -mtriple=x86_64-unknown-linux-gnu -verify-machineinstrs
-unsupported CodeGen/X86/isel-select-cmov.ll -global-isel -global-isel-abort=1 -mtriple=x86_64-unknown-linux-gnu -verify-machineinstrs -mattr=+avx512f
-unsupported CodeGen/X86/isel-select-cmov.ll -global-isel -global-isel-abort=1 -mtriple=x86_64-unknown-linux-gnu -verify-machineinstrs -mattr=+cmov
-unsupported CodeGen/X86/isel-select-fcmov.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-select-fcmov.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+cmov -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-shift.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-sint-to-fp-x87.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+x87,-sse,-sse2 -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-sint-to-fp-x87.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+x87,-sse,-sse2 -global-isel -global-isel-abort=2
-unsupported CodeGen/X86/isel-smax.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-smin.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-sqrt.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=2
-unsupported CodeGen/X86/isel-sqrt.ll -mtriple=x86_64-unknown-linux-gnu -mattr=-avx,+sse2 -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-sqrt.ll -mtriple=x86_64-unknown-linux-gnu -mattr=-avx2,+avx -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-srem.ll -global-isel -global-isel-abort=1 -mtriple=x86_64-unknown-linux-gnu
-unsupported CodeGen/X86/isel-traps.ll -global-isel -global-isel-abort=1 -mtriple=x86_64-unknown-linux-gnu
-unsupported CodeGen/X86/isel-udiv.ll -global-isel -global-isel-abort=1 -mtriple=x86_64-unknown-linux-gnu
-unsupported CodeGen/X86/isel-umax.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-umin.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/isel-urem.ll -global-isel -global-isel-abort=1 -mtriple=x86_64-unknown-linux-gnu
-unsupported CodeGen/X86/isel-x87.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+x87,-sse,-sse2 -global-isel
-unsupported CodeGen/X86/isel-xor.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/jump-table-partition.ll -mtriple=x86_64-unknown-linux-gnu -partition-static-data-sections -function-sections -min-jump-table-entries=2
-unsupported CodeGen/X86/jump-table-partition.ll -mtriple=x86_64-unknown-linux-gnu -partition-static-data-sections -function-sections -unique-section-names=false -min-jump-table-entries=2
-unsupported CodeGen/X86/jump-table-partition.ll -mtriple=x86_64-unknown-linux-gnu -partition-static-data-sections -function-sections=false -min-jump-table-entries=2
-unsupported CodeGen/X86/jump-table-size-section.ll -mtriple=x86_64-unknown-linux-gnu -emit-jump-table-sizes-section -verify-machineinstrs -relocation-model=pic
 unsupported CodeGen/X86/large-displacements-fastisel.ll -mtriple=x86_64-unknown-linux-gnu -O=0 -verify-machineinstrs
-unsupported CodeGen/X86/large-displacements.ll -mtriple=x86_64-unknown-linux-gnu -filetype=null -verify-machineinstrs
 unsupported CodeGen/X86/late-address-taken.ll -mtriple=x86_64-unknown-linux-gnu -enable-shrink-wrap=false
-unsupported CodeGen/X86/late-tail-dup-computed-goto.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=tailduplication -tail-dup-pred-size=1 -tail-dup-succ-size=1
 unsupported CodeGen/X86/lea-opt-with-debug.mir -mtriple=x86_64-unknown-linux-gnu -start-after=peephole-opt -stop-before=detect-dead-lanes
-unsupported CodeGen/X86/limited-prec.ll -limit-float-precision=12 -mtriple=x86_64-unknown-linux-gnu
-unsupported CodeGen/X86/limited-prec.ll -limit-float-precision=18 -mtriple=x86_64-unknown-linux-gnu
-unsupported CodeGen/X86/limited-prec.ll -limit-float-precision=6 -mtriple=x86_64-unknown-linux-gnu
 unsupported CodeGen/X86/live-vars.ll -enable-new-pm -mtriple=x86_64-unknown-linux-gnu -stop-after=x86-isel
 unsupported CodeGen/X86/llc-start-stop-instance.ll -mtriple=x86_64-unknown-linux-gnu -debug-pass=Structure -start-after=dead-mi-elimination,1
 unsupported CodeGen/X86/llc-start-stop-instance.ll -mtriple=x86_64-unknown-linux-gnu -debug-pass=Structure -start-before=dead-mi-elimination,1
 unsupported CodeGen/X86/llc-start-stop-instance.ll -mtriple=x86_64-unknown-linux-gnu -debug-pass=Structure -stop-after=dead-mi-elimination,0
 unsupported CodeGen/X86/llc-start-stop-instance.ll -mtriple=x86_64-unknown-linux-gnu -debug-pass=Structure -stop-after=dead-mi-elimination,1
 unsupported CodeGen/X86/llc-start-stop-instance.ll -mtriple=x86_64-unknown-linux-gnu -debug-pass=Structure -stop-before=dead-mi-elimination,1
-unsupported CodeGen/X86/llround-conv.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
 unsupported CodeGen/X86/load-sample-profile.ll -mtriple=x86_64-unknown-linux-gnu -debug-pass=Structure -enable-fs-discriminator=true -improved-fs-discriminator=true
-unsupported CodeGen/X86/load-slice.ll -mtriple=x86_64-unknown-linux-gnu -mcpu=corei7-avx -combiner-stress-load-slicing
-unsupported CodeGen/X86/lround-conv-i32.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
-unsupported CodeGen/X86/lround-conv-i64.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
 unsupported CodeGen/X86/lvi-hardening-loads.ll -verify-machineinstrs -mtriple=x86_64-unknown-linux-gnu -x86-lvi-load-no-cbranch
-unsupported CodeGen/X86/machine-outliner-cfi-tail-some.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=machine-outliner -verify-machineinstrs
-unsupported CodeGen/X86/machine-outliner-cfi-tail.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=machine-outliner -verify-machineinstrs
-unsupported CodeGen/X86/machine-outliner-debuginfo.ll -enable-machine-outliner -mtriple=x86_64-unknown-linux-gnu
-unsupported CodeGen/X86/machine-outliner-disubprogram.ll -verify-machineinstrs -enable-machine-outliner -mtriple=x86_64-unknown-linux-gnu -print-after=machine-outliner
-unsupported CodeGen/X86/machine-outliner-noredzone.ll -enable-machine-outliner -mtriple=x86_64-unknown-linux-gnu
-unsupported CodeGen/X86/machine-outliner-tailcalls.ll -verify-machineinstrs -enable-machine-outliner -mtriple=x86_64-unknown-linux-gnu
-unsupported CodeGen/X86/machine-outliner.ll -enable-machine-outliner -mtriple=x86_64-unknown-linux-gnu
 unsupported CodeGen/X86/machine-region-info.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=machine-region-info
 unsupported CodeGen/X86/machine-sink.ll -mtriple=x86_64-unknown-linux-gnu -check-bfi-unknown-block-queries=true
-unsupported CodeGen/X86/machine-trace-metrics-entryBB-critpath.ll -mtriple=x86_64-unknown-linux-gnu -x86-early-ifcvt
 unsupported CodeGen/X86/machinesink-debug-inv-0.mir -mtriple=x86_64-unknown-linux-gnu -machine-sink-load-instrs-threshold=2 -run-pass=mir-debugify,machine-sink,mir-strip-debug
-unsupported CodeGen/X86/materialize.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+cmov -print-after postrapseudos -filter-print-funcs one64_minsize
-unsupported CodeGen/X86/materialize.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+cmov -print-after postrapseudos -filter-print-funcs pr26023
-unsupported CodeGen/X86/misched-aa-mmos.ll -enable-misched -enable-aa-sched-mi
-unsupported CodeGen/X86/misched-ilp.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+sse2 -enable-misched -misched=ilpmax
-unsupported CodeGen/X86/misched-ilp.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+sse2 -enable-misched -misched=ilpmin
-unsupported CodeGen/X86/misched-matrix.ll -mtriple=x86_64-unknown-linux-gnu -mcpu=generic -pre-RA-sched=source -enable-misched -misched-prera-direction=topdown -verify-machineinstrs
-unsupported CodeGen/X86/misched-matrix.ll -mtriple=x86_64-unknown-linux-gnu -mcpu=generic -pre-RA-sched=source -enable-misched -misched=ilpmax -verify-machineinstrs
-unsupported CodeGen/X86/misched-matrix.ll -mtriple=x86_64-unknown-linux-gnu -mcpu=generic -pre-RA-sched=source -enable-misched -misched=ilpmin -verify-machineinstrs
-unsupported CodeGen/X86/mixed-ptr-sizes.ll -global-isel -global-isel-abort=2
 unsupported CodeGen/X86/ms-secure-hotpatch-functions-list.ll -mtriple=x86_64-unknown-linux-gnu -ms-secure-hotpatch-functions-list=this_gets_hotpatched
-unsupported CodeGen/X86/no-wide-load.ll -mtriple=x86_64-unknown-linux-gnu -x86-promote-anyext-load=false
-unsupported CodeGen/X86/null-mcstreamer.ll -mtriple=x86_64-unknown-linux-gnu -filetype=null
 unsupported CodeGen/X86/opt-pipeline.ll -mtriple=x86_64-unknown-linux-gnu -O1 -debug-pass=Structure
 unsupported CodeGen/X86/opt-pipeline.ll -mtriple=x86_64-unknown-linux-gnu -O2 -debug-pass=Structure
 unsupported CodeGen/X86/opt-pipeline.ll -mtriple=x86_64-unknown-linux-gnu -O3 -debug-pass=Structure
@@ -512,11 +99,18 @@ unsupported CodeGen/X86/pgo-profile-o0.ll -mtriple=x86_64-unknown-linux-gnu -O0 
 unsupported CodeGen/X86/pgo-profile-o0.ll -mtriple=x86_64-unknown-linux-gnu -O0 -pgo-kind=pgo-sample-use-pipeline -debug-pass=Structure
 unsupported CodeGen/X86/pgo-profile-o0.ll -mtriple=x86_64-unknown-linux-gnu -O0 -pgo-kind=pgo-sample-use-pipeline -stop-after=finalize-isel
 unsupported CodeGen/X86/pic_jumptable.ll -relocation-model=pic -mark-data-regions -mtriple=x86_64-unknown-linux-gnu -asm-verbose=false
-unsupported CodeGen/X86/powi.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
+unsupported CodeGen/X86/post-ra-sched-with-debug.mir -mtriple=x86_64-unknown-linux-gnu -mcpu=btver2 -passes=post-RA-sched -experimental-debug-variable-locations
+unsupported CodeGen/X86/post-ra-sched-with-debug.mir -mtriple=x86_64-unknown-linux-gnu -mcpu=btver2 -run-pass=post-RA-sched -experimental-debug-variable-locations
+unsupported CodeGen/X86/postra-ignore-dbg-instrs.mir -mtriple=x86_64-unknown-linux-gnu -passes=postra-machine-sink
+unsupported CodeGen/X86/postra-ignore-dbg-instrs.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=postra-machine-sink -verify-machineinstrs
 unsupported CodeGen/X86/pr114360.ll -mtriple=x86_64-unknown-linux-gnu -debug-counter=dagcombine=0
-unsupported CodeGen/X86/pr131389.ll -mtriple=x86_64-unknown-linux-gnu -use-constant-fp-for-fixed-length-splat
-unsupported CodeGen/X86/pr20020.ll -mtriple=x86_64-unknown-linux-gnu -disable-lsr -post-RA-scheduler=1 -break-anti-dependencies=critical
-unsupported CodeGen/X86/pr28560.ll -mtriple=x86_64-unknown-linux-gnu -print-after=postrapseudos
+unsupported CodeGen/X86/pr38952.mir -passes=postra-machine-sink
+unsupported CodeGen/X86/pr38952.mir -run-pass=postra-machine-sink
+unsupported CodeGen/X86/pr57673.ll -mtriple=x86_64-unknown-linux-gnu -mcpu=x86-64 -stop-after=x86-optimize-leas -experimental-debug-variable-locations
+unsupported CodeGen/X86/pr57673.ll -mtriple=x86_64-unknown-linux-gnu -mcpu=x86-64 -stop-after=x86-optimize-leas -experimental-debug-variable-locations=false
+unsupported CodeGen/X86/pr57673.mir -mtriple=x86_64-unknown-linux-gnu -mcpu=x86-64 -passes=x86-optimize-leas
+unsupported CodeGen/X86/pr57673.mir -mtriple=x86_64-unknown-linux-gnu -mcpu=x86-64 -run-pass=x86-optimize-leas
+unsupported CodeGen/X86/prologepilog_deref_size.mir -run-pass=prologepilog
 unsupported CodeGen/X86/regalloc-spill-at-ehpad.ll -regalloc=greedy -mtriple=x86_64-unknown-linux-gnu
 unsupported CodeGen/X86/remarks-section.ll -mtriple=x86_64-unknown-linux-gnu -remarks-section
 unsupported CodeGen/X86/remarks-section.ll -mtriple=x86_64-unknown-linux-gnu -remarks-section=false
@@ -525,56 +119,20 @@ unsupported CodeGen/X86/replace_unsupported_masked_mem_intrin.ll -O2 -opt-bisect
 unsupported CodeGen/X86/scavenger.mir -mtriple=x86_64-unknown-linux-gnu -run-pass scavenger-test -verify-machineinstrs
 unsupported CodeGen/X86/seh-catch-all-win32.ll -stack-symbol-ordering=0 -mtriple=x86_64-unknown-linux-gnu
 unsupported CodeGen/X86/seh-stack-realign.ll -stack-symbol-ordering=0 -mtriple=x86_64-unknown-linux-gnu
-unsupported CodeGen/X86/sink-blockfreq.ll -disable-preheader-prot=true -disable-machine-licm -machine-sink-bfi=false -mtriple=x86_64-unknown-linux-gnu
 unsupported CodeGen/X86/sink-blockfreq.ll -disable-preheader-prot=true -disable-machine-licm -machine-sink-bfi=true -force-pgso -mtriple=x86_64-unknown-linux-gnu
-unsupported CodeGen/X86/sink-blockfreq.ll -disable-preheader-prot=true -disable-machine-licm -machine-sink-bfi=true -mtriple=x86_64-unknown-linux-gnu
-unsupported CodeGen/X86/sink-hoist.ll -verify-machineinstrs -asm-verbose=false -mtriple=x86_64-unknown-linux-gnu -mcpu=nehalem -post-RA-scheduler=true -schedmodel=false
 unsupported CodeGen/X86/sjlj-eh-musttail.ll -mtriple=x86_64-unknown-linux-gnu -exception-model sjlj -filetype asm -verify-machineinstrs=0
 unsupported CodeGen/X86/sjlj-eh.ll -mtriple=x86_64-unknown-linux-gnu -exception-model sjlj -filetype asm -verify-machineinstrs=0
 unsupported CodeGen/X86/sjlj-unwind-inline-asm-codegen.ll -exception-model=sjlj -verify-machineinstrs=0
 unsupported CodeGen/X86/slot-indexes.ll -mtriple=x86_64-unknown-linux-gnu -stop-after=slotindexes
-unsupported CodeGen/X86/speculative-load-hardening-call-and-ret.ll -mtriple=x86_64-unknown-linux-gnu -x86-speculative-load-hardening
-unsupported CodeGen/X86/speculative-load-hardening-call-and-ret.ll -mtriple=x86_64-unknown-linux-gnu -x86-speculative-load-hardening -code-model medium
-unsupported CodeGen/X86/speculative-load-hardening-call-and-ret.ll -mtriple=x86_64-unknown-linux-gnu -x86-speculative-load-hardening -relocation-model pic
 unsupported CodeGen/X86/speculative-load-hardening-indirect.ll -debug-entry-values -mtriple=x86_64-unknown-linux-gnu -x86-speculative-load-hardening -stop-after=machineverifier
-unsupported CodeGen/X86/speculative-load-hardening-indirect.ll -mtriple=x86_64-unknown-linux-gnu -x86-speculative-load-hardening -data-sections
-unsupported CodeGen/X86/speculative-load-hardening-indirect.ll -mtriple=x86_64-unknown-linux-gnu -x86-speculative-load-hardening -data-sections -mattr=+retpoline
-unsupported CodeGen/X86/speculative-load-hardening-indirect.ll -mtriple=x86_64-unknown-linux-gnu -x86-speculative-load-hardening -relocation-model pic -data-sections -verify-machineinstrs=0
-unsupported CodeGen/X86/speculative-load-hardening-no-spill.ll -mtriple=x86_64-unknown-linux-gnu -x86-speculative-load-hardening
-unsupported CodeGen/X86/speculative-load-hardening.ll -mtriple=x86_64-unknown-linux-gnu -x86-slh-lfence
-unsupported CodeGen/X86/splitkit-remat-broken-subreg-constraint.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=greedy -verify-regalloc -stress-regalloc=2
-unsupported CodeGen/X86/sse2.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+sse2 -use-constant-int-for-fixed-length-splat -use-constant-fp-for-fixed-length-splat
 unsupported CodeGen/X86/sse_reload_fold.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+64bit,+sse3 -print-failed-fuse-candidates -regalloc=basic
-unsupported CodeGen/X86/stack-protector-trap-unreachable.ll -enable-selectiondag-sp -mtriple=x86_64-unknown-linux-gnu -fast-isel=false -global-isel=false -verify-machineinstrs -print-after=finalize-isel -trap-unreachable -no-trap-after-noreturn
-unsupported CodeGen/X86/stack-protector-trap-unreachable.ll -enable-selectiondag-sp -mtriple=x86_64-unknown-linux-gnu -fast-isel=false -global-isel=false -verify-machineinstrs -print-after=finalize-isel -trap-unreachable -no-trap-after-noreturn=false
-unsupported CodeGen/X86/stack-protector-trap-unreachable.ll -enable-selectiondag-sp -mtriple=x86_64-unknown-linux-gnu -fast-isel=false -global-isel=false -verify-machineinstrs -print-after=finalize-isel -trap-unreachable=false
-unsupported CodeGen/X86/stack-protector-trap-unreachable.ll -enable-selectiondag-sp=false -mtriple=x86_64-unknown-linux-gnu -fast-isel=false -global-isel=false -verify-machineinstrs -print-after=finalize-isel -trap-unreachable -no-trap-after-noreturn
-unsupported CodeGen/X86/stack-protector-trap-unreachable.ll -enable-selectiondag-sp=false -mtriple=x86_64-unknown-linux-gnu -fast-isel=false -global-isel=false -verify-machineinstrs -print-after=finalize-isel -trap-unreachable -no-trap-after-noreturn=false
-unsupported CodeGen/X86/stack-protector-trap-unreachable.ll -enable-selectiondag-sp=false -mtriple=x86_64-unknown-linux-gnu -fast-isel=false -global-isel=false -verify-machineinstrs -print-after=finalize-isel -trap-unreachable=false
-unsupported CodeGen/X86/stack-protector-trap-unreachable.ll -mtriple=x86_64-unknown-linux-gnu -fast-isel -global-isel=false -verify-machineinstrs -print-after=finalize-isel -trap-unreachable -no-trap-after-noreturn
-unsupported CodeGen/X86/stack-protector-trap-unreachable.ll -mtriple=x86_64-unknown-linux-gnu -fast-isel -global-isel=false -verify-machineinstrs -print-after=finalize-isel -trap-unreachable -no-trap-after-noreturn=false
-unsupported CodeGen/X86/stack-protector-trap-unreachable.ll -mtriple=x86_64-unknown-linux-gnu -fast-isel -global-isel=false -verify-machineinstrs -print-after=finalize-isel -trap-unreachable=false
-unsupported CodeGen/X86/stack-protector-weight.ll -mtriple=x86_64-unknown-linux-gnu -print-after=finalize-isel -enable-selectiondag-sp=false
-unsupported CodeGen/X86/stack-protector-weight.ll -mtriple=x86_64-unknown-linux-gnu -print-after=finalize-isel -enable-selectiondag-sp=true
-unsupported CodeGen/X86/subreg-fail.mir -mtriple=x86_64-unknown-linux-gnu -verify-coalescing -enable-subreg-liveness -run-pass=register-coalescer
-unsupported CodeGen/X86/swap.ll -mtriple=x86_64-unknown-linux-gnu -mcpu=haswell -combiner-global-alias-analysis=1
-unsupported CodeGen/X86/switch-bit-test-unreachable-default.ll -mtriple=x86_64-unknown-linux-gnu -global-isel=0 -print-after=finalize-isel -stop-after=finalize-isel
-unsupported CodeGen/X86/switch-bit-test-unreachable-default.ll -mtriple=x86_64-unknown-linux-gnu -global-isel=1 -print-after=finalize-isel -stop-after=finalize-isel
-unsupported CodeGen/X86/switch-edge-weight.ll -mtriple=x86_64-unknown-linux-gnu -print-after=finalize-isel
-unsupported CodeGen/X86/switch-jump-table.ll -mtriple=x86_64-unknown-linux-gnu -print-after=finalize-isel
-unsupported CodeGen/X86/taildup-callsiteinfo.mir -emit-call-site-info -run-pass=block-placement -tail-dup-placement-threshold=4
-unsupported CodeGen/X86/testb-je-fusion.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+macrofusion,-branchfusion -enable-misched=0 -misched-postra=1 -enable-post-misched
-unsupported CodeGen/X86/testb-je-fusion.ll -mtriple=x86_64-unknown-linux-gnu -mattr=-macrofusion,+branchfusion -enable-misched=0 -misched-postra=1 -enable-post-misched
-unsupported CodeGen/X86/testb-je-fusion.ll -mtriple=x86_64-unknown-linux-gnu -mattr=-macrofusion,-branchfusion -enable-misched=0 -misched-postra=1 -enable-post-misched
-unsupported CodeGen/X86/topdepthreduce-postra.mir -mtriple=x86_64-unknown-linux-gnu -enable-post-misched -run-pass=postmisched
-unsupported CodeGen/X86/unreachable-trap.ll -trap-unreachable -global-isel -mtriple=x86_64-unknown-linux-gnu
-unsupported CodeGen/X86/unreachable-ubsantrap.ll -global-isel -mtriple=x86_64-unknown-linux-gnu
-unsupported CodeGen/X86/unreachable-ubsantrap.ll -trap-unreachable -global-isel -mtriple=x86_64-unknown-linux-gnu
-unsupported CodeGen/X86/vector-shuffle-128-v16.ll -mtriple=x86_64-unknown-linux-gnu -use-constant-int-for-fixed-length-splat -use-constant-fp-for-fixed-length-splat
+unsupported CodeGen/X86/statepoint-allocas.ll -verify-machineinstrs -debug-entry-values
+unsupported CodeGen/X86/tail-dup-repeat.ll -mtriple=x86_64-unknown-linux-gnu -debug-entry-values
+unsupported CodeGen/X86/unknown-location.ll -asm-verbose=false -mtriple=x86_64-unknown-linux-gnu -use-unknown-locations=Enable
 unsupported CodeGen/X86/win-catchpad-varargs.ll -stack-symbol-ordering=0 -mtriple=x86_64-unknown-linux-gnu
 unsupported CodeGen/X86/win-catchpad.ll -stack-symbol-ordering=0 -verify-machineinstrs -mtriple=x86_64-unknown-linux-gnu
 unsupported CodeGen/X86/win32-seh-catchpad-realign.ll -stack-symbol-ordering=0
 unsupported CodeGen/X86/win64-eh-unwindv2-push-pop-stack-alloc.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=x86-wineh-unwindv2
 unsupported CodeGen/X86/win64-eh-unwindv2-too-many-epilogs.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=x86-wineh-unwindv2
 unsupported CodeGen/X86/win64-eh-unwindv2-too-many-epilogs.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=x86-wineh-unwindv2 -x86-wineh-unwindv2-max-unwind-codes=8 -x86-wineh-unwindv2-force-mode=1
-unsupported CodeGen/X86/zlib-longest-match.ll -block-placement-exit-block-bias=20 -no-phi-elim-live-out-early-exit
+unsupported CodeGen/X86/zero-call-used-regs-debug-info.mir -run-pass=prologepilog

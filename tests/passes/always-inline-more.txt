@@ -1,0 +1,7 @@
+glob Transforms/Inline/**/*.ll
+glob Transforms/GlobalOpt/**/*.ll
+glob Transforms/ArgumentPromotion/**/*.ll
+glob Transforms/FunctionAttrs/**/*.ll
+glob Transforms/DeadArgElim/**/*.ll
+pipeline forceattrs,always-inline -force-attribute=alwaysinline
+unsupported Transforms/Inline/memprof_inline.ll

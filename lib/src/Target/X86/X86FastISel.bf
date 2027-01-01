@@ -24,6 +24,8 @@ struct X86AddressMode
 	public int64 mDisp;
 	public GlobalValue mGlobal;
 	public uint16 mGlobalFlags;
+	/// The displacement is the number of an entry of the constant pool.
+	public bool mIsConstantPool;
 
 	public this()
 	{
@@ -31,11 +33,13 @@ struct X86AddressMode
 		mScale = 1;
 	}
 
+	MachineOperand Displacement => (mGlobal != null) ? .Global(mGlobal, mDisp, mGlobalFlags) : mIsConstantPool ? .ConstantPool((.)mDisp, 0, mGlobalFlags) : .Imm(mDisp);
+
 	/// Adds the five operands to an instruction.
 	public void AddTo(MachineInstr inst)
 	{
 		inst.Add(mIsFrameBase ? MachineOperand.Frame(mFrameIndex) : MachineOperand.Use(mBase)).Imm(mScale).Use(mIndex);
-		inst.Add((mGlobal != null) ? MachineOperand.Global(mGlobal, mDisp, mGlobalFlags) : MachineOperand.Imm(mDisp)).Use(.None);
+		inst.Add(Displacement).Use(.None);
 	}
 
 	public void GetOperands(List<MachineOperand> operands)
@@ -43,7 +47,7 @@ struct X86AddressMode
 		operands.Add(mIsFrameBase ? MachineOperand.Frame(mFrameIndex) : MachineOperand.Use(mBase));
 		operands.Add(.Imm(mScale));
 		operands.Add(.Use(mIndex));
-		operands.Add((mGlobal != null) ? MachineOperand.Global(mGlobal, mDisp, mGlobalFlags) : MachineOperand.Imm(mDisp));
+		operands.Add(Displacement);
 		operands.Add(.Use(.None));
 	}
 }

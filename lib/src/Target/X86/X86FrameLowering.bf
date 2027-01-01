@@ -168,7 +168,8 @@ class X86FrameLowering : TargetFrameLowering
 				}
 			}
 		}
-		uint64 Size(int32 index) => (uint64)((frame[index].mSize == 0) ? 4 : (uint32)frame[index].mSize);
+		// Sizes have 32 bits here, so that of a huge object can be 0, too.
+		uint64 Size(int32 index) => ((uint32)frame[index].mSize == 0) ? 4 : (uint32)frame[index].mSize;
 		// The order has to be the same for objects that are equal, hence the index. They are in ascending order.
 		objects.Sort(scope (left, right) =>
 			{

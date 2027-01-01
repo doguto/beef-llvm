@@ -202,6 +202,8 @@ class FunctionLoweringInfo
 	}
 
 	public MachineBasicBlock GetBlock(BasicBlock block) => mBlockMap[block];
+	/// For users that make the blocks themselves.
+	public void SetBlock(BasicBlock block, MachineBasicBlock machineBlock) => mBlockMap[block] = machineBlock;
 	public bool IsExported(Value value) => mValueMap.ContainsKey(value);
 	/// ISD.ANY_EXTEND if there is no preference.
 	public int32 GetPreferredExtendType(Value value) => mPreferredExtendType.TryGetValue(value, let kind) ? kind : ISD.ANY_EXTEND;

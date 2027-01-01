@@ -98,8 +98,13 @@ abstract class GlobalValue : Constant
 	/// The definition is certain to be the one that is used, with exactly this behavior.
 	/// The function or variable behind aliases, or null.
 	public GlobalObject AliaseeObject => Verifier.FindBaseObject(this, scope .());
-	public bool HasExactDefinition => !IsDeclaration && !IsInterposable && (mLinkage != .WeakODR) && (mLinkage != .LinkOnceODR) && (mLinkage != .AvailableExternally);
-	public bool IsInterposable => (mLinkage == .WeakAny) || (mLinkage == .LinkOnceAny) || (mLinkage == .Common) || (mLinkage == .ExternalWeak);
+	public virtual bool IsNoBuiltinDefinition => false;
+	public bool HasExactDefinition => !IsDeclaration && IsDefinitionExact;
+	/// Every definition does the same as this one, if it is one. True for most declarations.
+	public bool IsDefinitionExact => !IsInterposable && !IsNoBuiltinDefinition && (mLinkage != .WeakODR) && (mLinkage != .LinkOnceODR) && (mLinkage != .AvailableExternally);
+	/// Another definition may take the place of this one when the program is linked or loaded.
+	public bool IsInterposable => (mLinkage == .WeakAny) || (mLinkage == .LinkOnceAny) || (mLinkage == .Common) || (mLinkage == .ExternalWeak) ||
+		(!mDSOLocal && !ImpliesDSOLocal && (mModule != null) && mModule.HasSemanticInterposition);
 
 	/// dso_local follows from local linkage or a non-default visibility, and is not written then.
 	public bool ImpliesDSOLocal => mLinkage.IsLocal || ((mVisibility != .Default) && (mLinkage != .ExternalWeak));
@@ -138,11 +143,12 @@ abstract class GlobalObject : GlobalValue
 		return null;
 	}
 
-	/// Takes the place of what there was of this kind.
+	/// Takes the place of what there was of this kind. Null only removes it.
 	public void SetMetadata(int kind, MDNode node)
 	{
 		mMetadata?.RemoveAll(scope (attachment) => attachment.mKind == kind);
-		AddMetadata(kind, node);
+		if (node != null)
+			AddMetadata(kind, node);
 	}
 }
 

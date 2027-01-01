@@ -11,6 +11,7 @@ using BeefLLVM.IR;
 using BeefLLVM.MC;
 using BeefLLVM.Passes;
 using BeefLLVM.Target;
+using BeefLLVM.TargetParser;
 
 namespace bllc;
 
@@ -29,8 +30,8 @@ class Program
 			return false;
 		switch (option.StartsWith("--") ? option.Substring(1) : option)
 		{
-		case "-run-pass", "-passes", "-x", "-exception-model", "-mtriple", "-mcpu", "-mattr", "-relocation-model", "-code-model", "-filetype", "-regalloc", "-frame-pointer",
-			"-start-before", "-start-after", "-stop-before", "-stop-after", "-tail-merge-threshold", "-align-loops", "-large-data-threshold", "-stack-alignment", "-fp-contract":
+		case "-defsym", "-I", "-asm-macro-max-nesting-depth", "-run-pass", "-passes", "-x", "-exception-model", "-mtriple", "-mcpu", "-mattr", "-relocation-model", "-code-model", "-filetype", "-regalloc", "-frame-pointer",
+			"-start-before", "-start-after", "-stop-before", "-stop-after", "-tail-merge-threshold", "-align-loops", "-large-data-threshold", "-stack-alignment", "-fp-contract", "-print-after", "-print-before", "-filter-print-funcs":
 			return true;
 		default: return false;
 		}
@@ -66,8 +67,9 @@ class Program
 			case "-preserve-bc-uselistorder": keepUseLists = true;
 			case "-filetype=asm": emitObject = false;
 			case "-filetype=obj": emitObject = true;
+			case "-filetype=null": flags.mDropsOutput = true;
 			case "-h", "--help":
-				Console.WriteLine("usage: bllc [-emit-llvm | -emit-bc | -filetype=asm|obj] [-passes=pipeline] [-disable-verify] [-preserve-bc-uselistorder] [-o output] [input.ll | input.bc | input.s]\n       bllc [-run-pass=pass,...] [-simplify-mir] [-verify-machineinstrs] [-o output] input.mir\n       options for the target: [-mtriple=triple] [-mcpu=cpu] [-mattr=+feature,...] [-relocation-model=static|pic] [-code-model=small|kernel|medium|large] [-O0..3] [-function-sections] [-data-sections] [-frame-pointer=all|non-leaf|none] [-asm-verbose] [-show-mc-encoding] [-x86-asm-syntax=att|intel] [-output-asm-variant=0|1]");
+				Console.WriteLine("usage: bllc [-emit-llvm | -emit-bc | -filetype=asm|obj|null] [-passes=pipeline] [-disable-verify] [-preserve-bc-uselistorder] [-o output] [input.ll | input.bc | input.s]\n       bllc [-run-pass=pass,...] [-simplify-mir] [-verify-machineinstrs] [-o output] input.mir\n       options for the target: [-mtriple=triple] [-mcpu=cpu] [-mattr=+feature,...] [-relocation-model=static|pic] [-code-model=small|kernel|medium|large] [-O0..3] [-function-sections] [-data-sections] [-frame-pointer=all|non-leaf|none] [-asm-verbose] [-show-mc-encoding] [-x86-asm-syntax=att|intel] [-output-asm-variant=0|1]");
 				return 0;
 			case "-disable-verify": verify = false;
 			case "-o":
@@ -134,12 +136,19 @@ class Program
 			// The option for the syntax is only that of the source here, as in llvm-mc.
 			if (flags.mOutputVariant < 0)
 				flags.mOutputVariant = 0;
+			let triple = scope String();
+			TripleNormalizer.Normalize(flags.mTriple.IsEmpty ? "x86_64-unknown-linux-gnu" : flags.mTriple, triple);
+			if (!X86TargetMachine.IsSupported(triple))
+				return Fail(scope $"the target '{triple}' is not supported");
 			return EmitCode(emitObject, output, scope (streamer, error) =>
 				{
 					// Line tables without a directory of their own are for this one.
 					Directory.GetCurrentDirectory(streamer.mContext.mCompilationDir);
+					streamer.mContext.SetTarget(.(triple), flags.mIsLargeCodeModel);
+					flags.SetAssemblerOptions(streamer.mContext);
+					streamer.mContext.mHasLongNops32 = X86Subtarget.HasLongNops(flags.mCPU, flags.mFeatures);
 					return X86MCTargetDesc.ParseAssembly(input, source, streamer) ? Result<void>.Err : Result<void>.Ok;
-				}, flags);
+				}, flags, X86Subtarget.GetMaxNopSize(flags.mCPU, flags.mFeatures));
 		}
 
 		if (input.EndsWith(".mir") || machine.mIsMIR)
@@ -147,12 +156,12 @@ class Program
 		if (machine.mNeedsMIR)
 			return Fail("-run-pass and options for call sites need machine IR as input");
 
-		let bytes = Span<uint8>((uint8*)source.Ptr, source.Length);
-		// opt merges types with the same identifier. llc does not, nor does llvm-dis.
-		let context = scope Context() { mMergesDebugTypes = !passes.IsEmpty || ((emitIR || emitBitcode) && !BitcodeReader.IsBitcode(bytes)) };
 		let error = scope String();
 		let name = (input == "-") ? "<stdin>" : input;
 		let layout = (emitIR || emitBitcode) ? "" : X86TargetMachine.cDataLayout;
+		let bytes = Span<uint8>((uint8*)source.Ptr, source.Length);
+		// opt merges types with the same identifier. llc does not, nor does llvm-dis.
+		let context = scope Context() { mMergesDebugTypes = !passes.IsEmpty || ((emitIR || emitBitcode) && !BitcodeReader.IsBitcode(bytes)) };
 		let parsed = BitcodeReader.IsBitcode(bytes) ? BitcodeReader.Parse(context, bytes, name, error, layout) : LLParser.Parse(context, source, name, error, layout);
 		if (!(parsed case .Ok(let module)))
 		{
@@ -211,15 +220,18 @@ class Program
 	}
 
 	/// Writes what emit sends to the streamer.
-	public static int EmitCode(bool emitObject, StringView output, delegate Result<void>(MCStreamer streamer, String error) emit, CodeGenFlags flags)
+	public static int EmitCode(bool emitObject, StringView output, delegate Result<void>(MCStreamer streamer, String error) emit, CodeGenFlags flags,
+		int maxNopSize = X86AsmBackend.cDefaultMaxNopSize)
 	{
 		let context = X86MCTargetDesc.CreateContext(flags.mIsIntel);
 		defer delete context;
 		let text = scope String();
 		let object = scope System.Collections.List<uint8>();
-		let streamer = emitObject ? X86MCTargetDesc.CreateObjectStreamer(context, object) :
+		let streamer = emitObject ? X86MCTargetDesc.CreateObjectStreamer(context, object, maxNopSize) :
 			X86MCTargetDesc.CreateAsmStreamer(context, text, flags.mIsVerbose, flags.mShowsEncoding, flags.mOutputVariant);
 		defer delete streamer;
+		if (emitObject)
+			streamer.Assembler.mRelaxesAll = flags.mRelaxesAll;
 		let error = scope String();
 		let result = emit(streamer, error);
 		for (let warning in context.Warnings)
@@ -232,6 +244,9 @@ class Program
 				Fail(message);
 			return 1;
 		}
+		// Everything has been done to find errors.
+		if (flags.mDropsOutput)
+			return 0;
 		let bytes = emitObject ? Span<uint8>(object.Ptr, object.Count) : Span<uint8>((uint8*)text.Ptr, text.Length);
 		if (output == "-")
 		{

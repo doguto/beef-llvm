@@ -166,6 +166,23 @@ class Intrinsic
 	int32 mFunctionSet;
 	int32 mArgumentList;
 
+	/// Whether an attribute, which has no value, belongs to all functions of this name.
+	bool HasFunctionAttribute(StringView name)
+	{
+		if (mFunctionSet < 0)
+			return false;
+		var parts = Tables.mFunctionSets[mFunctionSet].Split(' ');
+		parts.GetNext().IgnoreError();
+		for (let part in parts)
+		{
+			if (part == name)
+				return true;
+		}
+		return false;
+	}
+	public bool IsConvergent => HasFunctionAttribute("Convergent");
+	public bool DoesNotAccessMemory => (mFunctionSet >= 0) && (Tables.mFunctionSets[mFunctionSet].Split(' ').GetNext().Value == "0");
+
 	/// The intrinsic with this base name, which must exist.
 	public static Intrinsic Get(StringView name) => Tables.mByName[name];
 

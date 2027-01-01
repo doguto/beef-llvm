@@ -134,12 +134,13 @@ static class SROASpeculation
 	}
 
 	/// Gives the access a branch of its own for each address that must not be touched ahead of the condition.
-	static void BranchAroundAccess(Instruction select, SelectAccess item)
+	static void BranchAroundAccess(Instruction select, SelectAccess item, DomTreeUpdater updater)
 	{
 		let access = item.mAccess;
 		let head = access.mParent, symbols = access.Func.mSymbols;
 		let anySafe = item.mSafeIfTrue || item.mSafeIfFalse;
-		BasicBlockUtils.SplitBlockAndInsertIfThenElse(select.GetOperand(0), access, !anySafe, select.GetMetadata((.)MDKind.Prof), let ifTrue, let ifFalse);
+		BasicBlockUtils.SplitBlockAndInsertIfThenElse(select.GetOperand(0), access, !anySafe, select.GetMetadata((.)MDKind.Prof), let ifTrue, let ifFalse,
+			updater);
 		let branch = head.Terminator;
 		if (item.mSafeIfTrue)
 			branch.SwapSuccessors();
@@ -180,7 +181,7 @@ static class SROASpeculation
 	}
 
 	/// Returns whether blocks were split.
-	public static bool RewriteSelect(Instruction select, List<SelectAccess> accesses)
+	public static bool RewriteSelect(Instruction select, List<SelectAccess> accesses, DomTreeUpdater updater)
 	{
 		bool changedCFG = false;
 		for (let item in accesses)
@@ -189,7 +190,7 @@ static class SROASpeculation
 				SpeculateLoad(select, item.mAccess);
 			else
 			{
-				BranchAroundAccess(select, item);
+				BranchAroundAccess(select, item, updater);
 				changedCFG = true;
 			}
 			item.mAccess.EraseFromParent();

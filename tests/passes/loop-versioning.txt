@@ -1,0 +1,8 @@
+glob Transforms/LoopVersioning/**/*.ll
+glob Transforms/LoopLoadElim/**/*.ll
+glob Transforms/LoopDistribute/**/*.ll
+passes loop-versioning loop-load-elim loop-distribute
+unsupported Transforms/LoopLoadElim/invalidate-laa-after-versioning.ll
+unsupported Transforms/LoopLoadElim/pr46854-adress-spaces.ll
+unsupported Transforms/LoopVersioning/crash-36998.ll
+unsupported Transforms/LoopVersioning/invalidate-laa-after-versioning.ll

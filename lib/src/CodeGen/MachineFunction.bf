@@ -521,6 +521,31 @@ class MachineFunction
 
 	// Exceptions
 
+	/// Notes what a block does with exceptions, and returns the label for its start.
+	public MCSymbol AddLandingPad(MachineBasicBlock block, LandingPadInst inst)
+	{
+		let pad = GetLandingPad(block);
+		pad.mLabel = mContext.CreateTempSymbol();
+		// Number 0 is for cleanups. Without any other clause, they need no number.
+		if (inst.mCleanup && (inst.NumOperands != 0))
+			pad.mTypeIDs.Add(0);
+		// The actions form a chain that starts at the last clause.
+		for (int i = inst.NumOperands - 1; i >= 0; i--)
+		{
+			let clause = (Constant)inst.GetOperand(i);
+			if (!clause.mType.IsArray)
+			{
+				pad.mTypeIDs.Add(GetTypeID(clause.StripPointerCasts() as GlobalValue));
+				continue;
+			}
+			let filter = scope List<int>();
+			for (int j < (int)clause.mType.NumElements)
+				filter.Add(GetTypeID(clause.GetElement(j).StripPointerCasts() as GlobalValue));
+			pad.mTypeIDs.Add(GetFilterID(filter));
+		}
+		return pad.mLabel;
+	}
+
 	public LandingPadInfo GetLandingPad(MachineBasicBlock block)
 	{
 		for (let pad in mLandingPads)

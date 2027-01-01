@@ -306,16 +306,29 @@ extension AsmPrinter
 		let tables = mFunc.mJumpTables;
 		if ((tables == null) || (tables.mKind == .Inline) || tables.mTables.IsEmpty)
 			return;
+		let hot = scope List<int>();
+		let cold = scope List<int>();
+		for (int i < tables.mTables.Count)
+			((mMachine.mOptions.mPartitionsStaticData && (tables.GetHotness(i) == .Cold)) ? cold : hot).Add(i);
+		EmitJumpTables(tables, hot);
+		EmitJumpTables(tables, cold);
+	}
+
+	/// Those with these indexes go into the same section.
+	void EmitJumpTables(MachineJumpTableInfo tables, List<int> indexes)
+	{
+		if (indexes.IsEmpty)
+			return;
 		// Pick the directive to use to print the jump table entries, and switch to the appropriate section.
-		mStreamer.SwitchSection(mObjectFile.GetJumpTableSection(mFunc.mSource));
+		mStreamer.SwitchSection(mObjectFile.GetJumpTableSection(mFunc.mSource, mMachine.mOptions.mPartitionsStaticData ? tables.GetHotness(indexes[0]) : .Unknown));
 		let entrySize = tables.GetEntrySize(mLayout);
 		EmitAlignment((.)entrySize);
-		for (let table in tables.mTables)
+		for (let index in indexes)
 		{
+			let table = tables.mTables[index];
 			// If this jump table was deleted, ignore it.
 			if (table.IsEmpty)
 				continue;
-			let index = @table.Index;
 			// The offsets are relative to the table itself.
 			let baseExpr = MCSymbolRefExpr.Create(mFunc.GetJTISymbol(index), mContext);
 			mStreamer.EmitLabel(mFunc.GetJTISymbol(index));
@@ -329,6 +342,21 @@ extension AsmPrinter
 				default: CodeGenError.Fatal(scope $"'{mFunc.mSource.Name}': this kind of jump table is not supported yet");
 				}
 			}
+		}
+		if (CodeGenTuning.sEmitsJumpTableSizes)
+			EmitJumpTableSizes();
+	}
+
+	/// The address and the number of the entries of each table, for tools.
+	void EmitJumpTableSizes()
+	{
+		let comdat = mFunc.mSource.mComdat;
+		mStreamer.SwitchSection(mContext.GetELFSection(".llvm_jump_table_sizes", ELF.SHT_LLVM_JT_SIZES, 0, 0, (comdat != null) ? comdat.mName : "",
+			comdat != null, MCSection.cNonUniqueID, GetSymbol(mFunc.mSource)));
+		for (int i < mFunc.mJumpTables.mTables.Count)
+		{
+			mStreamer.EmitSymbolValue(mFunc.GetJTISymbol(i), 8);
+			mStreamer.EmitIntValue((.)mFunc.mJumpTables.mTables[i].Count, 8);
 		}
 	}
 

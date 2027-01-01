@@ -17,7 +17,6 @@ namespace BeefLLVM.CodeGen;
 class DAGCombiner
 {
 	/// Limits the number of operands to inline for token factors.
-	const int cTokenFactorInlineLimit = 2048;
 	/// Limits how often the same store and root may give up in the dependence check of merged stores.
 	const int cStoreMergeDependenceLimit = 10;
 
@@ -1496,7 +1495,7 @@ class DAGCombiner
 		if (mOptLevel == CodeGenOptLevel.None)
 			return default;
 		// Don't simplify the token factor if the node itself has too many operands.
-		if (n.NumOperands > cTokenFactorInlineLimit)
+		if (n.NumOperands > CodeGenTuning.sTokenFactorInlineLimit)
 			return default;
 		// If the sole user is a token factor, we should make sure we have a
 		// chance to merge them together. This prevents TF chains from inhibiting
@@ -1519,7 +1518,7 @@ class DAGCombiner
 			// Limit number of nodes to inline, to avoid quadratic compile times.
 			// We have to add the outstanding Token Factors to Ops, otherwise we might
 			// drop Ops from the resulting Token Factors.
-			if (ops.Count > cTokenFactorInlineLimit)
+			if (ops.Count > CodeGenTuning.sTokenFactorInlineLimit)
 			{
 				for (int j = i; j < tfs.Count; j++)
 					ops.Add(.(tfs[j], 0));

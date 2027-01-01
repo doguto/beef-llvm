@@ -4829,6 +4829,9 @@ extension InstCombiner
 
 		if (caller.HasUses)
 			ReplaceInstUsesWith(caller, nv);
+		else if (oldRetTy == nv.mType)
+			// The inliner wants to know what became of an indirect call.
+			caller.Context.NotifyHandles(caller, nv);
 
 		EraseInstFromFunction(caller);
 		return true;

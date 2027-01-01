@@ -8,7 +8,7 @@
 usage: compare-costs.py <triple>[:<cpu>[:<features>]]...    the triple "none" stands for the target-independent defaults
 
 The input is generated: arithmetic, comparisons, casts, shuffles and intrinsics over many types, most of which the tables of
-targets list one by one. An instruction may have no cost in bllc yet, but each cost has to be the same as upstream's.
+targets list one by one. Each cost has to be the same as upstream's.
 """
 import collections
 import concurrent.futures
@@ -198,7 +198,7 @@ def compare(target, text):
         for (expected, instruction), (cost, _) in zip(want, got):
             result = "same" if cost == expected else "unsupported" if cost is None else "different"
             counts[result] += 1
-            if result == "different":
+            if result != "same":
                 differences.append("%s %s: %s instead of %s for %s" % (target, kind, cost, expected, instruction))
     return dict(counts), differences
 

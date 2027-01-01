@@ -4,4 +4,3 @@ glob Transforms/ExpandMemCmp/X86/*.ll
 glob Transforms/PartiallyInlineLibCalls/**/*.ll
 glob Transforms/CanonicalizeFreezeInLoops/*.ll
 passes consthoist mergeicmps expand-memcmp partially-inline-libcalls canon-freeze
-unsupported Transforms/MergeICmps/X86/pair-int32-int32.ll

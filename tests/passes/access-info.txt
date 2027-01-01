@@ -1,0 +1,7 @@
+glob Analysis/LoopAccessAnalysis/**/*.ll
+passes access-info
+output stderr
+unsupported Analysis/LoopAccessAnalysis/non-constant-distance-backward.ll
+unsupported Analysis/LoopAccessAnalysis/number-of-memchecks.ll
+unsupported Analysis/LoopAccessAnalysis/reverse-memcheck-bounds.ll
+unsupported Analysis/LoopAccessAnalysis/safe-with-dep-distance-non-power-of-2.ll

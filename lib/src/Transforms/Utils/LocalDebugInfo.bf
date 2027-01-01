@@ -18,6 +18,32 @@ extension Local
 	const int cMaxDebugArgs = 16;
 	const int cMaxExpressionSize = 128;
 
+	/// An expression that stands for the constant itself, or null.
+	public static MDNode GetExpressionForConstant(Constant constant, IRType type)
+	{
+		let context = constant.Context;
+		MDNode Create(uint64 value) => DIExpr.Get(context, scope uint64[](DIExpr.cConstu, value, 0x9F));
+		MDNode CreateInt(ConstantInt number)
+		{
+			if (number.mValue.Width == 1)
+				return Create(number.mValue.ZExtValue);
+			return (number.mValue.SignificantBits <= 64) ? Create((uint64)number.mValue.SExtValue) : null;
+		}
+		if (let number = constant as ConstantInt)
+			return CreateInt(number);
+		let float = constant as ConstantFP;
+		if ((float != null) && type.IsFloatingPoint && (type.ScalarSizeInBits <= 64))
+			return Create(float.mValue.mBits.ZExtValue);
+		if (!type.IsPointer)
+			return null;
+		if (constant is ConstantPointerNull)
+			return Create(0);
+		let expr = constant as ConstantExpr;
+		if ((expr != null) && (expr.mOpcode == .IntToPtr) && (let number = expr.GetOperand(0) as ConstantInt))
+			return CreateInt(number);
+		return null;
+	}
+
 	/// Lets debug records that refer to an instruction that is about to go describe the same value by its operands, or say
 	/// that the value is lost.
 	public static void SalvageDebugInfo(Instruction inst)

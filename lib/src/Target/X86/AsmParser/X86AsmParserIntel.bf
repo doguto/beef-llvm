@@ -6,6 +6,7 @@
 using System;
 using System.Collections;
 using BeefLLVM.MC;
+using BeefLLVM.Support;
 
 namespace BeefLLVM.Target;
 
@@ -20,7 +21,7 @@ extension X86AsmParser
 		if (!Lexer.Is(.Identifier))
 			return false;
 		register = FindRegister(Token.mText);
-		if (register == 0)
+		if ((register == 0) || CheckRegisterMode(register, Token.mText, Lexer.Loc))
 			return false;
 		mParser.Lex();
 		return !ParseStackIndex(ref register);
@@ -254,6 +255,9 @@ extension X86AsmParser
 		}
 		else if (IsIn(indexReg, X86RegClass.GR16))
 			return mParser.Error(start, "16-bit addresses cannot have a scale");
+		// If this is a 16-bit addressing mode with the base and index in the wrong order, swap them so that the check doesn't fail.
+		if (((baseReg == X86.SI) || (baseReg == X86.DI)) && ((indexReg == X86.BX) || (indexReg == X86.BP)))
+			Swap!(baseReg, indexReg);
 		message = CheckAddress(baseReg, indexReg);
 		if (!message.IsEmpty)
 			return mParser.Error(start, message);
@@ -268,7 +272,7 @@ extension X86AsmParser
 		}
 		if (CheckDispOverflow(baseReg, indexReg, displacement, start))
 			return true;
-		var operand = X86Operand.CreateMem(segReg, displacement, baseReg, indexReg, (.)scale, start);
+		var operand = CreateMem(segReg, displacement, baseReg, indexReg, (.)scale, start);
 		operand.mSize = size;
 		operand.mMayBeBranchTarget = mayBeBranchTarget;
 		operands.Add(operand);
@@ -301,6 +305,13 @@ extension X86AsmParser
 		}
 	}
 
+	/// Whether an address can have the value of expr.
+	bool IsPointerSized(MCExpr expr)
+	{
+		let constant = expr as MCConstantExpr;
+		return (constant != null) && (MathExtras.IsIntN(PointerWidth, constant.mValue) || MathExtras.IsUIntN(PointerWidth, (.)constant.mValue));
+	}
+
 	/// The size of memory is not a part of the mnemonic, so if it was not written, only one may be possible.
 	bool MatchAndEmitIntel(char8* location, List<X86Operand> operands, MCInst inst)
 	{
@@ -315,7 +326,7 @@ extension X86AsmParser
 				continue;
 			// Allow some instructions to have implicitly pointer-sized operands. This is compatible with gas.
 			if ((mnemonic == "call") || (mnemonic == "jmp") || (mnemonic == "push") || (mnemonic == "pop"))
-				operand.mSize = 64;
+				operand.mSize = PointerWidth;
 			else
 				unsized = @operand.Index;
 			break;
@@ -333,10 +344,10 @@ extension X86AsmParser
 		}
 
 		// If unsized push has immediate operand we should default the default pointer size for the size.
-		if ((mnemonic == "push") && (operands.Count == 2) && (operands[1].mKind == .Immediate) && (operands[1].mExpr is MCConstantExpr))
+		if ((mnemonic == "push") && (operands.Count == 2) && (operands[1].mKind == .Immediate) && IsPointerSized(operands[1].mExpr))
 		{
 			// Do match in ATT mode to allow explicit suffix usage.
-			operands[0].mToken = "pushq";
+			operands[0].mToken = Is64Bit ? "pushq" : (Is16Bit ? "pushw" : "pushl");
 			results.Add(Match!(false));
 			operands[0].mToken = mnemonic;
 		}

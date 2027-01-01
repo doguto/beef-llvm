@@ -190,12 +190,19 @@ def matcher(text, register_numbers, opcode_numbers):
     assert len(register_names) > 200
     out += ["R %s %d" % (name.replace(" ", "_"), register_numbers[register]) for register, name in register_names]
 
-    features = {"In64BitMode", "Not16BitMode", "NotX32Mode"}
+    # Every mode of the processor has a bit in masks.
+    modes = {
+        1: {"In64BitMode", "Not16BitMode", "NotX32Mode"},
+        2: {"In32BitMode", "Not64BitMode", "Not16BitMode", "NotX32Mode"},
+        4: {"In16BitMode", "Not64BitMode", "NotX32Mode"},
+    }
+    masks = {feature: sum(bit for bit, features in modes.items() if feature in features) for feature in set().union(*modes.values())}
     body = text[text.index("static void applyMnemonicAliases("):text.index("enum {\n  Tie0_1_1")]
     # The end of the switch over the variants.
     end = body.index("\n  }\n", body.index("\n  case 1:\n"))
+    targets = {}
     variants = body[body.index("  case 0:\n"):body.index("\n  case 1:\n")], body[body.index("\n  case 1:\n"):end]
-    for letter, variant in zip("AB", variants):
+    for letter, variant, bit in ((letter, variant, bit) for letter, variant in zip("AB", variants) for bit in modes):
         aliases = {}
         for part in (variant, body[end:]):
             # An unconditional alias has its name in a comment after it, a conditional one after the first condition.
@@ -206,14 +213,17 @@ def matcher(text, register_numbers, opcode_numbers):
                 if condition:
                     if name_1:
                         name, taken = name_1, False
-                    wanted = condition in features and not taken
+                    wanted = condition in modes[bit] and not taken
                 elif name_2:
                     aliases.setdefault(name_2, target)
                     wanted = None
                 elif wanted:
                     aliases.setdefault(name, target)
                     taken = True
-        out += ["%s %s %s" % (letter, *item) for item in aliases.items()]
+        targets[letter] = targets.get(letter, {})
+        for item in aliases.items():
+            targets[letter][item] = targets[letter].get(item, 0) | bit
+    out += ["%s %d %s %s" % (letter, mask, *item) for letter, items in targets.items() for item, mask in items.items()]
 
     kinds = [(name, comment) for name, comment in re.findall(r"^  (MCK_\w+), // (.*)$", text, re.M)]
     numbers = {name: index for index, (name, _) in enumerate(kinds, 1)}
@@ -232,15 +242,18 @@ def matcher(text, register_numbers, opcode_numbers):
     by_register = re.findall(r"(\w+),", block(validate, "static constexpr uint16_t Table[X86::NUM_TARGET_REGS]").split("    };")[0])
     assert len(by_register) == len(register_numbers)
     by_mode = block(validate, "RegClassByHwModeMatchTable[3][5]")
-    by_mode = dict((b, a) for a, b in re.findall(r"(MCK_\w+), // (\w+)", by_mode[by_mode.index("{ // X86_64"):].split("}")[0]))
-    assert len(by_mode) == 5
+    by_mode = [
+        {b: a for a, b in re.findall(r"(MCK_\w+), // (\w+)", by_mode[by_mode.index("{ // " + mode):].split("}")[0])} for mode in ("X86_64", "DefaultMode")
+    ]
+    assert len(by_mode[0]) == len(by_mode[1]) == 5
     for name, comment in kinds:
         if name.startswith("MCK__"):
             out.append("T %s" % comment.strip("'"))
         elif "register class" in comment:
-            wanted = order[by_mode[name.removeprefix("MCK_RegByHwMode_")] if "hwmode" in comment else name]
-            members = [number for number, kind in enumerate(by_register) if is_subclass(order[kind], wanted)]
-            out.append("G %s" % ",".join(map(str, members)))
+            # Those that depend on the mode have the registers for 64 bits and then those for the other modes.
+            names = [table[name.removeprefix("MCK_RegByHwMode_")] for table in by_mode] if "hwmode" in comment else [name]
+            members = [[str(number) for number, kind in enumerate(by_register) if is_subclass(order[kind], order[wanted])] for wanted in names]
+            out.append("G %s" % ";".join(map(",".join, members)))
         else:
             out.append("P %s" % name.removeprefix("MCK_"))
 
@@ -271,13 +284,14 @@ def matcher(text, register_numbers, opcode_numbers):
             r"/\* (.*?) \*/, X86::(\w+), (\w+), AMFBS_(\w+), \{ (.*?) \}, \},", entries
         ):
             number = 0
-            if feature != "None" and feature not in features:
+            if feature != "None":
                 number = missing.setdefault(feature_names[feature], len(missing) + 1)
             mnemonics.setdefault(mnemonic, []).append("%d:%d:%d:%s" % (
                 opcode_numbers[opcode], conversions[conversion], number, ",".join(str(numbers[name]) for name in classes.split(", ") if name.strip())))
         assert sum(map(len, mnemonics.values())) == entries.count("AMFBS_")
         instructions += ["%s %s %s" % (letter, mnemonic, " ".join(items)) for mnemonic, items in mnemonics.items()]
-    out += ["F " + name for name in missing]
+    names = {name: feature for feature, name in feature_names.items()}
+    out += ["F %d %s" % (masks[names[name]], name) for name in missing]
     out += instructions
     return out
 

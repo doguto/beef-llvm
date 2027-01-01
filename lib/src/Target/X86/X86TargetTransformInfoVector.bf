@@ -20,14 +20,18 @@ extension X86TTIImpl
 		let type = TypeOf(vectorType);
 		if (type == .Other)
 			return Unsupported(scope $"'{opcode.Name}' on {vectorType}");
+		if (vectorType.IsScalableVector)
+			return .Invalid;
 		let element = vectorType.ElementType;
 		let isInsertion = opcode == .InsertElement;
 		if (position == null)
 		{
 			// By way of the stack.
-			let vector = GetMemoryOpCost(.Store, vectorType, 1, 0, kind);
-			let scalar = GetMemoryOpCost(.Load, element, 1, 0, kind);
-			return isInsertion ? vector * 2 + scalar : vector + scalar;
+			let vectorAlign = mLayout.PreferredAlign(vectorType), scalarAlign = mLayout.PreferredAlign(element);
+			let store = GetMemoryOpCost(.Store, vectorType, vectorAlign, 0, kind);
+			if (!isInsertion)
+				return store + GetMemoryOpCost(.Load, element, scalarAlign, 0, kind);
+			return store + GetMemoryOpCost(.Store, element, scalarAlign, 0, kind) + GetMemoryOpCost(.Load, vectorType, vectorAlign, 0, kind);
 		}
 		// MOVMSK gets all of the bits at once.
 		if (!isInsertion && (type.ScalarBits == 1) && (type.Count > 1))
@@ -88,70 +92,6 @@ extension X86TTIImpl
 		return shuffle + (element.IsFloatingPoint ? 0 : 1) + moves;
 	}
 
-	/// Finds a kind that costs less for a mask.
-	static ShuffleKind ImproveKind(ShuffleKind kind, Span<int32> mask, IRType from, ref int index, ref IRType subType)
-	{
-		if (mask.IsEmpty)
-			return kind;
-		let count = (int)from.NumElements;
-		IRType Part(int partCount) => from.mContext.GetVector(from.ElementType, (uint64)partCount, false);
-		switch (kind)
-		{
-		case .PermuteSingleSrc:
-			if (ShuffleVectorInst.IsReverseMask(mask, count))
-				return .Reverse;
-			if (ShuffleVectorInst.IsZeroEltSplatMask(mask, count) || IsSplatMask(mask, count, ref index))
-				return .Broadcast;
-			if (ShuffleVectorInst.IsExtractSubvectorMask(mask, count, ref index) && (index + mask.Length <= count))
-			{
-				subType = Part(mask.Length);
-				return .ExtractSubvector;
-			}
-			return kind;
-		case .PermuteTwoSrc:
-			bool isSingle = true;
-			for (let element in mask)
-				isSingle &= element < count;
-			if (isSingle)
-				return ImproveKind(.PermuteSingleSrc, mask, from, ref index, ref subType);
-			int partCount = 0;
-			if ((mask.Length > 2) && ShuffleVectorInst.IsInsertSubvectorMask(mask, count, ref partCount, ref index))
-			{
-				if (index + partCount > count)
-					return kind;
-				subType = Part(partCount);
-				return .InsertSubvector;
-			}
-			if (ShuffleVectorInst.IsSelectMask(mask, count))
-				return .Select;
-			if (ShuffleVectorInst.IsTransposeMask(mask, count))
-				return .Transpose;
-			if (ShuffleVectorInst.IsSpliceMask(mask, count, ref index))
-				return .Splice;
-			return kind;
-		default:
-			return kind;
-		}
-	}
-
-	/// Whether all elements are the same one of the first source.
-	static bool IsSplatMask(Span<int32> mask, int count, ref int index)
-	{
-		int32 common = -1;
-		for (let element in mask)
-		{
-			if (element < 0)
-				continue;
-			if ((common >= 0) && (common != element))
-				return false;
-			common = element;
-		}
-		if ((common < 0) || (common >= count))
-			return false;
-		index = common;
-		return true;
-	}
-
 	static X86CostOp OpOf(ShuffleKind kind)
 	{
 		switch (kind)
@@ -165,8 +105,20 @@ extension X86TTIImpl
 		}
 	}
 
-	public override InstructionCost GetReplicationShuffleCost(IRType elementType, int factor, int count, TargetCostKind kind) =>
-		Unsupported("getReplicationShuffleCost");
+	public override bool HasVectorRegisters => mSubtarget.HasSSE1;
+
+	public override int VectorRegisterBitWidth
+	{
+		get
+		{
+			let preferred = mSubtarget.PreferVectorWidth;
+			return (Has(.AVX512) && (preferred >= 512)) ? 512 : (mSubtarget.HasAVX && (preferred >= 256)) ? 256 :
+				(mSubtarget.HasSSE1 && (preferred >= 128)) ? 128 : 0;
+		}
+	}
+
+	/// Upstream looks at the evolution of the address only for vectors of addresses.
+	public override InstructionCost GetAddressComputationCost(IRType pointerType, TargetCostKind kind) => 0;
 
 	public override InstructionCost GetShuffleCost(ShuffleKind shuffleKind, IRType to, IRType from, Span<int32> mask, TargetCostKind kind, int position,
 		IRType part, Span<Value> operands = default, Instruction context = null)
@@ -176,6 +128,8 @@ extension X86TTIImpl
 		let type = TypeOf(from);
 		if ((type == .Other) || (TypeOf(to) == .Other))
 			return Unsupported(scope $"shuffles of {from}");
+		if (from.IsScalableVector || to.IsScalableVector)
+			return .Invalid;
 		var (count, legal) = mSubtarget.GetLegalizationCost(type);
 		var shuffle = ImproveKind(shuffleKind, mask, from, ref index, ref part);
 
@@ -268,7 +222,7 @@ extension X86TTIImpl
 		if (found != null)
 			return count * found.Value;
 		if (count != 1)
-			return Unsupported(scope $"shuffles of {from}, which does not fit a register");
+			return SplitShuffleCost(shuffle, to, from, mask, kind, index, part, count, legal);
 		if (staysInLane && isSingleElement)
 			return cBasic;
 
@@ -301,6 +255,47 @@ extension X86TTIImpl
 				return 1;
 		}
 		Lookup!(found, Has(.SSE1), X86CostTables.cShuffleSSE1, op, legal, kind);
-		return (found != null) ? found.Value : Unsupported(scope $"shuffles of {from}");
+		return (found != null) ? found.Value : base.GetShuffleCost(shuffle, to, from, mask, kind, index, part);
+	}
+
+	/// Of sources that need several registers, each of which has some of the elements.
+	InstructionCost SplitShuffleCost(ShuffleKind shuffle, IRType to, IRType from, Span<int32> mask, TargetCostKind kind, int index, IRType part, int count,
+		EVT legal)
+	{
+		if (!legal.IsVector || (legal.ScalarBits != from.ElementType.PrimitiveSizeInBits) || (legal.Count >= CountOf(from)))
+			return base.GetShuffleCost(shuffle, to, from, mask, kind, index, part);
+		let sourceCount = ((int)mLayout.StoreSize(from) + legal.Bits / 8 - 1) / (legal.Bits / 8);
+		let single = FixedVector(from.ElementType, legal.Count);
+		if (mask.IsEmpty)
+			return (sourceCount - 1) * count * GetShuffleCost(.PermuteTwoSrc, single, single, default, kind, 0, null);
+		let destCount = GetLegalizationCost(FixedVector(from.ElementType, mask.Length)).cost;
+		let registers = Math.Max(sourceCount, destCount);
+		let wholeMask = scope List<int32>(mask);
+		while (wholeMask.Count < registers * legal.Count)
+			wholeMask.Add(-1);
+		InstructionCost cost = 0;
+		int previousSource = 0;
+		let previousMask = scope List<int32>();
+		VectorUtils.ProcessShuffleMasks(wholeMask, registers, registers, registers, scope () => {},
+			scope [&] (registerMask, source, dest) =>
+			{
+				if (!ShuffleVectorInst.IsIdentityMask(registerMask, registerMask.Length))
+				{
+					bool isSame = !previousMask.IsEmpty && (previousSource == source) && (previousMask.Count == registerMask.Length);
+					for (int i = 0; isSame && (i < registerMask.Length); i++)
+						isSame = previousMask[i] == registerMask[i];
+					// The same as before only takes a copy.
+					cost += isSame ? cBasic : GetShuffleCost(.PermuteSingleSrc, single, single, registerMask, kind, 0, null);
+					return;
+				}
+				previousSource = source;
+				previousMask.Clear();
+				previousMask.AddRange(registerMask);
+			},
+			scope [&] (registerMask, first, second, isNewRegister) =>
+			{
+				cost += GetShuffleCost(.PermuteTwoSrc, single, single, registerMask, kind, 0, null);
+			});
+		return cost;
 	}
 }

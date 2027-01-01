@@ -1,0 +1,65 @@
+from MC/ELF MC/AsmParser MC/X86
+diff MC/ELF/cfi-sections-empty.s -filetype=obj
+errors MC/ELF/cfi-label.s -filetype=obj -defsym=ERR=1
+errors MC/ELF/common-error3.s -filetype=obj
+errors MC/ELF/debug-loc-label.s -filetype=obj -defsym=ERR2=1
+errors MC/ELF/debug-loc-label.s -filetype=obj -defsym=ERR=1
+errors MC/ELF/debug-md5-err.s -dwarf-version=5
+errors MC/ELF/debug-md5-err.s -dwarf-version=5 -filetype=obj
+errors MC/ELF/dwarf-loc0.s -dwarf-version=4
+errors MC/ELF/section-sym-err.s -filetype=obj
+errors MC/ELF/undefined-directional.s -filetype=obj
+reject MC/AsmParser/cfi-unknown-register.s
+reject MC/AsmParser/debug-empty-source.s
+reject MC/AsmParser/debug-no-source.s
+reject MC/AsmParser/sse2avx-att.s -x86-sse2avx
+reject MC/ELF/cfi-fde-encoding.s -filetype=obj
+reject MC/ELF/cfi-sections.s -filetype=obj -dwarf-version=2
+reject MC/ELF/cfi-sections.s -filetype=obj -dwarf-version=3
+reject MC/ELF/cfi-sections.s -filetype=obj -dwarf-version=4
+reject MC/ELF/cfi-sframe-cfi-escape-diagnostics.s -filetype=obj -gsframe
+reject MC/ELF/cfi-sframe-cfi-escape.s -filetype=obj -gsframe
+reject MC/ELF/cfi-sframe-encoding.s -filetype=obj -gsframe
+reject MC/ELF/cfi-sframe-errors.s -assemble -filetype=obj
+reject MC/ELF/cfi-sframe-fre-cases.s -filetype=obj -gsframe
+reject MC/ELF/cfi-sframe.s -filetype=obj -gsframe
+reject MC/ELF/comp-dir.s -g -fdebug-compilation-dir=/test/comp/dir -filetype=obj
+reject MC/ELF/compress-debug-sections-zlib-unavailable.s -filetype=obj -compress-debug-sections=zlib
+reject MC/ELF/compress-debug-sections-zlib.s -filetype=obj -compress-debug-sections=zlib
+reject MC/ELF/compress-debug-sections-zstd-unavailable.s -filetype=obj -compress-debug-sections=zstd
+reject MC/ELF/compress-debug-sections-zstd.s -filetype=obj
+reject MC/ELF/compress-debug-sections-zstd.s -filetype=obj -compress-debug-sections=zstd
+reject MC/ELF/debug-file-options.s -dwarf-version=5 -filetype=obj
+reject MC/ELF/debug-hash-file-empty-dwarf.s -filetype=obj -g -dwarf-version=5
+reject MC/ELF/debug-hash-file-empty-dwarf.s -filetype=obj -g -dwarf-version=5 -fdebug-prefix-map=/MyTest=/src_root
+reject MC/ELF/debug-hash-file.s -filetype=obj -g -dwarf-version=4
+reject MC/ELF/debug-hash-file.s -filetype=obj -g -dwarf-version=4 -fdebug-prefix-map=/MyTest=/src_root
+reject MC/ELF/debug-hash-file.s -filetype=obj -g -dwarf-version=5
+reject MC/ELF/debug-hash-file.s -filetype=obj -g -dwarf-version=5 -fdebug-prefix-map=/MyTest=/src_root
+reject MC/ELF/debug-line.s -filetype=obj
+reject MC/ELF/debug-line2.s -filetype=obj
+reject MC/ELF/debug-loc-label.s -filetype=obj
+reject MC/ELF/debug-loc.s -filetype=obj
+reject MC/ELF/debug-md5.s -dwarf-version=5 -fdebug-compilation-dir=/tmp -filetype=obj
+reject MC/ELF/debug-source.s -dwarf-version=5 -filetype=obj
+reject MC/ELF/dwarf-file0.s -dwarf-version=4 -fatal-warnings
+reject MC/ELF/dwarf-file0.s -dwarf-version=4 -filetype=obj
+reject MC/ELF/dwarf-file0.s -dwarf-version=5
+reject MC/ELF/dwarf-file0.s -dwarf-version=5 -filetype=obj
+reject MC/ELF/dwarf-loc0.s -dwarf-version=5 -defsym=FILE0=1 -filetype=obj
+reject MC/ELF/empty-dwarf-lines.s -filetype=obj
+reject MC/ELF/gen-dwarf64.s -g -dwarf-version=3 -dwarf64 -filetype=obj
+reject MC/ELF/gen-dwarf64.s -g -dwarf-version=5 -dwarf64 -filetype=obj
+reject MC/ELF/relax-crash.s -filetype=obj
+reject MC/ELF/warn-newline-in-escaped-string.s -filetype=obj
+reject MC/X86/gnux32-dwarf-gen.s -g -filetype=obj
+reject MC/X86/line-table-sections.s -filetype=obj
+reject MC/X86/x86_long_nop.s -filetype=obj -arch=x86 -mcpu=bdver1
+reject MC/X86/x86_long_nop.s -filetype=obj -arch=x86 -mcpu=btver1
+reject MC/X86/x86_long_nop.s -filetype=obj -arch=x86 -mcpu=btver2
+reject MC/X86/x86_long_nop.s -filetype=obj -arch=x86 -mcpu=pentiumpro
+reject MC/X86/x86_long_nop.s -filetype=obj -arch=x86 -mcpu=znver1
+reject MC/X86/x86_long_nop.s -filetype=obj -arch=x86 -mcpu=znver2
+reject MC/X86/x86_long_nop.s -filetype=obj -arch=x86 -mcpu=znver3
+reject MC/X86/x86_long_nop.s -filetype=obj -arch=x86 -mcpu=znver4
+reject MC/X86/x86_long_nop.s -filetype=obj -arch=x86 -mcpu=znver5

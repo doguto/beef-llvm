@@ -30,14 +30,14 @@ struct ModRefEffects
 
 	public this(uint64 bits) { mBits = bits; }
 
-	static Self Uniform(ModRefInfo access) => .(IRAttribute.UniformMemory((.)access));
+	public static Self Uniform(ModRefInfo access) => .(IRAttribute.UniformMemory((.)access));
 	public static Self Unknown => Uniform(.ModRef);
 	public static Self None => .(0);
 	public static Self ReadOnly => Uniform(.Ref);
 	public static Self WriteOnly => Uniform(.Mod);
 	public static Self ArgMemOnly(ModRefInfo access = .ModRef) => Only(.ArgMem, access);
 	public static Self InaccessibleMemOnly(ModRefInfo access = .ModRef) => Only(.InaccessibleMem, access);
-	static Self Only(Kind kind, ModRefInfo access) => .((uint64)access << ((int)kind * 2));
+	public static Self Only(Kind kind, ModRefInfo access) => .((uint64)access << ((int)kind * 2));
 
 	public ModRefInfo this[Kind kind] => (.)(mBits >> ((int)kind * 2) & 3);
 	public Self Without(Kind kind) => .(mBits & ~(3UL << ((int)kind * 2)));

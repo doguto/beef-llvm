@@ -631,6 +631,9 @@ extension CallBase
 		}
 	}
 
+	/// The use of the function to call.
+	public bool IsCallee(Use* use) => use == GetOperandUse(NumOperands - 1);
+
 	/// An argument or bundle operand, as opposed to the callee and destinations.
 	public bool IsDataOperand(int index)
 	{

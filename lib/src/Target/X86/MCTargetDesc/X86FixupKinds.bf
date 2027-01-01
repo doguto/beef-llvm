@@ -54,6 +54,12 @@ extension X86
 	public const uint16 S_TLSLD = 21;
 	public const uint16 S_TLSLDM = 22;
 	public const uint16 S_TPOFF = 23;
+	// Only other object formats have relocations for these.
+	public const uint16 S_COFF_IMGREL = 24;
+	public const uint16 S_COFF_SECREL = 25;
+	public const uint16 S_TLVP = 26;
+	public const uint16 S_TLVPPAGE = 27;
+	public const uint16 S_TLVPPAGEOFF = 28;
 }
 
 /// Assembly syntax of x86-64 ELF targets.
@@ -64,7 +70,8 @@ class X86ELFMCAsmInfo : MCAsmInfo
 		(X86.S_GOTPCREL_NORELAX, "GOTPCREL_NORELAX"), (X86.S_GOTREL, "GOTREL"), (X86.S_GOTTPOFF, "GOTTPOFF"), (X86.S_INDNTPOFF, "INDNTPOFF"),
 		(X86.S_NTPOFF, "NTPOFF"), (X86.S_PCREL, "PCREL"), (X86.S_PLT, "PLT"), (X86.S_PLTOFF, "PLTOFF"), (X86.S_SIZE, "SIZE"),
 		(X86.S_TLSCALL, "tlscall"), (X86.S_TLSDESC, "tlsdesc"), (X86.S_TLSGD, "TLSGD"), (X86.S_TLSLD, "TLSLD"), (X86.S_TLSLDM, "TLSLDM"),
-		(X86.S_TPOFF, "TPOFF"));
+		(X86.S_TPOFF, "TPOFF"), (X86.S_COFF_IMGREL, "IMGREL"), (X86.S_COFF_SECREL, "SECREL32"), (X86.S_TLVP, "TLVP"), (X86.S_TLVPPAGE, "TLVPPAGE"),
+		(X86.S_TLVPPAGEOFF, "TLVPPAGEOFF"));
 
 	public this(bool isIntel = false)
 	{

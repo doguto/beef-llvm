@@ -59,6 +59,15 @@ enum MDKind
 /// Owns types, constants, metadata and modules, and keeps the uniqued ones unique. Not thread safe.
 class Context
 {
+	/// Hear about values with mIsWatched set.
+	public List<IValueWatcher> mWatchers = new .() ~ delete _;
+
+	public void NotifyWatchers(Value value)
+	{
+		for (let watcher in mWatchers)
+			watcher.Forget(value);
+	}
+
 	enum Tag
 	{
 		Function,
@@ -535,7 +544,7 @@ class Context
 			if (let address = use.mUser as BlockAddress)
 				return address;
 		}
-		let address = new BlockAddress(GetPointer(func.mType.AddressSpace), func, block);
+		let address = new BlockAddress(GetPointer(func.mType.AddressSpace), block);
 		mValues.Add(address);
 		return address;
 	}
@@ -648,9 +657,21 @@ class Context
 	/// Redirects metadata that refers to a value which is being replaced, or erased when replacement is null.
 	public void ReplaceValueMetadata(Value value, Value replacement)
 	{
+		var replacement;
 		NotifyHandles(value, replacement);
 		if (!mValueMetadata.TryGetValue(value, let metadata))
 			return;
+		if ((value is Constant) && !(replacement is Constant))
+		{
+			// Only functions can refer to local values.
+			ForgetInNodes(value);
+			if (mMetadataValues.TryGetValue(metadata, let argument))
+			{
+				mMetadataValues.Remove(metadata);
+				argument.mMetadata = GetTuple();
+			}
+			replacement = null;
+		}
 		mValueMetadata.Remove(value);
 		value.mHasMetadata = HasHandles(value);
 		let target = replacement ?? GetPoison(value.mType);

@@ -17,7 +17,11 @@ class X86CodeGenSubtarget : TargetSubtargetInfo
 	readonly X86InstrInfo mInstrInfo ~ delete _;
 	readonly X86FrameLowering mFrameLowering ~ delete _;
 	X86Subtarget mOwnedFeatures ~ delete _;
-	static RegisterBank[3] sRegBanks = .(new .("GPR"), new .("PSR"), new .("VECR")) ~ { for (let bank in _) delete bank; };
+	X86RegisterBankInfo mRegBankInfo ~ delete _;
+	X86LegalizerInfo mLegalizerInfo ~ delete _;
+	X86TargetLowering mTargetLowering ~ delete _;
+	X86CallLowering mCallLowering ~ delete _;
+	X86InstructionSelector mInstructionSelector ~ delete _;
 
 	public override uint8 MaxNopSize => mFeatures.Is16Bit ? 4 : (!mFeatures.HasNOPL && !mFeatures.Is64Bit) ? 1 : mFeatures.HasFast7ByteNOP ? 7 : mFeatures.HasFast15ByteNOP ? 15 :
 		mFeatures.HasFast11ByteNOP ? 11 : 10;
@@ -36,7 +40,11 @@ class X86CodeGenSubtarget : TargetSubtargetInfo
 		mOwnedFeatures = mFeatures;
 	}
 
-	public override Span<RegisterBank> RegBanks => sRegBanks;
+	public override RegisterBankInfo RegBankInfo => mRegBankInfo ?? (mRegBankInfo = new .(mFeatures));
+	public override LegalizerInfo LegalizerInfo => mLegalizerInfo ?? (mLegalizerInfo = new .(mFeatures));
+	public override TargetLowering TargetLowering => mTargetLowering ?? (mTargetLowering = new .(mFeatures));
+	public override CallLowering CallLowering => mCallLowering ?? (mCallLowering = new .(mFeatures, (.)TargetLowering));
+	public override InstructionSelector InstructionSelector => mInstructionSelector ?? (mInstructionSelector = new .(mFeatures));
 	public override TargetMachine TargetMachine => mFeatures.mTM;
 	public override TargetInstrInfo InstrInfo => mInstrInfo;
 	public override TargetRegisterInfo RegisterInfo => X86MCTargetDesc.RegisterInfo;
@@ -51,6 +59,7 @@ class X86CodeGenSubtarget : TargetSubtargetInfo
 	public override MCSchedModel SchedModel => X86SchedModels.Get(mFeatures.mSchedModel);
 	public override bool HoldsSchedPredicate(int condition, MachineInstr inst) => X86SchedPredicates.Holds(condition, inst);
 	public override bool CanFuse(MachineInstr first, MachineInstr branch) => X86MacroFusion.CanFuse(mFeatures, first, branch);
+	public override bool EnableEarlyIfConversion => mFeatures.CanUseCMOV && CodeGenTuning.sX86EarlyIfConversion;
 	public override TargetRegisterClass LargestIntClass => X86MCTargetDesc.RegisterInfo.GetRegClass(X86RegClass.GR64);
 	public override MachineFunctionInfo CreateFunctionInfo(MachineFunction func) => new X86MachineFunctionInfo();
 	public override MachineBasicBlock EmitInstrWithCustomInserter(MachineInstr inst, MachineBasicBlock block) => X86CustomInserter(mFeatures, inst, block).Run();

@@ -20,12 +20,13 @@ class MCObjectStreamer : MCStreamer
 	public this(MCAssembler assembler) : base(assembler.mContext)
 	{
 		mAssembler = assembler;
+		mAllowsAutoPadding = assembler.mBackend.AllowsAutoPadding;
 	}
 
 	public override MCAssembler Assembler => mAssembler;
 
 	/// The last fragment of the current section, which never has a tail.
-	MCFragment CurrentFragment
+	public MCFragment CurrentFragment
 	{
 		get
 		{
@@ -35,7 +36,7 @@ class MCObjectStreamer : MCStreamer
 		}
 	}
 
-	void NewFragment()
+	public void NewFragment()
 	{
 		let last = mCurrentSection.mLast;
 		let fragment = new:(mContext.mAlloc) MCFragment();
@@ -45,6 +46,29 @@ class MCObjectStreamer : MCStreamer
 		fragment.mFixupStart = (.)mCurrentSection.mFixups.Count;
 		last.mNext = fragment;
 		mCurrentSection.mLast = fragment;
+	}
+
+	/// Padding for the instructions that follow, whose last fragment the caller has to set.
+	public MCFragment AddBoundaryAlign(uint64 boundary)
+	{
+		let fragment = CurrentFragment;
+		fragment.mKind = .BoundaryAlign;
+		fragment.mAlignment = boundary;
+		fragment.mMaxNopSize = mMaxNopSize;
+		fragment.mMode = mMode;
+		NewFragment();
+		return fragment;
+	}
+
+	public override void EmitNops(int count, int size, char8* location)
+	{
+		let fragment = CurrentFragment;
+		fragment.mKind = .Nops;
+		fragment.mPadding = (.)count;
+		fragment.mMode = mMode;
+		fragment.mMaxNopSize = (size != 0) ? (.)Math.Min(size, uint8.MaxValue) : mMaxNopSize;
+		fragment.mLocation = location;
+		NewFragment();
 	}
 
 	/// Adds a fixup at the end of the current fragment.
@@ -65,7 +89,7 @@ class MCObjectStreamer : MCStreamer
 		EmitCodeAlignment(MCObjectFileInfo.cTextSectionAlignment);
 	}
 
-	protected override void ChangeSection(MCSection section)
+	protected override void ChangeSection(MCSection section, uint32 subsection)
 	{
 		mContext.mDwarfLocSeen = false;
 		if (section.mGroup != null)
@@ -74,6 +98,48 @@ class MCObjectStreamer : MCStreamer
 			mAssembler.mWriter.mSeenGnuAbi = true;
 		if (mAssembler.RegisterSection(section))
 			mAssembler.RegisterSymbol(section.mBegin);
+		section.SelectSubsection(subsection, scope () =>
+			{
+				let fragment = new:(mContext.mAlloc) MCFragment();
+				fragment.mParent = section;
+				return fragment;
+			});
+		// The contents of a fragment have to be in one piece.
+		let last = section.mLast;
+		if (last.mContentStart + last.mFixedSize == section.mContents.Count)
+			return;
+		if ((last.mFixedSize == 0) && (last.mFixupCount == 0))
+		{
+			last.mContentStart = section.mContents.Count;
+			last.mFixupStart = (.)section.mFixups.Count;
+			return;
+		}
+		let current = mCurrentSection;
+		mCurrentSection = section;
+		NewFragment();
+		mCurrentSection = current;
+	}
+
+	public override void EmitRelocDirective(MCExpr offset, StringView name, MCExpr expr, char8* location)
+	{
+		if (!mAssembler.mBackend.GetFixupKind(name, let kind))
+		{
+			mContext.ReportError("unknown relocation name", location);
+			return;
+		}
+		var offset;
+		var expr;
+		if (expr != null)
+			VisitUsedExpr(expr);
+		else
+			expr = MCSymbolRefExpr.Create(mContext.CreateTempSymbol(), mContext);
+		if (offset.EvaluateAsAbsolute(?))
+		{
+			let start = offset.mLocation;
+			offset = MCBinaryExpr.CreateAdd(MCSymbolRefExpr.Create(mCurrentSection.mBegin, mContext), offset, mContext);
+			offset.mLocation = start;
+		}
+		mAssembler.mRelocDirectives.Add((offset, .(0, expr, kind)));
 	}
 
 	public override void EmitLabel(MCSymbol symbol)
@@ -86,12 +152,38 @@ class MCObjectStreamer : MCStreamer
 		symbol.mOffset = (.)symbol.mFragment.mFixedSize;
 		if ((mCurrentSection.mFlags & ELF.SHF_TLS) != 0)
 			symbol.mType = .TLS;
+		EmitPendingAssignments(symbol);
+	}
+
+	/// Those that wait for a symbol to be part of the object.
+	Dictionary<MCSymbol, List<(MCSymbol symbol, MCExpr value)>> mPendingAssignments = new .() ~ DeleteDictionaryAndValues!(_);
+
+	public override void EmitConditionalAssignment(MCSymbol symbol, MCSymbolRefExpr target)
+	{
+		if (target.mSymbol.mIsRegistered)
+		{
+			EmitAssignment(symbol, target);
+			return;
+		}
+		if (!mPendingAssignments.ContainsKey(target.mSymbol))
+			mPendingAssignments[target.mSymbol] = new .();
+		mPendingAssignments[target.mSymbol].Add((symbol, target));
+	}
+
+	void EmitPendingAssignments(MCSymbol symbol)
+	{
+		if (!(mPendingAssignments.GetAndRemove(symbol) case .Ok(let entry)))
+			return;
+		for (let (name, value) in entry.value)
+			EmitAssignment(name, value);
+		delete entry.value;
 	}
 
 	public override void EmitAssignment(MCSymbol symbol, MCExpr value)
 	{
 		mAssembler.RegisterSymbol(symbol);
 		base.EmitAssignment(symbol, value);
+		EmitPendingAssignments(symbol);
 	}
 
 	/// The more specific of two types.
@@ -163,6 +255,9 @@ class MCObjectStreamer : MCStreamer
 		symbol.mSize = MCConstantExpr.Create((.)size, mContext);
 	}
 
+	public override void EmitSymver(MCSymbol symbol, StringView name, bool keepsOriginal) =>
+		mAssembler.mWriter.mSymvers.Add((symbol, new:(mContext.mAlloc) String(name), keepsOriginal, mContext.mErrorLocation));
+
 	public override void EmitWeakReference(MCSymbol alias, MCSymbol target)
 	{
 		if (alias.IsDefined)
@@ -203,7 +298,6 @@ class MCObjectStreamer : MCStreamer
 
 	void EmitLEBFragment(MCExpr value, bool isSigned)
 	{
-		VisitUsedExpr(value);
 		let fragment = CurrentFragment;
 		fragment.mKind = .LEB;
 		fragment.mExpr = value;
@@ -229,9 +323,9 @@ class MCObjectStreamer : MCStreamer
 
 	void EmitRepeated(MCFragment.Kind kind, MCExpr expr, int64 value, int valueSize)
 	{
-		VisitUsedExpr(expr);
 		let fragment = CurrentFragment;
 		fragment.mKind = kind;
+		fragment.mLocation = mContext.mErrorLocation;
 		fragment.mExpr = expr;
 		fragment.mValue = value;
 		fragment.mValueSize = (.)valueSize;
@@ -244,7 +338,15 @@ class MCObjectStreamer : MCStreamer
 	{
 		if ((size < 1) || (size > 8))
 			Runtime.FatalError(scope $"cannot fill with values of {size} bytes");
-		EmitRepeated(.Fill, numValues, (size >= 4) ? (int64)(uint32)value : (value & ((1L << (size * 8)) - 1)), size);
+		let low = (size >= 4) ? (int64)(uint32)value : (value & ((1L << (size * 8)) - 1));
+		// A known count makes it data, which other instructions do not see as a boundary of fragments.
+		if (numValues.EvaluateAsAbsolute(let count, mAssembler))
+		{
+			for (int64 i = 0; i < count; i++)
+				EmitIntValue((.)low, size);
+			return;
+		}
+		EmitRepeated(.Fill, numValues, low, size);
 	}
 
 	public override void EmitValueToAlignment(uint64 alignment, int64 fill = 0, int fillLength = 1, uint64 maxBytesToEmit = 0)
@@ -265,6 +367,7 @@ class MCObjectStreamer : MCStreamer
 	{
 		CurrentFragment.mEmitNops = true;
 		CurrentFragment.mMaxNopSize = mMaxNopSize;
+		CurrentFragment.mMode = mMode;
 		EmitValueToAlignment(alignment, 0, 1, maxBytesToEmit);
 	}
 
@@ -284,21 +387,30 @@ class MCObjectStreamer : MCStreamer
 		PopSection();
 	}
 
-	List<(MCSymbol mFrom, MCSymbol mTo, uint64 mCount)> mCGProfile = new .() ~ delete _;
+	public override void EmitAddrsig() => mAssembler.mWriter.mEmitsAddrsig = true;
+	public override void EmitAddrsigSymbol(MCSymbol symbol) => mAssembler.mWriter.mAddrsigSymbols.Add(symbol);
 
-	public override void EmitCGProfileEntry(MCSymbol from, MCSymbol to, uint64 count) => mCGProfile.Add((from, to, count));
+	List<(MCSymbol mFrom, MCSymbol mTo, uint64 mCount, char8* mLocation)> mCGProfile = new .() ~ delete _;
+
+	public override void EmitCGProfileEntry(MCSymbol from, MCSymbol to, uint64 count) => mCGProfile.Add((from, to, count, mContext.mErrorLocation));
 
 	/// The functions stand in relocations without effect.
 	void FinalizeCGProfile()
 	{
 		if (mCGProfile.IsEmpty)
 			return;
-		void AddFunction(MCSymbol symbol)
+		void AddFunction(MCSymbol symbol, char8* location)
 		{
-			if (symbol.IsUndefined && symbol.mName.StartsWith(mContext.mAsmInfo.mPrivateGlobalPrefix))
+			var symbol;
+			if (symbol.mIsTemporary)
 			{
-				mContext.ReportError(scope $"Reference to undefined temporary symbol `{symbol.mName}`");
-				return;
+				if (!symbol.IsInSection)
+				{
+					mContext.ReportError(scope $"Reference to undefined temporary symbol `{symbol.mName}`", location);
+					return;
+				}
+				symbol = symbol.Section.mBegin;
+				symbol.mIsUsedInReloc = true;
 			}
 			let expr = MCSymbolRefExpr.Create(symbol, mContext);
 			VisitUsedExpr(expr);
@@ -308,14 +420,28 @@ class MCObjectStreamer : MCStreamer
 		SwitchSection(mContext.GetELFSection(".llvm.call-graph-profile", ELF.SHT_LLVM_CALL_GRAPH_PROFILE, ELF.SHF_EXCLUDE, 8));
 		for (let entry in mCGProfile)
 		{
-			AddFunction(entry.mFrom);
-			AddFunction(entry.mTo);
+			AddFunction(entry.mFrom, entry.mLocation);
+			AddFunction(entry.mTo, entry.mLocation);
 			EmitIntValue(entry.mCount, 8);
 		}
 		PopSection();
 	}
 
 	public override void EmitInstruction(MCInst instruction)
+	{
+		let backend = mAssembler.mBackend;
+		if (!mAllowsAutoPadding && !backend.WatchesInstructions)
+		{
+			AddInstruction(instruction);
+			return;
+		}
+		backend.EmitInstructionBegin(this, instruction);
+		AddInstruction(instruction);
+		backend.EmitInstructionEnd(this, instruction);
+	}
+
+	/// isRelaxed is for the longest form, which becomes data.
+	void AddInstruction(MCInst instruction, bool isRelaxed = false)
 	{
 		for (int i = instruction.NumOperands - 1; i >= 0; i--)
 		{
@@ -326,11 +452,19 @@ class MCObjectStreamer : MCStreamer
 		let bytes = scope List<uint8>();
 		let fixups = scope List<MCFixup>();
 		mAssembler.mEmitter.EncodeInstruction(instruction, bytes, fixups);
-		if (!mAssembler.mBackend.MayNeedRelaxation(instruction))
+		if (isRelaxed || !mAssembler.mBackend.MayNeedRelaxation(instruction) && !mAssembler.mBackend.AllowsEnhancedRelaxation)
 		{
 			for (let fixup in fixups)
 				AddFixup(fixup);
 			EmitBytes((Span<uint8>)bytes);
+			return;
+		}
+		if (mAssembler.mRelaxesAll && !isRelaxed)
+		{
+			let relaxed = scope MCInst()..CopyFrom(instruction);
+			while (mAssembler.mBackend.MayNeedRelaxation(relaxed))
+				mAssembler.mBackend.RelaxInstruction(relaxed);
+			AddInstruction(relaxed, true);
 			return;
 		}
 		let fragment = CurrentFragment;
@@ -422,6 +556,8 @@ class MCObjectStreamer : MCStreamer
 		base.Finish();
 		if (mContext.HadError)
 			return;
+		if (mContext.mHasNoExecStack)
+			SwitchSection(mContext.GetELFSection(".note.GNU-stack", ELF.SHT_PROGBITS, 0));
 		FinalizeCGProfile();
 		if (!mFrames.IsEmpty)
 		{

@@ -46,7 +46,7 @@ extension Context
 
 	bool HasHandles(Value value) => mHandles.ContainsKey(value);
 
-	void NotifyHandles(Value value, Value replacement)
+	public void NotifyHandles(Value value, Value replacement)
 	{
 		if (!mHandles.TryGetValue(value, let list))
 			return;

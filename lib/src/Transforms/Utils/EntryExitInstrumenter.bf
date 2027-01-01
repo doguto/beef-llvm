@@ -98,9 +98,13 @@ class EntryExitInstrumenterPass : FunctionPass
 			Call(context.GetFunction(context.VoidType, default), default);
 		case "__cyg_profile_func_enter", "__cyg_profile_func_exit":
 			let pointer = context.GetPointer();
+			let type = context.GetFunction(context.VoidType, scope IRType[](pointer, pointer));
+			// Comes before the intrinsic in the module.
+			if (module.GetNamed(name) == null)
+				module.AddFunction(name, type);
 			let address = builder.CreateIntrinsic(.Returnaddress, default, scope Value[](builder.GetInt32(0)), .(), "");
 			((Instruction)address).DebugLoc = location;
-			Call(context.GetFunction(context.VoidType, scope IRType[](pointer, pointer)), scope Value[](func, address));
+			Call(type, scope Value[](func, address));
 		default:
 			// Others expect arguments that nothing here knows.
 			BeefLLVM.CodeGen.CodeGenError.Fatal(scope $"Unknown instrumentation function: '{name}'");

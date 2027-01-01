@@ -1,0 +1,8 @@
+glob Transforms/GlobalOpt/**/*.ll
+glob Transforms/DeadArgElim/**/*.ll
+glob Transforms/Inline/**/*.ll
+glob Transforms/SCCP/**/*.ll
+glob Transforms/GlobalDCE/**/*.ll
+glob Transforms/ConstantMerge/**/*.ll
+glob Transforms/CalledValuePropagation/**/*.ll
+pipeline called-value-propagation,inferattrs,constmerge,elim-avail-extern,strip-dead-prototypes,globaldce

@@ -78,7 +78,6 @@ class X86DAGToDAGISel : SelectionDAGISel
 {
 	// Options of the command line at their defaults
 	const bool cAndImmShrink = true;
-	const bool cEnablePromoteAnyextLoad = true;
 
 	/// Decoded from lib/data/x86-dag-isel.txt when the first function is selected.
 	static uint8[] sMatcherTable ~ delete _;

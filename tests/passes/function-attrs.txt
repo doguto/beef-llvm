@@ -1,0 +1,2 @@
+glob Transforms/FunctionAttrs/**/*.ll
+passes function-attrs rpo-function-attrs norecurse-lto-inference

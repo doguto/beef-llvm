@@ -16,6 +16,7 @@ static class MCDwarf
 	public const int DW_EH_PE_udata2 = 0x02;
 	public const int DW_EH_PE_udata4 = 0x03;
 	public const int DW_EH_PE_udata8 = 0x04;
+	public const int DW_EH_PE_signed = 0x08;
 	public const int DW_EH_PE_sdata2 = 0x0A;
 	public const int DW_EH_PE_sdata4 = 0x0B;
 	public const int DW_EH_PE_sdata8 = 0x0C;
@@ -45,7 +46,9 @@ static class MCDwarf
 	public const uint8 DW_CFA_offset_extended_sf = 0x11;
 	public const uint8 DW_CFA_val_offset = 0x14;
 	public const uint8 DW_CFA_val_offset_sf = 0x15;
+	public const uint8 DW_CFA_GNU_window_save = 0x2D;
 	public const uint8 DW_CFA_GNU_args_size = 0x2E;
+	public const uint8 DW_CFA_LLVM_def_aspace_cfa = 0x30;
 }
 
 /// One rule for finding the registers of the caller.
@@ -54,7 +57,7 @@ class MCCFIInstruction
 	public enum OpType
 	{
 		case SameValue, RememberState, RestoreState, Offset, DefCfaRegister, DefCfaOffset, DefCfa, RelOffset, AdjustCfaOffset, Escape, Restore,
-			Undefined, Register, GnuArgsSize, ValOffset;
+			Undefined, Register, GnuArgsSize, ValOffset, WindowSave, DefAspaceCfa, Label;
 	}
 
 	public OpType mOperation;
@@ -62,8 +65,11 @@ class MCCFIInstruction
 	public MCSymbol mLabel;
 	/// DWARF numbers.
 	public int mRegister;
+	/// For DefAspaceCfa the address space.
 	public int mRegister2;
 	public int64 mOffset;
+	/// Of Label.
+	public MCSymbol mCFILabel;
 	/// Of Escape.
 	public List<uint8> mBytes ~ delete _;
 
@@ -82,7 +88,7 @@ class MCDwarfFrameInfo
 	public MCSymbol mLsda;
 	public List<MCCFIInstruction> mInstructions = new .() ~ DeleteContainerAndItems!(_);
 	public uint32 mPersonalityEncoding;
-	public uint32 mLsdaEncoding = uint32.MaxValue;
+	public uint32 mLsdaEncoding;
 	public bool mIsSignalFrame;
 	public bool mIsSimple;
 	/// DWARF number of the register the return address is in, uint32.MaxValue for the default one.
@@ -186,7 +192,7 @@ class MCDwarfFrameEmitter
 	{
 		switch (encoding & 0x0F)
 		{
-		case MCDwarf.DW_EH_PE_absptr: return mContext.mAsmInfo.mCodePointerSize;
+		case MCDwarf.DW_EH_PE_absptr, MCDwarf.DW_EH_PE_signed: return mContext.mAsmInfo.mCodePointerSize;
 		case MCDwarf.DW_EH_PE_udata2, MCDwarf.DW_EH_PE_sdata2: return 2;
 		case MCDwarf.DW_EH_PE_udata4, MCDwarf.DW_EH_PE_sdata4: return 4;
 		case MCDwarf.DW_EH_PE_udata8, MCDwarf.DW_EH_PE_sdata8: return 8;
@@ -355,6 +361,15 @@ class MCDwarfFrameEmitter
 			EmitWithRegister!(MCDwarf.DW_CFA_def_cfa);
 			mCFAOffset = instruction.mOffset;
 			mStreamer.EmitULEB128IntValue((.)mCFAOffset);
+		case .DefAspaceCfa:
+			EmitWithRegister!(MCDwarf.DW_CFA_LLVM_def_aspace_cfa);
+			mCFAOffset = instruction.mOffset;
+			mStreamer.EmitULEB128IntValue((.)mCFAOffset);
+			mStreamer.EmitULEB128IntValue((.)instruction.mRegister2);
+		case .WindowSave:
+			mStreamer.EmitInt8(MCDwarf.DW_CFA_GNU_window_save);
+		case .Label:
+			mStreamer.EmitLabel(instruction.mCFILabel);
 		case .DefCfaRegister:
 			EmitWithRegister!(MCDwarf.DW_CFA_def_cfa_register);
 		case .Offset, .RelOffset:

@@ -1,0 +1,7 @@
+glob Transforms/JumpThreading/**/*.ll
+glob Transforms/SimplifyCFG/**/*.ll
+glob Transforms/PhaseOrdering/**/*.ll
+glob Transforms/ConstraintElimination/**/*.ll
+glob Transforms/IndVarSimplify/**/*.ll
+glob Transforms/SCCP/**/*.ll
+pipeline correlated-propagation

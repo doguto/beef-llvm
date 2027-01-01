@@ -2,7 +2,7 @@
 // under the Apache License v2.0 with LLVM Exceptions.
 // See LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-// Port of llvm/lib/CodeGen/CriticalAntiDepBreaker.cpp and llvm/include/llvm/CodeGen/AntiDepBreaker.h
+// Port of llvm/lib/CodeGen/CriticalAntiDepBreaker.cpp
 using System;
 using System.Collections;
 using BeefLLVM.MC;
@@ -11,7 +11,7 @@ namespace BeefLLVM.CodeGen;
 
 /// Renames registers after the allocation where an instruction on the critical path only has to wait because an earlier one still reads the register that it
 /// writes. Goes over a block from the end to the start.
-class CriticalAntiDepBreaker
+class CriticalAntiDepBreaker : AntiDepBreaker
 {
 	/// The index of something that is not there.
 	const uint32 cNone = uint32.MaxValue;
@@ -19,11 +19,6 @@ class CriticalAntiDepBreaker
 	const int32 cUnused = -1;
 	const int32 cFixed = -2;
 
-	readonly MachineFunction mFunc;
-	readonly TargetInstrInfo mInstrInfo;
-	readonly TargetRegisterInfo mRegisterInfo;
-	readonly RegisterClassInfo mClassInfo;
-	readonly int mNumRegisters;
 	/// The number of the class that all uses of each register need.
 	int32[] mClasses ~ delete _;
 	/// The operands with each register, null for none.
@@ -34,13 +29,8 @@ class CriticalAntiDepBreaker
 	/// Registers whose number matters to an instruction.
 	bool[] mKept ~ delete _;
 
-	public this(MachineFunction func, RegisterClassInfo classInfo)
+	public this(MachineFunction func, RegisterClassInfo classInfo) : base(func, classInfo)
 	{
-		mFunc = func;
-		mInstrInfo = func.mInstrInfo;
-		mRegisterInfo = func.mRegisterInfo;
-		mClassInfo = classInfo;
-		mNumRegisters = mRegisterInfo.NumRegisters;
 		mClasses = new .[mNumRegisters];
 		mReferences = new .[mNumRegisters];
 		mKills = new .[mNumRegisters];
@@ -55,7 +45,7 @@ class CriticalAntiDepBreaker
 		mReferences[register].Add(operand);
 	}
 
-	public void StartBlock(MachineBasicBlock block, int size)
+	public override void StartBlock(MachineBasicBlock block, int size)
 	{
 		for (int i < mNumRegisters)
 		{
@@ -74,33 +64,10 @@ class CriticalAntiDepBreaker
 				mDefs[alias] = cNone;
 			}
 		}
-		for (let successor in block.mSuccessors)
-		{
-			for (let liveIn in successor.mLiveIns)
-				AddLiveOut(liveIn.mRegister);
-		}
-		// Callee-saved registers are live unless the function saves them.
-		for (let register in mFunc.mRegInfo.CalleeSavedRegs)
-		{
-			if (block.IsReturnBlock || IsPristine(register))
-				AddLiveOut(register);
-		}
+		VisitLiveOuts(block, scope (register) => AddLiveOut(register));
 	}
 
-	bool IsPristine(MCRegister register)
-	{
-		if (!mFunc.mFrame.mIsCalleeSavedValid)
-			return false;
-		for (let info in mFunc.mFrame.mCalleeSaved)
-		{
-			if ((info.mRegister == register) || mRegisterInfo.IsSubRegister(info.mRegister, register))
-				return false;
-		}
-		return true;
-	}
-
-	/// An instruction between regions that has the index count, and is in front of one with the index end.
-	public void Observe(MachineInstr inst, int count, int end)
+	public override void Observe(MachineInstr inst, int count, int end)
 	{
 		if (inst.IsDebugInstr || inst.IsKill)
 			return;
@@ -312,8 +279,7 @@ class CriticalAntiDepBreaker
 		return register;
 	}
 
-	/// Works on a region whose last instruction has the index end - 1. Returns whether something has changed.
-	public bool Break(ScheduleDAGInstrs graph, int end, List<(MachineInstr mValue, MachineInstr mPrevious)> debugValues)
+	public override bool Break(ScheduleDAGInstrs graph, int end, List<(MachineInstr mValue, MachineInstr mPrevious)> debugValues)
 	{
 		if (graph.mUnits.IsEmpty)
 			return false;
@@ -388,25 +354,5 @@ class CriticalAntiDepBreaker
 		mDefs[register] = mKills[register];
 		mKills[register] = cNone;
 		mReferences[register].Clear();
-	}
-
-	/// The debug values right behind an instruction follow the register.
-	static void UpdateDebugValues(List<(MachineInstr mValue, MachineInstr mPrevious)> debugValues, MachineInstr inst, MCRegister register, MCRegister replacement)
-	{
-		MachineInstr last = null;
-		for (let (value, previous) in debugValues.Reversed)
-		{
-			if ((previous == inst) || ((last != null) && (previous == last)))
-			{
-				for (var operand in ref value.mOperands)
-				{
-					if (operand.IsReg && (operand.Reg == register))
-						operand.Reg = replacement;
-				}
-				last = value;
-			}
-			else if (last != null)
-				break;
-		}
 	}
 }

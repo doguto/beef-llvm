@@ -8,6 +8,14 @@ using BeefLLVM.MC;
 
 namespace BeefLLVM.Target;
 
+/// What the code runs in, the value of MCInst.mMode and MCStreamer.mMode.
+static class X86Mode
+{
+	public const uint8 Is64Bit = 0;
+	public const uint8 Is32Bit = 1;
+	public const uint8 Is16Bit = 2;
+}
+
 /// Registers (X86.RAX), sub-register indices (X86.sub_32bit), opcodes (X86.ADD64rr) and small enumerations of the target.
 /// The generated part is in X86Enums.bf.
 static class X86
@@ -398,13 +406,15 @@ static class X86II
 	public static bool IsKMergeMasked(uint64 tsFlags) => IsKMasked(tsFlags) && ((tsFlags & EVEX_Z) == 0);
 
 	/// Whether a memory operand of 64-bit code needs a SIB byte.
-	public static bool NeedSIB(MCRegister baseReg, MCRegister indexReg)
+	public static bool NeedSIB(MCRegister baseReg, MCRegister indexReg, bool is64Bit)
 	{
 		if (indexReg != 0)
 			return true;
 		switch (baseReg)
 		{
-		case X86.NoRegister, X86.ESP, X86.RSP, X86.R12, X86.R12D, X86.R20, X86.R20D, X86.R28, X86.R28D: return true;
+		// Without registers, 32-bit code has a shorter form.
+		case X86.NoRegister: return is64Bit;
+		case X86.ESP, X86.RSP, X86.R12, X86.R12D, X86.R20, X86.R20D, X86.R28, X86.R28D: return true;
 		default: return false;
 		}
 	}

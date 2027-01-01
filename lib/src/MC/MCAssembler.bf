@@ -18,12 +18,17 @@ class MCAssembler
 	public ELFObjectWriter mWriter ~ delete _;
 	public List<MCSection> mSections = new .() ~ delete _;
 	public List<MCSymbol> mSymbols = new .() ~ delete _;
+	/// Every instruction gets its longest form at once.
+	public bool mRelaxesAll;
 	/// Fragments have offsets.
 	public bool HasLayout { get; private set; }
 	/// The offsets do not change any more.
 	public bool HasFinalLayout { get; private set; }
 	/// Errors of the current relaxation step, which the next one may resolve.
-	List<String> mPendingErrors = new .() ~ DeleteContainerAndItems!(_);
+	List<(String message, char8* location)> mPendingErrors = new .() ~ {
+		ClearPendingErrors();
+		delete _;
+	};
 
 	/// Takes ownership of all but context.
 	public this(MCContext context, MCAsmBackend backend, MCCodeEmitter emitter, ELFObjectWriter writer)
@@ -55,21 +60,50 @@ class MCAssembler
 		return true;
 	}
 
-	void RecordError(StringView message, MCExpr expr)
+	/// Relocations that the source asks for, and where they are.
+	public List<(MCExpr offset, MCFixup fixup)> mRelocDirectives = new .() ~ delete _;
+
+	void AddRelocDirectives()
+	{
+		for (let (offset, fixup) in mRelocDirectives)
+		{
+			if (!offset.EvaluateAsValue(let value, this))
+			{
+				mContext.ReportError(".reloc offset is not relocatable", offset.mLocation);
+				continue;
+			}
+			let fragment = (value.mAddSym != null) ? value.mAddSym.mFragment : null;
+			if ((value.mSubSym != null) || (fragment == null))
+			{
+				mContext.ReportError(".reloc offset is not relative to a section", offset.mLocation);
+				continue;
+			}
+			var added = fixup;
+			added.mOffset = (.)((int64)value.mAddSym.mOffset + value.mConstant);
+			fragment.mParent.InsertFixup(fragment, added);
+		}
+	}
+
+	void RecordError(StringView message, MCExpr expr, char8* location = null)
 	{
 		let error = new String(message)..Append(": ");
 		expr.Print(error, mContext.mAsmInfo);
-		mPendingErrors.Add(error);
+		mPendingErrors.Add((error, (location != null) ? location : expr.mLocation));
 	}
 
 	void FlushPendingErrors()
 	{
-		for (let error in mPendingErrors)
-			mContext.ReportError(error);
+		for (let (message, location) in mPendingErrors)
+			mContext.ReportError(message, location);
 		ClearPendingErrors();
 	}
 
-	void ClearPendingErrors() => ClearAndDeleteItems!(mPendingErrors);
+	void ClearPendingErrors()
+	{
+		for (let error in mPendingErrors)
+			delete error.message;
+		mPendingErrors.Clear();
+	}
 
 	/// The offset of a symbol in its section, or false if it is undefined.
 	public bool TryGetSymbolOffset(MCSymbol symbol, out uint64 offset)
@@ -114,17 +148,17 @@ class MCAssembler
 			return symbol;
 		if (!symbol.mValue.EvaluateAsValue(let value, this))
 		{
-			mContext.ReportError(scope $"the value of symbol '{symbol.mName}' could not be evaluated");
+			mContext.ReportError(scope $"expression could not be evaluated (the value of symbol '{symbol.mName}')", symbol.mValue.mLocation);
 			return null;
 		}
 		if (value.mSubSym != null)
 		{
-			mContext.ReportError(scope $"symbol '{value.mSubSym.mName}' could not be evaluated in a subtraction expression");
+			mContext.ReportError(scope $"symbol '{value.mSubSym.mName}' could not be evaluated in a subtraction expression", symbol.mValue.mLocation);
 			return null;
 		}
 		if ((value.mAddSym != null) && value.mAddSym.IsCommon)
 		{
-			mContext.ReportError(scope $"Common symbol '{value.mAddSym.mName}' cannot be used in assignment expr");
+			mContext.ReportError(scope $"Common symbol '{value.mAddSym.mName}' cannot be used in assignment expr", symbol.mValue.mLocation);
 			return null;
 		}
 		return value.mAddSym;
@@ -161,17 +195,17 @@ class MCAssembler
 		{
 		case .Data, .Relaxable, .LEB, .DwarfFrame, .DwarfLine:
 			return (.)(fragment.mFixedSize + fragment.mTailSize);
-		case .Align:
+		case .Align, .BoundaryAlign, .Nops:
 			return (.)fragment.mFixedSize + fragment.mPadding;
 		case .Fill:
 			if (!fragment.mExpr.EvaluateKnownAbsolute(let count, this))
 			{
-				RecordError("expected assembly-time absolute expression", fragment.mExpr);
+				RecordError("expected assembly-time absolute expression", fragment.mExpr, fragment.mLocation);
 				return (.)fragment.mFixedSize;
 			}
 			if (count < 0)
 			{
-				RecordError("invalid number of bytes", fragment.mExpr);
+				RecordError("invalid number of bytes", fragment.mExpr, fragment.mLocation);
 				return (.)fragment.mFixedSize;
 			}
 			return (.)(fragment.mFixedSize + count * fragment.mValueSize);
@@ -242,6 +276,24 @@ class MCAssembler
 		fragment.SetTail(bytes, fixups);
 	}
 
+	void RelaxBoundaryAlign(MCFragment fragment)
+	{
+		if (fragment.mLastAligned == null)
+			return;
+		let start = fragment.mOffset + (.)fragment.mFixedSize;
+		uint64 size = 0;
+		for (var aligned = fragment.mNext; true; aligned = aligned.mNext)
+		{
+			size += ComputeFragmentSize(aligned);
+			if (aligned == fragment.mLastAligned)
+				break;
+		}
+		let end = start + size;
+		let boundary = fragment.mAlignment;
+		let needsPadding = (start / boundary != (end - 1) / boundary) || (end % boundary == 0);
+		fragment.mPadding = needsPadding ? (MathExtras.AlignTo(start, boundary) - start) : 0;
+	}
+
 	void RelaxLEB(MCFragment fragment)
 	{
 		if (!fragment.mExpr.EvaluateAsAbsolute(let value, this))
@@ -287,11 +339,12 @@ class MCAssembler
 		switch (fragment.mKind)
 		{
 		case .Relaxable: RelaxInstruction(fragment);
+		case .BoundaryAlign: RelaxBoundaryAlign(fragment);
 		case .LEB: RelaxLEB(fragment);
 		case .DwarfFrame: RelaxDwarfFrame(fragment);
 		case .DwarfLine: RelaxDwarfLine(fragment);
 		case .Fill, .Org: return fragment.mNext.mOffset - fragment.mOffset != size;
-		case .Data, .Align: return false;
+		case .Data, .Align, .Nops: return false;
 		}
 		return ComputeFragmentSize(fragment) != size;
 	}
@@ -329,6 +382,8 @@ class MCAssembler
 
 	void Layout()
 	{
+		for (let section in mSections)
+			section.JoinSubsections();
 		HasLayout = true;
 		for (let section in mSections)
 			LayoutSection(section);
@@ -341,9 +396,15 @@ class MCAssembler
 			if (mContext.HadError)
 				return;
 		}
+		if (mBackend.FinishLayout(this))
+		{
+			for (let section in mSections)
+				LayoutSection(section);
+		}
 		FlushPendingErrors();
 		mWriter.ExecutePostLayoutBinding();
 		HasFinalLayout = true;
+		AddRelocDirectives();
 
 		for (let section in mSections)
 		{
@@ -352,7 +413,8 @@ class MCAssembler
 				for (var fixup in ref fragment.Fixups)
 				{
 					let isResolved = EvaluateFixup(fragment, ref fixup, let target, let value);
-					mBackend.ApplyFixup(this, fragment, fixup, target, fragment.Contents.Ptr + fixup.mOffset, value, isResolved);
+					// Relocations that the source asks for are always there.
+					mBackend.ApplyFixup(this, fragment, fixup, target, fragment.Contents.Ptr + fixup.mOffset, value, isResolved && !FixupKind.IsRelocation(fixup.mKind));
 				}
 				for (var fixup in ref fragment.TailFixups)
 				{
@@ -375,12 +437,26 @@ class MCAssembler
 			if (fragment.mEmitNops)
 			{
 				if (fragment.mPadding != 0)
-					mBackend.WriteNopData(output, fragment.mPadding, fragment.mMaxNopSize);
+					mBackend.WriteNopData(output, fragment.mPadding, fragment.mMaxNopSize, fragment.mMode);
 				break;
 			}
 			if (fragment.mPadding % fragment.mValueSize != 0)
 				Runtime.FatalError(scope $"alignment padding of {fragment.mPadding} bytes is not a multiple of the fill value's size");
 			WriteRepeated(output, fragment, fragment.mPadding);
+		case .Nops:
+			// The size came from the source.
+			let maxNopSize = mBackend.GetMaxNopSize(fragment.mMode);
+			if (fragment.mMaxNopSize > maxNopSize)
+			{
+				mContext.mErrorLocation = fragment.mLocation;
+				mContext.ReportError(scope $"illegal NOP size {fragment.mMaxNopSize}. (expected within [0, {maxNopSize}])");
+				mContext.mErrorLocation = null;
+				break;
+			}
+			mBackend.WriteNopData(output, fragment.mPadding, fragment.mMaxNopSize, fragment.mMode);
+		case .BoundaryAlign:
+			if (fragment.mPadding != 0)
+				mBackend.WriteNopData(output, fragment.mPadding, fragment.mMaxNopSize, fragment.mMode);
 		case .Fill, .Org:
 			WriteRepeated(output, fragment, ComputeFragmentSize(fragment) - (.)fragment.mFixedSize);
 		}

@@ -704,6 +704,33 @@ class X86InstrInfo : TargetInstrInfo
 		return count;
 	}
 
+	public override bool CanInsertSelect(MachineBasicBlock block, Span<MachineOperand> condition, Register dest, Register ifTrue, Register ifFalse, out int32 conditionCycles,
+		out int32 trueCycles, out int32 falseCycles)
+	{
+		// As for processors from Merom to Sandy Bridge.
+		conditionCycles = trueCycles = falseCycles = 2;
+		// Conditions of two flags need two instructions.
+		if (!mSubtarget.CanUseCMOV || (condition.Length != 1) || (condition[0].Imm > X86.COND_G))
+			return false;
+		let regInfo = block.mFunc.mRegInfo;
+		let registerInfo = block.mFunc.mRegisterInfo;
+		let regClass = registerInfo.GetCommonSubClass(regInfo.GetClass(ifTrue), regInfo.GetClass(ifFalse));
+		return (regClass != null) && (registerInfo.GetRegClass(X86RegClass.GR16).HasSubClassEq(regClass) || registerInfo.GetRegClass(X86RegClass.GR32).HasSubClassEq(regClass) ||
+			registerInfo.GetRegClass(X86RegClass.GR64).HasSubClassEq(regClass));
+	}
+
+	public override void InsertSelect(MachineBasicBlock block, MachineInstr before, MDNode debugLoc, Register dest, Span<MachineOperand> condition, Register ifTrue, Register ifFalse)
+	{
+		int opcode;
+		switch (block.mFunc.mRegInfo.GetClass(dest).mRegSize)
+		{
+		case 16: opcode = mSubtarget.HasNDD ? X86.CMOV16rr_ND : X86.CMOV16rr;
+		case 32: opcode = mSubtarget.HasNDD ? X86.CMOV32rr_ND : X86.CMOV32rr;
+		default: opcode = mSubtarget.HasNDD ? X86.CMOV64rr_ND : X86.CMOV64rr;
+		}
+		block.mFunc.Build(block, before, opcode, debugLoc).Def(dest).Reg(ifFalse).Reg(ifTrue).Imm(condition[0].Imm);
+	}
+
 	public override int InsertBranch(MachineBasicBlock block, MachineBasicBlock target, MachineBasicBlock otherwise, Span<MachineOperand> condition, MDNode debugLoc)
 	{
 		int count = 0;

@@ -21,6 +21,8 @@ class X86AsmMatcher
 	{
 		case Token(StringView text);
 		case Registers(int firstRegister, int count);
+		/// The registers in 64-bit mode, and those in other modes.
+		case RegistersByMode(int firstRegister, int count, int firstOther, int otherCount);
 		case Predicate(X86Operand.Predicate predicate);
 	}
 
@@ -31,8 +33,9 @@ class X86AsmMatcher
 	public static X86AsmMatcher Instance => sInstance ?? (sInstance = new .());
 
 	Dictionary<StringView, MCRegister> mRegisters = new .() ~ delete _;
-	Dictionary<StringView, StringView> mAliases = new .() ~ delete _;
-	Dictionary<StringView, StringView> mIntelAliases = new .() ~ delete _;
+	/// By mode.
+	Dictionary<StringView, StringView>[3] mAliases = .(new .(), new .(), new .()) ~ { for (let aliases in _) delete aliases; };
+	Dictionary<StringView, StringView>[3] mIntelAliases = .(new .(), new .(), new .()) ~ { for (let aliases in _) delete aliases; };
 	/// The instructions of every mnemonic.
 	Dictionary<StringView, StringView> mMnemonics = new .() ~ delete _;
 	Dictionary<StringView, StringView> mIntelMnemonics = new .() ~ delete _;
@@ -40,7 +43,8 @@ class X86AsmMatcher
 	/// The registers of all classes one after the other.
 	List<MCRegister> mClassRegisters = new .() ~ delete _;
 	List<StringView> mConversions = new .() ~ delete _;
-	List<StringView> mFeatures = new .() ~ delete _;
+	/// The modes that have it, a bit for each, and how messages call it.
+	List<(int32 mModes, StringView mName)> mFeatures = new .() ~ delete _;
 
 	this()
 	{
@@ -58,21 +62,35 @@ class X86AsmMatcher
 				let space = rest.LastIndexOf(' ');
 				mRegisters.Add(rest.Substring(0, space), (.)Parse!<int32>(rest.Substring(space + 1)));
 			case 'A', 'B':
-				let space = rest.IndexOf(' ');
-				((line[0] == 'A') ? mAliases : mIntelAliases).Add(rest.Substring(0, space), rest.Substring(space + 1));
+				let modes = Parse!<int32>(rest.Substring(0, 1));
+				let space = rest.IndexOf(' ', 2);
+				for (int mode < 3)
+				{
+					if ((modes & 1 << mode) != 0)
+						((line[0] == 'A') ? mAliases[mode] : mIntelAliases[mode]).Add(rest.Substring(2, space - 2), rest.Substring(space + 1));
+				}
 			case 'T':
 				mClasses.Add(.Token(rest));
 			case 'G':
 				let first = mClassRegisters.Count;
-				for (let register in rest.Split(','))
-					mClassRegisters.Add((.)Parse!<int32>(register));
-				mClasses.Add(.Registers(first, mClassRegisters.Count - first));
+				int otherFirst = first;
+				for (let registers in rest.Split(';'))
+				{
+					otherFirst = mClassRegisters.Count;
+					for (let register in registers.Split(','))
+						mClassRegisters.Add((.)Parse!<int32>(register));
+				}
+				let end = mClassRegisters.Count;
+				if (otherFirst == first)
+					mClasses.Add(.Registers(first, end - first));
+				else
+					mClasses.Add(.RegistersByMode(first, otherFirst - first, otherFirst, end - otherFirst));
 			case 'P':
 				mClasses.Add(.Predicate(Enum.Parse<X86Operand.Predicate>(rest).Value));
 			case 'V':
 				mConversions.Add(rest);
 			case 'F':
-				mFeatures.Add(rest);
+				mFeatures.Add((Parse!<int32>(rest.Substring(0, 1)), rest.Substring(2)));
 			case 'M', 'N':
 				let space = rest.IndexOf(' ');
 				((line[0] == 'M') ? mMnemonics : mIntelMnemonics).Add(rest.Substring(0, space), rest.Substring(space + 1));
@@ -85,22 +103,30 @@ class X86AsmMatcher
 	/// The register with that name in lower case, 0 if there is none.
 	public MCRegister FindRegister(StringView name) => mRegisters.TryGetValue(name, let register) ? register : 0;
 
-	Result Validate(X86Operand operand, int classNumber)
+	bool IsOneOf(X86Operand operand, int first, int count)
+	{
+		if (operand.IsReg)
+		{
+			for (int i < count)
+			{
+				if (mClassRegisters[first + i] == operand.mRegister)
+					return true;
+			}
+		}
+		return false;
+	}
+
+	Result Validate(X86Operand operand, int classNumber, uint8 mode)
 	{
 		switch (mClasses[classNumber - 1])
 		{
 		case .Token(let text):
 			return ((operand.mKind == .Token) && (operand.mToken == text)) ? .Success : .InvalidOperand;
 		case .Registers(let first, let count):
-			if (operand.IsReg)
-			{
-				for (int i < count)
-				{
-					if (mClassRegisters[first + i] == operand.mRegister)
-						return .Success;
-				}
-			}
-			return .InvalidOperand;
+			return IsOneOf(operand, first, count) ? .Success : .InvalidOperand;
+		case .RegistersByMode(let first, let count, let otherFirst, let otherCount):
+			let isValid = (mode == X86Mode.Is64Bit) ? IsOneOf(operand, first, count) : IsOneOf(operand, otherFirst, otherCount);
+			return isValid ? .Success : .InvalidOperand;
 		case .Predicate(let predicate):
 			if (operand.Is(predicate))
 				return .Success;
@@ -146,7 +172,7 @@ class X86AsmMatcher
 
 	/// The first operand is the mnemonic. isSupported gets a found instruction and can reject it.
 	/// errorInfo is the number of the operand no instruction accepts, or -1; missingFeature describes the mode that is needed.
-	/// inst only changes its opcode and operands, and is not useful unless the result is Success.
+	/// The instruction is for the mode of inst, which only changes its opcode and operands, and is not useful unless the result is Success.
 	public Result Match(Span<X86Operand> operands, MCInst inst, delegate bool(MCInst inst) isSupported, out int errorInfo, out StringView missingFeature,
 		bool isIntel = false)
 	{
@@ -158,7 +184,7 @@ class X86AsmMatcher
 			return .InvalidOperand;
 		}
 		var mnemonic = operands[0].mToken;
-		if ((isIntel ? mIntelAliases : mAliases).TryGetValue(mnemonic, let alias))
+		if ((isIntel ? mIntelAliases[inst.mMode] : mAliases[inst.mMode]).TryGetValue(mnemonic, let alias))
 			mnemonic = alias;
 		if (!(isIntel ? mIntelMnemonics : mMnemonics).TryGetValue(mnemonic, let entries))
 			return .MnemonicFail;
@@ -175,6 +201,7 @@ class X86AsmMatcher
 			for (let field in entry.Split(':'))
 				fields[numFields++] = field;
 			let feature = int32.Parse(fields[2]).Value;
+			let isMissing = (feature != 0) && ((mFeatures[feature - 1].mModes & 1 << inst.mMode) == 0);
 
 			int index = 1;
 			var isValid = true;
@@ -188,18 +215,18 @@ class X86AsmMatcher
 						errorInfo = index;
 						break;
 					}
-					var diagnostic = Validate(operands[index], int32.Parse(classText).Value);
+					var diagnostic = Validate(operands[index], int32.Parse(classText).Value, inst.mMode);
 					if (diagnostic == .Success)
 					{
 						index++;
 						continue;
 					}
-					if (feature != 0)
+					if (isMissing)
 						diagnostic = .InvalidOperand;
 					// Remembers the operand that is wrong for all instructions.
 					if (!hadUnsupported && (isFirst || ((errorInfo >= 0) && (errorInfo <= index))))
 					{
-						if ((feature == 0) && ((errorInfo != index) || (diagnostic != .InvalidOperand)))
+						if (!isMissing && ((errorInfo != index) || (diagnostic != .InvalidOperand)))
 							result = diagnostic;
 						errorInfo = index;
 					}
@@ -212,7 +239,7 @@ class X86AsmMatcher
 				// There are more operands than the instruction has.
 				if (!hadUnsupported && (isFirst || ((errorInfo >= 0) && (errorInfo <= index))))
 				{
-					if ((feature == 0) && (errorInfo != index))
+					if (!isMissing && (errorInfo != index))
 						result = .InvalidOperand;
 					errorInfo = index;
 				}
@@ -220,10 +247,10 @@ class X86AsmMatcher
 			}
 			if (!isValid)
 				continue;
-			if (feature != 0)
+			if (isMissing)
 			{
 				hadOnlyMissingFeatures = true;
-				missingFeature = mFeatures[feature - 1];
+				missingFeature = mFeatures[feature - 1].mName;
 				continue;
 			}
 

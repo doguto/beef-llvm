@@ -331,7 +331,7 @@ static class Local
 		let address = inst.GetOperand(0).StripPointerCasts() as BlockAddress;
 		if (address == null)
 			return false;
-		let target = (BasicBlock)((User)address).GetOperand(1);
+		let target = address.Block;
 		let successors = block.GetSuccessors(.. scope .());
 		let builder = scope FoldingBuilder(inst);
 		let jump = builder.Br(target);
@@ -367,7 +367,7 @@ static class Local
 	// Alignment
 
 	/// Raises the alignment of an object that belongs to this module. The result is what is known afterwards.
-	static uint64 TryEnforceAlignment(Value pointer, uint64 preferred, DataLayout layout)
+	public static uint64 TryEnforceAlignment(Value pointer, uint64 preferred, DataLayout layout)
 	{
 		let object = pointer.StripPointerCasts();
 		if (let alloca = object as AllocaInst)

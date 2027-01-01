@@ -65,6 +65,10 @@ class MachinePassManager
 
 	static this()
 	{
+		Register("legalizer", (func, manager) => { Legalizer.Run(func); }, .None);
+		Register("regbankselect", (func, manager) => { RegBankSelect.Run(func); }, .None);
+		Register("instruction-select", (func, manager) => { InstructionSelect.Run(func); }, .None);
+		Register("resetmachinefunction", => ResetMachineFunction, .None);
 		Register("finalize-isel", => FinalizeISel.Run, .None);
 		Register("opt-phis", => OptimizePHIs.Run, .CFG);
 		Register("lrshrink", => LiveRangeShrink.Run, .CFG);
@@ -100,6 +104,7 @@ class MachinePassManager
 		Register("fixup-statepoint-caller-saved", => FixupStatepointCallerSaved.Run, .CFG);
 		Register("gc-analysis", => GCMachineCodeAnalysis.Run, .All);
 		Register("stackmap-liveness", => StackMapLiveness.Run, .All);
+		Register("static-data-splitter", => StaticDataSplitter.Run, .All);
 		Register("machine-function-splitter", => MachineFunctionSplitter.Run, .None);
 		Register("bb-path-cloning", => BasicBlockPathCloning.Run, .None);
 		Register("insert-code-prefetch", => BasicBlockSections.RunInsertPrefetch, .All);
@@ -111,12 +116,15 @@ class MachinePassManager
 		Register("implicit-null-checks", => ImplicitNullChecks.Run, .None);
 		Register("optional-implicit-null-checks", => ImplicitNullChecks.RunIfEnabled, .None);
 		Register("post-RA-sched", => PostRASchedulerList.Run, .CFG);
+		Register("postmisched", => MachineScheduler.RunPostRA, .CFG);
 		Register("break-false-deps", => BreakFalseDeps.Run, .CFG);
 		Register("block-placement", => MachineBlockPlacement.Run, .None);
 		Register("cfi-instr-inserter", => CFIInstrInserter.Run, .All);
 		Register("removeredundantdebugvalues", (func, manager) => { RemoveRedundantDebugValues.Run(func); }, .CFG);
 		Register("remove-loads-into-fake-uses", (func, manager) => { RemoveLoadsIntoFakeUses.Run(func); }, .CFG);
 		Register("livedebugvalues", (func, manager) => { LiveDebugValues.LiveDebugValues.Run(func); }, .CFG);
+		Register(cOutliner, (func, manager) => manager.mError.Append("the outliner cannot run on a single function"), .All);
+		Register("early-ifcvt", => EarlyIfConversion.Run, .CFG);
 		Register("machine-combiner", => MachineCombiner.Run, .CFG);
 		Register("postrapseudos", => ExpandPostRAPseudos.Run, .CFG);
 		Register("slotindexes", (func, manager) => { let indexes = manager.Indexes; }, .All);
@@ -170,6 +178,37 @@ class MachinePassManager
 		return true;
 	}
 
+	/// It works on all functions at once, so others have to split the pipeline there.
+	public const String cOutliner = "machine-outliner";
+
+	/// Moves the passes behind the outliner into another manager, and removes the outliner. Tells whether it should run, or returns null if there is none.
+	public bool? SplitAtOutliner(MachinePassManager rest)
+	{
+		for (int i < mPasses.Count)
+		{
+			if (mPasses[i].mName != cOutliner)
+				continue;
+			let runs = mPasses[i].mPass != null;
+			for (int j = i + 1; j < mPasses.Count; j++)
+				rest.mPasses.Add(mPasses[j]);
+			mPasses.RemoveRange(i, mPasses.Count - i);
+			rest.mSourceAnalyses = mSourceAnalyses;
+			rest.mVerify = mVerify;
+			return runs;
+		}
+		return null;
+	}
+
+	public void ClearPasses() => mPasses.Clear();
+
+	/// Takes over the passes of another manager.
+	public void CopyPasses(MachinePassManager other)
+	{
+		mPasses.AddRange(other.mPasses);
+		mSourceAnalyses = other.mSourceAnalyses;
+		mVerify = other.mVerify;
+	}
+
 	/// Removes passes that do not run.
 	public void Limit(TargetMachine machine)
 	{
@@ -177,6 +216,9 @@ class MachinePassManager
 		{
 			if (machine.RunsPass(mPasses[i].mName))
 				i++;
+			// It stays the border between two parts.
+			else if (mPasses[i].mName == cOutliner)
+				mPasses[i++].mPass = null;
 			else
 				mPasses.RemoveAt(i);
 		}
@@ -201,13 +243,15 @@ class MachinePassManager
 		bool canVerify = !Contains("finalize-isel");
 		for (let (name, pass, preserved) in mPasses)
 		{
+			MachinePassPrinting.Print(func, name, true, mSlotIndexes);
 			pass(func, this);
 			Forget(~preserved);
 			if (!mError.IsEmpty)
 				return false;
+			MachinePassPrinting.Print(func, name, false, mSlotIndexes);
 			if (name == "finalize-isel")
 				canVerify = true;
-			if (mVerify && canVerify && !func.Has(.FailsVerification) && !MachineVerifier.Verify(func, mError, scope $"After {name}"))
+			if (mVerify && canVerify && !func.Has(.FailsVerification) && !func.Has(.FailedISel) && !MachineVerifier.Verify(func, mError, scope $"After {name}"))
 				return false;
 		}
 		return true;
@@ -229,6 +273,19 @@ class MachinePassManager
 	public LiveStacks Stacks => mStacks ?? (mStacks = new .(mFunc));
 
 	public AAResults Aliases => mSourceAnalyses.Get<AAResults>(mFunc.mSource);
+
+	/// Behind GlobalISel. The caller has to start again with another function if this one has .FailedISel. (ResetMachineFunctionPass.cpp)
+	static void ResetMachineFunction(MachineFunction func, MachinePassManager manager)
+	{
+		func.mRegInfo.ClearTypes();
+		if (!func.Has(.FailedISel))
+			return;
+		let options = func.TargetMachine.mOptions;
+		if (options.mGlobalISelAbort)
+			CodeGenError.Fatal("Instruction selection failed");
+		if (options.mGlobalISelWarns)
+			Console.Error.WriteLine(scope $"warning: Instruction selection used fallback path for {func.mSource.Name}");
+	}
 
 	static void RunLiveVariables(MachineFunction func, MachinePassManager manager)
 	{

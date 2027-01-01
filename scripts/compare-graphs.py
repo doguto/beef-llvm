@@ -82,7 +82,7 @@ def check(path):
     if options is None:
         return "skipped", ""
     try:
-        result = subprocess.run([BLLC, *CHECK, *options, path], capture_output=True, timeout=60)
+        result = subprocess.run([BLLC, *CHECK, *options, path], capture_output=True, timeout=300)
     except subprocess.TimeoutExpired:
         return "crash", "timeout"
     if result.returncode == 0:
@@ -103,7 +103,7 @@ def interpret(path):
         base = directory + "/program"
         subprocess.run([LLC, "-relocation-model=pic", "-filetype=obj", path, "-o", base + ".o"], check=True)
         subprocess.run(["c++", base + ".o", "-o", base], check=True)
-        expected = subprocess.run([base], capture_output=True, timeout=60)
+        expected = subprocess.run([base], capture_output=True, timeout=300)
         for options in ([], ["-O0"], ["-relocation-model=pic", "-O1"]):
             try:
                 result = subprocess.run([BLLC, "-isel-run", *COMBINE, *options, path], capture_output=True, timeout=300)

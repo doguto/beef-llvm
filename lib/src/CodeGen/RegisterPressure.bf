@@ -311,8 +311,7 @@ class RegisterOperands
 		register.IsVirtual ? intervals[register] : intervals.GetCachedUnit((.)register.mID);
 }
 
-/// Goes over instructions of a block from the last to the first, and keeps track of the pressure. The other direction is only for schedulers that
-/// start at the top, which no supported target has.
+/// Goes over instructions of a block, usually from the last to the first, and keeps track of the pressure.
 class RegPressureTracker
 {
 	MachineRegisterInfo mRegInfo;
@@ -416,6 +415,13 @@ class RegPressureTracker
 			if (register.IsVirtual && !region.HasUntiedDef(register))
 				Change(mLiveThrough, mRegInfo, register, true);
 		}
+	}
+
+	/// Takes over what another tracker of the same region has found out.
+	public void InitLiveThrough(List<int32> pressure)
+	{
+		mLiveThrough.Clear();
+		mLiveThrough.AddRange(pressure);
 	}
 
 	// Ends of the region
@@ -529,6 +535,62 @@ class RegPressureTracker
 		}
 	}
 
+	/// Goes over the current instruction to the one behind it.
+	public void Advance(RegisterOperands operands)
+	{
+		if (!mPressure.mIsTopClosed)
+			CloseTop();
+		let slot = CurrentSlot;
+		// The region grows.
+		if (mPressure.mIsBottomClosed && (mPressure.mBottomIndex <= slot))
+		{
+			mPressure.mIsBottomClosed = false;
+			mPressure.mLiveOuts.Clear();
+		}
+		for (let use in operands.mUses)
+		{
+			let wasLive = mLive.Add(use);
+			if (!wasLive)
+			{
+				Discover(use, mPressure.mLiveIns);
+				Increase(use);
+			}
+			if (!IsLastUse(use, slot))
+				continue;
+			mLive.Remove(use);
+			// Upstream looks at the time before the register was found to be live here.
+			if (wasLive)
+				Decrease(use);
+		}
+		for (let def in operands.mDefs)
+		{
+			if (!mLive.Add(def))
+				Increase(def);
+		}
+		BumpDeadDefs(operands.mDeadDefs);
+		mPos = MachineBasicBlock.SkipDebugForward(mPos.NextBundle);
+	}
+
+	bool IsLastUse(Register register, SlotIndex index)
+	{
+		let segment = RegisterOperands.GetRange(mIntervals, register)?.GetSegment(index.BaseIndex);
+		return (segment != null) && (segment.mEnd == index.GetRegSlot());
+	}
+
+	/// Whether an instruction between the two places reads the register or a part of it.
+	bool IsUsedBetween(Register register, SlotIndex start, SlotIndex end)
+	{
+		for (let operand in mRegInfo.UsesNoDebug(register))
+		{
+			if (operand.IsUndef)
+				continue;
+			let slot = mIntervals.mIndexes[operand.mParent].GetRegSlot();
+			if ((slot >= start) && (slot < end))
+				return true;
+		}
+		return false;
+	}
+
 	bool IsLiveThrough(Register register, SlotIndex index)
 	{
 		let segment = RegisterOperands.GetRange(mIntervals, register)?.GetSegment(index);
@@ -536,6 +598,74 @@ class RegPressureTracker
 	}
 
 	// What if
+
+	/// The delta if an instruction is scheduled at the current place, below all others.
+	public void GetDownwardDelta(MachineInstr inst, ref RegPressureDelta delta, Span<PressureChange> critical, Span<int32> limits)
+	{
+		let old = scope List<int32>(mCurrent.GetEnumerator()), oldMax = scope List<int32>(mPressure.mMax.GetEnumerator());
+		let slot = mIntervals.mIndexes[inst].GetRegSlot();
+		let operands = scope RegisterOperands();
+		operands.Collect(inst, mRegInfo);
+		for (let use in operands.mUses)
+		{
+			if (IsLastUse(use, slot) && mLive.Contains(use) && !IsUsedBetween(use, CurrentSlot, slot))
+				Decrease(use);
+		}
+		for (let def in operands.mDefs)
+		{
+			if (!mLive.Contains(def))
+				Increase(def);
+		}
+		BumpDeadDefs(operands.mDeadDefs);
+
+		for (int set < old.Count)
+		{
+			let added = mCurrent[set];
+			if (added == old[set])
+				continue;
+			var limit = mClassInfo.GetPressureSetLimit(set);
+			if (!mLiveThrough.IsEmpty)
+				limit += mLiveThrough[set];
+			let excess = GetExcess(old[set], added, (.)limit);
+			if (excess == 0)
+				continue;
+			delta.mExcess = .(set, excess);
+			break;
+		}
+		int nextCritical = 0;
+		for (int set < oldMax.Count)
+		{
+			if (mPressure.mMax[set] != oldMax[set])
+				CompareMax(set, oldMax[set], mPressure.mMax[set], ref delta, critical, limits, ref nextCritical);
+		}
+		for (int set < old.Count)
+		{
+			mCurrent[set] = old[set];
+			mPressure.mMax[set] = oldMax[set];
+		}
+	}
+
+	/// How much a change is beyond the limit of a set.
+	static int32 GetExcess(int32 old, int32 added, int32 limit) =>
+		(added > limit) ? ((old > limit) ? added - old : added - limit) : (old > limit) ? limit - old : 0;
+
+	/// Sees whether a new maximum is the first one of its kind.
+	static void CompareMax(int set, int32 oldMax, int32 max, ref RegPressureDelta delta, Span<PressureChange> critical, Span<int32> limits, ref int nextCritical)
+	{
+		if (!delta.mCriticalMax.IsValid)
+		{
+			while ((nextCritical < critical.Length) && (critical[nextCritical].Set < set))
+				nextCritical++;
+			if ((nextCritical < critical.Length) && (critical[nextCritical].Set == set))
+			{
+				let increase = max - critical[nextCritical].mIncrease;
+				if ((increase > 0) && (increase <= int16.MaxValue))
+					delta.mCriticalMax = .(set, increase);
+			}
+		}
+		if (!delta.mCurrentMax.IsValid && (max > limits[set]))
+			delta.mCurrentMax = .(set, max - oldMax);
+	}
 
 	/// The delta if an instruction is scheduled above the current place. The diff belongs to it.
 	public void GetUpwardDelta(PressureDiff diff, ref RegPressureDelta delta, Span<PressureChange> critical, Span<int32> limits)
@@ -551,26 +681,13 @@ class RegPressureTracker
 			let added = old + diff[i].mIncrease;
 			if (!delta.mExcess.IsValid)
 			{
-				let excess = (added > limit) ? ((old > limit) ? added - old : added - limit) : (old > limit) ? limit - old : 0;
+				let excess = GetExcess(old, added, (.)limit);
 				if (excess != 0)
 					delta.mExcess = .(set, excess);
 			}
 			let max = Math.Max(oldMax, added);
-			if (max == oldMax)
-				continue;
-			if (!delta.mCriticalMax.IsValid)
-			{
-				while ((nextCritical < critical.Length) && (critical[nextCritical].Set < set))
-					nextCritical++;
-				if ((nextCritical < critical.Length) && (critical[nextCritical].Set == set))
-				{
-					let increase = max - critical[nextCritical].mIncrease;
-					if ((increase > 0) && (increase <= int16.MaxValue))
-						delta.mCriticalMax = .(set, increase);
-				}
-			}
-			if (!delta.mCurrentMax.IsValid && (max > limits[set]))
-				delta.mCurrentMax = .(set, max - oldMax);
+			if (max != oldMax)
+				CompareMax(set, oldMax, max, ref delta, critical, limits, ref nextCritical);
 		}
 	}
 }

@@ -425,7 +425,7 @@ class TargetLoweringObjectFile
 		Runtime.FatalError("this kind of global has no section");
 	}
 
-	void AppendSectionName(String strBuffer, GlobalObject object, SectionKind kind, bool hasUniqueName)
+	void AppendSectionName(String strBuffer, GlobalObject object, SectionKind kind, bool hasUniqueName, DataHotness hotness)
 	{
 		strBuffer.Append(GetNameForKind(kind, mMachine.IsLargeGlobalValue(object)));
 		if (kind.IsString)
@@ -433,7 +433,13 @@ class TargetLoweringObjectFile
 		else if (kind.IsMergeableConst)
 			strBuffer.AppendF($".cst{kind.EntrySize}");
 		bool hasPrefix = false;
-		if (let node = GetMetadata(object, .SectionPrefix))
+		// The hotness of a jump table counts more than that of its function.
+		if (hotness != .Unknown)
+		{
+			strBuffer.Append((hotness == .Hot) ? ".hot" : ".unlikely");
+			hasPrefix = true;
+		}
+		else if (let node = GetMetadata(object, .SectionPrefix))
 		{
 			let tag = node.mOperands[0] as MDString;
 			if ((tag != null) && ((tag.mString == "section_prefix") || (tag.mString == "function_section_prefix")))
@@ -503,7 +509,7 @@ class TargetLoweringObjectFile
 		if ((previous != null) && (!isSeparate || (previous.Value == MCSection.cNonUniqueID)))
 			return previous.Value;
 		// The name that this symbol would have got anyway needs no number.
-		if (isMergeable && MCContext.IsImplicitMergeableName(name) && name.StartsWith(AppendSectionName(.. scope .(), object, kind, false)))
+		if (isMergeable && MCContext.IsImplicitMergeableName(name) && name.StartsWith(AppendSectionName(.. scope .(), object, kind, false, .Unknown)))
 			return MCSection.cNonUniqueID;
 		return mNextUniqueID++;
 	}
@@ -546,11 +552,12 @@ class TargetLoweringObjectFile
 		return GetImplicitSection(object, objectKind, isUnique, flags, group, isComdat, linkedTo);
 	}
 
-	MCSection GetImplicitSection(GlobalObject object, SectionKind kind, bool isUnique, uint32 flags, StringView group, bool isComdat, MCSymbol linkedTo)
+	MCSection GetImplicitSection(GlobalObject object, SectionKind kind, bool isUnique, uint32 flags, StringView group, bool isComdat, MCSymbol linkedTo,
+		DataHotness hotness = .Unknown)
 	{
 		let hasUniqueName = isUnique && mMachine.mOptions.mUniqueSectionNames;
 		let uniqueID = (isUnique && !hasUniqueName) ? mNextUniqueID++ : MCSection.cNonUniqueID;
-		let name = AppendSectionName(.. scope .(), object, kind, hasUniqueName);
+		let name = AppendSectionName(.. scope .(), object, kind, hasUniqueName, hotness);
 		return mContext.GetELFSection(name, GetType(name, kind), flags, kind.EntrySize, group, isComdat, uniqueID, linkedTo);
 	}
 
@@ -581,19 +588,26 @@ class TargetLoweringObjectFile
 	/// The section for a constant that a function loads.
 	public MCSection GetConstantSection(Constant constant)
 	{
+		let prefix = mMachine.mOptions.mPartitionsStaticData ? (mMachine.mStaticData?.GetSectionPrefix(constant) ?? "") : "";
 		if (GetRelocationInfo(constant) != .None)
-			return mContext.ObjectFileInfo.DataRelROSection;
+			return prefix.IsEmpty ? mContext.ObjectFileInfo.DataRelROSection :
+				mContext.GetELFSection(scope $".data.rel.ro.{prefix}.", ELF.SHT_PROGBITS, ELF.SHF_ALLOC | ELF.SHF_WRITE);
 		let kind = GetKindForSize(mLayout.AllocSize(constant.mType));
+		if (!prefix.IsEmpty)
+			return kind.IsMergeableConst ?
+				mContext.GetELFSection(scope $".rodata.cst{kind.EntrySize}.{prefix}.", ELF.SHT_PROGBITS, ELF.SHF_ALLOC | ELF.SHF_MERGE, (.)kind.EntrySize) :
+				mContext.GetELFSection(scope $".rodata.{prefix}.", ELF.SHT_PROGBITS, ELF.SHF_ALLOC);
 		return kind.IsMergeableConst ? mContext.ObjectFileInfo.GetMergeableConstSection((.)kind.EntrySize) : mContext.ObjectFileInfo.ReadOnlySection;
 	}
 
-	public MCSection GetJumpTableSection(IRFunction func)
+	public MCSection GetJumpTableSection(IRFunction func, DataHotness hotness = .Unknown)
 	{
 		// If the function can be removed, produce a unique section so that the table doesn't prevent the removal.
-		if (!mMachine.mOptions.mFunctionSections && (func.mComdat == null))
+		let isUnique = mMachine.mOptions.mFunctionSections || (func.mComdat != null);
+		if (!isUnique && !mMachine.mOptions.mPartitionsStaticData)
 			return mContext.ObjectFileInfo.ReadOnlySection;
 		GetObjectInfo(func, let group, let isComdat, let extraFlags);
-		return GetImplicitSection(func, .ReadOnly, true, ELF.SHF_ALLOC | extraFlags, group, isComdat, null);
+		return GetImplicitSection(func, .ReadOnly, isUnique, ELF.SHF_ALLOC | extraFlags, group, isComdat, null, hotness);
 	}
 
 	/// The section for the addresses of functions that run at the start or the end of the program.

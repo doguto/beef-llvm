@@ -1,0 +1,2 @@
+glob Transforms/LoopSimplifyCFG/**/*.ll
+passes loop-simplifycfg

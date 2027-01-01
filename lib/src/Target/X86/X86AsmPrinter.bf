@@ -261,6 +261,23 @@ class X86AsmPrinter : AsmPrinter
 			inst.Add(old[i]);
 	}
 
+	/// Whether the bytes of the pseudo instruction have to be as they are, without padding for branches.
+	static bool HasFixedLayout(int opcode)
+	{
+		switch (opcode)
+		{
+		case X86.PATCHABLE_OP, X86.PATCHABLE_RET, X86.PATCHABLE_TAIL_CALL, X86.PATCHABLE_EVENT_CALL, X86.PATCHABLE_TYPED_EVENT_CALL,
+			X86.PATCHABLE_FUNCTION_ENTER, X86.TLS_addr64, X86.TLS_base_addr64, X86.TLS_desc64, X86.STATEPOINT, X86.FAULTING_OP, X86.PATCHPOINT: return true;
+		default: return false;
+		}
+	}
+
+	void AllowPadding(bool isAllowed)
+	{
+		mStreamer.mAllowsAutoPadding = isAllowed;
+		mStreamer.EmitRawComment(isAllowed ? "autopadding" : "noautopadding");
+	}
+
 	// Instructions
 
 	void Emit(MCInst inst)
@@ -281,6 +298,14 @@ class X86AsmPrinter : AsmPrinter
 			mStreamer.AddComment(scope $"EVEX TO {(encoding == X86II.LEGACY) ? "LEGACY" : ((encoding == X86II.VEX) ? "VEX" : "EVEX")} Compression ", false);
 		}
 		let opcode = inst.Opcode;
+		let stopsPadding = mStreamer.mAllowsAutoPadding && HasFixedLayout(opcode);
+		if (stopsPadding)
+			AllowPadding(false);
+		defer
+		{
+			if (stopsPadding)
+				AllowPadding(true);
+		}
 		switch (opcode)
 		{
 		case X86.EH_RETURN, X86.EH_RETURN64:
@@ -368,7 +393,7 @@ class X86AsmPrinter : AsmPrinter
 			Emit(lowered);
 	}
 
-	protected override int MaxNopSize => mFunc.mSubtarget.MaxNopSize;
+	protected override int MaxNopSize => Features.MaxNopSize;
 
 	/// Writes a no-op of at most count bytes that the processor decodes fast, and returns its size.
 	int EmitNop(int count)

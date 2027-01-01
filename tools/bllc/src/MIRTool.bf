@@ -155,6 +155,9 @@ class MIRTool
 		mPasses.mSourceAnalyses = analyses;
 		let text = scope String();
 		let finished = scope System.Collections.List<MachineFunction>();
+		// Everything behind the outliner has to wait for it.
+		let rest = scope MachinePassManager();
+		var runsOutliner = mPasses.SplitAtOutliner(rest);
 		for (let source in module.mFunctions)
 		{
 			if (source.IsDeclaration || (source.mLinkage == .AvailableExternally))
@@ -163,6 +166,20 @@ class MIRTool
 			if (!mPasses.Run(func))
 				return Program.Fail(mPasses.mError);
 			finished.Add(func);
+		}
+		while (runsOutliner != null)
+		{
+			MachineOutliner.Run(module, finished, scope (source) => functions.GetOrCreate(source), .Always, analyses);
+			let next = scope:: MachinePassManager()..CopyPasses(rest);
+			rest.ClearPasses();
+			runsOutliner = next.SplitAtOutliner(rest);
+			for (let func in finished)
+			{
+				if (!next.Run(func))
+					return Program.Fail(next.mError);
+			}
+			mPasses.mOutput.Append(next.mOutput);
+			mPasses.mPrints |= next.mPrints;
 		}
 		if (mPasses.mPrints)
 			// Passes like print<live-intervals> are for what they print.

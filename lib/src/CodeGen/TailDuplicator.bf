@@ -61,7 +61,7 @@ class TailDuplicator
 	bool DuplicateBlocks()
 	{
 		bool changed = false;
-		var block = mFunc.FirstBlock.mNext;
+		var block = mFunc.FirstBlock?.mNext;
 		while (block != null)
 		{
 			let next = block.mNext;

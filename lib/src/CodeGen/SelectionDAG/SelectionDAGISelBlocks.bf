@@ -352,26 +352,7 @@ extension SelectionDAGISel
 	void PrepareEHLandingPad(LandingPadInst inst)
 	{
 		let block = mFuncInfo.mBlock;
-		let pad = mMF.GetLandingPad(block);
-		pad.mLabel = mMF.mContext.CreateTempSymbol();
-		// Number 0 is for cleanups. Without any other clause, they need no number.
-		if (inst.mCleanup && (inst.NumOperands != 0))
-			pad.mTypeIDs.Add(0);
-		// The actions form a chain that starts at the last clause.
-		for (int i = inst.NumOperands - 1; i >= 0; i--)
-		{
-			let clause = (Constant)inst.GetOperand(i);
-			if (!clause.mType.IsArray)
-			{
-				pad.mTypeIDs.Add(mMF.GetTypeID(clause.StripPointerCasts() as GlobalValue));
-				continue;
-			}
-			let filter = scope List<int>();
-			for (int j < (int)clause.mType.NumElements)
-				filter.Add(mMF.GetTypeID(clause.GetElement(j).StripPointerCasts() as GlobalValue));
-			pad.mTypeIDs.Add(mMF.GetFilterID(filter));
-		}
-		mMF.Build(block, mFuncInfo.mInsertPoint, TargetOpcode.EH_LABEL).Add(.Symbol(pad.mLabel));
+		mMF.Build(block, mFuncInfo.mInsertPoint, TargetOpcode.EH_LABEL).Add(.Symbol(mMF.AddLandingPad(block, inst)));
 
 		let personality = mMF.mSource.Personality;
 		let regClass = mTLI.GetRegClassFor(mTLI.GetPointerTy(mDAG.mDataLayout));
