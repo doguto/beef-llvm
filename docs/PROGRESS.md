@@ -2,7 +2,7 @@
 
 ## 現在地
 
-E2(x86-64 ELF のコード生成は DWARF のデバッグ情報も含めてほぼ揃い、i686、x32 と、Windows のアセンブリも出せる)、M7 と E3(`default<O1..O3,Os,Oz>` のパイプラインまで。残りはベクトル化)
+E2(x86-64 ELF のコード生成は DWARF のデバッグ情報も含めてほぼ揃い、i686、x32 と、Windows のアセンブリも出せる)、M7 と E3(`default<O1..O3,Os,Oz>` のパイプラインまで。ベクトル化を含む)
 
 ## 記録
 
@@ -154,12 +154,14 @@ E2(x86-64 ELF のコード生成は DWARF のデバッグ情報も含めてほ�
     `loop-instsimplify`、`libcalls-shrinkwrap`、`speculative-execution`、`float2int`、`div-rem-pairs`、`mldst-motion`、`lower-expect`、
     `callsite-splitting`、`aggressive-instcombine`、`move-auto-init`、`constraint-elimination`、`loop-sink`、`loop-load-elim`、
     `loop-distribute`、`loop-versioning`、`vector-combine`、LoopAccessAnalysis
-  - ベクトル化(`loop-vectorize`、`slp-vectorizer`)は未移植で、対象があるとエラーになる。`-vectorize-loops=false -vectorize-slp=false` を付けると
-    既定のパイプラインから外れる。照合もこの指定で行う
+  - ベクトル化: `loop-vectorize`(VPlan)、`slp-vectorizer`、`load-store-vectorizer`、`inject-tli-mappings`。既定のパイプラインに入り、照合も入れたまま行う。
+    `tests/passes-loop-vectorize*.sh`、`passes-slp-vectorizer.sh`、`passes-load-store-vectorizer.sh`、`passes-default*.sh`。
+    乱数で作ったループは `scripts/fuzz-vectorizer.py` が `opt` と比べ、実行もする。未対応(エラーで止まる): スケーラブルベクトル、外側のループ、
+    histogram、EVL による tail folding、SLP のストライド付きとインターリーブのアクセス、x86 以外の費用。remark と VPlan の表示はない
   - 未移植のパスのうちコルーチン、OpenMP、`alloc-token`、`rel-lookup-table-converter`、`chr` は、仕事がないことを確かめて通り過ぎ、あればエラーになる
   - 未対応: remark、memprof の情報に従うインライン化、`cg-profile` の間接呼び出し、`constraint-elimination` の再現用モジュール、
     x86 以外の費用、VP と `loop.dependence` のマスクの費用
-  - 乱数で作った入力の照合(ベクトル化を外した `default<O1>`、`<O2>`、`<O3>`): `fuzz-passes.py` の種 4001〜6500 と
+  - 乱数で作った入力の照合(ベクトル化を移植する前に、それを外した `default<O1>`、`<O2>`、`<O3>`): `fuzz-passes.py` の種 4001〜6500 と
     `fuzz-loops.py` の種 3501〜6000 は、5000入力とも本家と同じ
   - 既知の不一致: 乱数で作ったループの1つ(`fuzz-loops.py` の種 1233、`default<O3>`)で、`instcombine` の途中で使った名前の数が違い、
     `loop-unroll` の付ける番号がずれる。原因は分かっていない。LoopPeel が支配木を直す順は本家ではポインタの値で決まり、再現できない

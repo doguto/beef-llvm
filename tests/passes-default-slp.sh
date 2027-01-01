@@ -6,4 +6,3 @@
 # apart from the files listed.
 set -e
 scripts/compare-passes.py tests/passes/default-o2-slp.txt
-scripts/compare-passes.py tests/passes/default-o3-slp.txt

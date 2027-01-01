@@ -44,7 +44,18 @@ class MCInstFuzz
 	/// A register of the class, unless the instruction could not encode any of the ones tried.
 	MCRegister PickRegister(int classID, bool allowExtended)
 	{
-		let registers = mRegisterInfo.GetRegClass(classID).mRegisters;
+		// Classes of pointers depend on the mode and have negative numbers.
+		int id = classID;
+		switch (classID)
+		{
+		case -2: id = X86RegClass.GR64;
+		case -3: id = X86RegClass.GR64_NOSP;
+		case -4: id = X86RegClass.GR64_NOREX;
+		case -5: id = X86RegClass.GR64_NOREX_NOSP;
+		case -6: id = X86RegClass.GR64_TC;
+		default:
+		}
+		let registers = mRegisterInfo.GetRegClass(id).mRegisters;
 		while (true)
 		{
 			// The first ones often have special encodings.
@@ -178,7 +189,7 @@ class MCInstFuzz
 			}
 			else if (kind.Contains("mem"))
 				AddMemory(inst, desc, index, allowExtended);
-			else if (operand.mRegClass >= 0)
+			else if ((operand.mRegClass >= 0) || (operand.mRegClass < -1))
 			{
 				let register = PickRegister(operand.mRegClass, allowExtended);
 				highByte |= X86.IsHighByteReg(register);

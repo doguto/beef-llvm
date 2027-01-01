@@ -369,7 +369,7 @@ extension X86FrameLowering
 			}
 			else if (!mUsesWindowsCFI)
 				builder.Build(X86.MOV64rr).Def(mFramePointer).Use(mStackPointer).With(.FrameSetup);
-			if (needsCFI)
+			if (needsCFI && !isFunclet)
 			{
 				if (save != null)
 					builder.CFIFramePointerSaved(mFramePointer);
