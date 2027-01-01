@@ -23,7 +23,7 @@ static class X86ArgumentStackSlotRebase
 					continue;
 				for (let operand in inst.mOperands)
 				{
-					if (operand.IsReg && operand.Reg.IsPhysical && func.mRegisterInfo.IsSuperOrSubRegisterEq(X86RegisterInfo.cBasePointer, operand.Reg.Physical))
+					if (operand.IsReg && operand.Reg.IsPhysical && func.mRegisterInfo.IsSuperOrSubRegisterEq(X86RegisterInfo.Of(func).mBasePointer, operand.Reg.Physical))
 						return true;
 				}
 			}
@@ -34,18 +34,19 @@ static class X86ArgumentStackSlotRebase
 	public static void Run(MachineFunction func, MachinePassManager manager)
 	{
 		let source = func.mSource;
-		let registerInfo = (X86RegisterInfo)func.mRegisterInfo;
-		if (source.HasFnAttribute(.Naked) || !registerInfo.HasBasePointer(func) || !IsBasePointerClobbered(func))
+		let registerInfo = X86RegisterInfo.Of(func);
+		if (source.HasFnAttribute(.Naked) || !registerInfo.HasBasePointer(func) || !IsBasePointerClobbered(func) || (registerInfo.mWidth == .ILP32))
 			return;
-		if ((source.mCallingConv != CallingConv.cC) && (source.mCallingConv != CallingConv.cX86RegCall))
+		// The register calling convention of 32-bit code leaves no register for this.
+		if ((source.mCallingConv != CallingConv.cC) && ((source.mCallingConv != CallingConv.cX86RegCall) || !registerInfo.mIs64Bit))
 			return;
-		let register = func.mRegInfo.CreateVirtual(registerInfo.GetRegClass(X86RegClass.GR64_ArgRef));
+		let register = func.mRegInfo.CreateVirtual(registerInfo.GetRegClass(registerInfo.mIs64Bit ? X86RegClass.GR64_ArgRef : X86RegClass.GR32_ArgRef));
 		let frame = func.mFrame;
 		// The prologue does what this stands for. The slot keeps the register for the epilogue.
-		let slot = frame.CreateSpillObject(X86RegisterInfo.cSlotSize, X86RegisterInfo.cSlotSize);
+		let slot = frame.CreateSpillObject((.)registerInfo.mSlotSize, (.)registerInfo.mSlotSize);
 		let entry = func.FirstBlock;
-		((X86MachineFunctionInfo)func.mInfo).mStackPointerSave = func.Build(entry, entry.mFirst, X86.PLEA64r, null).Def(register).Frame(slot).Imm(1).Reg(.None)
-			.Imm(X86RegisterInfo.cSlotSize).Reg(.None).With(.FrameSetup);
+		((X86MachineFunctionInfo)func.mInfo).mStackPointerSave = func.Build(entry, entry.mFirst, registerInfo.mIs64Bit ? X86.PLEA64r : X86.PLEA32r, null).Def(register).Frame(slot).Imm(1).Reg(.None)
+			.Imm(registerInfo.mSlotSize).Reg(.None).With(.FrameSetup);
 		for (let block in func.Blocks)
 		{
 			for (let inst in block.Instructions)

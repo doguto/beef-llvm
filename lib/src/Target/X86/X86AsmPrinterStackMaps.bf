@@ -55,7 +55,7 @@ extension X86AsmPrinter
 		// Count the size of the call towards the shadow. Then flush the shadow so that we fill with nops before the call, not after it.
 		CountForShadow(inst);
 		EmitShadowPadding();
-		mStreamer.EmitInstruction(inst);
+		EmitUncounted(inst);
 	}
 
 	/// Emits count bytes in as few no-ops as possible.
@@ -136,7 +136,7 @@ extension X86AsmPrinter
 			}
 			else
 				CodeGenError.Fatal("Unsupported operand type in statepoint call target");
-			mStreamer.EmitInstruction(call);
+			EmitUncounted(call);
 		}
 		// Record our statepoint node in the same section used by STACKMAP and PATCHPOINT
 		mStackMaps.RecordStatepoint(EmitStackMapLabel(), inst);

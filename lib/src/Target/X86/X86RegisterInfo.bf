@@ -12,29 +12,67 @@ using BeefLLVM.MC;
 
 namespace BeefLLVM.Target;
 
-/// The registers of x86-64 with 64-bit pointers.
 class X86RegisterInfo : TargetRegisterInfo
 {
-	public const int cSlotSize = 8;
-	public const MCRegister cStackPointer = X86.RSP;
-	public const MCRegister cFramePointer = X86.RBP;
+	public readonly X86Width mWidth;
+	public readonly bool mIs64Bit;
+	/// The size of what a push writes.
+	public readonly int mSlotSize;
+	public readonly MCRegister mStackPointer;
+	public readonly MCRegister mFramePointer;
 	/// Addresses the frame when neither stack nor frame pointer can.
-	public const MCRegister cBasePointer = X86.RBX;
+	public readonly MCRegister mBasePointer;
 
-	public this(StringView text, StringView targetText) : base(text, targetText, X86.RIP)
+	public this(StringView text, StringView targetText, X86Width width) : base(text, targetText, width.Is64Bit ? X86.RIP : X86.EIP, width.Is64Bit ? 0 : 1)
 	{
+		mWidth = width;
+		mIs64Bit = width.Is64Bit;
+		mSlotSize = mIs64Bit ? 8 : 4;
+		let isLP64 = width == .LP64;
+		mStackPointer = (MCRegister)(isLP64 ? X86.RSP : X86.ESP);
+		mFramePointer = (MCRegister)(isLP64 ? X86.RBP : X86.EBP);
+		if (!mIs64Bit)
+		{
+			// The second halves of AX to DX are as good as the first.
+			for (int i < NumRegClasses)
+			{
+				let target = GetRegClass(i);
+				if (target.mAlternativeOrderCondition == .In64BitMode)
+					target.mAlternativeOrderCondition = .Never;
+			}
+		}
+		mBasePointer = (MCRegister)(isLP64 ? X86.RBX : (mIs64Bit ? X86.EBX : X86.ESI));
 	}
+
+	public static Self Of(MachineFunction func) => (.)func.mRegisterInfo;
 
 	static X86Subtarget Subtarget(MachineFunction func) => ((X86CodeGenSubtarget)func.mSubtarget).mFeatures;
 	static X86MachineFunctionInfo Info(MachineFunction func) => (X86MachineFunctionInfo)func.mInfo;
 
 	// Classes
 
-	public override TargetRegisterClass GetPointerRegClass(int kind = 0) => GetRegClass(X86RegClass.GR64);
+	public override TargetRegisterClass GetPointerRegClass(int kind = 0) =>
+		GetRegClass((mWidth == .LP64) ? X86RegClass.GR64 : (mIs64Bit ? X86RegClass.LOW32_ADDR_ACCESS : X86RegClass.GR32));
+
+	/// In 32-bit code only the registers with a high byte have a low one.
+	public override TargetRegisterClass GetSubClassWithSubReg(TargetRegisterClass regClass, int index) =>
+		base.GetSubClassWithSubReg(regClass, (!mIs64Bit && (index == X86.sub_8bit)) ? X86.sub_8bit_hi : index);
+
+	public override TargetRegisterClass GetMatchingSuperRegClass(TargetRegisterClass regClass, TargetRegisterClass subClass, int index)
+	{
+		var regClass;
+		if (!mIs64Bit && (index == X86.sub_8bit))
+		{
+			regClass = base.GetSubClassWithSubReg(regClass, X86.sub_8bit_hi);
+			if (regClass == null)
+				return null;
+		}
+		return base.GetMatchingSuperRegClass(regClass, subClass, index);
+	}
 
 	/// Flags are copied through a general purpose register.
 	public override TargetRegisterClass GetCrossCopyRegClass(TargetRegisterClass regClass) =>
-		(regClass.mID == X86RegClass.CCR) ? GetRegClass(X86RegClass.GR64) : regClass;
+		(regClass.mID == X86RegClass.CCR) ? GetRegClass(mIs64Bit ? X86RegClass.GR64 : X86RegClass.GR32) : regClass;
 
 	public override bool GetAllocationHints(Register register, Span<MCRegister> order, List<MCRegister> result, MachineFunction func, VirtRegMap map,
 		LiveRegMatrix matrix)
@@ -187,7 +225,7 @@ class X86RegisterInfo : TargetRegisterInfo
 		{
 		case X86RegClass.GR32: return 4 - framePointer;
 		case X86RegClass.GR64: return 12 - framePointer;
-		case X86RegClass.VR128: return 10;
+		case X86RegClass.VR128: return mIs64Bit ? 10 : 4;
 		case X86RegClass.VR64: return 4;
 		default: return 0;
 		}
@@ -203,6 +241,16 @@ class X86RegisterInfo : TargetRegisterInfo
 		let hasSSE = subtarget.HasSSE1;
 		let hasAVX = subtarget.HasAVX;
 		let hasAVX512 = subtarget.HasAVX512;
+		if (!mIs64Bit)
+		{
+			switch (convention)
+			{
+			case 92: name.Append(hasSSE ? "32_RegCall" : "32_RegCall_NoSSE"); return;
+			case 83: name.Append(hasAVX512 ? "32_AllRegs_AVX512" : hasAVX ? "32_AllRegs_AVX" : hasSSE ? "32_AllRegs_SSE" : "32_AllRegs"); return;
+			case CallingConv.cCXXFastTLS, 77, CallingConv.cCold: name.Append((!ofCall && func.mCallsEHReturn) ? "32EHRet" : "32"); return;
+			case 20: name.Append("32"); return;
+			}
+		}
 		switch (convention)
 		{
 		// ghccc, hipecc
@@ -229,8 +277,10 @@ class X86RegisterInfo : TargetRegisterInfo
 		// x86_intrcc
 		case 83: name.Append(hasAVX512 ? "64_AllRegs_AVX512" : hasAVX ? "64_AllRegs_AVX" : hasSSE ? "64_AllRegs" : "64_AllRegs_NoSSE"); return;
 		}
-		if (HasSwiftErrorArgument(func.mSource))
+		if (mIs64Bit && HasSwiftErrorArgument(func.mSource))
 			name.Append("64_SwiftError");
+		else if (!mIs64Bit)
+			name.Append((!ofCall && func.mCallsEHReturn) ? "32EHRet" : "32");
 		else
 			name.Append((!ofCall && func.mCallsEHReturn) ? "64EHRet" : "64");
 	}
@@ -266,8 +316,8 @@ class X86RegisterInfo : TargetRegisterInfo
 	}
 
 	/// The Itanium unwinder passes both in the first two return registers.
-	public override MCRegister GetExceptionPointer(BeefLLVM.IR.IRFunction func) => (.)X86.RAX;
-	public override MCRegister GetExceptionSelector(BeefLLVM.IR.IRFunction func) => (.)X86.RDX;
+	public override MCRegister GetExceptionPointer(BeefLLVM.IR.IRFunction func) => (.)((mWidth == .LP64) ? X86.RAX : X86.EAX);
+	public override MCRegister GetExceptionSelector(BeefLLVM.IR.IRFunction func) => (.)((mWidth == .LP64) ? X86.RDX : X86.EDX);
 
 	public override uint8* NoPreservedMask => FindMask("CSR_NoRegs");
 
@@ -283,6 +333,8 @@ class X86RegisterInfo : TargetRegisterInfo
 			}
 			return false;
 		}
+		if (!mIs64Bit)
+			return IsAny(X86.EAX, X86.ECX, X86.EDX) || (Subtarget(func).HasMMX && GetRegClass(X86RegClass.VR64).Contains(register));
 		if ((convention == CallingConv.cX86_64SysV) && IsAny(X86.RAX))
 			return true;
 		if (IsAny(X86.RDX, X86.RCX, X86.R8, X86.R9) || ((convention != CallingConv.cWin64) && IsAny(X86.RDI, X86.RSI)))
@@ -326,16 +378,25 @@ class X86RegisterInfo : TargetRegisterInfo
 		{
 			if (Info(func).mIsBPClobberedByInvoke)
 				func.mContext.ReportError("Stack realignment in presence of dynamic allocas is not supported with this calling convention.");
-			Reserve(cBasePointer);
+			Reserve(X86Operand.GetSubSuperRegister(mBasePointer, 64));
 		}
 		for (int i < 8)
 			reserved.Add(X86.ST0 + i);
-		if (!subtarget.HasAVX512)
+		if (!mIs64Bit)
+		{
+			for (let register in MCRegister[?](X86.SIL, X86.DIL, X86.BPL, X86.SPL, X86.SIH, X86.DIH, X86.BPH, X86.SPH))
+				reserved.Add(register);
+			for (let register in MCRegister[?](X86.R8, X86.R9, X86.R10, X86.R11, X86.R12, X86.R13, X86.R14, X86.R15))
+				ReserveAliases(register);
+			for (int i < 8)
+				ReserveAliases((.)(X86.XMM8 + i));
+		}
+		if (!mIs64Bit || !subtarget.HasAVX512)
 		{
 			for (int i < 16)
 				ReserveAliases((.)(X86.XMM16 + i));
 		}
-		if (!subtarget.HasEGPR)
+		if (!mIs64Bit || !subtarget.HasEGPR)
 		{
 			for (int register = X86.R16; register <= X86.R31WH; register++)
 				reserved.Add(register);
@@ -371,12 +432,15 @@ class X86RegisterInfo : TargetRegisterInfo
 
 	public override bool CanRealignStack(MachineFunction func)
 	{
-		if (!base.CanRealignStack(func) || !func.mRegInfo.CanReserve(cFramePointer))
+		if (!base.CanRealignStack(func) || !func.mRegInfo.CanReserve(mFramePointer))
 			return false;
-		return !CannotUseSP(func) || func.mRegInfo.CanReserve(cBasePointer);
+		return !CannotUseSP(func) || func.mRegInfo.CanReserve(mBasePointer);
 	}
 
-	public override MCRegister GetFrameRegister(MachineFunction func) => func.mFrameLowering.HasFP(func) ? cFramePointer : cStackPointer;
+	/// Interrupts can come with any stack pointer, which the processor only aligns in 64-bit mode.
+	public override bool ShouldRealignStack(MachineFunction func) => base.ShouldRealignStack(func) || (!mIs64Bit && (func.mSource.mCallingConv == 83));
+
+	public override MCRegister GetFrameRegister(MachineFunction func) => func.mFrameLowering.HasFP(func) ? mFramePointer : mStackPointer;
 
 	public override bool IsGeneralPurposeRegister(MachineFunction func, MCRegister register) => GetRegClass(X86RegClass.GR64).Contains(register) ||
 		GetRegClass(X86RegClass.GR32).Contains(register) || GetRegClass(X86RegClass.GR16).Contains(register) || GetRegClass(X86RegClass.GR8).Contains(register);
@@ -384,7 +448,7 @@ class X86RegisterInfo : TargetRegisterInfo
 	/// lea x, [y] can be a copy.
 	static bool OptimizeLEAToCopy(MachineInstr inst)
 	{
-		if (((inst.Opcode != X86.LEA64r) && (inst.Opcode != X86.LEA64_32r)) || (inst[2].Imm != 1) || (inst[3].Reg != .None) || (inst[4].Imm != 0) ||
+		if (((inst.Opcode != X86.LEA64r) && (inst.Opcode != X86.LEA32r) && (inst.Opcode != X86.LEA64_32r)) || (inst[2].Imm != 1) || (inst[3].Reg != .None) || (inst[4].Imm != 0) ||
 			(inst[5].Reg != .None))
 			return false;
 		var source = inst[1].Reg.Physical;
@@ -400,18 +464,20 @@ class X86RegisterInfo : TargetRegisterInfo
 		let func = inst.Func;
 		let lowering = (X86FrameLowering)func.mFrameLowering;
 		let frameIndex = inst[index].Index;
-		var register = cStackPointer;
+		var register = mStackPointer;
 		// A return comes after the epilogue, so that the stack pointer is where it was on entry.
-		var offset = inst.IsReturn ? X86FrameLowering.GetFrameIndexReferenceSP(func, frameIndex, 0) :
+		var offset = inst.IsReturn ? lowering.GetFrameIndexReferenceSP(func, frameIndex, 0) :
 			lowering.GetFrameIndexReference(func, frameIndex, out register);
 		if (inst.Opcode == TargetOpcode.LOCAL_ESCAPE)
 		{
 			inst[index].ChangeToImmediate(offset);
 			return;
 		}
-		inst[index].ChangeToRegister(register, .None);
+		// Addresses with the other registers for 32-bit pointers would need another prefix.
+		inst[index].ChangeToRegister(((inst.Opcode == X86.LEA64_32r) && GetRegClass(X86RegClass.GR32).Contains(register)) ?
+			X86Operand.GetSubSuperRegister(register, 64) : register, .None);
 		// The stack pointer moves for calls.
-		if (register == cStackPointer)
+		if (register == mStackPointer)
 			offset += adjustment;
 		if ((inst.Opcode == TargetOpcode.STACKMAP) || (inst.Opcode == TargetOpcode.PATCHPOINT))
 		{
@@ -425,7 +491,7 @@ class X86RegisterInfo : TargetRegisterInfo
 			return;
 		}
 		offset += displacement.Imm;
-		if (offset != (int32)offset)
+		if (mIs64Bit && (offset != (int32)offset))
 		{
 			let scavenger = scope RegScavenger(inst.mParent);
 			scavenger.Backward(inst.NextBundle);
@@ -474,7 +540,7 @@ class X86RegisterInfo : TargetRegisterInfo
 		let live = scope LiveRegUnits(this);
 		live.AddLiveOuts(block);
 		live.StepBackward(place);
-		for (let register in GetRegClass(X86RegClass.GR64_NOSP).mRegisters)
+		for (let register in GetRegClass(mIs64Bit ? X86RegClass.GR64_NOSP : X86RegClass.GR32_NOSP).mRegisters)
 		{
 			if (live.IsAvailable(register) && !block.mFunc.mRegInfo.IsReserved(register))
 				return register;

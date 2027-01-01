@@ -13,7 +13,8 @@ namespace BeefLLVM.Target;
 /// Passes arguments on the stack by pushes instead of stores where that makes the function smaller.
 class X86CallFrameOptimization
 {
-	const int cSlotSize = X86RegisterInfo.cSlotSize;
+	readonly int mSlotSize;
+	readonly bool mIs64Bit;
 
 	class Call
 	{
@@ -41,6 +42,8 @@ class X86CallFrameOptimization
 		mRegInfo = func.mRegInfo;
 		mInstrInfo = func.mInstrInfo;
 		mLowering = (.)func.mFrameLowering;
+		mSlotSize = mLowering.mSlotSize;
+		mIs64Bit = mLowering.mIs64Bit;
 	}
 
 	/// Frame sequences must not be nested or go over several blocks.
@@ -85,7 +88,7 @@ class X86CallFrameOptimization
 			advantage -= 3;
 			if (call.mPushed % (int)mLowering.mStackAlign != 0)
 				advantage -= 3;
-			advantage += call.mPushed / cSlotSize * 3;
+			advantage += call.mPushed / mSlotSize * 3;
 		}
 		return advantage >= 0;
 	}
@@ -105,7 +108,7 @@ class X86CallFrameOptimization
 		{
 			if (!operand.IsReg || !operand.Reg.IsPhysical)
 				continue;
-			if (mFunc.mRegisterInfo.Overlap(operand.Reg.Physical, X86.RSP))
+			if (mFunc.mRegisterInfo.Overlap(operand.Reg.Physical, mLowering.mStackPointer))
 				return .Exit;
 			if (!operand.IsDef)
 				continue;
@@ -122,7 +125,7 @@ class X86CallFrameOptimization
 	/// Finds out whether the arguments of a call can be pushed.
 	void Collect(Call call)
 	{
-		let slots = (int)mInstrInfo.GetFrameSize(call.mSetup) / cSlotSize;
+		let slots = (int)mInstrInfo.GetFrameSize(call.mSetup) / mSlotSize;
 		if (slots == 0)
 			return;
 		call.mStores = new .[Math.Max(slots, 4)];
@@ -130,7 +133,7 @@ class X86CallFrameOptimization
 		// A lea can be for the setup of a global base register.
 		while ((inst.Opcode == X86.LEA32r) || inst.IsDebugInstr)
 			inst = inst.NextBundle;
-		var stackPointer = (Register)X86.RSP;
+		var stackPointer = (Register)mLowering.mStackPointer;
 		for (var i = inst; !i.IsCall; i = i.NextBundle)
 		{
 			if (i.IsCopy && (i[1].Reg == stackPointer))
@@ -155,9 +158,9 @@ class X86CallFrameOptimization
 				inst[X86.AddrIndexReg].Reg.IsValid || inst[X86.AddrSegmentReg].Reg.IsValid || !inst[X86.AddrDisp].IsImm)
 				return;
 			let offset = (int)inst[X86.AddrDisp].Imm;
-			if ((offset % cSlotSize != 0) || (call.mStores[offset / cSlotSize] != null))
+			if ((offset % mSlotSize != 0) || (call.mStores[offset / mSlotSize] != null))
 				return;
-			call.mStores[offset / cSlotSize] = inst;
+			call.mStores[offset / mSlotSize] = inst;
 			for (let operand in ref inst.mOperands)
 			{
 				if (operand.IsReg && operand.IsUse && operand.Reg.IsPhysical)
@@ -177,11 +180,11 @@ class X86CallFrameOptimization
 		{
 			if (call.mStores[i] != null)
 			{
-				call.mPushed = count * cSlotSize;
+				call.mPushed = count * mSlotSize;
 				return;
 			}
 		}
-		call.mPushed = count * cSlotSize;
+		call.mPushed = count * mSlotSize;
 		call.mUsesPush = count != 0;
 	}
 
@@ -207,7 +210,7 @@ class X86CallFrameOptimization
 		let block = call.mSetup.mParent;
 		let debugLoc = call.mSetup.mDebugLoc;
 		call.mSetup[2].Imm = call.mPushed;
-		for (int i = call.mPushed / cSlotSize - 1; i >= 0; i--)
+		for (int i = call.mPushed / mSlotSize - 1; i >= 0; i--)
 		{
 			let store = call.mStores[i];
 			let value = store[X86.AddrNumOperands];
@@ -215,7 +218,7 @@ class X86CallFrameOptimization
 			if ((store.Opcode == X86.MOV32mr) || (store.Opcode == X86.MOV64mr))
 			{
 				var register = value.Reg;
-				if (store.Opcode == X86.MOV32mr)
+				if (mIs64Bit && (store.Opcode == X86.MOV32mr))
 				{
 					let regClass = mFunc.mRegisterInfo.GetRegClass(X86RegClass.GR64);
 					let undefined = mRegInfo.CreateVirtual(regClass);
@@ -226,7 +229,7 @@ class X86CallFrameOptimization
 				let load = ((X86CodeGenSubtarget)mFunc.mSubtarget).mFeatures.SlowTwoMemOps ? null : GetFoldableLoad(call.mSetup, register);
 				if (load != null)
 				{
-					push = mFunc.Build(block, call.mCall, X86.PUSH64rmm, debugLoc);
+					push = mFunc.Build(block, call.mCall, mIs64Bit ? X86.PUSH64rmm : X86.PUSH32rmm, debugLoc);
 					let count = load.mDesc.NumOperands;
 					for (int operand = count - X86.AddrNumOperands; operand < count; operand++)
 						push.Add(load[operand]);
@@ -235,18 +238,18 @@ class X86CallFrameOptimization
 				}
 				else
 				{
-					push = mFunc.Build(block, call.mCall, X86.PUSH64r, debugLoc).Reg(register);
+					push = mFunc.Build(block, call.mCall, mIs64Bit ? X86.PUSH64r : X86.PUSH32r, debugLoc).Reg(register);
 					push.CloneMemOperands(store);
 				}
 			}
 			else
 			{
-				push = mFunc.Build(block, call.mCall, X86.PUSH64i32, debugLoc).Add(value);
+				push = mFunc.Build(block, call.mCall, mIs64Bit ? X86.PUSH64i32 : X86.PUSH32i, debugLoc).Add(value);
 				push.CloneMemOperands(store);
 			}
 			// Without a frame pointer the unwinder has to know of each change.
 			if (!mLowering.HasFP(mFunc))
-				X86FrameBuilder(mLowering, block, push.NextBundle, debugLoc).CFIOffset(.AdjustCfaOffset, cSlotSize, .None);
+				X86FrameBuilder(mLowering, block, push.NextBundle, debugLoc).CFIOffset(.AdjustCfaOffset, mSlotSize, .None);
 			block.Erase(store);
 		}
 		if ((call.mStackCopy != null) && mRegInfo.HasNoUses(call.mStackCopy[0].Reg))
@@ -285,7 +288,7 @@ class X86CallFrameOptimization
 
 	public static void Run(MachineFunction func, MachinePassManager manager)
 	{
-		if (!CodeGenTuning.sDisableCallFrameOptimization)
+		if (!func.SkipsOptimizations && !CodeGenTuning.sDisableCallFrameOptimization)
 			scope X86CallFrameOptimization(func).Run();
 	}
 }

@@ -15,8 +15,9 @@ static class X86IndirectBranchTracking
 {
 	static void Mark(MachineBasicBlock block, MachineInstr before)
 	{
-		if ((before == null) || (before.Opcode != X86.ENDBR64))
-			block.mFunc.Build(block, before, X86.ENDBR64, MachineBasicBlock.FindDebugLoc(before));
+		let opcode = X86RegisterInfo.Of(block.mFunc).mIs64Bit ? X86.ENDBR64 : X86.ENDBR32;
+		if ((before == null) || (before.Opcode != opcode))
+			block.mFunc.Build(block, before, opcode, MachineBasicBlock.FindDebugLoc(before));
 	}
 
 	static bool ReturnsTwice(MachineInstr call) =>

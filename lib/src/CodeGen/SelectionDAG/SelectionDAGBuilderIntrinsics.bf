@@ -459,8 +459,18 @@ extension SelectionDAGBuilder
 		case .Stackguard: VisitStackguard(call);
 		case .Stackprotector: VisitStackprotector(call);
 		case .CallbrLandingpad: VisitCallBrLandingPad(call);
+		case .CallPreallocatedSetup:
+			let node = mDAG.GetNode(ISD.PREALLOCATED_SETUP, Loc, MVT.Other, GetRoot(), mDAG.GetSrcValue(FindPreallocatedCall(call)));
+			SetValue(call, node);
+			mDAG.SetRoot(node);
+		case .CallPreallocatedArg:
+			let index = mDAG.GetTargetConstant((.)((ConstantInt)call.GetOperand(1)).ZExtValue, Loc, MVT.i32);
+			let node = mDAG.GetNode(ISD.PREALLOCATED_ARG, Loc, mDAG.GetVTList(TLI.GetPointerTy(Layout), MVT.Other),
+				SDValue[?](GetRoot(), mDAG.GetSrcValue(FindPreallocatedCall((.)call.GetOperand(0))), index));
+			SetValue(call, node);
+			mDAG.SetRoot(node.GetValue(1));
 		case .Objectsize, .IsConstant, .LoadRelative, .TypeCheckedLoad, .TypeCheckedLoadRelative, .MatrixMultiply, .MatrixTranspose, .MatrixColumnMajorLoad,
-			.MatrixColumnMajorStore, .CallPreallocatedSetup, .CallPreallocatedArg, .EhSjljCallsite, .EhSjljFunctioncontext,
+			.MatrixColumnMajorStore, .EhSjljCallsite, .EhSjljFunctioncontext,
 			.CodeviewAnnotation, .Gcread, .Gcwrite, .InstrprofCover, .InstrprofIncrement, .InstrprofTimestamp, .InstrprofValueProfile,
 			.InstrprofMcdcParameters, .InstrprofMcdcTvbitmapUpdate, .Localescape, .Localrecover, .EhExceptionpointer, .EhExceptioncode,
 			.IcallBranchFunnel, .SehTryBegin, .SehTryEnd, .SehScopeBegin, .SehScopeEnd, .ExperimentalConvergenceLoop, .None:

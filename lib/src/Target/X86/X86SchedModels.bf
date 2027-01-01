@@ -5,6 +5,7 @@
 // Port of llvm/lib/Target/X86/X86Schedule.td and of the models that it includes, as far as scripts/gen/x86_schedule.py leaves something to do
 using System;
 using System.Collections;
+using BeefLLVM.CodeGen;
 using BeefLLVM.MC;
 
 namespace BeefLLVM.Target;
@@ -50,6 +51,8 @@ static class X86SchedModels
 					model.mDescriptions.Add(ParseClass(line));
 			}
 		}
+		if (name.IsEmpty)
+			CodeGenError.Fatal("the processor is not a recognized processor for this target");
 		if (model == null)
 			Runtime.FatalError(scope $"unknown scheduling model '{name}'");
 		return model;

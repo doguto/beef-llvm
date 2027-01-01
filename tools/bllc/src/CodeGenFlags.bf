@@ -93,7 +93,8 @@ class CodeGenFlags
 			{
 			case "static": mRelocModel = .Static;
 			// x86-64 has no model of its own for code that may only be in programs.
-			case "pic", "dynamic-no-pic": mRelocModel = .PIC;
+			case "pic": mRelocModel = .PIC;
+			case "dynamic-no-pic": mRelocModel = .DynamicNoPIC;
 			default: return false;
 			}
 		case "-code-model":
@@ -424,6 +425,15 @@ class CodeGenFlags
 			context.mDefinedSymbols.Add((new .(name), value));
 	}
 
+	/// Appends the data layout for a module with a triple, which the options may replace.
+	public void GetDataLayout(StringView triple, String layout)
+	{
+		let normalized = scope String();
+		if (!mTriple.IsEmpty)
+			TripleNormalizer.Normalize(mTriple, normalized);
+		X86TargetMachine.GetDataLayout(mTriple.IsEmpty ? triple : normalized, layout);
+	}
+
 	/// Prepares a module for these options, and returns the description of the target.
 	public X86ELFMachine CreateMachine(Module module)
 	{
@@ -438,7 +448,8 @@ class CodeGenFlags
 			mIsDefaultTriple = true;
 		}
 		let machine = new X86ELFMachine(module);
-		machine.mRelocModel = mRelocModel;
+		// ELF and x86-64 have no model for code that only dynamic executables can use.
+		machine.mRelocModel = (mRelocModel != .DynamicNoPIC) ? mRelocModel : X86MCTargetDesc.GetWidth(module.mTargetTriple).Is64Bit ? .PIC : .Static;
 		if (let model = module.GetModuleFlag("Code Model") as ConstantInt)
 		{
 			let number = model.ZExtValue;

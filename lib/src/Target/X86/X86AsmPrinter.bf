@@ -29,6 +29,8 @@ class X86AsmPrinter : AsmPrinter
 
 	protected override uint16 PLTSpecifier => X86.S_PLT;
 	protected override uint16 GOTPCRelSpecifier => X86.S_GOTPCREL;
+	/// An offset from the GOT.
+	protected override MCExpr LowerCustomJumpTableEntry(MachineBasicBlock block) => MCSymbolRefExpr.Create(block.Symbol, mContext, X86.S_GOTOFF);
 	X86Subtarget Features => ((X86CodeGenSubtarget)mFunc.mSubtarget).mFeatures;
 
 	protected override void EmitStartOfFile()
@@ -118,7 +120,7 @@ class X86AsmPrinter : AsmPrinter
 		}
 		// Keeps the processor from running into what comes behind.
 		if ((features.HardenSlsRet && last.IsReturn && !last.IsCall) || (features.HardenSlsIJmp && isIndirectJump))
-			mStreamer.EmitInstruction(scope MCInst(X86.INT3));
+			EmitUncounted(scope MCInst(X86.INT3));
 	}
 
 	// Operands
@@ -217,6 +219,7 @@ class X86AsmPrinter : AsmPrinter
 		}
 		if (X86EncodingOptimization.OptimizeVEX3ToVEX2(result) || X86EncodingOptimization.OptimizeShiftRotateWithImmediateOne(result) ||
 			X86EncodingOptimization.OptimizeVPCMPWithImmediateOneOrSix(result) || X86EncodingOptimization.OptimizeMOVSX(result) ||
+			(!Features.Is64Bit && (X86EncodingOptimization.OptimizeINCDEC(result) || X86EncodingOptimization.OptimizeMOV(result))) ||
 			X86EncodingOptimization.OptimizeToFixedRegisterOrShortImmediateForm(result))
 			return;
 		// Handle a few special cases to eliminate operand modifiers.
@@ -229,7 +232,7 @@ class X86AsmPrinter : AsmPrinter
 		case X86.MULX64Hrm: DuplicateDestination(result, X86.MULX64rm);
 		case X86.EH_RETURN, X86.EH_RETURN64:
 			result.Clear();
-			result.mOpcode = (.)X86.RET64;
+			result.mOpcode = (.)ReturnOpcode;
 		// Lower to the correct jump instruction.
 		case X86.TAILJMPr: result.mOpcode = (.)X86.JMP32r;
 		case X86.TAILJMPm: result.mOpcode = (.)X86.JMP32m;
@@ -239,7 +242,9 @@ class X86AsmPrinter : AsmPrinter
 		case X86.TAILJMPm64_REX: result.mOpcode = (.)X86.JMP64m_REX;
 		case X86.TAILJMPd, X86.TAILJMPd64: result.mOpcode = (.)X86.JMP_1;
 		case X86.TAILJMPd_CC, X86.TAILJMPd64_CC: result.mOpcode = (.)X86.JCC_1;
-		case X86.MASKMOVDQU, X86.VMASKMOVDQU: result.mFlags = X86.IP_HAS_AD_SIZE;
+		case X86.MASKMOVDQU, X86.VMASKMOVDQU:
+			if (Features.Is64Bit)
+				result.mFlags = X86.IP_HAS_AD_SIZE;
 		case X86.BSF16rm, X86.BSF16rr, X86.BSF32rm, X86.BSF32rr, X86.BSF64rm, X86.BSF64rr:
 			// Add an REP prefix to BSF instructions so that new processors can recognize as TZCNT, which has better performance than BSF. BSF and TZCNT
 			// have different interpretations on ZF bit. So make sure it won't be used later.
@@ -265,7 +270,8 @@ class X86AsmPrinter : AsmPrinter
 		switch (opcode)
 		{
 		case X86.PATCHABLE_OP, X86.PATCHABLE_RET, X86.PATCHABLE_TAIL_CALL, X86.PATCHABLE_EVENT_CALL, X86.PATCHABLE_TYPED_EVENT_CALL,
-			X86.PATCHABLE_FUNCTION_ENTER, X86.TLS_addr64, X86.TLS_base_addr64, X86.TLS_desc64, X86.STATEPOINT, X86.FAULTING_OP, X86.PATCHPOINT: return true;
+			X86.PATCHABLE_FUNCTION_ENTER, X86.TLS_addr64, X86.TLS_base_addr64, X86.TLS_desc64,
+			X86.TLS_addr32, X86.TLS_base_addr32, X86.TLS_desc32, X86.TLS_addrX32, X86.TLS_base_addrX32, X86.STATEPOINT, X86.FAULTING_OP, X86.PATCHPOINT: return true;
 		default: return false;
 		}
 	}
@@ -278,9 +284,16 @@ class X86AsmPrinter : AsmPrinter
 
 	// Instructions
 
+	/// Emits an instruction that is not a part of the bytes behind a stack map.
+	void EmitUncounted(MCInst inst)
+	{
+		inst.mMode = mStreamer.mMode;
+		mStreamer.EmitInstruction(inst);
+	}
+
 	void Emit(MCInst inst)
 	{
-		mStreamer.EmitInstruction(inst);
+		EmitUncounted(inst);
 		CountForShadow(inst);
 	}
 	void Emit(int opcode) => Emit(scope MCInst(opcode));
@@ -324,16 +337,16 @@ class X86AsmPrinter : AsmPrinter
 				if ((index >= 0) && (inst.mParent.GetSuccessorProbability(index) > .Get((uint32)CodeGenTuning.sBranchHintThreshold, 100)))
 					Emit(X86.DS_PREFIX);
 			}
-		case X86.ENDBR64:
+		case X86.ENDBR32, X86.ENDBR64:
 			// The place to patch is behind this one.
 			if ((mPatchableEntry == null) || (mPatchableEntry != mFunctionBegin) || (inst != mFunc.FirstBlock.mFirst))
 				break;
-			Emit(X86.ENDBR64);
+			Emit(opcode);
 			mPatchableEntry = mContext.CreateTempSymbol("patch");
 			mStreamer.EmitLabel(mPatchableEntry);
 			return;
 		case X86.FENTRY_CALL:
-			Emit(scope MCInst(X86.CALL64pcrel32)..AddExpr(MCSymbolRefExpr.Create(mContext.GetOrCreateSymbol("__fentry__"), mContext)));
+			Emit(scope MCInst(CallOpcode)..AddExpr(MCSymbolRefExpr.Create(mContext.GetOrCreateSymbol("__fentry__"), mContext)));
 			return;
 		case X86.PATCHABLE_OP:
 			EmitPatchableOp(inst);
@@ -353,11 +366,25 @@ class X86AsmPrinter : AsmPrinter
 		case X86.KCFI_CHECK:
 			EmitKCFICheck(inst);
 			return;
-		case X86.TLS_addr64, X86.TLS_base_addr64, X86.TLS_desc64:
+		case X86.TLS_addr64, X86.TLS_base_addr64, X86.TLS_desc64, X86.TLS_addrX32, X86.TLS_base_addrX32, X86.TLS_addr32, X86.TLS_base_addr32, X86.TLS_desc32:
 			EmitTLSAddress(inst);
 			return;
+		case X86.MOVPC32r:
+			EmitPICBase(inst);
+			return;
+		case X86.ADD32ri:
+			if (inst[2].TargetFlags == X86II.MO_GOT_ABSOLUTE_ADDRESS)
+			{
+				// The symbol is relative to this place, and the register has the address of the base.
+				let here = mContext.CreateTempSymbol();
+				mStreamer.EmitLabel(here);
+				let address = MCBinaryExpr.CreateAdd(MCSymbolRefExpr.Create(GetOperandSymbol(inst[2]), mContext),
+					MCBinaryExpr.CreateSub(here, mFunc.PICBaseSymbol, mContext), mContext);
+				Emit(scope MCInst(X86.ADD32ri)..AddReg(inst[0].Reg.Physical)..AddReg(inst[1].Reg.Physical)..AddExpr(address));
+				return;
+			}
 		case X86.MORESTACK_RET:
-			Emit(X86.RET64);
+			Emit(ReturnOpcode);
 			return;
 		case X86.MORESTACK_RET_RESTORE_R10:
 			// Return, then restore R10.
@@ -379,7 +406,7 @@ class X86AsmPrinter : AsmPrinter
 		case X86.UBSAN_UD1:
 			Emit(scope MCInst(X86.UD1Lm)..AddReg(X86.EAX)..AddReg(X86.EAX)..AddImm(1)..AddReg(0)..AddImm(inst[0].Imm)..AddReg(0));
 			return;
-		case X86.TLS_addr32, X86.TLS_addrX32, X86.TLS_base_addr32, X86.TLS_base_addrX32, X86.TLS_desc32, X86.MOVPC32r, X86.CLEANUPRET, X86.CATCHRET,
+		case X86.CLEANUPRET, X86.CATCHRET,
 			X86.ASAN_CHECK_MEMACCESS:
 			CodeGenError.Fatal(scope $"'{mFunc.mSource.Name}': output for {mFunc.mInstrInfo.GetName(opcode)} is not supported yet");
 		}
@@ -391,7 +418,28 @@ class X86AsmPrinter : AsmPrinter
 			Emit(lowered);
 	}
 
-	protected override int MaxNopSize => Features.MaxNopSize;
+	// FIXME: We can use NOOPL on 32-bit targets with FeatureNOPL.
+	protected override int MaxNopSize => Features.Is64Bit ? Features.MaxNopSize : 2;
+	int ReturnOpcode => Features.Is64Bit ? X86.RET64 : X86.RET32;
+	int CallOpcode => Features.Is64Bit ? X86.CALL64pcrel32 : X86.CALLpcrel32;
+
+	/// Loads the address of a label that is in the middle of the two instructions.
+	void EmitPICBase(MachineInstr inst)
+	{
+		let label = mFunc.PICBaseSymbol;
+		Emit(scope MCInst(X86.CALLpcrel32)..AddExpr(MCSymbolRefExpr.Create(label, mContext)));
+		let changesCFA = mStreamer.HasActiveFrame && !mFunc.mFrameLowering.HasFP(mFunc);
+		if (changesCFA)
+		{
+			mStreamer.EmitCFIAdjustCfaOffset(4);
+			((X86MachineFunctionInfo)mFunc.mInfo).mHasCFIAdjustCfa = true;
+		}
+		mStreamer.EmitLabel(label);
+		Emit(scope MCInst(X86.POP32r)..AddReg(inst[0].Reg.Physical));
+		if (changesCFA)
+			mStreamer.EmitCFIAdjustCfaOffset(-4);
+	}
+
 
 	/// Writes a no-op of at most count bytes that the processor decodes fast, and returns its size.
 	int EmitNop(int count)
@@ -574,14 +622,32 @@ class X86AsmPrinter : AsmPrinter
 		MCExpr Reference(uint16 specifier) => MCSymbolRefExpr.Create(symbol, mContext, specifier);
 		MCInst AddMemory(MCInst inst, MCRegister baseReg, MCExpr displacement) =>
 			inst.AddReg(baseReg).AddImm(1).AddReg(0).AddExpr(displacement).AddReg(0);
-		if (inst.Opcode == X86.TLS_desc64)
+		let is64Bit = Features.Is64Bit, isLP64 = Features.IsTarget64BitLP64;
+		if ((inst.Opcode == X86.TLS_desc64) || (inst.Opcode == X86.TLS_desc32))
 		{
-			Emit(AddMemory(scope MCInst(X86.LEA64r)..AddReg(X86.RAX), X86.RIP, Reference(X86.S_TLSDESC)));
-			Emit(AddMemory(scope MCInst(X86.CALL64m), X86.RAX, Reference(X86.S_TLSCALL)));
+			MCRegister result = isLP64 ? X86.RAX : X86.EAX;
+			Emit(AddMemory(scope MCInst(isLP64 ? X86.LEA64r : X86.LEA32r)..AddReg(result), is64Bit ? X86.RIP : X86.EBX, Reference(X86.S_TLSDESC)));
+			Emit(AddMemory(scope MCInst(is64Bit ? X86.CALL64m : X86.CALL32m), result, Reference(X86.S_TLSCALL)));
 			return;
 		}
-		let needsPadding = inst.Opcode == X86.TLS_addr64;
-		if (needsPadding)
+		if (!is64Bit)
+		{
+			let isGeneral = inst.Opcode == X86.TLS_addr32;
+			let address = scope MCInst(X86.LEA32r)..AddReg(X86.EAX);
+			if (isGeneral && !mUsesGOTForTLS)
+				address.AddReg(0).AddImm(1).AddReg(X86.EBX).AddExpr(Reference(X86.S_TLSGD)).AddReg(0);
+			else
+				AddMemory(address, X86.EBX, Reference(isGeneral ? X86.S_TLSGD : X86.S_TLSLDM));
+			Emit(address);
+			let getAddress32 = mContext.GetOrCreateSymbol("___tls_get_addr");
+			if (mUsesGOTForTLS)
+				Emit(AddMemory(scope MCInst(X86.CALL32m), X86.EBX, MCSymbolRefExpr.Create(getAddress32, mContext, X86.S_GOT)));
+			else
+				Emit(scope MCInst(X86.CALLpcrel32)..AddExpr(MCSymbolRefExpr.Create(getAddress32, mContext, X86.S_PLT)));
+			return;
+		}
+		let needsPadding = (inst.Opcode == X86.TLS_addr64) || (inst.Opcode == X86.TLS_addrX32);
+		if (needsPadding && isLP64)
 			Emit(X86.DATA16_PREFIX);
 		Emit(AddMemory(scope MCInst(X86.LEA64r)..AddReg(X86.RDI), X86.RIP, Reference(needsPadding ? X86.S_TLSGD : X86.S_TLSLD)));
 		let getAddress = mContext.GetOrCreateSymbol("__tls_get_addr");

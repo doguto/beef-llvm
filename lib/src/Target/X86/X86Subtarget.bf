@@ -278,6 +278,7 @@ class X86Subtarget
 	/// 64-bit mode with 32-bit pointers.
 	public bool IsTarget64BitILP32 => Is64Bit && IsX32;
 	public bool IsTarget64BitLP64 => Is64Bit && !IsX32;
+	public X86Width Width => !mIs64Bit ? .I386 : IsX32 ? .ILP32 : .LP64;
 
 	// What follows from several features.
 	public bool CanUseCMPXCHG8B => HasCX8;

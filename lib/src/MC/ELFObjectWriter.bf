@@ -10,7 +10,7 @@ using BeefLLVM.Support;
 
 namespace BeefLLVM.MC;
 
-/// Collects relocations and writes a relocatable x86-64 ELF object.
+/// Collects relocations and writes a relocatable ELF object.
 abstract class ELFObjectWriter
 {
 	struct Relocation
@@ -36,7 +36,13 @@ abstract class ELFObjectWriter
 		public List<uint32> mMembers = new .() ~ delete _;
 	}
 
-	const int cHeaderSize = 64;
+	/// Whether addresses and sizes have 64 bits. (ELFCLASS64)
+	readonly bool mIs64Bit;
+	/// An ELF.EM_ constant.
+	readonly uint16 mMachine;
+	/// Whether relocations have the addend, so that the section does not.
+	readonly bool mHasAddends;
+	int HeaderSize => mIs64Bit ? 64 : 52;
 
 	/// Names with versions, and whether the name without it stays.
 	public List<(MCSymbol mSymbol, StringView mName, bool mKeepsOriginal, char8* mLocation)> mSymvers = new .() ~ delete _;
@@ -45,10 +51,11 @@ abstract class ELFObjectWriter
 	/// Whether the linker gets to know the symbols whose addresses matter.
 	public bool mEmitsAddrsig;
 	public List<MCSymbol> mAddrsigSymbols = new .() ~ delete _;
-	const int cSectionHeaderSize = 64;
-	const int cSymbolSize = 24;
-	const int cRelocationSize = 24;
-	const int cRelocationSizeWithoutAddend = 16;
+	int SectionHeaderSize => mIs64Bit ? 64 : 40;
+	uint32 SymbolSize => mIs64Bit ? 24 : 16;
+	uint32 GetRelocationSize(bool hasAddend) => (mIs64Bit ? 8 : 4) * (hasAddend ? 3 : 2);
+	/// The alignment of tables with addresses.
+	uint64 WordAlignment => mIs64Bit ? 8 : 4;
 
 	protected MCContext mContext;
 	public MCAssembler mAsm;
@@ -71,8 +78,11 @@ abstract class ELFObjectWriter
 	int mSymbolCount;
 
 	/// Appends the object to output, which must be empty.
-	protected this(MCContext context, List<uint8> output)
+	protected this(MCContext context, List<uint8> output, uint16 machine, bool is64Bit, bool hasAddends)
 	{
+		mMachine = machine;
+		mIs64Bit = is64Bit;
+		mHasAddends = hasAddends;
 		mContext = context;
 		mOut = output;
 		if (!output.IsEmpty)
@@ -202,7 +212,7 @@ abstract class ELFObjectWriter
 			symbol = renamed;
 		if (symbol != null)
 			symbol.mIsUsedInReloc = true;
-		fixedValue = 0;
+		fixedValue = (mContext.mUsesCrel || HasAddends(section)) ? 0 : addend;
 		if (!mRelocations.ContainsKey(section))
 			mRelocations[section] = new .();
 		mRelocations[section].Add(.() { mOffset = offset, mSymbol = symbol, mType = type, mAddend = (.)addend });
@@ -212,6 +222,15 @@ abstract class ELFObjectWriter
 	{
 		var value;
 		mOut.AddRange(Span<uint8>((.)&value, sizeof(T)));
+	}
+
+	/// Writes an address, an offset or a size.
+	void WriteWord(uint64 value)
+	{
+		if (mIs64Bit)
+			Write(value);
+		else
+			Write((uint32)value);
 	}
 
 	uint64 Align(uint64 alignment)
@@ -232,22 +251,22 @@ abstract class ELFObjectWriter
 	void WriteHeader()
 	{
 		Write<uint32>(0x464C457F); // 0x7F "ELF"
-		Write<uint8>(ELF.ELFCLASS64);
+		Write<uint8>(mIs64Bit ? ELF.ELFCLASS64 : ELF.ELFCLASS32);
 		Write<uint8>(ELF.ELFDATA2LSB);
 		Write<uint8>(ELF.EV_CURRENT);
 		Write<uint8>((mSeenGnuAbi && (mContext.mOSABI == ELF.ELFOSABI_NONE)) ? ELF.ELFOSABI_GNU : mContext.mOSABI);
 		Write<uint64>(0); // ABI version and padding
 		Write<uint16>(ELF.ET_REL);
-		Write<uint16>(ELF.EM_X86_64);
+		Write<uint16>(mMachine);
 		Write<uint32>(ELF.EV_CURRENT);
-		Write<uint64>(0); // entry point
-		Write<uint64>(0); // program headers
-		Write<uint64>(0); // section headers, set at the end
+		WriteWord(0); // entry point
+		WriteWord(0); // program headers
+		WriteWord(0); // section headers, set at the end
 		Write<uint32>(0); // flags
-		Write<uint16>(cHeaderSize);
+		Write<uint16>((.)HeaderSize);
 		Write<uint16>(0); // size and number of program headers
 		Write<uint16>(0);
-		Write<uint16>(cSectionHeaderSize);
+		Write<uint16>((.)SectionHeaderSize);
 		Write<uint16>(0); // number of section headers, set at the end
 		Write<uint16>((.)mStringTableIndex);
 	}
@@ -261,11 +280,19 @@ abstract class ELFObjectWriter
 		if (isLarge || !mLargeIndices.IsEmpty)
 			mLargeIndices.Add(isLarge ? sectionIndex : 0);
 		Write(name);
+		if (!mIs64Bit)
+		{
+			WriteWord(value);
+			WriteWord(size);
+		}
 		Write(info);
 		Write(other);
 		Write((uint16)(isLarge ? ELF.SHN_XINDEX : sectionIndex));
-		Write(value);
-		Write(size);
+		if (mIs64Bit)
+		{
+			WriteWord(value);
+			WriteWord(size);
+		}
 		mSymbolCount++;
 	}
 
@@ -385,8 +412,8 @@ abstract class ELFObjectWriter
 
 	void WriteSymbolTable()
 	{
-		let table = mContext.GetELFSection(".symtab", ELF.SHT_SYMTAB, 0, cSymbolSize);
-		table.mAlignment = 8;
+		let table = mContext.GetELFSection(".symtab", ELF.SHT_SYMTAB, 0, SymbolSize);
+		table.mAlignment = WordAlignment;
 		mSymbolTableIndex = AddToSectionTable(table);
 		table.mStartOffset = Align(table.mAlignment);
 		WriteSymbol(0, 0, 0, 0, 0, 0, false);
@@ -463,7 +490,7 @@ abstract class ELFObjectWriter
 		}
 	}
 
-	static bool HasAddends(MCSection section) => section.mType != ELF.SHT_LLVM_CALL_GRAPH_PROFILE;
+	bool HasAddends(MCSection section) => mHasAddends && (section.mType != ELF.SHT_LLVM_CALL_GRAPH_PROFILE);
 
 	MCSection CreateRelocationSection(MCSection section)
 	{
@@ -474,9 +501,9 @@ abstract class ELFObjectWriter
 				((section.mFlags & ELF.SHF_GROUP) != 0) ? ELF.SHF_GROUP : ELF.SHF_INFO_LINK, 1, section.mGroup, false, MCSection.cNonUniqueID, section.mBegin);
 		let hasAddends = HasAddends(section);
 		let result = mContext.CreateSection(scope $"{hasAddends ? ".rela" : ".rel"}{section.mName}", hasAddends ? ELF.SHT_RELA : ELF.SHT_REL,
-			((section.mFlags & ELF.SHF_GROUP) != 0) ? ELF.SHF_GROUP : ELF.SHF_INFO_LINK, hasAddends ? (uint32)cRelocationSize : (uint32)cRelocationSizeWithoutAddend, section.mGroup, false,
+			((section.mFlags & ELF.SHF_GROUP) != 0) ? ELF.SHF_GROUP : ELF.SHF_INFO_LINK, GetRelocationSize(hasAddends), section.mGroup, false,
 			MCSection.cNonUniqueID, section.mBegin);
-		result.mAlignment = 8;
+		result.mAlignment = WordAlignment;
 		return result;
 	}
 
@@ -531,10 +558,11 @@ abstract class ELFObjectWriter
 		}
 		for (let relocation in relocations)
 		{
-			Write(relocation.mOffset);
-			Write(((uint64)((relocation.mSymbol != null) ? relocation.mSymbol.mIndex : 0) << 32) | relocation.mType);
+			let symbol = (uint64)((relocation.mSymbol != null) ? relocation.mSymbol.mIndex : 0);
+			WriteWord(relocation.mOffset);
+			WriteWord(mIs64Bit ? ((symbol << 32) | relocation.mType) : ((symbol << 8) | (relocation.mType & 0xFF)));
 			if (HasAddends(section))
-				Write(relocation.mAddend);
+				WriteWord((.)relocation.mAddend);
 		}
 	}
 
@@ -543,14 +571,14 @@ abstract class ELFObjectWriter
 	{
 		Write(name);
 		Write(type);
-		Write(flags);
-		Write<uint64>(0); // address
-		Write(offset);
-		Write(size);
+		WriteWord(flags);
+		WriteWord(0); // address
+		WriteWord(offset);
+		WriteWord(size);
 		Write(link);
 		Write(info);
-		Write(alignment);
-		Write(entrySize);
+		WriteWord(alignment);
+		WriteWord(entrySize);
 	}
 
 	void WriteSectionHeaders()
@@ -654,10 +682,10 @@ abstract class ELFObjectWriter
 		mOut.AddRange(mStrings.Data);
 		stringSection.mEndOffset = (.)mOut.Count;
 
-		var headerOffset = Align(8);
+		var headerOffset = Align(WordAlignment);
 		WriteSectionHeaders();
 		var headerCount = (uint16)((mSectionTable.Count + 1 >= ELF.SHN_LORESERVE) ? ELF.SHN_UNDEF : (uint32)mSectionTable.Count + 1);
-		Internal.MemCpy(mOut.Ptr + 40, &headerOffset, sizeof(uint64));
-		Internal.MemCpy(mOut.Ptr + 60, &headerCount, sizeof(uint16));
+		Internal.MemCpy(mOut.Ptr + (mIs64Bit ? 40 : 32), &headerOffset, mIs64Bit ? 8 : 4);
+		Internal.MemCpy(mOut.Ptr + HeaderSize - 4, &headerCount, sizeof(uint16));
 	}
 }

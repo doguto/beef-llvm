@@ -36,7 +36,7 @@ static class X86FixupSetCC
 				// The zero sets the flags as well, so nothing may need their old value.
 				if ((zext == null) || (flagsDef == null) || flagsDef.ReadsRegister(X86.EFLAGS, null))
 					continue;
-				let regClass = X86MCTargetDesc.RegisterInfo.GetRegClass(X86RegClass.GR32);
+				let regClass = func.mInstrInfo.mRegisterInfo.GetRegClass(features.Is64Bit ? X86RegClass.GR32 : X86RegClass.GR32_ABCD);
 				if (regInfo.ConstrainClass(zext[0].Reg, regClass) == null)
 					continue;
 				let zero = regInfo.CreateVirtual(regClass);

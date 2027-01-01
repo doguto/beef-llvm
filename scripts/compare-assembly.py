@@ -72,6 +72,9 @@ def runs_of(path, triple, variants):
             position += 1
             if re.fullmatch("-(o|mtriple|march|filetype|stop-after|stop-before)", word):
                 position += 1
+            elif word in ("-mcpu", "-mattr") and position < len(words):
+                options.append(word + "=" + words[position])
+                position += 1
             elif word.startswith("-") and not re.match(r"-($|mtriple|march|filetype|stop-|verify|debug|print-|stats|pass-remarks|early-live|fast-isel-abort|fast-isel-report|x86-tile-ra|show-mc-encoding|asm-verbose)", word):
                 options.append(word)
         for variant in [""] + variants:

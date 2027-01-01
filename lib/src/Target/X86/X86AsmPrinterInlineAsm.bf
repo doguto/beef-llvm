@@ -87,7 +87,8 @@ extension X86AsmPrinter
 			else if (operand.IsGlobal)
 			{
 				PrintSymbolOperand(operand, text);
-				text.Append("(%rip)");
+				if (X86RegisterInfo.Of(mFunc).mIs64Bit)
+					text.Append("(%rip)");
 			}
 			else if (operand.IsReg)
 			{
@@ -154,7 +155,7 @@ extension X86AsmPrinter
 		if (!IsInClass(X86RegClass.GR8, register) && !IsInClass(X86RegClass.GR16, register) && !IsInClass(X86RegClass.GR32, register) &&
 			!IsInClass(X86RegClass.GR64, register))
 			return .Err;
-		int size = 64;
+		int size = X86RegisterInfo.Of(mFunc).mIs64Bit ? 64 : 32;
 		switch (modifier)
 		{
 		case 'b', 'h': size = 8;

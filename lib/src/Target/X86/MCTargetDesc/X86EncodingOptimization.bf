@@ -429,6 +429,49 @@ static class X86EncodingOptimization
 		return true;
 	}
 
+	/// Uses the forms with one byte, which only exist outside of 64-bit code.
+	public static bool OptimizeINCDEC(MCInst inst)
+	{
+		switch (inst.mOpcode)
+		{
+		case X86.DEC16r: inst.mOpcode = (.)X86.DEC16r_alt;
+		case X86.DEC32r: inst.mOpcode = (.)X86.DEC32r_alt;
+		case X86.INC16r: inst.mOpcode = (.)X86.INC16r_alt;
+		case X86.INC32r: inst.mOpcode = (.)X86.INC32r_alt;
+		default: return false;
+		}
+		return true;
+	}
+
+	/// Uses the forms of moves between the accumulator and an absolute address. In 64-bit code they would be larger.
+	public static bool OptimizeMOV(MCInst inst)
+	{
+		int newOpcode;
+		bool isStore = false;
+		switch (inst.mOpcode)
+		{
+		case X86.MOV8mr_NOREX, X86.MOV8mr: newOpcode = X86.MOV8o32a; isStore = true;
+		case X86.MOV8rm_NOREX, X86.MOV8rm: newOpcode = X86.MOV8ao32;
+		case X86.MOV16mr: newOpcode = X86.MOV16o32a; isStore = true;
+		case X86.MOV16rm: newOpcode = X86.MOV16ao32;
+		case X86.MOV32mr: newOpcode = X86.MOV32o32a; isStore = true;
+		case X86.MOV32rm: newOpcode = X86.MOV32ao32;
+		default: return false;
+		}
+		let address = isStore ? 0 : 1;
+		if (!IsARegister(inst[isStore ? 5 : 0].Reg))
+			return false;
+		// Check whether this is an absolute address.
+		if ((inst[address + X86.AddrBaseReg].Reg != 0) || (inst[address + X86.AddrScaleAmt].Imm != 1) || (inst[address + X86.AddrIndexReg].Reg != 0))
+			return false;
+		let displacement = inst[address + X86.AddrDisp], segment = inst[address + X86.AddrSegmentReg];
+		inst.Clear();
+		inst.mOpcode = (.)newOpcode;
+		inst.Add(displacement);
+		inst.Add(segment);
+		return true;
+	}
+
 	static bool IsARegister(MCRegister register) => (register == X86.AL) || (register == X86.AX) || (register == X86.EAX) || (register == X86.RAX);
 
 	/// Uses the forms with an immediate that work on the fixed registers al, ax, eax and rax.

@@ -32,7 +32,7 @@ class X86CodeGenSubtarget : TargetSubtargetInfo
 	}
 
 	/// With the features that the attributes of the function ask for.
-	public this(IRFunction func, TargetMachine machine) : this(new X86Subtarget(func, null, machine, "x86_64-unknown-linux-gnu"))
+	public this(IRFunction func, TargetMachine machine) : this(new X86Subtarget(func, null, machine, func.mModule.mTargetTriple.IsEmpty ? "x86_64-unknown-linux-gnu" : func.mModule.mTargetTriple))
 	{
 		mOwnedFeatures = mFeatures;
 	}
@@ -44,7 +44,7 @@ class X86CodeGenSubtarget : TargetSubtargetInfo
 	public override InstructionSelector InstructionSelector => mInstructionSelector ?? (mInstructionSelector = new .(mFeatures));
 	public override TargetMachine TargetMachine => mFeatures.mTM;
 	public override TargetInstrInfo InstrInfo => mInstrInfo;
-	public override TargetRegisterInfo RegisterInfo => X86MCTargetDesc.RegisterInfo;
+	public override TargetRegisterInfo RegisterInfo => mInstrInfo.mRegisterInfo;
 	public override TargetFrameLowering FrameLowering => mFrameLowering;
 	public override uint64 PrefFunctionAlign => 16;
 	public override uint64 GetPrefLoopAlign(MachineLoop loop)
@@ -57,7 +57,7 @@ class X86CodeGenSubtarget : TargetSubtargetInfo
 	public override bool HoldsSchedPredicate(int condition, MachineInstr inst) => X86SchedPredicates.Holds(condition, inst);
 	public override bool CanFuse(MachineInstr first, MachineInstr branch) => X86MacroFusion.CanFuse(mFeatures, first, branch);
 	public override bool EnableEarlyIfConversion => mFeatures.CanUseCMOV && CodeGenTuning.sX86EarlyIfConversion;
-	public override TargetRegisterClass LargestIntClass => X86MCTargetDesc.RegisterInfo.GetRegClass(X86RegClass.GR64);
+	public override TargetRegisterClass LargestIntClass => RegisterInfo.GetRegClass(mFeatures.Is64Bit ? X86RegClass.GR64 : X86RegClass.GR32);
 	public override MachineFunctionInfo CreateFunctionInfo(MachineFunction func) => new X86MachineFunctionInfo();
 	public override MachineBasicBlock EmitInstrWithCustomInserter(MachineInstr inst, MachineBasicBlock block) => X86CustomInserter(mFeatures, inst, block).Run();
 }

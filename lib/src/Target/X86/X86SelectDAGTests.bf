@@ -20,7 +20,7 @@ static class X86SelectDAGTests
 	{
 		let context = scope Context();
 		let error = scope String();
-		if (!(LLParser.Parse(context, body, "test", error, X86TargetMachine.cDataLayout) case .Ok(let module)))
+		if (!(LLParser.Parse(context, body, "test", error, scope => X86TargetMachine.GetDataLayout) case .Ok(let module)))
 			Test.FatalError(scope $"cannot parse the test: {error}");
 		module.mTargetTriple.Set("x86_64-unknown-linux-gnu");
 		let mcContext = scope MCContext(scope X86ELFMCAsmInfo(), X86MCTargetDesc.RegisterInfo);

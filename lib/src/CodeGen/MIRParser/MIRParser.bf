@@ -103,7 +103,7 @@ class MIRParser
 	}
 
 	/// Reads the module that the file starts with, or makes an empty one. The caller owns it.
-	public Result<Module> ParseModule(StringView dataLayout)
+	public Result<Module> ParseModule(TargetLayout targetLayout)
 	{
 		if (!NextDocument())
 		{
@@ -120,7 +120,7 @@ class MIRParser
 			let padded = scope String(line + text.Length);
 			padded.Append('\n', line);
 			padded.Append(text);
-			if (!(LLParser.Parse(mContext, padded, mName, error, dataLayout, mSlots) case .Ok(let module)))
+			if (!(LLParser.Parse(mContext, padded, mName, error, targetLayout, mSlots) case .Ok(let module)))
 			{
 				mErrors.Append(error);
 				return .Err;
@@ -135,8 +135,12 @@ class MIRParser
 		else
 			mHasNoIR = true;
 		let module = new Module(mContext, mName);
-		if (!dataLayout.IsEmpty)
-			module.mDataLayout.Parse(dataLayout, mErrors).IgnoreError();
+		if (targetLayout != null)
+		{
+			let layout = scope String();
+			targetLayout("", layout);
+			module.mDataLayout.Parse(layout, mErrors).IgnoreError();
+		}
 		mSlots.mModule = module;
 		return module;
 	}

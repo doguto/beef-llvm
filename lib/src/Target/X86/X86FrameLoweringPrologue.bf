@@ -22,20 +22,22 @@ namespace BeefLLVM.Target;
 ///     .cfi_offset ...                   for the pushes
 extension X86FrameLowering
 {
-	public int PushOpcode => mSubtarget.HasPPX ? X86.PUSHP64r : X86.PUSH64r;
-	public int PopOpcode => mSubtarget.HasPPX ? X86.POPP64r : X86.POP64r;
+	public int PushOpcode => !mIs64Bit ? X86.PUSH32r : mSubtarget.HasPPX ? X86.PUSHP64r : X86.PUSH64r;
+	public int PopOpcode => !mIs64Bit ? X86.POP32r : mSubtarget.HasPPX ? X86.POPP64r : X86.POP64r;
 	int Push2Opcode => mSubtarget.HasPPX ? X86.PUSH2P : X86.PUSH2;
 	int Pop2Opcode => mSubtarget.HasPPX ? X86.POP2P : X86.POP2;
 
 	const uint32 cInterruptHandler = 83;
 
-	static bool IsGPR(MachineFunction func, MCRegister register) => func.mRegisterInfo.GetRegClass(X86RegClass.GR64).Contains(register);
+	static bool IsGPR(MachineFunction func, MCRegister register) => func.mRegisterInfo.GetRegClass(X86RegClass.GR64).Contains(register) ||
+		func.mRegisterInfo.GetRegClass(X86RegClass.GR32).Contains(register);
+	/// The register for pushes and pops, also of 64-bit registers that hold 32-bit pointers.
+	MCRegister ForSlot(MCRegister register) => (mIs64Bit && !mHas64BitPointers) ? X86Operand.GetSubSuperRegister(register, 64) : register;
 
 	// Callee-saved registers
 
 	public override void AssignCalleeSavedSpillSlots(MachineFunction func, List<CalleeSavedInfo> saved)
 	{
-		const int cSlotSize = X86RegisterInfo.cSlotSize;
 		let frame = func.mFrame;
 		let info = Info(func);
 		let registerInfo = func.mRegisterInfo;
@@ -44,22 +46,22 @@ extension X86FrameLowering
 		// Tail calls move the return address to this area:
 		//     arg, ..., return address, [moved arguments and return address]
 		if (tailCallDelta < 0)
-			frame.CreateFixedObject(-tailCallDelta, tailCallDelta - cSlotSize, true);
+			frame.CreateFixedObject(-tailCallDelta, tailCallDelta - mSlotSize, true);
 		if (HasFP(func))
 		{
 			// The prologue pushes the frame pointer first.
-			offset -= cSlotSize;
-			frame.CreateFixedSpillObject(cSlotSize, offset);
+			offset -= mSlotSize;
+			frame.CreateFixedSpillObject(mSlotSize, offset);
 			// The async context lives directly before the frame pointer, and we allocate a second slot to preserve stack alignment.
 			if (info.mHasSwiftAsyncContext)
 			{
-				offset -= cSlotSize;
-				frame.CreateFixedSpillObject(cSlotSize, offset);
-				offset -= cSlotSize;
+				offset -= mSlotSize;
+				frame.CreateFixedSpillObject(mSlotSize, offset);
+				offset -= mSlotSize;
 			}
 			for (let entry in saved)
 			{
-				if (registerInfo.Overlap(entry.mRegister, X86RegisterInfo.cFramePointer))
+				if (registerInfo.Overlap(entry.mRegister, mFramePointer))
 				{
 					saved.RemoveAt(@entry.Index);
 					break;
@@ -82,8 +84,8 @@ extension X86FrameLowering
 			numForPush2 = usesPush2 ? count / 2 * 2 : 0;
 			if (info.mPadForPush2Pop2)
 			{
-				offset -= cSlotSize;
-				frame.CreateFixedSpillObject(cSlotSize, offset);
+				offset -= mSlotSize;
+				frame.CreateFixedSpillObject(mSlotSize, offset);
 			}
 		}
 		int32 size = 0;
@@ -95,16 +97,16 @@ extension X86FrameLowering
 			let candidates = info.mCandidatesForPush2Pop2;
 			if ((candidates.Count < numForPush2) && ((offset % 16 == 0) || (candidates.Count % 2 != 0)))
 				candidates.Add(entry.mRegister);
-			offset -= cSlotSize;
-			size += cSlotSize;
-			entry.mFrameIndex = (.)frame.CreateFixedSpillObject(cSlotSize, offset);
+			offset -= mSlotSize;
+			size += (.)mSlotSize;
+			entry.mFrameIndex = (.)frame.CreateFixedSpillObject(mSlotSize, offset);
 		}
 		// The base pointer has a slot of its own if it has to be restored within the function.
 		if (info.mRestoreBasePointerOffset != 0)
 		{
-			offset -= cSlotSize;
-			size += cSlotSize;
-			frame.CreateFixedSpillObject(cSlotSize, offset);
+			offset -= mSlotSize;
+			size += (.)mSlotSize;
+			frame.CreateFixedSpillObject(mSlotSize, offset);
 			info.mRestoreBasePointerOffset = -size;
 		}
 		info.CalleeSavedFrameSize = size;
@@ -168,7 +170,7 @@ extension X86FrameLowering
 				builder.Build(PushOpcode).Use(register, GetKill(register)).With(.FrameSetup);
 		}
 		if (info.mRestoreBasePointerOffset != 0)
-			builder.Build(X86.PUSH64r).Use(X86RegisterInfo.cBasePointer, .Kill).With(.FrameSetup);
+			builder.Build(X86.PUSH64r).Use(mBasePointer, .Kill).With(.FrameSetup);
 		for (int i = saved.Count - 1; i >= 0; i--)
 		{
 			let register = saved[i].mRegister;
@@ -192,7 +194,7 @@ extension X86FrameLowering
 				func.mInstrInfo.LoadRegFromStackSlot(block, before, entry.mRegister, entry.mFrameIndex, GetSaveClass(func, entry.mRegister), .None, 0, .None);
 		}
 		if (info.mRestoreBasePointerOffset != 0)
-			builder.Build(X86.POP64r).Def(X86RegisterInfo.cBasePointer).With(.FrameDestroy);
+			builder.Build(X86.POP64r).Def(mBasePointer).With(.FrameDestroy);
 		for (int i = 0; i < saved.Count; i++)
 		{
 			let register = saved[i].mRegister;
@@ -207,7 +209,7 @@ extension X86FrameLowering
 				builder.Build(PopOpcode).Def(register).With(.FrameDestroy);
 		}
 		if (info.mPadForPush2Pop2)
-			builder.Update(X86RegisterInfo.cSlotSize, true);
+			builder.Update(mSlotSize, true);
 	}
 
 	// Prologue
@@ -218,16 +220,13 @@ extension X86FrameLowering
 			return false;
 		switch (inst.Opcode)
 		{
-		case X86.PUSH64r, X86.PUSHP64r, X86.PUSH2, X86.PUSH2P: return true;
+		case X86.PUSH64r, X86.PUSHP64r, X86.PUSH2, X86.PUSH2P, X86.PUSH32r: return true;
 		default: return false;
 		}
 	}
 
 	public override void EmitPrologue(MachineFunction func, MachineBasicBlock block)
 	{
-		const int64 cSlotSize = X86RegisterInfo.cSlotSize;
-		const MCRegister cStackPointer = X86RegisterInfo.cStackPointer;
-		const MCRegister cFramePointer = X86RegisterInfo.cFramePointer;
 		let frame = func.mFrame;
 		let source = func.mSource;
 		let info = Info(func);
@@ -245,22 +244,22 @@ extension X86FrameLowering
 		if (save != null)
 		{
 			let argumentBase = save[0].Reg.Physical;
-			X86InstrInfo.AddRegOffset(builder.Build(X86.LEA64r).Def(argumentBase), cStackPointer, false, cSlotSize).With(.FrameSetup);
+			X86InstrInfo.AddRegOffset(builder.Build(X86.LEA64r).Def(argumentBase), mStackPointer, false, mSlotSize).With(.FrameSetup);
 			if (needsCFI)
 				builder.CFI(.DefCfa, argumentBase, 0, .FrameSetup);
 			builder.Align(align);
 			// A copy of the return address, below which the frame looks like any other.
-			X86InstrInfo.AddRegOffset(builder.Build(X86.PUSH64rmm), argumentBase, false, -cSlotSize).With(.FrameSetup);
+			X86InstrInfo.AddRegOffset(builder.Build(X86.PUSH64rmm), argumentBase, false, -mSlotSize).With(.FrameSetup);
 		}
 		let tailCallReserve = (int64)-info.mTailCallReturnAddressDelta;
 		let probeSymbol = GetStackProbeSymbol(func);
 
 		// A bit of the saved frame pointer says that there is a context for asynchronous functions in the frame.
 		if (hasFP && info.mHasSwiftAsyncContext && !func.TargetMachine.mOptions.mNeverMarksSwiftAsyncFrames)
-			builder.Build(X86.BTS64ri8).Def(cFramePointer).Use(cFramePointer).Imm(60).With(.FrameSetup);
+			builder.Build(X86.BTS64ri8).Def(mFramePointer).Use(mFramePointer).Imm(60).With(.FrameSetup);
 
 		// The processor aligns the stack for interrupt handlers, and pushes an error code for some.
-		if ((source.mCallingConv == cInterruptHandler) && (source.mArgs.Count == 2))
+		if (mIs64Bit && (source.mCallingConv == cInterruptHandler) && (source.mArgs.Count == 2))
 		{
 			stackSize += 8;
 			frame.mStackSize = (.)stackSize;
@@ -270,7 +269,7 @@ extension X86FrameLowering
 		if (HasRedZone(func) && !isRealigned && !frame.mHasVariableSizedObjects && !frame.mAdjustsStack && probeSymbol.IsEmpty &&
 			!frame.mHasCopyImplyingStackAdjustment)
 		{
-			let minimum = info.CalleeSavedFrameSize + tailCallReserve + (hasFP ? cSlotSize : 0);
+			let minimum = info.CalleeSavedFrameSize + tailCallReserve + (hasFP ? mSlotSize : 0);
 			info.mUsesRedZone = (minimum > 0) || (stackSize > 0);
 			stackSize = Math.Max(minimum, stackSize - 128);
 			frame.mStackSize = (.)stackSize;
@@ -282,15 +281,15 @@ extension X86FrameLowering
 		var size = stackSize - info.CalleeSavedFrameSize - tailCallReserve;
 		if (hasFP)
 		{
-			size -= cSlotSize;
+			size -= mSlotSize;
 			// The alignment comes after the pushes.
 			if (isRealigned)
 				size = (.)MathExtras.AlignTo((.)size, align);
-			builder.Build(PushOpcode).Use(cFramePointer, .Kill).With(.FrameSetup);
+			builder.Build(PushOpcode).Use(ForSlot(mFramePointer), .Kill).With(.FrameSetup);
 			if (needsCFI && (save == null))
 			{
-				builder.CFIOffset(.DefCfaOffset, 2 * cSlotSize + tailCallReserve, .FrameSetup);
-				builder.CFI(.Offset, cFramePointer, -2 * cSlotSize - tailCallReserve, .FrameSetup);
+				builder.CFIOffset(.DefCfaOffset, 2 * mSlotSize + tailCallReserve, .FrameSetup);
+				builder.CFI(.Offset, mFramePointer, -2 * mSlotSize - tailCallReserve, .FrameSetup);
 			}
 			if (info.mHasSwiftAsyncContext)
 			{
@@ -309,24 +308,24 @@ extension X86FrameLowering
 				else
 					// No initial context, store null so that there's no pointer that could be misused.
 					builder.Build(X86.PUSH64i32).Imm(0).With(.FrameSetup);
-				X86InstrInfo.AddRegOffset(builder.Build(X86.LEA64r).Def(cFramePointer), cStackPointer, false, 8).With(.FrameSetup);
-				builder.Build(X86.SUB64ri32).Def(cStackPointer).Use(cStackPointer).Imm(8).With(.FrameSetup);
+				X86InstrInfo.AddRegOffset(builder.Build(X86.LEA64r).Def(mFramePointer), mStackPointer, false, 8).With(.FrameSetup);
+				builder.Build(X86.SUB64ri32).Def(mStackPointer).Use(mStackPointer).Imm(8).With(.FrameSetup);
 			}
 			else
-				builder.Build(X86.MOV64rr).Def(cFramePointer).Use(cStackPointer).With(.FrameSetup);
+				builder.Build(X86.MOV64rr).Def(mFramePointer).Use(mStackPointer).With(.FrameSetup);
 			if (needsCFI)
 			{
 				if (save != null)
-					builder.CFIFramePointerSaved(cFramePointer);
+					builder.CFIFramePointerSaved(mFramePointer);
 				else
-					builder.CFI(.DefCfaRegister, cFramePointer, 0, .FrameSetup);
+					builder.CFI(.DefCfaRegister, mFramePointer, 0, .FrameSetup);
 			}
 		}
 		frame.mOffsetAdjustment = -((hasFP && isRealigned) ? size : stackSize);
 
 		// The pushes are there already.
 		bool hasPushed = false;
-		var cfaOffset = 2 * cSlotSize;
+		var cfaOffset = 2 * mSlotSize;
 		while (IsPush(builder.mPlace))
 		{
 			hasPushed = true;
@@ -335,9 +334,9 @@ extension X86FrameLowering
 			if (hasFP || !needsCFI)
 				continue;
 			if ((opcode == X86.PUSH2) || (opcode == X86.PUSH2P))
-				cfaOffset += cSlotSize;
+				cfaOffset += mSlotSize;
 			builder.CFIOffset(.DefCfaOffset, cfaOffset, .FrameSetup);
-			cfaOffset += cSlotSize;
+			cfaOffset += mSlotSize;
 		}
 		if (isRealigned && (save == null))
 			builder.Align(align);
@@ -348,12 +347,12 @@ extension X86FrameLowering
 		{
 			let isRaxLive = block.IsLiveIn(X86.RAX) || block.IsLiveIn(X86.EAX) || block.IsLiveIn(X86.AX) || block.IsLiveIn(X86.AH) || block.IsLiveIn(X86.AL);
 			if (isRaxLive)
-				builder.Build(X86.PUSH64r).Use(X86.RAX, .Kill).With(.FrameSetup);
-			let rest = isRaxLive ? size - 8 : size;
-			builder.Build(X86FrameBuilder.GetMoveOpcode(rest)).Def(X86.RAX).Imm(rest).With(.FrameSetup);
+				builder.Build(X86.PUSH64r).Use(builder.SlotAX, .Kill).With(.FrameSetup);
+			let rest = isRaxLive ? size - mSlotSize : size;
+			builder.Build(mIs64Bit ? X86FrameBuilder.GetMoveOpcode(rest) : X86.MOV32ri).Def(builder.SlotAX).Imm(rest).With(.FrameSetup);
 			builder.ProbeCall(probeSymbol);
 			if (isRaxLive)
-				X86InstrInfo.AddRegOffset(builder.Build(X86.MOV64rm).Def(X86.RAX), cStackPointer, false, rest).With(.FrameSetup);
+				X86InstrInfo.AddRegOffset(builder.Build(X86.MOV64rm).Def(builder.SlotAX), mStackPointer, false, rest).With(.FrameSetup);
 		}
 		else if (size != 0)
 			builder.Update(-size, false);
@@ -363,16 +362,16 @@ extension X86FrameLowering
 			builder.mPlace = builder.mPlace.NextBundle;
 		if (registerInfo.HasBasePointer(func))
 		{
-			builder.Build(X86.MOV64rr).Def(X86RegisterInfo.cBasePointer).Use(cStackPointer).With(.FrameSetup);
+			builder.Build(X86.MOV64rr).Def(mBasePointer).Use(mStackPointer).With(.FrameSetup);
 			if (info.mRestoreBasePointerOffset != 0)
-				X86InstrInfo.AddRegOffset(builder.Build(X86.MOV64mr), cFramePointer, true, info.mRestoreBasePointerOffset).Use(cStackPointer).With(.FrameSetup);
+				X86InstrInfo.AddRegOffset(builder.Build(X86.MOV64mr), mFramePointer, true, info.mRestoreBasePointerOffset).Use(mStackPointer).With(.FrameSetup);
 		}
 		if (save != null)
 			X86InstrInfo.AddFrameReference(builder.Build(X86.MOV64mr), save[1].Index, func).Use(save[0].Reg).With(.FrameSetup);
 		if (needsCFI && ((!hasFP && (size != 0)) || hasPushed))
 		{
 			if (!hasFP && (size != 0))
-				builder.CFIOffset(.DefCfaOffset, stackSize + cSlotSize, .FrameSetup);
+				builder.CFIOffset(.DefCfaOffset, stackSize + mSlotSize, .FrameSetup);
 			builder.CalleeSavedMoves(true);
 		}
 		// Interrupts come with any direction flag.
@@ -387,7 +386,7 @@ extension X86FrameLowering
 		var builder = X86FrameBuilder(this, block, before, null);
 		// Offset = space for return address + size of the frame pointer itself.
 		if (HasFP(func))
-			builder.CFI(.Offset, func.mRegisterInfo.GetFrameRegister(func), -2 * X86RegisterInfo.cSlotSize, .None);
+			builder.CFI(.Offset, func.mRegisterInfo.GetFrameRegister(func), -2 * mSlotSize, .None);
 		builder.CalleeSavedMoves(true);
 	}
 
@@ -445,16 +444,13 @@ extension X86FrameLowering
 			return false;
 		switch (inst.Opcode)
 		{
-		case X86.POP64r, X86.POPP64r, X86.POP2, X86.POP2P, X86.BTR64ri8, X86.ADD64ri32, X86.LEA64r: return true;
+		case X86.POP64r, X86.POPP64r, X86.POP2, X86.POP2P, X86.BTR64ri8, X86.ADD64ri32, X86.LEA64r, X86.POP32r, X86.ADD32ri, X86.LEA32r: return true;
 		default: return false;
 		}
 	}
 
 	public override void EmitEpilogue(MachineFunction func, MachineBasicBlock block)
 	{
-		const int64 cSlotSize = X86RegisterInfo.cSlotSize;
-		const MCRegister cStackPointer = X86RegisterInfo.cStackPointer;
-		const MCRegister cFramePointer = X86RegisterInfo.cFramePointer;
 		let frame = func.mFrame;
 		let info = Info(func);
 		let isRealigned = func.mRegisterInfo.HasStackRealignment(func);
@@ -468,10 +464,10 @@ extension X86FrameLowering
 		let save = info.mStackPointerSave;
 		if (save != null)
 		{
-			X86InstrInfo.AddRegOffset(builder.Build(X86.LEA64r).Def(cStackPointer), save[0].Reg, false, -cSlotSize).With(.FrameDestroy);
+			X86InstrInfo.AddRegOffset(builder.Build(X86.LEA64r).Def(mStackPointer), save[0].Reg, false, -mSlotSize).With(.FrameDestroy);
 			if (needsCFI)
 			{
-				builder.CFI(.DefCfa, cStackPointer, cSlotSize, .FrameDestroy);
+				builder.CFI(.DefCfa, mStackPointer, mSlotSize, .FrameDestroy);
 				builder.Back();
 			}
 			builder.Back();
@@ -479,10 +475,10 @@ extension X86FrameLowering
 		var size = (int64)frame.mStackSize - savedSize - tailCallReserve;
 		if (hasFP)
 		{
-			size -= cSlotSize;
+			size -= mSlotSize;
 			// The pushes and the frame together are aligned.
 			if (isRealigned)
-				size = (.)MathExtras.AlignTo(frame.mStackSize - (.)cSlotSize, CalculateMaxStackAlign(func));
+				size = (.)MathExtras.AlignTo(frame.mStackSize - (.)mSlotSize, CalculateMaxStackAlign(func));
 		}
 		// Where the registers have the values of the caller again.
 		var afterPops = builder.mPlace;
@@ -491,19 +487,19 @@ extension X86FrameLowering
 			if (info.mHasSwiftAsyncContext)
 				// Discard the context.
 				builder.Update(builder.Merge(16, 1, true), true);
-			builder.Build(PopOpcode).Def(cFramePointer).With(.FrameDestroy);
+			builder.Build(PopOpcode).Def(ForSlot(mFramePointer)).With(.FrameDestroy);
 			// We need to reset FP to its untagged state on return. Bit 60 is currently used to show the presence of an extended frame.
 			if (info.mHasSwiftAsyncContext)
-				builder.Build(X86.BTR64ri8).Def(cFramePointer).Use(cFramePointer).Imm(60).With(.FrameDestroy);
+				builder.Build(X86.BTR64ri8).Def(mFramePointer).Use(mFramePointer).Imm(60).With(.FrameDestroy);
 			if (needsCFI)
 			{
 				if (save == null)
-					builder.CFI(.DefCfa, cStackPointer, cSlotSize, .FrameDestroy);
+					builder.CFI(.DefCfa, mStackPointer, mSlotSize, .FrameDestroy);
 				if (!block.mSuccessors.IsEmpty && !block.IsReturnBlock)
 				{
 					var after = builder;
 					after.mPlace = afterPops;
-					after.CFI(.Restore, cFramePointer, 0, .FrameDestroy);
+					after.CFI(.Restore, mFramePointer, 0, .FrameDestroy);
 					builder.Back();
 					afterPops = block.GetPrevious(afterPops);
 				}
@@ -539,28 +535,28 @@ extension X86FrameLowering
 				builder.mPlace = firstPop;
 			let distance = savedSize + (info.mHasSwiftAsyncContext ? 16 : 0);
 			if (distance != 0)
-				X86InstrInfo.AddRegOffset(builder.Build(X86.LEA64r).Def(cStackPointer), cFramePointer, false, -distance);
+				X86InstrInfo.AddRegOffset(builder.Build(X86.LEA64r).Def(mStackPointer), mFramePointer, false, -distance);
 			else
-				builder.Build(X86.MOV64rr).Def(cStackPointer).Use(cFramePointer);
+				builder.Build(X86.MOV64rr).Def(mStackPointer).Use(mFramePointer);
 		}
 		else if (size != 0)
 		{
 			builder.Update(size, true);
 			if (!hasFP && needsCFI)
-				builder.CFIOffset(.DefCfaOffset, savedSize + tailCallReserve + cSlotSize, .FrameDestroy);
+				builder.CFIOffset(.DefCfaOffset, savedSize + tailCallReserve + mSlotSize, .FrameDestroy);
 		}
 		if (!hasFP && needsCFI)
 		{
 			builder.mPlace = firstPop;
-			var cfaOffset = savedSize + cSlotSize;
+			var cfaOffset = savedSize + mSlotSize;
 			while (builder.mPlace != null)
 			{
 				let opcode = builder.mPlace.Opcode;
 				builder.mPlace = builder.mPlace.NextBundle;
 				switch (opcode)
 				{
-				case X86.POP64r, X86.POPP64r: cfaOffset -= cSlotSize;
-				case X86.POP2, X86.POP2P: cfaOffset -= 2 * cSlotSize;
+				case X86.POP64r, X86.POPP64r, X86.POP32r: cfaOffset -= mSlotSize;
+				case X86.POP2, X86.POP2P: cfaOffset -= 2 * mSlotSize;
 				default: continue;
 				}
 				builder.CFIOffset(.DefCfaOffset, cfaOffset, .FrameDestroy);
@@ -601,15 +597,15 @@ extension X86FrameLowering
 	/// Pops one or two registers that the call has destroyed, which is shorter than an addition.
 	bool AdjustWithPops(X86FrameBuilder builder, int64 amount)
 	{
-		if ((amount != X86RegisterInfo.cSlotSize) && (amount != 2 * X86RegisterInfo.cSlotSize))
+		if ((amount != mSlotSize) && (amount != 2 * mSlotSize))
 			return false;
-		let count = amount / X86RegisterInfo.cSlotSize;
+		let count = amount / mSlotSize;
 		let call = (builder.mPlace == builder.mBlock.mFirst) ? null : builder.mBlock.GetPrevious(builder.mPlace);
 		if ((call == null) || !call.IsCall || !call[1].IsRegMask)
 			return false;
 		let func = builder.mFunc;
 		let registers = scope List<MCRegister>();
-		for (let candidate in func.mRegisterInfo.GetRegClass(X86RegClass.GR64_NOREX_NOSP).mRegisters)
+		for (let candidate in func.mRegisterInfo.GetRegClass(mIs64Bit ? X86RegClass.GR64_NOREX_NOSP : X86RegClass.GR32_NOREX_NOSP).mRegisters)
 		{
 			if (!MachineOperand.Clobbers(call[1].Mask, candidate) || func.mRegInfo.IsReserved(candidate))
 				continue;
@@ -748,8 +744,8 @@ extension X86FrameLowering
 	{
 		let registerInfo = func.mRegisterInfo;
 		let info = Info(func);
-		let framePointer = (HasFP(func) && (func.mHasInlineAsm || info.mIsFPClobberedByCall)) ? X86RegisterInfo.cFramePointer : (MCRegister)0;
-		let basePointer = (registerInfo.HasBasePointer(func) && (func.mHasInlineAsm || info.mIsBPClobberedByCall)) ? X86RegisterInfo.cBasePointer :
+		let framePointer = (HasFP(func) && (func.mHasInlineAsm || info.mIsFPClobberedByCall)) ? mFramePointer : (MCRegister)0;
+		let basePointer = (registerInfo.HasBasePointer(func) && (func.mHasInlineAsm || info.mIsBPClobberedByCall)) ? mBasePointer :
 			(MCRegister)0;
 		if ((framePointer == 0) && (basePointer == 0))
 			return;

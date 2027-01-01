@@ -98,8 +98,8 @@ extension AsmPrinter
 			flags |= ELF.SHF_GROUP;
 		mStreamer.SwitchSection(mContext.GetELFSection(name, ELF.SHT_PROGBITS, flags, 0, (comdat != null) ? StringView(comdat.mName) : "", comdat != null,
 			MCSection.cNonUniqueID, isLinked ? mFunctionSymbol : null));
-		EmitAlignment(8);
-		mStreamer.EmitSymbolValue(mPatchableEntry, 8);
+		EmitAlignment((.)mContext.mAsmInfo.mCodePointerSize);
+		mStreamer.EmitSymbolValue(mPatchableEntry, mContext.mAsmInfo.mCodePointerSize);
 	}
 
 	void EmitStackSizeSection()
@@ -116,7 +116,7 @@ extension AsmPrinter
 		}
 		mStreamer.PushSection();
 		mStreamer.SwitchSection(mContext.GetELFSection(".stack_sizes", ELF.SHT_PROGBITS, flags, 0, group, true, mFunctionSection.mUniqueID, mFunctionSection.mBegin));
-		mStreamer.EmitSymbolValue(mFunctionBegin, 8);
+		mStreamer.EmitSymbolValue(mFunctionBegin, mContext.mAsmInfo.mCodePointerSize);
 		mStreamer.EmitULEB128IntValue((uint64)mFunc.mFrame.mStackSize + mFunc.mFrame.mUnsafeStackSize);
 		mStreamer.PopSection();
 	}
@@ -296,6 +296,7 @@ extension AsmPrinter
 				case .BlockAddress: mStreamer.EmitSymbolValue(block.Symbol, entrySize);
 				case .LabelDifference32, .LabelDifference64:
 					mStreamer.EmitValue(MCBinaryExpr.CreateSub(MCSymbolRefExpr.Create(block.Symbol, mContext), baseExpr, mContext), entrySize);
+				case .Custom32: mStreamer.EmitValue(LowerCustomJumpTableEntry(block), entrySize);
 				default: CodeGenError.Fatal(scope $"'{mFunc.mSource.Name}': this kind of jump table is not supported yet");
 				}
 			}
@@ -305,6 +306,12 @@ extension AsmPrinter
 	}
 
 	/// The address and the number of the entries of each table, for tools.
+	/// The value of an entry in a jump table of a kind that the target defines.
+	protected virtual MCExpr LowerCustomJumpTableEntry(MachineBasicBlock block)
+	{
+		CodeGenError.Fatal("the target has no jump tables of its own");
+	}
+
 	void EmitJumpTableSizes()
 	{
 		let comdat = mFunc.mSource.mComdat;
@@ -312,8 +319,8 @@ extension AsmPrinter
 			comdat != null, MCSection.cNonUniqueID, GetSymbol(mFunc.mSource)));
 		for (int i < mFunc.mJumpTables.mTables.Count)
 		{
-			mStreamer.EmitSymbolValue(mFunc.GetJTISymbol(i), 8);
-			mStreamer.EmitIntValue((.)mFunc.mJumpTables.mTables[i].Count, 8);
+			mStreamer.EmitSymbolValue(mFunc.GetJTISymbol(i), mContext.mAsmInfo.mCodePointerSize);
+			mStreamer.EmitIntValue((.)mFunc.mJumpTables.mTables[i].Count, mContext.mAsmInfo.mCodePointerSize);
 		}
 	}
 

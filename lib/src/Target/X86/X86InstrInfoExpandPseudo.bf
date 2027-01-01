@@ -35,27 +35,27 @@ extension X86InstrInfo
 	bool ExpandMoveOfSmallImmediate(MachineInstr inst)
 	{
 		let func = inst.Func;
-		if (!mSubtarget.Is64Bit)
-			CodeGenError.Fatal("push and pop of constants in 32-bit code is not supported yet");
+		let is64Bit = mSubtarget.Is64Bit;
 		// The push would overwrite the red zone.
-		if (((X86MachineFunctionInfo)func.mInfo).mUsesRedZone)
+		if (is64Bit && ((X86MachineFunctionInfo)func.mInfo).mUsesRedZone)
 		{
 			inst.mDesc = Get((inst.Opcode == X86.MOV32ImmSExti8) ? X86.MOV32ri : X86.MOV64ri);
 			return true;
 		}
-		const int cPushed = 8;
+		let pushed = is64Bit ? 8 : 4;
 		let block = inst.mParent;
 		let lowering = (X86FrameLowering)func.mFrameLowering;
 		let needsCFI = !lowering.HasFP(func) && func.NeedsFrameMoves;
-		func.Build(block, inst, X86.PUSH64i32, inst.mDebugLoc).Imm(inst[1].Imm);
-		inst.mDesc = Get(X86.POP64r);
-		inst[0].Reg = X86Operand.GetSubSuperRegister(inst[0].Reg.Physical, 64);
+		func.Build(block, inst, is64Bit ? X86.PUSH64i32 : X86.PUSH32i, inst.mDebugLoc).Imm(inst[1].Imm);
+		inst.mDesc = Get(is64Bit ? X86.POP64r : X86.POP32r);
+		if (is64Bit)
+			inst[0].Reg = X86Operand.GetSubSuperRegister(inst[0].Reg.Physical, 64);
 		inst.RemoveOperand(1);
 		inst.AddImplicitOperands();
 		if (needsCFI)
 		{
-			X86FrameBuilder(lowering, block, inst, inst.mDebugLoc).CFIOffset(.AdjustCfaOffset, cPushed, .None);
-			X86FrameBuilder(lowering, block, inst.NextBundle, inst.mDebugLoc).CFIOffset(.AdjustCfaOffset, -cPushed, .None);
+			X86FrameBuilder(lowering, block, inst, inst.mDebugLoc).CFIOffset(.AdjustCfaOffset, pushed, .None);
+			X86FrameBuilder(lowering, block, inst.NextBundle, inst.mDebugLoc).CFIOffset(.AdjustCfaOffset, -pushed, .None);
 		}
 		return true;
 	}

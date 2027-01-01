@@ -86,23 +86,35 @@ static class X86ExpandPseudo
 		let instrInfo = func.mInstrInfo;
 		let loc = inst.mDebugLoc;
 		let hasEGPR = features.HasEGPR;
+		let lowering = (X86FrameLowering)func.mFrameLowering;
+		let is64Bit = lowering.mIs64Bit;
 		switch (inst.Opcode)
 		{
-		case X86.TCRETURNdi64, X86.TCRETURNdi64cc, X86.TCRETURNri64, X86.TCRETURNri64_ImpCall, X86.TCRETURNmi64:
+		case X86.TCRETURNdi, X86.TCRETURNdicc, X86.TCRETURNri, X86.TCRETURN_HIPE32ri, X86.TCRETURNmi, X86.TCRETURNdi64, X86.TCRETURNdi64cc, X86.TCRETURNri64, X86.TCRETURNri64_ImpCall, X86.TCRETURNmi64:
 			ExpandTailCall(func, block, inst);
-		case X86.EH_RETURN64:
+		case X86.EH_RETURN, X86.EH_RETURN64:
 			// The register holds the new stack pointer.
-			func.Build(block, inst, X86.MOV64rr, loc).Def(X86.RSP).Use(inst[0].Reg);
+			func.Build(block, inst, lowering.Adapt(X86.MOV64rr), loc).Def(lowering.mStackPointer).Use(inst[0].Reg);
 		case X86.IRET:
 			X86FrameBuilder((.)func.mFrameLowering, block, inst, loc).Update(inst[0].Imm, true);
-			func.Build(block, inst, (features.HasUINTR && (func.TargetMachine.mCodeModel != .Kernel)) ? X86.UIRET : X86.IRET64, loc);
+			func.Build(block, inst, !is64Bit ? X86.IRET32 : (features.HasUINTR && (func.TargetMachine.mCodeModel != .Kernel)) ? X86.UIRET : X86.IRET64, loc);
 			inst.Erase();
 		case X86.RET:
 			let popped = inst[0].Imm;
-			Runtime.Assert((uint64)popped <= uint16.MaxValue, "the return cannot remove that much from the stack");
-			let result = func.Build(block, inst, (popped == 0) ? X86.RET64 : X86.RETI64, loc);
-			if (popped != 0)
-				result.Imm(popped);
+			MachineInstr result;
+			if (popped == 0)
+				result = func.Build(block, inst, is64Bit ? X86.RET64 : X86.RET32, loc);
+			else if ((uint64)popped <= uint16.MaxValue)
+				result = func.Build(block, inst, is64Bit ? X86.RETI64 : X86.RETI32, loc).Imm(popped);
+			else
+			{
+				// The return cannot remove that much from the stack, so we must do it manually.
+				Runtime.Assert(!is64Bit, "shouldn't need to do this for x86_64 targets!");
+				func.Build(block, inst, X86.POP32r, loc).Def(X86.ECX);
+				X86FrameBuilder(lowering, block, inst, loc).Update(popped, true);
+				func.Build(block, inst, X86.PUSH32r, loc).Use(X86.ECX);
+				result = func.Build(block, inst, X86.RET32, loc);
+			}
 			for (int i = 1; i < inst.NumOperands; i++)
 				result.Add(inst[i]);
 			inst.Erase();
@@ -179,7 +191,7 @@ static class X86ExpandPseudo
 		case X86.ADC64mi32_ND: SplitLongInstr(func, inst, X86.ADC64ri32, X86.MOV64rm);
 		case X86.SBB64mi32_ND: SplitLongInstr(func, inst, X86.SBB64ri32, X86.MOV64rm);
 
-		case X86.TCRETURNdi, X86.TCRETURNdicc, X86.TCRETURNri, X86.TCRETURN_WIN64ri, X86.TCRETURN_HIPE32ri, X86.TCRETURNmi, X86.TCRETURN_WINmi64, X86.EH_RETURN,
+		case X86.TCRETURN_WIN64ri, X86.TCRETURN_WINmi64,
 			TargetOpcode.ICALL_BRANCH_FUNNEL, X86.CALL64pcrel32_RVMARKER, X86.CALL64r_RVMARKER, X86.CALL64m_RVMARKER:
 			CodeGenError.Fatal(scope $"the pseudo instruction {instrInfo.GetName(inst.Opcode)} is not supported yet");
 		}
@@ -187,7 +199,7 @@ static class X86ExpandPseudo
 
 	static void ExpandTailCall(MachineFunction func, MachineBasicBlock block, MachineInstr inst)
 	{
-		let isMemory = inst.Opcode == X86.TCRETURNmi64;
+		let isMemory = (inst.Opcode == X86.TCRETURNmi64) || (inst.Opcode == X86.TCRETURNmi);
 		// The caller's arguments took less or more space than those of the callee.
 		var adjustment = inst[isMemory ? X86.AddrNumOperands : 1].Imm - ((X86MachineFunctionInfo)func.mInfo).mTailCallReturnAddressDelta;
 		var builder = X86FrameBuilder((.)func.mFrameLowering, block, inst, inst.mDebugLoc);
@@ -199,15 +211,17 @@ static class X86ExpandPseudo
 		MachineInstr call;
 		switch (inst.Opcode)
 		{
-		case X86.TCRETURNmi64:
-			call = builder.Build(X86.TAILJMPm64);
+		case X86.TCRETURNmi, X86.TCRETURNmi64:
+			call = builder.Build((inst.Opcode == X86.TCRETURNmi) ? X86.TAILJMPm : X86.TAILJMPm64);
 			for (int i < X86.AddrNumOperands)
 				call.Add(inst[i]);
+		case X86.TCRETURNdi: call = builder.Build(X86.TAILJMPd).Add(inst[0]);
+		case X86.TCRETURNdicc: call = builder.Build(X86.TAILJMPd_CC).Add(inst[0]).Imm(inst[2].Imm);
 		case X86.TCRETURNdi64: call = builder.Build(X86.TAILJMPd64).Add(inst[0]);
 		case X86.TCRETURNdi64cc: call = builder.Build(X86.TAILJMPd64_CC).Add(inst[0]).Imm(inst[2].Imm);
 		default:
 			inst[0].IsKill = true;
-			call = builder.Build(X86.TAILJMPr64).Add(inst[0]);
+			call = builder.Build(((inst.Opcode == X86.TCRETURNri) || (inst.Opcode == X86.TCRETURN_HIPE32ri)) ? X86.TAILJMPr : X86.TAILJMPr64).Add(inst[0]);
 		}
 		call.CopyImplicitOperands(inst);
 		call.CFIType = inst.CFIType;

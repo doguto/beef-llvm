@@ -15,7 +15,7 @@ namespace BeefLLVM.Target;
 
 extension X86TargetLowering
 {
-	static MCRegisterClass Class(uint16 id) => X86MCTargetDesc.RegisterInfo.GetRegClass(id);
+	MCRegisterClass Class(uint16 id) => mRegisterInfo.GetRegClass(id);
 
 	/// Whether all registers of a class are in the other one too.
 	static bool IsSubClass(MCRegisterClass regClass, MCRegisterClass of)
@@ -443,17 +443,17 @@ extension X86TargetLowering
 
 	/// Check if \p RC is a general purpose register class.
 	/// I.e., GR* or one of their variant.
-	static bool IsGRClass(MCRegisterClass rc) => IsSubClass(rc, Class(X86RegClass.GR8)) || IsSubClass(rc, Class(X86RegClass.GR16)) ||
+	bool IsGRClass(MCRegisterClass rc) => IsSubClass(rc, Class(X86RegClass.GR8)) || IsSubClass(rc, Class(X86RegClass.GR16)) ||
 		IsSubClass(rc, Class(X86RegClass.GR32)) || IsSubClass(rc, Class(X86RegClass.GR64)) || IsSubClass(rc, Class(X86RegClass.LOW32_ADDR_ACCESS_RBP));
 
 	/// Check if \p RC is a vector register class.
 	/// I.e., FR* / VR* or one of their variant.
-	static bool IsFRClass(MCRegisterClass rc) => IsSubClass(rc, Class(X86RegClass.FR16X)) || IsSubClass(rc, Class(X86RegClass.FR32X)) ||
+	bool IsFRClass(MCRegisterClass rc) => IsSubClass(rc, Class(X86RegClass.FR16X)) || IsSubClass(rc, Class(X86RegClass.FR32X)) ||
 		IsSubClass(rc, Class(X86RegClass.FR64X)) || IsSubClass(rc, Class(X86RegClass.VR128X)) || IsSubClass(rc, Class(X86RegClass.VR256X)) || IsSubClass(rc, Class(X86RegClass.VR512));
 
 	/// Check if \p RC is a mask register class.
 	/// I.e., VK* or one of their variant.
-	static bool IsVKClass(MCRegisterClass rc) => IsSubClass(rc, Class(X86RegClass.VK1)) || IsSubClass(rc, Class(X86RegClass.VK2)) ||
+	bool IsVKClass(MCRegisterClass rc) => IsSubClass(rc, Class(X86RegClass.VK1)) || IsSubClass(rc, Class(X86RegClass.VK2)) ||
 		IsSubClass(rc, Class(X86RegClass.VK4)) || IsSubClass(rc, Class(X86RegClass.VK8)) || IsSubClass(rc, Class(X86RegClass.VK16)) || IsSubClass(rc, Class(X86RegClass.VK32)) ||
 		IsSubClass(rc, Class(X86RegClass.VK64));
 

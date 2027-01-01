@@ -298,7 +298,11 @@ extension X86TargetLowering
 	{
 		SDLoc loc = op;
 		if (!mSubtarget.Is64Bit)
-			CodeGenError.Fatal("llvm.eh.sjlj.setjmp in 32-bit code");
+		{
+			// If the subtarget is not 64bit, we may need the global base reg after isel expand pseudo, i.e., after CGBR pass ran. Therefore, ask for the
+			// GlobalBaseReg now, so that it is created before.
+			((X86InstrInfo)dag.mMF.mInstrInfo).GetGlobalBaseReg(dag.mMF);
+		}
 		return dag.GetNode(X86ISD.EH_SJLJ_SETJMP, loc, dag.GetVTList(MVT.i32, MVT.Other), op[0], op[1]);
 	}
 
@@ -368,7 +372,42 @@ extension X86TargetLowering
 		}
 		else
 		{
-			CodeGenError.Fatal("trampolines in 32-bit code");
+			let func = (IRFunction)((SrcValueSDNode)op[5].mNode).mValue;
+			MCRegister nestReg;
+			switch (func.mCallingConv)
+			{
+			case CallingConv.cC, CallingConv.cX86StdCall:
+				// Pass 'nest' parameter in ECX. Must be kept in sync with X86CallingConv.td
+				nestReg = X86.ECX;
+				// Check that ECX wasn't needed by an 'inreg' parameter.
+				if (!func.IsVarArg)
+				{
+					uint64 inRegCount = 0;
+					for (let arg in func.mArgs)
+					{
+						// FIXME: should only count parameters that are lowered to integers.
+						if (arg.HasAttribute(.InReg))
+							inRegCount += ((uint64)dag.mDataLayout.TypeSizeInBits(arg.mType) + 31) / 32;
+					}
+					if (inRegCount > 2)
+						CodeGenError.Fatal("Nest register in use - reduce number of inreg parameters!");
+				}
+			case CallingConv.cX86FastCall, CallingConv.cX86ThisCall, CallingConv.cFast, CallingConv.cTail, CallingConv.cSwiftTail:
+				// Pass 'nest' parameter in EAX. Must be kept in sync with X86CallingConv.td
+				nestReg = X86.EAX;
+			default: CodeGenError.Fatal("Unsupported calling convention");
+			}
+			SDValue At(uint64 offset) => dag.GetNode(ISD.ADD, loc, MVT.i32, trmp, dag.GetConstant(offset, loc, MVT.i32));
+			// The jump is relative to its end.
+			let displacement = dag.GetNode(ISD.SUB, loc, MVT.i32, fPtr, At(10));
+			SDValue[4] outChains = ?;
+			// mov nest, register
+			outChains[0] = dag.GetStore(root, loc, dag.GetConstant((uint64)(0xB8 | (tri.GetEncodingValue(nestReg) & 7)), loc, MVT.i8), trmp, MachinePointerInfo(trmpAddr));
+			outChains[1] = dag.GetStore(root, loc, nest, At(1), MachinePointerInfo(trmpAddr, 1), 1);
+			// jmp function
+			outChains[2] = dag.GetStore(root, loc, dag.GetConstant(0xE9, loc, MVT.i8), At(5), MachinePointerInfo(trmpAddr, 5), 1);
+			outChains[3] = dag.GetStore(root, loc, displacement, At(6), MachinePointerInfo(trmpAddr, 6), 1);
+			return dag.GetNode(ISD.TokenFactor, loc, MVT.Other, outChains);
 		}
 	}
 

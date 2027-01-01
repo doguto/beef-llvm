@@ -42,6 +42,7 @@ abstract class MCStreamer
 	protected this(MCContext context)
 	{
 		mContext = context;
+		mMode = context.mDefaultMode;
 	}
 
 	/// Starts the file in .text. Call this first.
@@ -306,6 +307,9 @@ abstract class MCStreamer
 			mOpenFrames.PopBack();
 		}
 	}
+
+	/// Whether a function with unwind information is open.
+	public bool HasActiveFrame => !mOpenFrames.IsEmpty;
 
 	MCDwarfFrameInfo GetCurrentFrame()
 	{

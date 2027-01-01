@@ -74,8 +74,10 @@ class MIRTool
 		let machine = mFlags.CreateMachine(module);
 		defer delete machine;
 		mFlags.SetPassOptions(analyses);
+		let width = X86MCTargetDesc.GetWidth(module.mTargetTriple);
 		Result<void> Generate(MCContext context, String error, delegate Result<void>(MachineModuleInfo) generate)
 		{
+			context.mHasLongNops32 = X86Subtarget.HasLongNops(mFlags.mCPU, mFlags.mFeatures);
 			if (parser == null)
 				return generate(null);
 			if (!X86TargetMachine.IsSupported(module.mTargetTriple))
@@ -88,8 +90,8 @@ class MIRTool
 		}
 		if (!mFlags.WritesMachineIR)
 			return Program.EmitCode(emitObject, output, scope [&] (streamer, error) => Generate(streamer.mContext, error, scope [&] (functions) =>
-				X86TargetMachine.EmitModule(module, machine, analyses, streamer, error, functions, mPasses.mVerify)), mFlags);
-		let context = X86MCTargetDesc.CreateContext();
+				X86TargetMachine.EmitModule(module, machine, analyses, streamer, error, functions, mPasses.mVerify)), mFlags, width);
+		let context = X86MCTargetDesc.CreateContext(false, width);
 		defer delete context;
 		let text = scope String(), error = scope String();
 		let result = Generate(context, error, scope [&] (functions) =>
@@ -121,7 +123,7 @@ class MIRTool
 			let context = scope Context() { mMergesDebugTypes = false };
 			let error = scope String();
 			let parser = scope MIRParser(context, source, (name == "-") ? "<stdin>" : name, error) { mWithCallSites = mWithCallSites, mOnCreateFunction = new => mFlags.SetAttributes };
-			if (!(parser.ParseModule(X86TargetMachine.cDataLayout) case .Ok(let module)))
+			if (!(parser.ParseModule(scope => mFlags.GetDataLayout) case .Ok(let module)))
 				return Program.Fail(error);
 			let result = Compile(module, output, emitObject, sourceAnalyses, parser);
 			if (!error.IsEmpty)
@@ -137,13 +139,13 @@ class MIRTool
 		let context = scope Context() { mMergesDebugTypes = false };
 		let error = scope String();
 		let parser = scope MIRParser(context, source, (name == "-") ? "<stdin>" : name, error) { mWithCallSites = mWithCallSites, mOnCreateFunction = new => mFlags.SetAttributes };
-		if (!(parser.ParseModule(X86TargetMachine.cDataLayout) case .Ok(let module)))
+		if (!(parser.ParseModule(scope => mFlags.GetDataLayout) case .Ok(let module)))
 			return Program.Fail(error);
 		let machine = mFlags.CreateMachine(module);
 		defer delete machine;
 		if (!X86TargetMachine.IsSupported(module.mTargetTriple))
 			return Program.Fail(scope $"target '{module.mTargetTriple}' is not supported yet");
-		let machineContext = X86MCTargetDesc.CreateContext();
+		let machineContext = X86MCTargetDesc.CreateContext(false, X86MCTargetDesc.GetWidth(module.mTargetTriple));
 		defer delete machineContext;
 		let functions = scope MachineModuleInfo(module, machineContext, new (func) => new X86CodeGenSubtarget(func, machine));
 		if (!parser.ParseFunctions(functions))

@@ -386,11 +386,12 @@ class EHStreamer
 
 	void EmitDifference(MCSymbol hi, MCSymbol lo) => mStreamer.EmitULEB128Value(MCBinaryExpr.CreateSub(hi, lo, mContext));
 
-	static int GetEncodedSize(int encoding)
+	int GetEncodedSize(int encoding)
 	{
 		switch (encoding & 7)
 		{
-		case MCDwarf.DW_EH_PE_absptr, MCDwarf.DW_EH_PE_udata8: return 8;
+		case MCDwarf.DW_EH_PE_absptr: return mContext.mAsmInfo.mCodePointerSize;
+		case MCDwarf.DW_EH_PE_udata8: return 8;
 		case MCDwarf.DW_EH_PE_udata4: return 4;
 		default: Runtime.FatalError("Invalid encoded value.");
 		}
@@ -470,14 +471,14 @@ class EHStreamer
 		{
 			// For non-PIC we can simply use the absolute value.
 			EmitEncoding(MCDwarf.DW_EH_PE_absptr, "@LPStart");
-			mStreamer.EmitSymbolValue(explicitPadBegin, 8);
+			mStreamer.EmitSymbolValue(explicitPadBegin, mContext.mAsmInfo.mCodePointerSize);
 		}
 		else
 		{
 			EmitEncoding(MCDwarf.DW_EH_PE_pcrel, "@LPStart");
 			let place = mContext.CreateTempSymbol();
 			mStreamer.EmitLabel(place);
-			mStreamer.EmitValue(MCBinaryExpr.CreateSub(explicitPadBegin, place, mContext), 8);
+			mStreamer.EmitValue(MCBinaryExpr.CreateSub(explicitPadBegin, place, mContext), mContext.mAsmInfo.mCodePointerSize);
 		}
 		if (!CodeGenTuning.sUsesLEB128Directives)
 			EmitComputedLengths(func, actions, sites);

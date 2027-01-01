@@ -10,6 +10,7 @@ using BeefLLVM.Analysis;
 using BeefLLVM.IR;
 using BeefLLVM.MC;
 using BeefLLVM.Support;
+using BeefLLVM.TargetParser;
 
 namespace BeefLLVM.CodeGen;
 
@@ -53,7 +54,7 @@ extension SelectionDAGISel
 		mStackCheck = default;
 		SetFunction(func, dag);
 		// Of the targets here, it is x86-64 that has them.
-		func.mUseDebugInstrRef = (func.OptLevel != .None) && !source.HasFnAttribute(.OptimizeNone);
+		func.mUseDebugInstrRef = (func.OptLevel != .None) && Triple(func.TargetMachine.mTriple).IsX86_64 && !source.HasFnAttribute(.OptimizeNone);
 		delete mSDB;
 		delete mFuncInfo;
 		mFuncInfo = new .();

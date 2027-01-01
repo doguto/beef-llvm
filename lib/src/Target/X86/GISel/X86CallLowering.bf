@@ -61,7 +61,7 @@ class X86CallLowering : CallLowering
 		{
 			let bits = mBuilder.DataLayout.PointerBits();
 			let p0 = LLT.Pointer(0, bits);
-			let stack = mBuilder.BuildCopy(p0, Register(X86RegisterInfo.cStackPointer));
+			let stack = mBuilder.BuildCopy(p0, Register(X86RegisterInfo.Of(mBuilder.mFunc).mStackPointer));
 			let offsetReg = mBuilder.BuildConstant(LLT.Scalar(bits), offset);
 			let address = mBuilder.BuildPtrAdd(p0, stack, offsetReg);
 			pointer = .Stack(mBuilder.mFunc, offset);

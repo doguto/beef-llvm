@@ -8,7 +8,7 @@
 lib/src/Target/X86/X86Enums.bf      constants for registers, register classes, sub-register indices and instructions
 lib/data/x86-registers.txt          one record per line, all in the order of their numbers:
   I <name> <offset> <size>                                                       sub-register index, from 1
-  R <name> <asm name> <encoding> <DWARF number> <index:sub-register,...>          register, from 0
+  R <name> <asm name> <encoding> <DWARF number, that in 32-bit code> <index:sub-register,...>   register, from 0
   C <name> <size> <spill size> <spill alignment> <copy cost> <allocatable> <types,...> <registers,...>    register class, from 0
 lib/data/x86-operands.txt           shared parts of the instructions, in the order of their numbers:
   M <print method>
@@ -118,7 +118,7 @@ def registers(text_enums, text_mc, text_target, defs):
     names = [name for name, _ in enum(text_enums, "enum : unsigned") if name != "NUM_TARGET_REGS"]
     numbers = {name: index for index, name in enumerate(names)}
     encodings = [int(item) for item in block(text_mc, "X86RegEncodingTable[]").split(",") if item.strip()]
-    dwarf = dict(re.findall(r"\{ X86::(\w+), (-?\d+)U \}", block(text_mc, "X86EHFlavour0L2Dwarf[]")))
+    dwarf, dwarf32 = (dict(re.findall(r"\{ X86::(\w+), (-?\d+)U \}", block(text_mc, "X86EHFlavour%dL2Dwarf[]" % flavour))) for flavour in (0, 2))
     indices = re.findall(r'"(\w+)"', re.search(r"SubRegIndexNameTable\[\] = \{(.*?)\}", text_target).group(1))
     out = []
     for name in indices:
@@ -147,14 +147,14 @@ def registers(text_enums, text_mc, text_target, defs):
     assert len(encodings) == len(names)
     for number, name in enumerate(names):
         if number == 0:
-            out.append("R NoRegister - 0 -1 -")
+            out.append("R NoRegister - 0 -1,-1 -")
             continue
         record, subs = register_record(name)
         out.append("R %s %s %d %s %s" % (
             name,
             record["AsmName"].replace(" ", "_") or "-",
             encodings[number],
-            dwarf.get(name, "-1"),
+            dwarf.get(name, "-1") + "," + dwarf32.get(name, "-1"),
             ",".join("%d:%d" % (indices.index(i) + 1, numbers[r]) for i, r in sorted(subs.items(), key=lambda s: indices.index(s[0]))) or "-",
         ))
 
@@ -324,9 +324,9 @@ def main():
     operand_types = {name: int(value) for name, value in re.findall(r"^  (OPERAND_\w+) = (\d+),", header, re.M)}
     operand_types["OPERAND_ROUNDING_CONTROL"] = operand_types["OPERAND_FIRST_TARGET"]
     operand_types["OPERAND_COND_CODE"] = operand_types["OPERAND_FIRST_TARGET"] + 1
-    hw_mode_classes = instr[instr.index("X86RegClassByHwModeTables[3][5] = {"):]
-    hw_mode_classes = hw_mode_classes[hw_mode_classes.index("{ // X86_64\n"):]
-    hw_mode_classes = dict((b, a) for a, b in re.findall(r"X86::(\w+)RegClassID, // (\w+)", hw_mode_classes[:hw_mode_classes.index("}")]))
+    # Operands with pointers have other registers in 32-bit code. X86InstrInfo.GetRegClass knows these numbers.
+    pointer_classes = {name: -2 - index for index, name in enumerate(
+        ("x86_ptr_rc", "ptr_rc_nosp", "ptr_rc_norex", "ptr_rc_norex_nosp", "ptr_rc_tailcall"))}
 
     table = instr[instr.index("extern const X86InstrTable X86Descs = {"):instr.index("extern const char X86InstrNameData[]")]
     implicit, operand_infos = [], []
@@ -340,7 +340,7 @@ def main():
             assert int(offset) == len(operand_infos), line
             for register_class, flags, kind, constraint in re.findall(r"\{ ([^,]+), ([^,]+), ([^,]+), ([^}]+) \}", body):
                 name = register_class.replace("X86::", "").replace("RegClassID", "")
-                class_number = -1 if name == "-1" else classes.index(hw_mode_classes.get(name, name))
+                class_number = -1 if name == "-1" else pointer_classes[name] if name in pointer_classes else classes.index(name)
                 kind = kind.split("::")[1]
                 tied = re.search(r"TIED_TO\((\d+)\)", constraint)
                 operand_infos.append((class_number, operand_types[kind], int(tied.group(1)) if tied else -1, int("EARLY_CLOBBER" in constraint)))

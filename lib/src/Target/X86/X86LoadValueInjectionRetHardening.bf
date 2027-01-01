@@ -13,7 +13,8 @@ static class X86LoadValueInjectionRetHardening
 {
 	public static void Run(MachineFunction func, MachinePassManager manager)
 	{
-		if (!((X86CodeGenSubtarget)func.mSubtarget).mFeatures.UseLVIControlFlowIntegrity)
+		// TODO: Support 32-bit.
+		if (!((X86CodeGenSubtarget)func.mSubtarget).mFeatures.UseLVIControlFlowIntegrity || !X86RegisterInfo.Of(func).mIs64Bit)
 			return;
 		let registerInfo = (X86RegisterInfo)func.mRegisterInfo;
 		for (let block in func.Blocks)

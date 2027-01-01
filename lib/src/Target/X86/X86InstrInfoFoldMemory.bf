@@ -657,9 +657,12 @@ extension X86InstrInfo
 			// Load the constant from the constant pool. The large code model cannot address it directly.
 			if (func.TargetMachine.mCodeModel == .Large)
 				return null;
+			// 32-bit code would need the register with the base of the GOT. TODO: Use it.
+			if (!mSubtarget.Is64Bit && func.TargetMachine.IsPositionIndependent)
+				return null;
 			let constant = isAllOnes ? Constant.AllOnesValue(constantType) : Constant.NullValue(constantType);
 			let index = func.mConstantPool.GetIndex(constant, align);
-			address.Add(.Use(X86.RIP));
+			address.Add(.Use(mSubtarget.Is64Bit ? (MCRegister)X86.RIP : .None));
 			address.Add(.Imm(1));
 			address.Add(.Use(.None));
 			address.Add(.ConstantPool(index));

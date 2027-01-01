@@ -63,7 +63,7 @@ class BitcodeReader
 	List<int> mBodies = new .() ~ delete _;
 
 	/// Takes the place of the data layout in the file, if not empty.
-	StringView mDataLayout;
+	TargetLayout mTargetLayout;
 
 	this(Context context, Module module, Span<uint8> data)
 	{
@@ -91,7 +91,7 @@ class BitcodeReader
 
 	/// Reads a file into a new module of context. On failure the error reads "name: message". On success it holds warnings, if any.
 	/// A data layout takes the place of the one in the file.
-	public static Result<Module> Parse(Context context, Span<uint8> data, StringView name, String error, StringView dataLayout = "")
+	public static Result<Module> Parse(Context context, Span<uint8> data, StringView name, String error, TargetLayout targetLayout = null)
 	{
 		var data;
 		Result<Module> Fail(StringView message)
@@ -112,7 +112,7 @@ class BitcodeReader
 
 		let module = new Module(context, name);
 		let reader = scope BitcodeReader(context, module, data);
-		reader.mDataLayout = dataLayout;
+		reader.mTargetLayout = targetLayout;
 		reader.ReadFile();
 		if (!reader.mStream.Failed)
 		{
@@ -297,10 +297,10 @@ class BitcodeReader
 			if (hasLayout)
 				return;
 			hasLayout = true;
-			if (mDataLayout.IsEmpty)
+			if (mTargetLayout == null)
 				AutoUpgrade.UpgradeDataLayout(mModule.mTargetTriple, layout);
 			else
-				layout.Set(mDataLayout);
+				mTargetLayout(mModule.mTargetTriple, layout..Clear());
 			let error = scope String();
 			if (mModule.mDataLayout.Parse(layout, error) case .Err)
 				Fail(error);

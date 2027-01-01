@@ -54,7 +54,7 @@ class LLParser
 	Dictionary<StringView, int> mForwardComdats = new .() ~ delete _;
 
 	/// Replaces the data layout in the text, if not empty.
-	StringView mDataLayout;
+	TargetLayout mTargetLayout;
 
 	this(StringView source, Module module, String error)
 	{
@@ -68,11 +68,11 @@ class LLParser
 	/// Parses text into a new module of context. On failure the error reads "name:line:column: message".
 	/// On success it holds warnings, if any. A data layout takes the place of the one in the text.
 	/// The numbers in the text are remembered in slots.
-	public static Result<Module> Parse(Context context, StringView source, StringView name, String error, StringView dataLayout = "", IRSlots slots = null)
+	public static Result<Module> Parse(Context context, StringView source, StringView name, String error, TargetLayout targetLayout = null, IRSlots slots = null)
 	{
 		let module = new Module(context, name);
 		let parser = scope LLParser(source, module, error);
-		parser.mDataLayout = dataLayout;
+		parser.mTargetLayout = targetLayout;
 		parser.mSlots = slots;
 		parser.Run();
 		if (!parser.mFailed)
@@ -302,8 +302,8 @@ class LLParser
 		}
 		if (mFailed)
 			return;
-		if (!mDataLayout.IsEmpty)
-			layout.Set(mDataLayout);
+		if (mTargetLayout != null)
+			mTargetLayout(mModule.mTargetTriple, layout..Clear());
 		let error = scope String();
 		if (mModule.mDataLayout.Parse(layout, error) case .Err)
 			Error(layoutPos, error);

@@ -14,11 +14,36 @@ namespace BeefLLVM.Target;
 
 static class X86TargetMachine
 {
+	/// The layout for x86-64.
 	public const String cDataLayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128";
 
 	/// Whether there is code generation for a triple.
-	public static bool IsSupported(StringView triple) => triple.IsEmpty || (triple.StartsWith("x86_64") && !triple.Contains("windows") && !triple.Contains("win32") &&
-		!triple.Contains("darwin") && !triple.Contains("macos") && !triple.EndsWith("x32"));
+	public static bool IsSupported(StringView triple)
+	{
+		if (triple.IsEmpty)
+			return true;
+		let arch = triple.Substring(0, (triple.IndexOf('-') < 0) ? triple.Length : triple.IndexOf('-'));
+		let isI386 = (arch.Length == 4) && (arch[0] == 'i') && (arch[1] >= '3') && (arch[1] <= '9') && arch.EndsWith("86");
+		if (!isI386 && (arch != "x86") && !arch.StartsWith("x86_64"))
+			return false;
+		for (let other in StringView[?]("windows", "win32", "mingw", "cygwin", "uefi", "apple", "darwin", "macos", "macho", "coff", "iamcu"))
+		{
+			if (triple.Contains(other))
+				return false;
+		}
+		return true;
+	}
+
+	/// Appends the data layout for a triple.
+	public static void GetDataLayout(StringView triple, String layout)
+	{
+		switch (X86MCTargetDesc.GetWidth(triple))
+		{
+		case .LP64: layout.Append(cDataLayout);
+		case .ILP32: layout.Append("e-m:e-p:32:32-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128");
+		case .I386: layout.Append("e-m:e-p:32:32-p270:32:32-p271:32:32-p272:64:64-i128:128-f64:32:64-f80:32-n8:16:32-S128");
+		}
+	}
 
 	/// Compiles a module and sends the result to a streamer. machineInfo has functions that are machine code already, or it is null.
 	public static Result<void> EmitModule(Module module, TargetMachine machine, AnalysisManager analyses, MCStreamer streamer, String error,
@@ -30,7 +55,7 @@ static class X86TargetMachine
 			error.AppendF($"target '{triple}' is not supported yet");
 			return .Err;
 		}
-		if (module.mDataLayout.mText != cDataLayout)
+		if (module.mDataLayout.mText != GetDataLayout(triple, .. scope .()))
 		{
 			error.AppendF($"data layout '{module.mDataLayout.mText}' does not fit the target");
 			return .Err;

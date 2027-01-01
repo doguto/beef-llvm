@@ -10,6 +10,9 @@ using BeefLLVM.Support;
 
 namespace BeefLLVM.IR;
 
+/// Appends the layout that a target needs, which replaces that in a file.
+delegate void TargetLayout(StringView triple, String layout);
+
 /// Offsets of a struct's fields, in bytes.
 class StructLayout
 {

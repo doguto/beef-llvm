@@ -178,7 +178,7 @@ extension AsmPrinter
 		else
 		{
 			Comment("function address");
-			mStreamer.EmitSymbolValue(mFunctionBegin, 8);
+			mStreamer.EmitSymbolValue(mFunctionBegin, mContext.mAsmInfo.mCodePointerSize);
 			Comment("number of basic blocks");
 			mStreamer.EmitULEB128IntValue((.)mFunc.BlockCount);
 		}
@@ -188,7 +188,7 @@ extension AsmPrinter
 			if (hasRanges && (block.mIsBeginSection || block.IsEntry))
 			{
 				Comment("base address");
-				mStreamer.EmitSymbolValue(symbol, 8);
+				mStreamer.EmitSymbolValue(symbol, mContext.mAsmInfo.mCodePointerSize);
 				Comment("number of basic blocks");
 				uint64 count = 1;
 				for (var other = block; !other.mIsEndSection; other = other.mNext)

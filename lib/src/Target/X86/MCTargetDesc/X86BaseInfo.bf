@@ -16,6 +16,17 @@ static class X86Mode
 	public const uint8 Is16Bit = 2;
 }
 
+/// The size of registers and pointers of a target.
+enum X86Width
+{
+	case LP64;
+	/// 64-bit registers and 32-bit pointers, as in x32.
+	case ILP32;
+	case I386;
+
+	public bool Is64Bit => this != .I386;
+}
+
 /// Registers (X86.RAX), sub-register indices (X86.sub_32bit), opcodes (X86.ADD64rr) and small enumerations of the target.
 /// The generated part is in X86Enums.bf.
 static class X86

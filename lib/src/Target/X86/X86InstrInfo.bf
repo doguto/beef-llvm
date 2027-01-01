@@ -43,27 +43,44 @@ extension X86II
 	public const uint16 MO_COFFSTUB = 24;
 }
 
-/// The instructions of x86-64.
+/// The instructions of x86.
 class X86InstrInfo : TargetInstrInfo
 {
 	public readonly X86Subtarget mSubtarget;
 	public X86RegisterInfo Registers => (X86RegisterInfo)mRegisterInfo;
 
-	public this(X86Subtarget subtarget) : base(X86MCTargetDesc.InstrInfo, X86MCTargetDesc.RegisterInfo, X86.ADJCALLSTACKDOWN64, X86.ADJCALLSTACKUP64,
-		X86.CATCHRET, X86.RET64)
+	public this(X86Subtarget subtarget) : base(X86MCTargetDesc.InstrInfo, X86MCTargetDesc.GetRegisterInfo(subtarget.Width),
+		subtarget.IsTarget64BitLP64 ? X86.ADJCALLSTACKDOWN64 : X86.ADJCALLSTACKDOWN32, subtarget.IsTarget64BitLP64 ? X86.ADJCALLSTACKUP64 : X86.ADJCALLSTACKUP32,
+		X86.CATCHRET, subtarget.Is64Bit ? X86.RET64 : X86.RET32)
 	{
 		mSubtarget = subtarget;
 	}
 
-	public override MCRegister StackPointer => X86.RSP;
+	public override MCRegister StackPointer => Registers.mStackPointer;
 
 	TargetRegisterClass Class(int id) => mRegisterInfo.GetRegClass(id);
 	bool IsIn(int id, MCRegister register) => Class(id).Contains(register);
 	bool AreIn(int id, MCRegister a, MCRegister b) => Class(id).Contains(a) && Class(id).Contains(b);
 
+	/// The classes that depend on the size of pointers, with the numbers that scripts/gen/x86.py gives them.
+	TargetRegisterClass GetPointerOperandClass(int number)
+	{
+		let width = Registers.mWidth;
+		switch (number)
+		{
+		case -2: return Class((width == .LP64) ? X86RegClass.GR64 : (width == .I386) ? X86RegClass.GR32 : X86RegClass.LOW32_ADDR_ACCESS);
+		case -3: return Class((width == .LP64) ? X86RegClass.GR64_NOSP : X86RegClass.GR32_NOSP);
+		case -4: return Class((width == .LP64) ? X86RegClass.GR64_NOREX : X86RegClass.GR32_NOREX);
+		case -5: return Class((width == .LP64) ? X86RegClass.GR64_NOREX_NOSP : X86RegClass.GR32_NOREX_NOSP);
+		default: return Class((width == .I386) ? X86RegClass.GR32_TC : X86RegClass.GR64_TC);
+		}
+	}
+
 	public override TargetRegisterClass GetRegClass(MCInstrDesc desc, int operand)
 	{
-		let regClass = base.GetRegClass(desc, operand);
+		var regClass = base.GetRegClass(desc, operand);
+		if ((operand < desc.mOperands.Length) && (desc.mOperands[operand].mRegClass < -1))
+			regClass = GetPointerOperandClass(desc.mOperands[operand].mRegClass);
 		// Not every instruction can have the registers from r16 on as operands.
 		if ((regClass == null) || !mSubtarget.HasEGPR || X86II.CanUseApxExtendedReg(desc))
 			return regClass;
@@ -75,7 +92,11 @@ class X86InstrInfo : TargetInstrInfo
 		source = dest = .None;
 		switch (inst.Opcode)
 		{
-		case X86.MOVSX16rr8, X86.MOVZX16rr8, X86.MOVSX32rr8, X86.MOVZX32rr8, X86.MOVSX64rr8: subIndex = X86.sub_8bit;
+		case X86.MOVSX16rr8, X86.MOVZX16rr8, X86.MOVSX32rr8, X86.MOVZX32rr8, X86.MOVSX64rr8:
+			subIndex = X86.sub_8bit;
+			// Not all registers have a low byte in 32-bit mode.
+			if (!mSubtarget.Is64Bit)
+				return false;
 		case X86.MOVSX32rr16, X86.MOVZX32rr16, X86.MOVSX64rr16: subIndex = X86.sub_16bit;
 		case X86.MOVSX64rr32: subIndex = X86.sub_32bit;
 		default:
@@ -110,6 +131,7 @@ class X86InstrInfo : TargetInstrInfo
 		switch (inst.Opcode)
 		{
 		case X86.PUSH64r, X86.PUSH64rmm, X86.PUSH64rmr, X86.PUSH64i32: return 8;
+		case X86.PUSH32r, X86.PUSH32rmm, X86.PUSH32rmr, X86.PUSH32i: return 4;
 		default: return 0;
 		}
 	}
@@ -217,7 +239,7 @@ class X86InstrInfo : TargetInstrInfo
 		switch (regClass.mSpillSize)
 		{
 		case 8:
-			if ((register.IsPhysical && IsHReg(register.Physical)) || Is(X86RegClass.GR8_ABCD_H))
+			if (mSubtarget.Is64Bit && ((register.IsPhysical && IsHReg(register.Physical)) || Is(X86RegClass.GR8_ABCD_H)))
 				return Pick(X86.MOV8rm_NOREX, X86.MOV8mr_NOREX);
 			return Pick(X86.MOV8rm, X86.MOV8mr);
 		case 16:
@@ -610,7 +632,7 @@ class X86InstrInfo : TargetInstrInfo
 		predicate.mIsSingleUse = isSingleUse;
 		let code = condition[0].Imm;
 		// The only comparison that is understood is that with zero.
-		if ((definition.Opcode != X86.TEST64rr) || (definition.NumOperands != 3) || !definition[0].IsIdenticalTo(definition[1]) ||
+		if ((definition.Opcode != (mSubtarget.Is64Bit ? X86.TEST64rr : X86.TEST32rr)) || (definition.NumOperands != 3) || !definition[0].IsIdenticalTo(definition[1]) ||
 			((code != X86.COND_NE) && (code != X86.COND_E)))
 			return true;
 		predicate.mLeft = definition[0];
@@ -919,7 +941,7 @@ class X86InstrInfo : TargetInstrInfo
 			opcode = X86.MOV16rr;
 		else if (AreIn(X86RegClass.GR8, dest, source))
 			// ah cannot be in an instruction with a REX prefix.
-			opcode = (IsHReg(dest) || IsHReg(source)) ? X86.MOV8rr_NOREX : X86.MOV8rr;
+			opcode = (mSubtarget.Is64Bit && (IsHReg(dest) || IsHReg(source))) ? X86.MOV8rr_NOREX : X86.MOV8rr;
 		else if (AreIn(X86RegClass.VR64, dest, source))
 			opcode = X86.MMX_MOVQ64rr;
 		else if (AreIn(X86RegClass.VR128X, dest, source))

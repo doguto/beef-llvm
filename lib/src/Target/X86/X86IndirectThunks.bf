@@ -7,6 +7,7 @@ using System;
 using System.Collections;
 using BeefLLVM.CodeGen;
 using BeefLLVM.IR;
+using BeefLLVM.MC;
 
 namespace BeefLLVM.Target;
 
@@ -14,6 +15,9 @@ namespace BeefLLVM.Target;
 static class X86IndirectThunks
 {
 	const String cRetpoline = "__llvm_retpoline_r11";
+	/// Calls in 32-bit code can need any of these registers.
+	static (StringView, MCRegister)[4] sRetpolines32 = .(("__llvm_retpoline_eax", X86.EAX), ("__llvm_retpoline_ecx", X86.ECX), ("__llvm_retpoline_edx", X86.EDX),
+		("__llvm_retpoline_edi", X86.EDI));
 	const String cLVI = "__llvm_lvi_thunk_r11";
 
 	/// Creates the functions that func needs and that do not exist yet. They are compiled like others, and Run fills them.
@@ -24,7 +28,15 @@ static class X86IndirectThunks
 		if (name.StartsWith("__llvm_retpoline_") || name.StartsWith("__llvm_lvi_thunk_"))
 			return;
 		if ((features.UseRetpolineIndirectCalls || features.UseRetpolineIndirectBranches) && !features.UseRetpolineExternalThunk)
-			AddFunction(func.mSource.mModule, cRetpoline, added);
+		{
+			if (features.Is64Bit)
+				AddFunction(func.mSource.mModule, cRetpoline, added);
+			else
+			{
+				for (let (name, register) in sRetpolines32)
+					AddFunction(func.mSource.mModule, name, added);
+			}
+		}
 		if (features.UseLVIControlFlowIntegrity)
 			AddFunction(func.mSource.mModule, cLVI, added);
 	}
@@ -59,7 +71,13 @@ static class X86IndirectThunks
 			func.Build(block, null, X86.LFENCE, null);
 			func.Build(block, null, X86.JMP64r, null).Reg(.(X86.R11));
 			block.AddLiveIn(X86.R11);
-		case cRetpoline: FillRetpoline(func);
+		case cRetpoline: FillRetpoline(func, X86.R11);
+		default:
+			for (let (name, register) in sRetpolines32)
+			{
+				if (func.mSource.Name == name)
+					FillRetpoline(func, register);
+			}
 		}
 	}
 
@@ -73,15 +91,16 @@ static class X86IndirectThunks
 	/// .Lr11_call_target:
 	///   movq %r11, (%rsp)
 	///   retq
-	static void FillRetpoline(MachineFunction func)
+	static void FillRetpoline(MachineFunction func, MCRegister register)
 	{
+		let is64Bit = X86RegisterInfo.Of(func).mIs64Bit;
 		let entry = func.FirstBlock;
 		entry.Clear();
 		let capture = func.AddBlock(entry.mSource);
 		let target = func.AddBlock(entry.mSource);
 		let symbol = func.mContext.CreateTempSymbol();
-		entry.AddLiveIn(X86.R11);
-		func.Build(entry, null, X86.CALL64pcrel32, null).Add(.Symbol(symbol));
+		entry.AddLiveIn(register);
+		func.Build(entry, null, is64Bit ? X86.CALL64pcrel32 : X86.CALLpcrel32, null).Add(.Symbol(symbol));
 		// The verifier thinks that the call in the entry block falls through.
 		entry.AddSuccessor(capture);
 		// Stop the processor from speculating as fast as possible, whatever the implementation. PAUSE does that for Intel's, LFENCE for AMD's.
@@ -90,13 +109,13 @@ static class X86IndirectThunks
 		func.Build(capture, null, X86.JMP_1, null).Block(capture);
 		capture.mIsMachineBlockAddressTaken = true;
 		capture.AddSuccessor(capture);
-		target.AddLiveIn(X86.R11);
+		target.AddLiveIn(register);
 		target.mIsMachineBlockAddressTaken = true;
 		target.mAlign = 16;
 		// Overwrite the return address.
-		let store = func.Build(target, null, X86.MOV64mr, null);
-		X86InstrInfo.AddRegOffset(store, .(X86.RSP), false, 0).Reg(.(X86.R11));
+		let store = func.Build(target, null, is64Bit ? X86.MOV64mr : X86.MOV32mr, null);
+		X86InstrInfo.AddRegOffset(store, .(is64Bit ? X86.RSP : X86.ESP), false, 0).Reg(.(register));
 		store.PreSymbol = symbol;
-		func.Build(target, null, X86.RET64, null);
+		func.Build(target, null, is64Bit ? X86.RET64 : X86.RET32, null);
 	}
 }

@@ -127,7 +127,7 @@ namespace BeefLLVM.CodeGen
 		public readonly int MaskSize;
 
 		/// The first text is that of MCRegisterInfo. The second one, described in scripts/gen/x86_target_registers.py, refers to it.
-		public this(StringView text, StringView targetText, MCRegister raRegister) : base(text, raRegister)
+		public this(StringView text, StringView targetText, MCRegister raRegister, int dwarfFlavour = 0) : base(text, raRegister, dwarfFlavour)
 		{
 			MaskSize = (NumRegisters + 31) / 32 * 4;
 			mIndices.Add(.() { mLanes = LaneBitmask.MaxValue });

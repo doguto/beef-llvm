@@ -13,14 +13,61 @@ using BeefLLVM.Support;
 
 namespace BeefLLVM.Target;
 
-/// Stack frames of System V x86-64.
+/// Stack frames of the System V ABIs.
 class X86FrameLowering : TargetFrameLowering
 {
 	public readonly X86Subtarget mSubtarget;
 
-	public this(X86Subtarget subtarget) : base(subtarget.StackAlignment, -8)
+	public readonly bool mIs64Bit;
+	/// Whether the stack pointer is rsp.
+	public readonly bool mHas64BitPointers;
+	public readonly int mSlotSize;
+	public readonly MCRegister mStackPointer;
+	public readonly MCRegister mFramePointer;
+	public readonly MCRegister mBasePointer;
+
+	public this(X86Subtarget subtarget) : base(subtarget.StackAlignment, subtarget.Is64Bit ? -8 : -4)
 	{
 		mSubtarget = subtarget;
+		let registers = X86MCTargetDesc.GetRegisterInfo(subtarget.Width);
+		mIs64Bit = subtarget.Is64Bit;
+		mHas64BitPointers = subtarget.IsTarget64BitLP64;
+		mSlotSize = registers.mSlotSize;
+		mStackPointer = registers.mStackPointer;
+		mFramePointer = registers.mFramePointer;
+		mBasePointer = registers.mBasePointer;
+	}
+
+	/// What does the same as an instruction for 64-bit pointers does with the pointers and stack slots of the target.
+	public int Adapt(int opcode)
+	{
+		if (mHas64BitPointers)
+			return opcode;
+		switch (opcode)
+		{
+		case X86.ADD64ri32: return X86.ADD32ri;
+		case X86.SUB64ri32: return X86.SUB32ri;
+		case X86.AND64ri32: return X86.AND32ri;
+		case X86.ADD64rr: return X86.ADD32rr;
+		case X86.SUB64rr: return X86.SUB32rr;
+		case X86.CMP64rr: return X86.CMP32rr;
+		case X86.MOV64rr: return X86.MOV32rr;
+		case X86.LEA64r: return X86.LEA32r;
+		}
+		if (mIs64Bit)
+			return opcode;
+		switch (opcode)
+		{
+		case X86.PUSH64r: return X86.PUSH32r;
+		case X86.POP64r: return X86.POP32r;
+		case X86.PUSH64rmm: return X86.PUSH32rmm;
+		case X86.PUSH64i32: return X86.PUSH32i;
+		case X86.MOV64mi32: return X86.MOV32mi;
+		case X86.MOV64mr: return X86.MOV32mr;
+		case X86.MOV64rm: return X86.MOV32rm;
+		case X86.CALL64pcrel32: return X86.CALLpcrel32;
+		default: return opcode;
+		}
 	}
 
 	static X86MachineFunctionInfo Info(MachineFunction func) => (X86MachineFunctionInfo)func.mInfo;
@@ -68,10 +115,10 @@ class X86FrameLowering : TargetFrameLowering
 	public override bool NeedsFrameIndexResolution(MachineFunction func) => func.mFrame.HasObjects || Info(func).mHasPushSequences;
 
 	/// Whether the 128 bytes below the stack pointer belong to the function.
-	public bool HasRedZone(MachineFunction func) => (func.mSource.mCallingConv != CallingConv.cWin64) && !func.mSource.HasFnAttribute(.NoRedZone);
+	public bool HasRedZone(MachineFunction func) => mIs64Bit && (func.mSource.mCallingConv != CallingConv.cWin64) && !func.mSource.HasFnAttribute(.NoRedZone);
 
-	public override int64 InitialCFAOffset => X86RegisterInfo.cSlotSize;
-	public override MCRegister InitialCFARegister => X86.RSP;
+	public override int64 InitialCFAOffset => mSlotSize;
+	public override MCRegister InitialCFARegister => mIs64Bit ? X86.RSP : X86.ESP;
 
 	public static bool HasInlineStackProbe(MachineFunction func) =>
 		!func.mSource.HasFnAttribute("no-stack-arg-probe") && (func.mSource.GetFnAttribute("probe-stack")?.mString == "inline-asm");
@@ -91,22 +138,23 @@ class X86FrameLowering : TargetFrameLowering
 	/// The alignment of the stack pointer after a prologue that aligns it.
 	public uint64 CalculateMaxStackAlign(MachineFunction func)
 	{
-		let align = func.mFrame.mMaxAlign;
-		if (!func.mSource.HasFnAttribute("stackrealign"))
-			return align;
-		return Math.Max(align, func.mFrame.mHasCalls ? mStackAlign : (uint64)X86RegisterInfo.cSlotSize);
+		var align = func.mFrame.mMaxAlign;
+		if (func.mSource.HasFnAttribute("stackrealign"))
+			align = Math.Max(align, func.mFrame.mHasCalls ? mStackAlign : (uint64)mSlotSize);
+		// The processor only aligns the stack pointer for interrupts in 64-bit mode.
+		return (!mIs64Bit && (func.mSource.mCallingConv == cInterruptHandler)) ? Math.Max(align, 16) : align;
 	}
 
 	public override void DetermineCalleeSaves(MachineFunction func, BitVector saved)
 	{
 		base.DetermineCalleeSaves(func, saved);
 		if (func.mRegisterInfo.HasBasePointer(func))
-			saved.Add(X86RegisterInfo.cBasePointer);
+			saved.Add(mBasePointer);
 	}
 
 	/// Address of an object relative to the stack pointer of the frame, or to the one on entry with adjustment 0.
-	public static int64 GetFrameIndexReferenceSP(MachineFunction func, int index, int64 adjustment) =>
-		func.mFrame[index].mOffset + X86RegisterInfo.cSlotSize + adjustment;
+	public int64 GetFrameIndexReferenceSP(MachineFunction func, int index, int64 adjustment) =>
+		func.mFrame[index].mOffset + mSlotSize + adjustment;
 
 	public override int64 GetFrameIndexReference(MachineFunction func, int index, out MCRegister register)
 	{
@@ -115,18 +163,18 @@ class X86FrameLowering : TargetFrameLowering
 		let hasBasePointer = registerInfo.HasBasePointer(func);
 		// The distance to fixed objects is only known from the frame pointer, that to the others from the aligned stack pointer.
 		if (hasBasePointer || isRealigned)
-			register = MachineFrameInfo.IsFixedIndex(index) ? X86RegisterInfo.cFramePointer :
-				hasBasePointer ? X86RegisterInfo.cBasePointer : X86RegisterInfo.cStackPointer;
+			register = MachineFrameInfo.IsFixedIndex(index) ? mFramePointer :
+				hasBasePointer ? mBasePointer : mStackPointer;
 		else
 			register = registerInfo.GetFrameRegister(func);
 		var offset = func.mFrame[index].mOffset - mLocalAreaOffset;
 		// x86_intrcc: there is no return address below the arguments.
 		if ((func.mSource.mCallingConv == 83) && (offset >= 0))
 			offset += mLocalAreaOffset;
-		if (register == X86RegisterInfo.cFramePointer)
+		if (register == mFramePointer)
 		{
 			// Skip the saved frame pointer, and the space for the arguments of tail calls.
-			offset += X86RegisterInfo.cSlotSize;
+			offset += mSlotSize;
 			return offset - Math.Min(Info(func).mTailCallReturnAddressDelta, 0);
 		}
 		return offset + (int64)func.mFrame.mStackSize;
@@ -138,7 +186,7 @@ class X86FrameLowering : TargetFrameLowering
 		// distance depends on where in the function it is asked for.
 		if ((MachineFrameInfo.IsFixedIndex(index) && func.mRegisterInfo.HasStackRealignment(func)) || !HasReservedCallFrame(func))
 			return GetFrameIndexReference(func, index, out register);
-		register = X86RegisterInfo.cStackPointer;
+		register = mStackPointer;
 		return GetFrameIndexReferenceSP(func, index, (.)func.mFrame.mStackSize);
 	}
 
@@ -183,7 +231,7 @@ class X86FrameLowering : TargetFrameLowering
 	{
 		func.mHasWinCFI = false;
 		// Larger offsets need a register, which may have to be freed.
-		if (func.mFrame.EstimateStackSize(func) > int32.MaxValue)
+		if (mIs64Bit && (func.mFrame.EstimateStackSize(func) > int32.MaxValue))
 			func.mFrame.mScavengingSlots.Add((.)func.mFrame.CreateObject(8, 8));
 	}
 

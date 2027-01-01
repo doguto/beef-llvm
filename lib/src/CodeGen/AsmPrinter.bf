@@ -194,7 +194,7 @@ abstract class AsmPrinter
 		mContext.SetTarget(.(mMachine.mTriple), mMachine.mCodeModel == .Large);
 		mStreamer.InitSections();
 		// The type of a section is that of its first use, and upstream starts with this one.
-		mContext.GetELFSection(".eh_frame", ELF.SHT_X86_64_UNWIND, ELF.SHF_ALLOC);
+		mContext.GetELFSection(".eh_frame", mContext.mUnwindType, ELF.SHF_ALLOC);
 		EmitStartOfFile();
 		let name = mModule.mSourceFileName;
 		let slash = name.LastIndexOf('/');
@@ -239,11 +239,11 @@ abstract class AsmPrinter
 		if (!mObjectFile.mStubs.IsEmpty)
 		{
 			mStreamer.SwitchSection(mContext.ObjectFileInfo.DataSection);
-			EmitAlignment(8);
+			EmitAlignment((.)mContext.mAsmInfo.mCodePointerSize);
 			for (let stub in mObjectFile.mStubs)
 			{
 				mStreamer.EmitLabel(stub.mStub);
-				mStreamer.EmitSymbolValue(stub.mTarget, 8);
+				mStreamer.EmitSymbolValue(stub.mTarget, mContext.mAsmInfo.mCodePointerSize);
 			}
 		}
 		mStackMaps.Serialize();
@@ -326,7 +326,7 @@ abstract class AsmPrinter
 			mStreamer.SwitchSection(mContext.GetELFSection(".llvm_sympart", ELF.SHT_LLVM_SYMPART, 0, 0, "", false, ++mNumPartitions));
 			mStreamer.EmitBytes(global.mPartition);
 			mStreamer.EmitZeros(1);
-			mStreamer.EmitValue(MCSymbolRefExpr.Create(GetSymbol(global), mContext), 8);
+			mStreamer.EmitValue(MCSymbolRefExpr.Create(GetSymbol(global), mContext), mContext.mAsmInfo.mCodePointerSize);
 		}
 		for (let func in mModule.mFunctions)
 			EmitPartition(func);
@@ -370,8 +370,17 @@ abstract class AsmPrinter
 			if (GetNamedMetadata(name) != null)
 				CodeGenError.Fatal(scope $"output for the metadata !{name} is not supported yet");
 		}
-		if (mModule.GetModuleFlag("Objective-C Image Info Section") != null)
-			CodeGenError.Fatal("Objective-C image information is not supported yet");
+		if (let section = mModule.GetModuleFlagMetadata("Objective-C Image Info Section") as MDString)
+		{
+			uint32 Flag(StringView name) => (.)((mModule.GetModuleFlag(name) as ConstantInt)?.ZExtValue ?? 0);
+			mStreamer.SwitchSection(mContext.GetELFSection(section.mString, ELF.SHT_PROGBITS, ELF.SHF_ALLOC));
+			mStreamer.EmitLabel(mContext.GetOrCreateSymbol("OBJC_IMAGE_INFO"));
+			mStreamer.EmitInt32(Flag("Objective-C Image Info Version"));
+			mStreamer.EmitInt32(Flag("Objective-C Garbage Collection") | Flag("Objective-C GC Only") | Flag("Objective-C Is Simulated") |
+				Flag("Objective-C Class Properties") | Flag("Objective-C Image Swift Version") | (Flag("Swift ABI Version") << 8) |
+				(Flag("Swift Major Version") << 24) | (Flag("Swift Minor Version") << 16));
+			mStreamer.AddBlankLine();
+		}
 		let profile = mModule.GetModuleFlagMetadata("CG Profile") as MDNode;
 		if (profile == null)
 			return;
@@ -604,7 +613,7 @@ abstract class AsmPrinter
 			}
 			mStreamer.SwitchSection(mObjectFile.GetStructorSection(isConstructor, structor.mPriority, key));
 			if (mStreamer.mCurrentSection != mStreamer.mPreviousSection)
-				EmitAlignment(8);
+				EmitAlignment((.)mContext.mAsmInfo.mCodePointerSize);
 			EmitConstant(structor.mFunc);
 		}
 	}

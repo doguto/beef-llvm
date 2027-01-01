@@ -6,6 +6,7 @@
 using System;
 using System.Collections;
 using BeefLLVM.CodeGen;
+using BeefLLVM.MC;
 using BeefLLVM.Support;
 
 namespace BeefLLVM.Target;
@@ -22,7 +23,6 @@ class X86DynAllocaExpander
 		case Probe;
 	}
 
-	const int64 cSlotSize = X86RegisterInfo.cSlotSize;
 	/// The distance to the last access is not known.
 	const int64 cUnknown = int32.MaxValue;
 
@@ -30,12 +30,16 @@ class X86DynAllocaExpander
 	readonly MachineRegisterInfo mRegInfo;
 	readonly int64 mProbeSize;
 	readonly bool mNoProbe;
+	readonly int64 mSlotSize;
+	readonly MCRegister mStackPointer;
 	List<(MachineInstr mInst, Lowering mLowering)> mLowerings = new .() ~ delete _;
 
 	this(MachineFunction func)
 	{
 		mFunc = func;
 		mRegInfo = func.mRegInfo;
+		mSlotSize = X86RegisterInfo.Of(func).mSlotSize;
+		mStackPointer = X86RegisterInfo.Of(func).mStackPointer;
 		mNoProbe = func.mSource.HasFnAttribute("no-stack-arg-probe");
 		mProbeSize = mNoProbe ? int64.MaxValue : (int64)X86FrameLowering.GetStackProbeSize(func);
 	}
@@ -94,7 +98,7 @@ class X86DynAllocaExpander
 					offset = 0;
 				else if (mFunc.mInstrInfo.IsFrameInstr(inst))
 					offset += mFunc.mInstrInfo.IsFrameSetup(inst) ? inst[0].Imm : -inst[0].Imm;
-				else if (inst.ModifiesRegister(X86.RSP, mFunc.mRegisterInfo))
+				else if (inst.ModifiesRegister(mStackPointer, mFunc.mRegisterInfo))
 					offset = cUnknown;
 			}
 			offsets[block] = offset;
@@ -113,10 +117,12 @@ class X86DynAllocaExpander
 		let is64 = inst.Opcode == X86.DYN_ALLOCA_64;
 		let size = inst[0].Reg;
 		MachineInstr Build(int opcode) => mFunc.Build(block, inst, opcode, inst.mDebugLoc);
+		// x32 has 64-bit pushes, but allocates with 32-bit registers.
+		void TouchByPush() => Build((mSlotSize == 8) ? X86.PUSH64r : X86.PUSH32r).Reg((mSlotSize == 8) ? X86.RAX : X86.EAX, .Undef);
 		if (lowering == .Probe)
 		{
 			if (mNoProbe)
-				Build(is64 ? X86.SUB64rr : X86.SUB32rr).Def(X86.RSP).Reg(X86.RSP).Reg(size);
+				Build(is64 ? X86.SUB64rr : X86.SUB32rr).Def(mStackPointer).Reg(mStackPointer).Reg(size);
 			else
 			{
 				Build(TargetOpcode.COPY).Def(is64 ? X86.RAX : X86.EAX).Reg(size);
@@ -132,13 +138,13 @@ class X86DynAllocaExpander
 		{
 			if (lowering == .TouchAndSub)
 			{
-				Build(X86.PUSH64r).Reg(X86.RAX, .Undef);
-				amount -= cSlotSize;
+				TouchByPush();
+				amount -= mSlotSize;
 			}
-			if (amount == cSlotSize)
-				Build(X86.PUSH64r).Reg(X86.RAX, .Undef);
+			if (amount == mSlotSize)
+				TouchByPush();
 			else if (amount != 0)
-				Build(is64 ? X86.SUB64ri32 : X86.SUB32ri).Def(X86.RSP).Reg(X86.RSP).Imm(amount);
+				Build(is64 ? X86.SUB64ri32 : X86.SUB32ri).Def(mStackPointer).Reg(mStackPointer).Imm(amount);
 		}
 		block.Erase(inst);
 		if (mRegInfo.HasNoUses(size))

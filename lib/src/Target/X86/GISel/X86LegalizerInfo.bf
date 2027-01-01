@@ -56,7 +56,7 @@ class X86LegalizerInfo : LegalizerInfo
 		let hasPOPCNT = sti.HasPOPCNT;
 		let hasLZCNT = sti.HasLZCNT;
 		let hasBMI = sti.HasBMI;
-		let p0 = LLT.Pointer(0, 64);
+		let p0 = LLT.Pointer(0, sti.IsTarget64BitLP64 ? 64 : 32);
 		let s1 = LLT.Scalar(1);
 		let s8 = LLT.Scalar(8);
 		let s16 = LLT.Scalar(16);

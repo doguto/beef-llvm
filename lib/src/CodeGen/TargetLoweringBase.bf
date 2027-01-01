@@ -9,6 +9,7 @@ using BeefLLVM.ADT;
 using BeefLLVM.Analysis;
 using BeefLLVM.IR;
 using BeefLLVM.MC;
+using BeefLLVM.TargetParser;
 
 namespace BeefLLVM.CodeGen;
 
@@ -61,6 +62,8 @@ abstract class TargetLoweringBase
 
 	public readonly TargetMachine mTM;
 	public readonly MCRegisterInfo mRegisterInfo;
+	/// Whether library functions are those of 32-bit processors.
+	readonly bool mIs32Bit;
 
 	// Tables by type.
 	MCRegisterClass[] mRegClassForVT = new .[cTypes] ~ delete _;
@@ -119,6 +122,7 @@ abstract class TargetLoweringBase
 	{
 		mTM = machine;
 		mRegisterInfo = registerInfo;
+		mIs32Bit = Triple(mTM.mTriple).IsX86_32;
 		InitActions();
 	}
 

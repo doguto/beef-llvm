@@ -25,9 +25,9 @@ extension X86Subtarget
 {
 	public bool IsPositionIndependent => mTM.IsPositionIndependent;
 	public bool IsTargetMCU => mTriple.Contains("iamcu");
-	public bool IsPICStyleGOT => !Is64Bit && IsTargetELF && IsPositionIndependent;
-	public bool IsPICStyleRIPRel => Is64Bit && IsPositionIndependent;
-	public bool IsPICStyleStubPIC => !Is64Bit && IsTargetDarwin && IsPositionIndependent;
+	public bool IsPICStyleGOT => !Is64Bit && IsTargetELF && IsPositionIndependent && (mTM.mCodeModel != .Large);
+	public bool IsPICStyleRIPRel => Is64Bit && IsPositionIndependent && (mTM.mCodeModel != .Large);
+	public bool IsPICStyleStubPIC => !Is64Bit && IsTargetDarwin && IsPositionIndependent && (mTM.mCodeModel != .Large);
 
 	/// Whether global + offset + base register + scale * index register can be an address, given the code model.
 	/// (X86TargetLowering::isLegalAddressingMode)

@@ -119,6 +119,22 @@ extension TargetLoweringBase
 		if (!call.IsKnown)
 			return "";
 		let entry = RTLIB.sNames[(int)call];
+		if (mIs32Bit)
+		{
+			// These are for 64-bit targets only.
+			if ((call == .SHL_I128) || (call == .SRL_I128) || (call == .SRA_I128) || (call == .MUL_I128))
+				return "";
+			// Only 32-bit targets need them.
+			switch (call)
+			{
+			case .SDIV_I64: return "__divdi3";
+			case .UDIV_I64: return "__udivdi3";
+			case .SREM_I64: return "__moddi3";
+			case .UREM_I64: return "__umoddi3";
+			case .MUL_I64: return "__muldi3";
+			default:
+			}
+		}
 		// PlayStation has the variants for float and double.
 		let hasSinCos = ((call == .SINCOS_F32) || (call == .SINCOS_F64)) && Triple(mTM.mTriple).IsPS;
 		return (IsGNUEnvironment || hasSinCos) ? entry.gnu : entry.other;

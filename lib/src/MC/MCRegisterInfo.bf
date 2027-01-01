@@ -78,7 +78,8 @@ class MCRegisterInfo
 	/// The return address register, a pseudo register number of the unwind tables.
 	MCRegister mRARegister;
 
-	public this(StringView text, MCRegister raRegister)
+	/// dwarfFlavour chooses among the DWARF numbers of a register.
+	public this(StringView text, MCRegister raRegister, int dwarfFlavour = 0)
 	{
 		mRARegister = raRegister;
 		mSubRegIndices.Add(.());
@@ -102,7 +103,12 @@ class MCRegisterInfo
 						subRegs.Add(.() { mIndex = (.)ParseInt(pair.Substring(0, colon)), mRegister = (.)ParseInt(pair.Substring(colon + 1)) });
 					}
 				}
-				let dwarf = ParseInt(fields[4]);
+				var dwarfText = fields[4];
+				for (int i < dwarfFlavour)
+					dwarfText.RemoveFromStart(dwarfText.IndexOf(',') + 1);
+				if (dwarfText.IndexOf(',') >= 0)
+					dwarfText.RemoveToEnd(dwarfText.IndexOf(','));
+				let dwarf = ParseInt(dwarfText);
 				if (dwarf >= 0)
 				{
 					while (mDwarfToRegister.Count <= dwarf)

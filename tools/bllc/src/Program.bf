@@ -146,7 +146,7 @@ class Program
 					flags.SetAssemblerOptions(streamer.mContext);
 					streamer.mContext.mHasLongNops32 = X86Subtarget.HasLongNops(flags.mCPU, flags.mFeatures);
 					return X86MCTargetDesc.ParseAssembly(input, source, streamer) ? Result<void>.Err : Result<void>.Ok;
-				}, flags, X86Subtarget.GetMaxNopSize(flags.mCPU, flags.mFeatures));
+				}, flags, X86MCTargetDesc.GetWidth(triple), X86Subtarget.GetMaxNopSize(flags.mCPU, flags.mFeatures));
 		}
 
 		if (input.EndsWith(".mir") || machine.mIsMIR)
@@ -156,7 +156,7 @@ class Program
 
 		let error = scope String();
 		let name = (input == "-") ? "<stdin>" : input;
-		let layout = (emitIR || emitBitcode) ? "" : X86TargetMachine.cDataLayout;
+		TargetLayout layout = (emitIR || emitBitcode) ? null : scope:: => flags.GetDataLayout;
 		let bytes = Span<uint8>((uint8*)source.Ptr, source.Length);
 		// opt merges types with the same identifier. llc does not, nor does llvm-dis.
 		let context = scope Context() { mMergesDebugTypes = !passes.IsEmpty || ((emitIR || emitBitcode) && !BitcodeReader.IsBitcode(bytes)) };
@@ -218,10 +218,10 @@ class Program
 	}
 
 	/// Writes what emit sends to the streamer.
-	public static int EmitCode(bool emitObject, StringView output, delegate Result<void>(MCStreamer streamer, String error) emit, CodeGenFlags flags,
+	public static int EmitCode(bool emitObject, StringView output, delegate Result<void>(MCStreamer streamer, String error) emit, CodeGenFlags flags, X86Width width,
 		int maxNopSize = X86AsmBackend.cDefaultMaxNopSize)
 	{
-		let context = X86MCTargetDesc.CreateContext(flags.mIsIntel);
+		let context = X86MCTargetDesc.CreateContext(flags.mIsIntel, width);
 		defer delete context;
 		let text = scope String();
 		let object = scope System.Collections.List<uint8>();

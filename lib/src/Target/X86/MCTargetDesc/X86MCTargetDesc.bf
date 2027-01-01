@@ -5,11 +5,12 @@
 // Port of llvm/lib/Target/X86/MCTargetDesc/X86MCTargetDesc.cpp
 using System;
 using System.Collections;
+using BeefLLVM.BinaryFormat;
 using BeefLLVM.MC;
 
 namespace BeefLLVM.Target;
 
-/// The entry points of the machine code layer for x86-64 ELF targets.
+/// The entry points of the machine code layer for ELF targets.
 static class X86MCTargetDesc
 {
 	const String cRegisters = Compiler.ReadText("data/x86-registers.txt");
@@ -19,25 +20,39 @@ static class X86MCTargetDesc
 	const String cAsm = Compiler.ReadText("data/x86-asm.txt");
 	const String cNames = Compiler.ReadText("data/x86-instruction-names.txt");
 
-	static X86RegisterInfo sRegisterInfo ~ delete _;
+	static X86RegisterInfo[3] sRegisterInfos ~ { for (let info in _) delete info; };
 	static MCInstrInfo sInstrInfo ~ delete _;
-	static X86ELFMCAsmInfo sAsmInfo ~ delete _;
-	static X86ELFMCAsmInfo sIntelAsmInfo ~ delete _;
+	static X86ELFMCAsmInfo[3] sAsmInfos ~ { for (let info in _) delete info; };
+	static X86ELFMCAsmInfo[3] sIntelAsmInfos ~ { for (let info in _) delete info; };
 
 	/// Registers and register classes, numbered by X86.RAX and X86RegClass.GR64. Created on first use, like the other tables.
-	public static X86RegisterInfo RegisterInfo => sRegisterInfo ?? (sRegisterInfo = new .(cRegisters, cTargetRegisters));
+	public static X86RegisterInfo GetRegisterInfo(X86Width width) => sRegisterInfos[(.)width] ??
+		(sRegisterInfos[(.)width] = new .(cRegisters, cTargetRegisters, width));
+	/// For questions about classes and names, which do not depend on the target.
+	public static X86RegisterInfo RegisterInfo => GetRegisterInfo(.LP64);
+
+	public static X86Width GetWidth(StringView triple)
+	{
+		if (triple.IsEmpty || triple.StartsWith("x86_64") || triple.StartsWith("amd64"))
+			return triple.EndsWith("x32") ? .ILP32 : .LP64;
+		return .I386;
+	}
 	/// Instructions, numbered by X86.ADD64rr.
 	public static MCInstrInfo InstrInfo => sInstrInfo ?? (sInstrInfo = new .(cInstructions, cOperands, cAsm, cNames));
-	public static MCAsmInfo AsmInfo => sAsmInfo ?? (sAsmInfo = new .());
-
-	/// For source and output in Intel syntax.
-	public static MCAsmInfo IntelAsmInfo => sIntelAsmInfo ?? (sIntelAsmInfo = new .(true));
+	/// isIntel is for source and output in Intel syntax.
+	public static MCAsmInfo GetAsmInfo(X86Width width, bool isIntel)
+	{
+		if (isIntel)
+			return sIntelAsmInfos[(.)width] ?? (sIntelAsmInfos[(.)width] = new .(true, width));
+		return sAsmInfos[(.)width] ?? (sAsmInfos[(.)width] = new .(false, width));
+	}
 
 	/// isIntel chooses the syntax of assembly, unless a directive changes it.
-	public static MCContext CreateContext(bool isIntel = false) => new .(isIntel ? IntelAsmInfo : AsmInfo, RegisterInfo);
+	public static MCContext CreateContext(bool isIntel = false, X86Width width = .LP64) => new .(GetAsmInfo(width, isIntel), GetRegisterInfo(width))
+		{ mDefaultMode = width.Is64Bit ? X86Mode.Is64Bit : X86Mode.Is32Bit, mUnwindType = width.Is64Bit ? ELF.SHT_X86_64_UNWIND : ELF.SHT_PROGBITS };
 	/// asmInfo is for expressions in the operands, null for the usual one.
 	public static MCInstPrinter CreateInstPrinter(bool isIntel = false, MCAsmInfo asmInfo = null) => isIntel ?
-		new X86IntelInstPrinter(asmInfo ?? IntelAsmInfo, InstrInfo, RegisterInfo) : new X86ATTInstPrinter(asmInfo ?? AsmInfo, InstrInfo, RegisterInfo);
+		new X86IntelInstPrinter(asmInfo ?? GetAsmInfo(.LP64, true), InstrInfo, RegisterInfo) : new X86ATTInstPrinter(asmInfo ?? GetAsmInfo(.LP64, false), InstrInfo, RegisterInfo);
 	public static MCCodeEmitter CreateCodeEmitter(MCContext context) => new X86MCCodeEmitter(InstrInfo, context);
 
 	public static MCAsmBackend CreateAsmBackend(MCContext context, int maxNopSize = X86AsmBackend.cDefaultMaxNopSize) => new X86AsmBackend(context, maxNopSize);
@@ -56,7 +71,7 @@ static class X86MCTargetDesc
 
 	/// A streamer that appends an ELF object to output in Finish. Padding in code consists of instructions of up to maxNopSize bytes.
 	public static MCStreamer CreateObjectStreamer(MCContext context, List<uint8> output, int maxNopSize = X86AsmBackend.cDefaultMaxNopSize) =>
-		new MCObjectStreamer(new MCAssembler(context, CreateAsmBackend(context, maxNopSize), CreateCodeEmitter(context), new X86ELFObjectWriter(context, output)));
+		new MCObjectStreamer(new MCAssembler(context, CreateAsmBackend(context, maxNopSize), CreateCodeEmitter(context), new X86ELFObjectWriter(context, output, ((X86RegisterInfo)context.mRegisterInfo).mWidth)));
 
 	/// Assembles source in the syntax of the context. Errors go to the context of streamer; returns true if there were any.
 	public static bool ParseAssembly(StringView sourceName, StringView source, MCStreamer streamer)

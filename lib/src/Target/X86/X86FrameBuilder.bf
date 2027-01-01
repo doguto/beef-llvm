@@ -15,8 +15,6 @@ namespace BeefLLVM.Target;
 /// Inserts instructions that change the stack pointer, and the unwind information for them.
 struct X86FrameBuilder
 {
-	const MCRegister cRSP = X86.RSP;
-	const int64 cSlotSize = X86RegisterInfo.cSlotSize;
 	/// The most that one instruction can add to the stack pointer.
 	const int64 cMaxChunk = int32.MaxValue;
 	const uint8 cBReg0 = 0x70;
@@ -44,7 +42,17 @@ struct X86FrameBuilder
 
 	public X86Subtarget Subtarget => mLowering.mSubtarget;
 
-	public MachineInstr Build(int opcode) => mFunc.Build(mBlock, mPlace, opcode, mDebugLoc);
+	/// Takes instructions for 64-bit pointers, and adapts them to the target.
+	public MachineInstr Build(int opcode) => mFunc.Build(mBlock, mPlace, mLowering.Adapt(opcode), mDebugLoc);
+
+	int64 SlotSize => mLowering.mSlotSize;
+	MCRegister SP => mLowering.mStackPointer;
+	/// The registers for pointers.
+	MCRegister AX => (MCRegister)(mLowering.mHas64BitPointers ? X86.RAX : X86.EAX);
+	/// Where a loop that touches the stack ends.
+	MCRegister ProbeEnd => (MCRegister)(mLowering.mHas64BitPointers ? X86.R11 : mLowering.mIs64Bit ? X86.R11D : X86.EAX);
+	/// For pushes and pops.
+	public MCRegister SlotAX => (MCRegister)(mLowering.mIs64Bit ? X86.RAX : X86.EAX);
 
 	/// Goes to the instruction before.
 	public void Back() mut
@@ -124,10 +132,10 @@ struct X86FrameBuilder
 			else if (save == null)
 				CFI(.Offset, info.mRegister, offset, .None);
 			else
-				CFISavedAt(info.mRegister, mFunc.mRegisterInfo.GetFrameRegister(mFunc), offset + 2 * cSlotSize);
+				CFISavedAt(info.mRegister, mFunc.mRegisterInfo.GetFrameRegister(mFunc), offset + 2 * SlotSize);
 		}
 		if (save != null)
-			CFILoadedCfa(mFunc.mRegisterInfo.GetFrameRegister(mFunc), mFunc.mFrame[save[1].Index].mOffset + 2 * cSlotSize, 0);
+			CFILoadedCfa(mFunc.mRegisterInfo.GetFrameRegister(mFunc), mFunc.mFrame[save[1].Index].mOffset + 2 * SlotSize, 0);
 	}
 
 	/// The stack pointer has been saved in a register, and with it the frame pointer below.
@@ -165,8 +173,8 @@ struct X86FrameBuilder
 	{
 		let keepsFlags = inEpilogue ? NeedsFlags(mBlock) : mBlock.IsLiveIn(X86.EFLAGS);
 		if (Subtarget.UseLeaForSP || keepsFlags)
-			return X86InstrInfo.AddRegOffset(Build(X86.LEA64r).Def(cRSP), cRSP, false, amount);
-		let inst = Build((amount < 0) ? X86.SUB64ri32 : X86.ADD64ri32).Def(cRSP).Use(cRSP).Imm(Math.Abs(amount));
+			return X86InstrInfo.AddRegOffset(Build(X86.LEA64r).Def(SP), SP, false, amount);
+		let inst = Build((amount < 0) ? X86.SUB64ri32 : X86.ADD64ri32).Def(SP).Use(SP).Imm(Math.Abs(amount));
 		inst[3].IsDead = true;
 		return inst;
 	}
@@ -191,40 +199,47 @@ struct X86FrameBuilder
 		let isSub = amount < 0;
 		var rest = Math.Abs(amount);
 		let flags = isSub ? MachineInstr.Flags.FrameSetup : MachineInstr.Flags.FrameDestroy;
-		if (!inEpilogue && X86FrameLowering.HasInlineStackProbe(mFunc))
+		let isTooLarge = !mLowering.mHas64BitPointers && (rest > uint32.MaxValue);
+		if (!isTooLarge && !inEpilogue && X86FrameLowering.HasInlineStackProbe(mFunc))
 		{
 			// InlineStackProbe replaces it.
 			Build(X86.STACKALLOC_W_PROBING).Imm(rest);
 			return;
 		}
 		let registerInfo = (X86RegisterInfo)mFunc.mRegisterInfo;
+		// This might be unreachable code, so don't complain now; just trap if it's reached at runtime.
+		if (isTooLarge)
+		{
+			Build(X86.TRAP);
+			return;
+		}
 		if (rest > cMaxChunk)
 		{
-			let register = (isSub && !IsRaxLiveIn(mBlock)) ? (MCRegister)X86.RAX : registerInfo.FindDeadCallerSavedReg(mBlock, mPlace);
+			let register = (isSub && !IsRaxLiveIn(mBlock)) ? AX : registerInfo.FindDeadCallerSavedReg(mBlock, mPlace);
 			if (register != 0)
 			{
-				Build(GetMoveOpcode(rest)).Def(register).Imm(rest).With(flags);
-				Build(isSub ? X86.SUB64rr : X86.ADD64rr).Def(cRSP).Use(cRSP).Use(register)[3].IsDead = true;
+				Build(mLowering.mHas64BitPointers ? GetMoveOpcode(rest) : X86.MOV32ri).Def(register).Imm(rest).With(flags);
+				Build(isSub ? X86.SUB64rr : X86.ADD64rr).Def(SP).Use(SP).Use(register)[3].IsDead = true;
 				return;
 			}
 			if (rest > 8 * cMaxChunk)
 			{
 				// Compute the new stack pointer in rax, then swap that with the saved value of rax.
 				Build(X86.PUSH64r).Use(X86.RAX, .Kill).With(flags);
-				let offset = isSub ? cSlotSize - rest : cSlotSize + rest;
+				let offset = isSub ? SlotSize - rest : SlotSize + rest;
 				Build(GetMoveOpcode(offset)).Def(X86.RAX).Imm(offset).With(flags);
-				Build(X86.ADD64rr).Def(X86.RAX).Use(X86.RAX).Use(cRSP)[3].IsDead = true;
-				X86InstrInfo.AddRegOffset(Build(X86.XCHG64rm).Def(X86.RAX).Use(X86.RAX), cRSP, false, 0);
-				X86InstrInfo.AddRegOffset(Build(X86.MOV64rm).Def(cRSP), cRSP, false, 0);
+				Build(X86.ADD64rr).Def(X86.RAX).Use(X86.RAX).Use(SP)[3].IsDead = true;
+				X86InstrInfo.AddRegOffset(Build(X86.XCHG64rm).Def(X86.RAX).Use(X86.RAX), SP, false, 0);
+				X86InstrInfo.AddRegOffset(Build(X86.MOV64rm).Def(SP), SP, false, 0);
 				return;
 			}
 		}
 		while (rest != 0)
 		{
-			if (rest == cSlotSize)
+			if (rest == SlotSize)
 			{
 				// A push or pop is the shortest instruction for that.
-				let register = isSub ? (MCRegister)X86.RAX : registerInfo.FindDeadCallerSavedReg(mBlock, mPlace);
+				let register = isSub ? SlotAX : registerInfo.FindDeadCallerSavedReg(mBlock, mPlace);
 				if (register != 0)
 				{
 					if (isSub)
@@ -253,9 +268,15 @@ struct X86FrameBuilder
 		int64 offset;
 		while (true)
 		{
-			if (((inst.Opcode != X86.ADD64ri32) && (inst.Opcode != X86.SUB64ri32)) || (inst[0].Reg != cRSP))
+			let opcode = inst.Opcode;
+			let isLEA = ((opcode == X86.LEA32r) || (opcode == X86.LEA64_32r)) && (inst[1].Reg == SP) && (inst[2].Imm == 1) && (inst[3].Reg == 0) &&
+				(inst[5].Reg == 0);
+			if ((!isLEA && (opcode != X86.ADD64ri32) && (opcode != X86.ADD32ri) && (opcode != X86.SUB64ri32) && (opcode != X86.SUB32ri)) || (inst[0].Reg != SP))
 				return amount;
-			offset = (inst.Opcode == X86.ADD64ri32) ? inst[2].Imm : -inst[2].Imm;
+			if (isLEA)
+				offset = inst[4].Imm;
+			else
+				offset = ((opcode == X86.ADD64ri32) || (opcode == X86.ADD32ri)) ? inst[2].Imm : -inst[2].Imm;
 			found += offset;
 			if (Math.Abs(amount + sign * offset) < cMaxChunk)
 				break;
@@ -291,7 +312,7 @@ struct X86FrameBuilder
 
 	// Alignment and probes
 
-	void Touch() => X86InstrInfo.AddRegOffset(Build(X86.MOV64mi32).With(.FrameSetup), cRSP, false, 0).Imm(0);
+	void Touch() => X86InstrInfo.AddRegOffset(Build(X86.MOV64mi32).With(.FrameSetup), SP, false, 0).Imm(0);
 	void Jump(MachineBasicBlock target, int condition) => Build(X86.JCC_1).Block(target).Imm(condition).With(.FrameSetup);
 	void Compare(MCRegister left, MCRegister right) => Build(X86.CMP64rr).Use(left).Use(right).With(.FrameSetup);
 
@@ -301,11 +322,11 @@ struct X86FrameBuilder
 		let probeSize = X86FrameLowering.GetStackProbeSize(mFunc);
 		if (!X86FrameLowering.HasInlineStackProbe(mFunc) || (align < probeSize))
 		{
-			Build(X86.AND64ri32).Def(cRSP).Use(cRSP).Imm(value).With(.FrameSetup)[3].IsDead = true;
+			Build(X86.AND64ri32).Def(SP).Use(SP).Imm(value).With(.FrameSetup)[3].IsDead = true;
 			return;
 		}
 		// The stack pointer moves by more than a page, so that all pages on the way have to be touched. r11 is where it ends.
-		MCRegister final = X86.R11;
+		let final = ProbeEnd;
 		MachineBasicBlock Before()
 		{
 			let block = mFunc.CreateBlock(mBlock.mSource);
@@ -317,17 +338,17 @@ struct X86FrameBuilder
 			entry.Splice(null, mBlock, mBlock.mFirst, mPlace);
 		{
 			let builder = Self(mLowering, entry, null, mDebugLoc);
-			builder.Build(TargetOpcode.COPY).Def(final).Use(cRSP).With(.FrameSetup);
+			builder.Build(TargetOpcode.COPY).Def(final).Use(SP).With(.FrameSetup);
 			builder.Build(X86.AND64ri32).Def(final).Use(final).Imm(value).With(.FrameSetup)[3].IsDead = true;
-			builder.Compare(final, cRSP);
+			builder.Compare(final, SP);
 			builder.Jump(mBlock, X86.COND_E);
 			entry.AddSuccessor(head);
 			entry.AddSuccessor(mBlock);
 		}
 		{
 			let builder = Self(mLowering, head, null, mDebugLoc);
-			builder.Build(X86.SUB64ri32).Def(cRSP).Use(cRSP).Imm((.)probeSize).With(.FrameSetup);
-			builder.Compare(cRSP, final);
+			builder.Build(X86.SUB64ri32).Def(SP).Use(SP).Imm((.)probeSize).With(.FrameSetup);
+			builder.Compare(SP, final);
 			builder.Jump(foot, X86.COND_B);
 			head.AddSuccessor(body);
 			head.AddSuccessor(foot);
@@ -335,15 +356,15 @@ struct X86FrameBuilder
 		{
 			let builder = Self(mLowering, body, null, mDebugLoc);
 			builder.Touch();
-			builder.Build(X86.SUB64ri32).Def(cRSP).Use(cRSP).Imm((.)probeSize).With(.FrameSetup);
-			builder.Compare(final, cRSP);
+			builder.Build(X86.SUB64ri32).Def(SP).Use(SP).Imm((.)probeSize).With(.FrameSetup);
+			builder.Compare(final, SP);
 			builder.Jump(body, X86.COND_B);
 			body.AddSuccessor(body);
 			body.AddSuccessor(foot);
 		}
 		{
 			let builder = Self(mLowering, foot, null, mDebugLoc);
-			builder.Build(TargetOpcode.COPY).Def(cRSP).Use(final).With(.FrameSetup);
+			builder.Build(TargetOpcode.COPY).Def(SP).Use(final).With(.FrameSetup);
 			builder.Touch();
 			foot.AddSuccessor(mBlock);
 		}
@@ -354,7 +375,7 @@ struct X86FrameBuilder
 	public void ProbeCall(StringView symbol, MachineInstr.Flags flags = .FrameSetup)
 	{
 		let name = mFunc.CreateSymbolName(symbol);
-		let isLarge = mFunc.TargetMachine.mCodeModel == .Large;
+		let isLarge = mLowering.mIs64Bit && (mFunc.TargetMachine.mCodeModel == .Large);
 		if (isLarge && Subtarget.UseIndirectThunkCalls)
 			Runtime.FatalError("Emitting stack probe calls on 64-bit with the large code model and indirect thunks not yet implemented.");
 		MachineInstr call;
@@ -365,8 +386,8 @@ struct X86FrameBuilder
 		}
 		else
 			call = Build(X86.CALL64pcrel32).Add(.External(name));
-		call.ImplicitUse(X86.RAX).ImplicitUse(cRSP).ImplicitDef(X86.RAX).ImplicitDef(cRSP).ImplicitDef(X86.EFLAGS).With(flags);
-		Build(X86.SUB64rr).Def(cRSP).Use(cRSP).Use(X86.RAX).With(flags);
+		call.ImplicitUse(AX).ImplicitUse(SP).ImplicitDef(AX).ImplicitDef(SP).ImplicitDef(X86.EFLAGS).With(flags);
+		Build(X86.SUB64rr).Def(SP).Use(SP).Use(AX).With(flags);
 	}
 
 	/// Moves the stack pointer down and touches every page on the way. Below that the caller has touched the first one except for alignOffset.
@@ -401,8 +422,8 @@ struct X86FrameBuilder
 		for (; done + probeSize < size; done += probeSize)
 			Page(probeSize);
 		let rest = size - done;
-		if (rest == cSlotSize)
-			Build(X86.PUSH64r).Use(X86.RAX, .Undef).With(.FrameSetup);
+		if (rest == SlotSize)
+			Build(X86.PUSH64r).Use(SlotAX, .Undef).With(.FrameSetup);
 		else
 			Adjust(-rest, false).With(.FrameSetup);
 	}
@@ -419,29 +440,29 @@ struct X86FrameBuilder
 		let test = mFunc.AddBlock(mBlock.mSource, mBlock);
 		let tail = mFunc.AddBlock(mBlock.mSource, test);
 		// Where the loop ends.
-		MCRegister final = X86.R11;
+		let final = ProbeEnd;
 		let bound = size / probeSize * probeSize;
-		if (bound <= int32.MaxValue)
+		if (bound <= (mLowering.mHas64BitPointers ? (int64)int32.MaxValue : uint32.MaxValue))
 		{
-			Build(TargetOpcode.COPY).Def(final).Use(cRSP).With(.FrameSetup);
+			Build(TargetOpcode.COPY).Def(final).Use(SP).With(.FrameSetup);
 			Build(X86.SUB64ri32).Def(final).Use(final).Imm(bound).With(.FrameSetup);
 		}
 		else
 		{
 			Build(X86.MOV64ri).Def(final).Imm(-bound).With(.FrameSetup);
-			Build(X86.ADD64rr).Def(final).Use(final).Use(cRSP).With(.FrameSetup);
+			Build(X86.ADD64rr).Def(final).Use(final).Use(SP).With(.FrameSetup);
 		}
 		let needsCFI = NeedsCfaOffset;
 		if (needsCFI)
 		{
-			CFI(.DefCfaRegister, final, 0, .None);
+			CFI(.DefCfaRegister, mLowering.mIs64Bit ? X86.R11 : final, 0, .None);
 			CFIOffset(.AdjustCfaOffset, bound, .None);
 		}
 		{
 			let builder = Self(mLowering, test, null, mDebugLoc);
 			builder.Adjust(-probeSize, false).With(.FrameSetup);
 			builder.Touch();
-			builder.Compare(cRSP, final);
+			builder.Compare(SP, final);
 			builder.Jump(test, X86.COND_NE);
 			test.AddSuccessor(test);
 			test.AddSuccessor(tail);
@@ -453,7 +474,7 @@ struct X86FrameBuilder
 		if (size % probeSize != 0)
 			builder.Adjust(-(size % probeSize), false).With(.FrameSetup);
 		if (needsCFI)
-			builder.CFI(.DefCfaRegister, cRSP, 0, .None);
+			builder.CFI(.DefCfaRegister, SP, 0, .None);
 		LivePhysRegs.RecomputeLiveIns(MachineBasicBlock[?](tail, test));
 	}
 
@@ -466,34 +487,34 @@ struct X86FrameBuilder
 		let push = lowering.PushOpcode, pop = lowering.PopOpcode;
 		let count = (savesFP ? 1 : 0) + (savesBP ? 1 : 0);
 		// The stack stays aligned for calls.
-		let gap = (int64)MathExtras.AlignTo((.)(count * cSlotSize), lowering.mStackAlign) - count * cSlotSize;
+		let gap = (int64)MathExtras.AlignTo((.)(count * lowering.mSlotSize), lowering.mStackAlign) - count * lowering.mSlotSize;
 		let needsCFI = savesFP && func.NeedsFrameMoves;
 		var before = Self(lowering, first.mParent, first, first.mDebugLoc);
 		if (savesFP)
-			before.Build(push).Use(X86RegisterInfo.cFramePointer);
+			before.Build(push).Use(lowering.mFramePointer);
 		if (savesBP)
-			before.Build(push).Use(X86RegisterInfo.cBasePointer);
+			before.Build(push).Use(lowering.mBasePointer);
 		if (gap != 0)
 			before.Update(-gap, false);
 		if (needsCFI)
 		{
 			before.Build(TargetOpcode.CFI_INSTRUCTION).Add(.CFI(func.AddFrameInst(new .(.RememberState))));
 			// The saved frame pointer is above the padding, the base pointer and the frame of the call.
-			var offset = gap + (savesBP ? cSlotSize : 0);
+			var offset = gap + (savesBP ? lowering.mSlotSize : 0);
 			if (func.mInstrInfo.IsFrameSetup(first))
 			{
 				offset += (.)MathExtras.AlignTo((.)func.mInstrInfo.GetFrameSize(first), lowering.mStackAlign);
 				before.mPlace = first.NextBundle;
 			}
-			before.CFILoadedCfa(cRSP, offset, cSlotSize * 2);
+			before.CFILoadedCfa(lowering.mStackPointer, offset, lowering.mSlotSize * 2);
 		}
 		let after = Self(lowering, last.mParent, last.NextBundle, last.mDebugLoc);
 		if (gap != 0)
 			after.Update(gap, false);
 		if (savesBP)
-			after.Build(pop).Def(X86RegisterInfo.cBasePointer);
+			after.Build(pop).Def(lowering.mBasePointer);
 		if (savesFP)
-			after.Build(pop).Def(X86RegisterInfo.cFramePointer);
+			after.Build(pop).Def(lowering.mFramePointer);
 		if (needsCFI)
 			after.Build(TargetOpcode.CFI_INSTRUCTION).Add(.CFI(func.AddFrameInst(new .(.RestoreState))));
 	}

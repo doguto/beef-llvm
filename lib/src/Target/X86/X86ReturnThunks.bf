@@ -23,7 +23,7 @@ static class X86ReturnThunks
 		{
 			for (let inst in block.Instructions)
 			{
-				if (inst.Opcode == X86.RET64)
+				if ((inst.Opcode == X86.RET64) || (inst.Opcode == X86.RET32))
 					returns.Add(inst);
 			}
 		}

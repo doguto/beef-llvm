@@ -106,12 +106,21 @@ struct X86CustomInserter
 	{
 		switch (mInst.Opcode)
 		{
-		case X86.INDIRECT_THUNK_CALL64, X86.INDIRECT_THUNK_TCRETURN64: return IndirectThunk();
+		case X86.INDIRECT_THUNK_CALL64, X86.INDIRECT_THUNK_TCRETURN64, X86.INDIRECT_THUNK_CALL32, X86.INDIRECT_THUNK_TCRETURN32: return IndirectThunk();
 		case X86.CATCHRET:
 			// Only 32-bit code restores the stack pointer by hand.
 			return mSubtarget.Is64Bit ? mBlock : Unsupported();
-		case X86.SEG_ALLOCA_64: return SegmentedAlloca();
-		case X86.PROBED_ALLOCA_64: return ProbedAlloca();
+		case TargetOpcode.PREALLOCATED_SETUP:
+			let info = (X86MachineFunctionInfo)mFunc.mInfo;
+			info.mHasPreallocatedCall = true;
+			Build(X86.SUB32ri).Def(X86.ESP).Use(X86.ESP).Imm(info.mPreallocatedStackSizes[mInst[0].Imm]);
+			return Finish(mBlock);
+		case TargetOpcode.PREALLOCATED_ARG:
+			let info = (X86MachineFunctionInfo)mFunc.mInfo;
+			X86InstrInfo.AddRegOffset(Build(X86.LEA32r).Def(mInst[0].Reg), X86.ESP, false, (.)info.mPreallocatedArgOffsets[mInst[1].Imm][mInst[2].Imm]);
+			return Finish(mBlock);
+		case X86.SEG_ALLOCA_32, X86.SEG_ALLOCA_64: return SegmentedAlloca();
+		case X86.PROBED_ALLOCA_32, X86.PROBED_ALLOCA_64: return ProbedAlloca();
 		case X86.FP80_ADDr, X86.FP80_ADDm32: return AddFP80();
 		case X86.FP32_TO_INT16_IN_MEM: return FPToInt(X86.IST_Fp16m32);
 		case X86.FP32_TO_INT32_IN_MEM: return FPToInt(X86.IST_Fp32m32);
@@ -124,10 +133,10 @@ struct X86CustomInserter
 		case X86.FP80_TO_INT64_IN_MEM: return FPToInt(X86.IST_Fp64m80);
 		case X86.XBEGIN: return XBegin();
 		case X86.VAARG_64, X86.VAARG_X32: return VAArg();
-		case X86.EH_SjLj_SetJmp64: return SetJmp();
-		case X86.EH_SjLj_LongJmp64: return LongJmp();
+		case X86.EH_SjLj_SetJmp32, X86.EH_SjLj_SetJmp64: return SetJmp();
+		case X86.EH_SjLj_LongJmp32, X86.EH_SjLj_LongJmp64: return LongJmp();
 		case TargetOpcode.PATCHABLE_EVENT_CALL, TargetOpcode.PATCHABLE_TYPED_EVENT_CALL: return PatchableEventCall();
-		case X86.LCMPXCHG8B: return mSubtarget.Is64Bit ? mBlock : Unsupported();
+		case X86.LCMPXCHG8B: return CompareExchange8();
 		case X86.LCMPXCHG16B_NO_RBX: return CompareExchange16();
 		case X86.MWAITX: return MWaitX();
 		case X86.PTDPBSSD: return TileDotProduct(X86.TDPBSSD);
@@ -175,7 +184,7 @@ struct X86CustomInserter
 		}
 	}
 
-	/// 32-bit code, Darwin's thread local variables, dispatch of SjLj exceptions.
+	/// Funclets of 32-bit code, Darwin's thread local variables, dispatch of SjLj exceptions.
 	MachineBasicBlock Unsupported() => null;
 
 	MachineBasicBlock Finish(MachineBasicBlock next)
@@ -453,14 +462,26 @@ struct X86CustomInserter
 		MoveRest(rest);
 		Append(mBlock, TargetOpcode.COPY).Def(old).Use(stackPointer);
 		Append(mBlock, IsLP64 ? X86.SUB64rr : X86.SUB32rr).Def(limit).Use(old).Use(size);
-		Append(mBlock, IsLP64 ? X86.CMP64mr : X86.CMP32mr).Use(.None).Imm(1).Use(.None).Imm(IsLP64 ? 0x70 : 0x40).Use(X86.FS).Use(limit);
+		Append(mBlock, IsLP64 ? X86.CMP64mr : X86.CMP32mr).Use(.None).Imm(1).Use(.None).Imm(IsLP64 ? 0x70 : mSubtarget.Is64Bit ? 0x40 : 0x30)
+			.Use(mSubtarget.Is64Bit ? X86.FS : X86.GS).Use(limit);
 		Branch(mBlock, allocate, X86.COND_G);
 		Append(bump, TargetOpcode.COPY).Def(stackPointer).Use(limit);
 		Append(bump, TargetOpcode.COPY).Def(bumped).Use(limit);
 		Jump(bump, rest);
-		Append(allocate, IsLP64 ? X86.MOV64rr : X86.MOV32rr).Def(argument).Use(size);
-		Append(allocate, X86.CALL64pcrel32).Add(.External("__morestack_allocate_stack_space"))
-			.Add(.RegisterMask(mFunc.mRegisterInfo.GetCallPreservedMask(mFunc, CallingConv.cC))).ImplicitUse(argument).ImplicitDef(returned);
+		if (mSubtarget.Is64Bit)
+			Append(allocate, IsLP64 ? X86.MOV64rr : X86.MOV32rr).Def(argument).Use(size);
+		else
+		{
+			Append(allocate, X86.SUB32ri).Def(stackPointer).Use(stackPointer).Imm(12);
+			Append(allocate, X86.PUSH32r).Use(size);
+		}
+		let call = Append(allocate, mSubtarget.Is64Bit ? X86.CALL64pcrel32 : X86.CALLpcrel32).Add(.External("__morestack_allocate_stack_space"))
+			.Add(.RegisterMask(mFunc.mRegisterInfo.GetCallPreservedMask(mFunc, CallingConv.cC)));
+		if (mSubtarget.Is64Bit)
+			call.ImplicitUse(argument);
+		call.ImplicitDef(returned);
+		if (!mSubtarget.Is64Bit)
+			Append(allocate, X86.ADD32ri).Def(stackPointer).Use(stackPointer).Imm(16);
 		Append(allocate, TargetOpcode.COPY).Def(allocated).Use(returned);
 		Jump(allocate, rest);
 		mBlock.AddSuccessor(bump);
@@ -473,31 +494,55 @@ struct X86CustomInserter
 
 	// Calls
 
-	String ThunkSymbol
+	String GetThunkSymbol(MCRegister register)
 	{
-		get
-		{
-			if (mSubtarget.UseRetpolineExternalThunk)
-				return "__x86_indirect_thunk_r11";
-			if (mSubtarget.UseRetpolineIndirectCalls || mSubtarget.UseRetpolineIndirectBranches)
-				return "__llvm_retpoline_r11";
+		let isInternal = mSubtarget.UseRetpolineIndirectCalls || mSubtarget.UseRetpolineIndirectBranches;
+		if (!mSubtarget.UseRetpolineExternalThunk && !isInternal)
 			return "__llvm_lvi_thunk_r11";
+		// When using an external thunk, we pick names that match the names GCC happens to use as well.
+		let isExternal = mSubtarget.UseRetpolineExternalThunk;
+		switch (register)
+		{
+		case X86.EAX: return isExternal ? "__x86_indirect_thunk_eax" : "__llvm_retpoline_eax";
+		case X86.ECX: return isExternal ? "__x86_indirect_thunk_ecx" : "__llvm_retpoline_ecx";
+		case X86.EDX: return isExternal ? "__x86_indirect_thunk_edx" : "__llvm_retpoline_edx";
+		case X86.EDI: return isExternal ? "__x86_indirect_thunk_edi" : "__llvm_retpoline_edi";
+		default: return isExternal ? "__x86_indirect_thunk_r11" : "__llvm_retpoline_r11";
 		}
 	}
 
 	/// Copies the called address to a register for the thunk.
 	MachineBasicBlock IndirectThunk()
 	{
-		for (let operand in mInst.mOperands)
+		// On 32-bit, we use one of eax, ecx, or edx that isn't already a use of the call. If none are available, use edi instead, because ebx is the PIC base
+		// register and esi is the base pointer to realigned stack frames with VLAs.
+		MCRegister register = 0;
+		for (let candidate in mSubtarget.Is64Bit ? scope MCRegister[](X86.R11) : scope MCRegister[](X86.EAX, X86.ECX, X86.EDX, X86.EDI))
 		{
-			if (operand.IsReg && operand.IsUse && (operand.Reg == Register(X86.R11)))
-				CodeGenError.Fatal("calling convention incompatible with retpoline, no available registers");
+			bool isUsed = false;
+			for (let operand in mInst.mOperands)
+				isUsed |= operand.IsReg && operand.IsUse && (operand.Reg == Register(candidate));
+			if (!isUsed)
+			{
+				register = candidate;
+				break;
+			}
 		}
-		Build(TargetOpcode.COPY).Def(X86.R11).Use(mInst[0].Reg);
+		if (register == 0)
+			CodeGenError.Fatal("calling convention incompatible with retpoline, no available registers");
+		Build(TargetOpcode.COPY).Def(register).Use(mInst[0].Reg);
 		mInst.RemoveOperand(0);
-		mInst.Insert(0, .External(ThunkSymbol));
-		mInst.mDesc = mFunc.mInstrInfo.Get((mInst.Opcode == X86.INDIRECT_THUNK_CALL64) ? X86.CALL64pcrel32 : X86.TCRETURNdi64);
-		mInst.Add(.Reg(X86.R11, .Implicit | .Kill));
+		mInst.Insert(0, .External(GetThunkSymbol(register)));
+		int opcode;
+		switch (mInst.Opcode)
+		{
+		case X86.INDIRECT_THUNK_CALL32: opcode = X86.CALLpcrel32;
+		case X86.INDIRECT_THUNK_TCRETURN32: opcode = X86.TCRETURNdi;
+		case X86.INDIRECT_THUNK_CALL64: opcode = X86.CALL64pcrel32;
+		default: opcode = X86.TCRETURNdi64;
+		}
+		mInst.mDesc = mFunc.mInstrInfo.Get(opcode);
+		mInst.Add(.Reg(register, .Implicit | .Kill));
 		return mBlock;
 	}
 
@@ -582,10 +627,10 @@ struct X86CustomInserter
 			for (let register in mFunc.mRegInfo.CalleeSavedRegs)
 			{
 				if (Class(X86RegClass.GR64).Contains(register) || Class(X86RegClass.GR32).Contains(register))
-					info.mRestoreBasePointerOffset -= X86RegisterInfo.cSlotSize;
+					info.mRestoreBasePointerOffset -= (.)X86RegisterInfo.Of(mFunc).mSlotSize;
 			}
 		}
-		return X86InstrInfo.AddRegOffset(Append(block, IsLP64 ? X86.MOV64rm : X86.MOV32rm).Def(X86RegisterInfo.cBasePointer),
+		return X86InstrInfo.AddRegOffset(Append(block, IsLP64 ? X86.MOV64rm : X86.MOV32rm).Def(X86RegisterInfo.Of(mFunc).mBasePointer),
 			mFunc.mRegisterInfo.GetFrameRegister(mFunc), true, info.mRestoreBasePointerOffset);
 	}
 
@@ -611,7 +656,13 @@ struct X86CustomInserter
 		else
 		{
 			let label = Create(PointerClass);
-			Build(X86.LEA64r).Def(label).Use(X86.RIP).Imm(0).Use(.None).Block(restore).Use(.None);
+			if (mSubtarget.Is64Bit)
+				Build(X86.LEA64r).Def(label).Use(X86.RIP).Imm(0).Use(.None).Block(restore).Use(.None);
+			else
+			{
+				let pic = ((X86InstrInfo)mFunc.mInstrInfo).GetGlobalBaseReg(mFunc);
+				Build(X86.LEA32r).Def(label).Use(pic).Imm(0).Use(.None).Add(.Block(restore, mSubtarget.ClassifyBlockAddressReference())).Use(.None);
+			}
 			With(AddAddress(Build(IsLP64 ? X86.MOV64mr : X86.MOV32mr), 1, PointerSize).Use(label));
 		}
 		if (ProtectsReturns)
@@ -703,7 +754,7 @@ struct X86CustomInserter
 		// The frame pointer, the label and the stack pointer. The registers of the address live until the last load.
 		With(AddAddress(Build(load).Def(is64Bit ? X86.RBP : X86.EBP), 0, 0, false).With(.FrameDestroy));
 		With(AddAddress(Build(load).Def(target), 0, PointerSize, false));
-		With(AddAddress(Build(load).Def(mSubtarget.Is64Bit ? X86.RSP : X86.ESP), 0, 2 * PointerSize).With(.FrameDestroy));
+		With(AddAddress(Build(load).Def(X86RegisterInfo.Of(mFunc).mStackPointer), 0, 2 * PointerSize).With(.FrameDestroy));
 		Build(is64Bit ? X86.JMP64r : X86.JMP32r).Use(target);
 		return Finish(block);
 	}
@@ -714,20 +765,52 @@ struct X86CustomInserter
 	{
 		get
 		{
-			let register = X86RegisterInfo.cBasePointer;
-			return mFunc.mRegisterInfo.HasBasePointer(mFunc) && (register == X86.RBX);
+			let register = X86RegisterInfo.Of(mFunc).mBasePointer;
+			return mFunc.mRegisterInfo.HasBasePointer(mFunc) && ((register == X86.RBX) || (register == X86.EBX));
 		}
 	}
 
 	/// Saves the base pointer in a virtual register.
 	Register SaveBasePointer()
 	{
-		let register = X86RegisterInfo.cBasePointer;
+		let register = X86RegisterInfo.Of(mFunc).mBasePointer;
 		if (!mBlock.IsLiveIn(register))
 			mBlock.AddLiveIn(register);
 		let saved = Create(Class(X86RegClass.GR64));
 		Build(TargetOpcode.COPY).Def(saved).Use(X86.RBX);
 		return saved;
+	}
+
+	/// In 32-bit code the instruction takes four registers, and esi can be the base pointer. So few are left that the address should only need one.
+	MachineBasicBlock CompareExchange8()
+	{
+		if (mSubtarget.Is64Bit || !mFunc.mRegisterInfo.HasBasePointer(mFunc) || !mInst[X86.AddrIndexReg].Reg.IsValid)
+			return mBlock;
+		let address = Create(PointerClass);
+		// The copies to these four registers are glued to the instruction.
+		var place = mInst;
+		while (place != mBlock.mFirst)
+		{
+			let before = place.PrevBundle;
+			if (!before.DefinesRegister(X86.EAX, null) && !before.DefinesRegister(X86.EBX, null) && !before.DefinesRegister(X86.ECX, null) &&
+				!before.DefinesRegister(X86.EDX, null))
+				break;
+			place = before;
+		}
+		let lea = mFunc.Build(mBlock, place, X86.LEA32r, mInst.mDebugLoc).Def(address);
+		for (int i < cAddrOperands)
+		{
+			if (mInst[i].IsReg)
+				lea.Use(mInst[i].Reg);
+			else
+				lea.Add(mInst[i]);
+		}
+		mInst[X86.AddrBaseReg].ChangeToRegister(address, .None);
+		mInst[X86.AddrScaleAmt].Imm = 1;
+		mInst[X86.AddrIndexReg].Reg = .None;
+		mInst[X86.AddrDisp].ChangeToImmediate(0);
+		mInst[X86.AddrSegmentReg].Reg = .None;
+		return mBlock;
 	}
 
 	MachineBasicBlock CompareExchange16()
@@ -750,7 +833,7 @@ struct X86CustomInserter
 	{
 		if (BasePointerIsRBX)
 		{
-			let register = X86RegisterInfo.cBasePointer;
+			let register = X86RegisterInfo.Of(mFunc).mBasePointer;
 			if (!mBlock.IsLiveIn(register))
 				mBlock.AddLiveIn(register);
 		}

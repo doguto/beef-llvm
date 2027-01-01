@@ -9,6 +9,7 @@ using BeefLLVM.BinaryFormat;
 using BeefLLVM.IR;
 using BeefLLVM.MC;
 using BeefLLVM.Support;
+using BeefLLVM.TargetParser;
 
 namespace BeefLLVM.CodeGen;
 
@@ -133,7 +134,13 @@ class TargetLoweringObjectFile
 
 		let model = machine.mCodeModel;
 		let isSmallOrMedium = (model == .Small) || (model == .Medium);
-		if (machine.IsPositionIndependent)
+		if (!Triple(machine.mTriple).IsX86_64)
+		{
+			mPersonalityEncoding = machine.IsPositionIndependent ? (MCDwarf.DW_EH_PE_indirect | MCDwarf.DW_EH_PE_pcrel | MCDwarf.DW_EH_PE_sdata4) : MCDwarf.DW_EH_PE_absptr;
+			mLSDAEncoding = machine.IsPositionIndependent ? (MCDwarf.DW_EH_PE_pcrel | MCDwarf.DW_EH_PE_sdata4) : MCDwarf.DW_EH_PE_absptr;
+			mTypeEncoding = mPersonalityEncoding;
+		}
+		else if (machine.IsPositionIndependent)
 		{
 			mPersonalityEncoding = MCDwarf.DW_EH_PE_indirect | MCDwarf.DW_EH_PE_pcrel | (isSmallOrMedium ? MCDwarf.DW_EH_PE_sdata4 : MCDwarf.DW_EH_PE_sdata8);
 			mLSDAEncoding = MCDwarf.DW_EH_PE_pcrel | ((model == .Small) ? MCDwarf.DW_EH_PE_sdata4 : MCDwarf.DW_EH_PE_sdata8);
@@ -689,16 +696,17 @@ class TargetLoweringObjectFile
 	/// Emits a pointer to the personality function that all modules share.
 	public void EmitPersonalityValue(MCStreamer streamer, MCSymbol symbol)
 	{
+		let size = mContext.mAsmInfo.mCodePointerSize;
 		let label = mContext.GetOrCreateSymbol(scope $"DW.ref.{symbol.mName}");
 		streamer.EmitSymbolAttribute(label, .Hidden);
 		streamer.EmitSymbolAttribute(label, .Weak);
 		streamer.SwitchSection(mContext.GetELFSection(scope $".data.{label.mName}", ELF.SHT_PROGBITS, ELF.SHF_ALLOC | ELF.SHF_WRITE | ELF.SHF_GROUP, 0,
 			label.mName, true));
-		streamer.EmitValueToAlignment(8);
+		streamer.EmitValueToAlignment((.)size);
 		streamer.EmitSymbolAttribute(label, .TypeObject);
-		streamer.EmitELFSize(label, MCConstantExpr.Create(8, mContext));
+		streamer.EmitELFSize(label, MCConstantExpr.Create(size, mContext));
 		streamer.EmitLabel(label);
-		streamer.EmitSymbolValue(symbol, 8);
+		streamer.EmitSymbolValue(symbol, size);
 	}
 
 	/// The value of the entry for a type in the table of a function.

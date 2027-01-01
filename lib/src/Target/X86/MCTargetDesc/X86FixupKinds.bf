@@ -62,7 +62,7 @@ extension X86
 	public const uint16 S_TLVPPAGEOFF = 28;
 }
 
-/// Assembly syntax of x86-64 ELF targets.
+/// Assembly syntax of ELF targets.
 class X86ELFMCAsmInfo : MCAsmInfo
 {
 	const (uint16, StringView)[?] cSpecifiers = .((X86.S_ABS8, "ABS8"), (X86.S_DTPOFF, "DTPOFF"), (X86.S_DTPREL, "DTPREL"), (X86.S_GOT, "GOT"),
@@ -73,13 +73,16 @@ class X86ELFMCAsmInfo : MCAsmInfo
 		(X86.S_TPOFF, "TPOFF"), (X86.S_COFF_IMGREL, "IMGREL"), (X86.S_COFF_SECREL, "SECREL32"), (X86.S_TLVP, "TLVP"), (X86.S_TLVPPAGE, "TLVPPAGE"),
 		(X86.S_TLVPPAGEOFF, "TLVPPAGEOFF"));
 
-	public this(bool isIntel = false)
+	public this(bool isIntel = false, X86Width width = .LP64)
 	{
+		let slotSize = (int32)(width.Is64Bit ? 8 : 4);
+		mCodePointerSize = (width == .LP64) ? 8 : 4;
+		mStackGrowth = -slotSize;
 		mAssemblerDialect = isIntel ? 1 : 0;
 		for (let (specifier, name) in cSpecifiers)
 			mSpecifierNames[specifier] = name;
 		// The call instruction has pushed the return address.
-		mInitialFrameState.Add(new MCCFIInstruction(.DefCfa) { mRegister = 7, mOffset = 8 });
-		mInitialFrameState.Add(new MCCFIInstruction(.Offset) { mRegister = 16, mOffset = -8 });
+		mInitialFrameState.Add(new MCCFIInstruction(.DefCfa) { mRegister = width.Is64Bit ? 7 : 4, mOffset = slotSize });
+		mInitialFrameState.Add(new MCCFIInstruction(.Offset) { mRegister = width.Is64Bit ? 16 : 8, mOffset = -slotSize });
 	}
 }

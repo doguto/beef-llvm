@@ -435,12 +435,12 @@ extension X86TargetLowering
 			CodeGenError.Fatal(scope $"no mask of preserved registers for calling convention {convention}");
 
 		// The frame and base pointer have to be saved around calls that change them.
-		if (MachineOperand.Clobbers(mask, X86RegisterInfo.cFramePointer))
+		if (MachineOperand.Clobbers(mask, X86RegisterInfo.Of(func).mFramePointer))
 		{
 			info.mIsFPClobberedByCall = true;
 			info.mIsFPClobberedByInvoke |= isInvoke;
 		}
-		if (MachineOperand.Clobbers(mask, X86RegisterInfo.cBasePointer))
+		if (MachineOperand.Clobbers(mask, X86RegisterInfo.Of(func).mBasePointer))
 		{
 			info.mIsBPClobberedByCall = true;
 			info.mIsBPClobberedByInvoke |= isInvoke;
@@ -527,7 +527,7 @@ extension X86TargetLowering
 		if (offset != object.mOffset)
 			return false;
 		// Something may have changed it, but nobody writes to a byval argument here without a copy.
-		if (!flags.mIsByVal && !object.mIsImmutable)
+		if (!flags.mIsByVal && !func.mFrame.IsImmutable(index))
 			return false;
 		if ((place.mLocVT.Bits > arg.Bits) && ((flags.mIsZExt != object.mIsZExt) || (flags.mIsSExt != object.mIsSExt)))
 			return false;

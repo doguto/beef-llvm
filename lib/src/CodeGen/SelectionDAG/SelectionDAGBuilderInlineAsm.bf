@@ -296,6 +296,10 @@ extension SelectionDAGBuilder
 	/// Reads the results of a callbr where one of its labels is. The copies that the last block makes are only good for the way to the default destination.
 	void VisitCallBrLandingPad(CallBase inst)
 	{
+		// Preparing code for a second time adds another call in front.
+		let asmCall = inst.GetOperand(0) as CallBase;
+		if ((asmCall == null) || (asmCall.mOpcode != .CallBr))
+			CodeGenError.Fatal("llvm.callbr.landingpad requires the result of a callbr");
 		let call = (CallBase)inst.mParent.UniquePredecessor.Terminator;
 		var copy = mFuncInfo.mValueMap[call];
 		var chain = GetRoot();
@@ -422,6 +426,18 @@ extension SelectionDAGBuilder
 			info.mAssignedRegs.AddInlineAsmOperands(.RegUse, -1, loc, mDAG, operands);
 		default: FailForAsm(call, scope $"unknown asm constraint '{info.mCode}'");
 		}
+	}
+
+	/// The call whose arguments setup, a call of llvm.call.preallocated.setup, is for.
+	static CallBase FindPreallocatedCall(CallBase setup)
+	{
+		for (let user in setup.Users)
+		{
+			let call = (CallBase)user;
+			if (call.IntrinsicID != .CallPreallocatedArg)
+				return call;
+		}
+		CodeGenError.Fatal("call.preallocated.setup without a call for it");
 	}
 
 	// Variable arguments

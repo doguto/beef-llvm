@@ -32,13 +32,13 @@ class X86TargetLowering : TargetLowering
 		}
 	}
 
-	public this(X86Subtarget subtarget) : base(subtarget.mTM, X86MCTargetDesc.RegisterInfo)
+	public this(X86Subtarget subtarget) : base(subtarget.mTM, X86MCTargetDesc.GetRegisterInfo(subtarget.Width))
 	{
 		mSubtarget = subtarget;
 		SetActions();
 	}
 
-	void AddRegisterClass(MVT type, uint16 regClass) => AddRegisterClass(type, X86MCTargetDesc.RegisterInfo.GetRegClass(regClass));
+	void AddRegisterClass(MVT type, uint16 regClass) => AddRegisterClass(type, mRegisterInfo.GetRegClass(regClass));
 
 	void SetActions()
 	{

@@ -17,8 +17,12 @@ class X86ELFObjectWriter : ELFObjectWriter
 		case None, Size64, Size32, Size32S, Size16, Size8;
 	}
 
-	public this(MCContext context, List<uint8> output) : base(context, output)
+	readonly bool mIsI386;
+
+	public this(MCContext context, List<uint8> output, X86Width width) :
+		base(context, output, (uint16)(width.Is64Bit ? ELF.EM_X86_64 : ELF.EM_386), width == .LP64, width.Is64Bit)
 	{
+		mIsI386 = !width.Is64Bit;
 	}
 
 	static RelType GetType(MCFixupKind kind, ref uint16 specifier, ref bool isPCRel)
@@ -59,6 +63,9 @@ class X86ELFObjectWriter : ELFObjectWriter
 		}
 		let kind = fixup.mKind;
 		let type = GetType(kind, ref specifier, ref isPCRel);
+
+		if (mIsI386)
+			return GetRelocType32(fixup, specifier, type, isPCRel);
 
 		mixin Unsupported()
 		{
@@ -146,6 +153,56 @@ class X86ELFObjectWriter : ELFObjectWriter
 		default:
 			Unsupported!();
 		}
+	}
+
+	uint32 GetRelocType32(MCFixup fixup, uint16 specifier, RelType type, bool isPCRel)
+	{
+		let is32 = (type == .Size32) || (type == .Size32S);
+		if (type != .Size64)
+		{
+			switch (specifier)
+			{
+			case X86.S_None, X86.S_ABS8:
+				switch (type)
+				{
+				case .None: return ELF.R_386_NONE;
+				case .Size16: return isPCRel ? ELF.R_386_PC16 : ELF.R_386_16;
+				case .Size8: return isPCRel ? ELF.R_386_PC8 : ELF.R_386_8;
+				default: return isPCRel ? ELF.R_386_PC32 : ELF.R_386_32;
+				}
+			case X86.S_TLSCALL: return ELF.R_386_TLS_DESC_CALL;
+			case X86.S_TLSDESC: return ELF.R_386_TLS_GOTDESC;
+			}
+		}
+		if (is32)
+		{
+			switch (specifier)
+			{
+			case X86.S_GOT:
+				if (isPCRel)
+					return ELF.R_386_GOTPC;
+				// Older linkers do not know the other one.
+				return (mContext.mRelaxesRelocations && (fixup.mKind == X86.reloc_signed_4byte_relax)) ? ELF.R_386_GOT32X : ELF.R_386_GOT32;
+			case X86.S_PLT: return ELF.R_386_PLT32;
+			}
+			if (!isPCRel)
+			{
+				switch (specifier)
+				{
+				case X86.S_GOTOFF: return ELF.R_386_GOTOFF;
+				case X86.S_TPOFF: return ELF.R_386_TLS_LE_32;
+				case X86.S_DTPOFF: return ELF.R_386_TLS_LDO_32;
+				case X86.S_TLSGD: return ELF.R_386_TLS_GD;
+				case X86.S_GOTTPOFF: return ELF.R_386_TLS_IE_32;
+				case X86.S_INDNTPOFF: return ELF.R_386_TLS_IE;
+				case X86.S_NTPOFF: return ELF.R_386_TLS_LE;
+				case X86.S_GOTNTPOFF: return ELF.R_386_TLS_GOTIE;
+				case X86.S_TLSLDM: return ELF.R_386_TLS_LDM;
+				}
+			}
+		}
+		mContext.ReportError("unsupported relocation type", fixup.mValue);
+		return ELF.R_386_NONE;
 	}
 
 	protected override bool NeedsRelocateWithSymbol(MCValue target)

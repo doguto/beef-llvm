@@ -31,9 +31,13 @@ class MCContext
 	public readonly MCObjectFileInfo ObjectFileInfo = new .(this) ~ delete _;
 	/// How unwind tables refer to code, which the large code model changes.
 	public int mFDEEncoding = MCDwarf.DW_EH_PE_pcrel | MCDwarf.DW_EH_PE_sdata4;
-	/// What ELF objects say about the operating system.
 	/// Whether 32-bit code can have the no-ops with an operand.
 	public bool mHasLongNops32;
+	/// The mode of the processor at the start of a file, see MCInst.mMode.
+	public uint8 mDefaultMode;
+	/// The type of sections with unwind tables.
+	public uint32 mUnwindType = ELF.SHT_X86_64_UNWIND;
+	/// What ELF objects say about the operating system.
 	public uint8 mOSABI = ELF.ELFOSABI_NONE;
 	public bool IsSolaris => mOSABI == ELF.ELFOSABI_SOLARIS;
 	/// Everything here lives as long as the context.
@@ -365,7 +369,7 @@ class MCContext
 
 		var type;
 		if (key == ".eh_frame")
-			type = ELF.SHT_X86_64_UNWIND;
+			type = mUnwindType;
 		else if ((key == ".bss") || (key == ".tbss"))
 			type = ELF.SHT_NOBITS;
 		let section = CreateSection(name, type, group.IsEmpty ? flags : (flags | ELF.SHF_GROUP), entrySize,
