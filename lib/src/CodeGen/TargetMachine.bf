@@ -90,6 +90,9 @@ class TargetOptions
 	public bool mIsSoftFloat;
 	public bool mEmitCallSiteInfo;
 	public FPOpFusion mAllowFPOpFusion = .Standard;
+	/// Whether .debug_frame is there besides .eh_frame.
+	public bool mForceDwarfFrameSection;
+	public DwarfDebugOptions mDwarf = new .() ~ delete _;
 
 	// Statepoints and patch points
 

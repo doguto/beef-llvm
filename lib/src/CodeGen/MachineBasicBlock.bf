@@ -336,7 +336,8 @@ class MachineBasicBlock : IHashable, IGraphNode<MachineBasicBlock>
 	public void EraseFromBundle(MachineInstr inst)
 	{
 		Remove(inst);
-		mFunc.mCallSites.Remove(inst);
+		if (mFunc.mCallSites.GetAndRemove(inst) case .Ok(let entry))
+			delete entry.value;
 		delete inst;
 	}
 

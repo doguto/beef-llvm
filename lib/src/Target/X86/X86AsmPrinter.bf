@@ -22,6 +22,7 @@ class X86AsmPrinter : AsmPrinter
 
 	public this(Module module, TargetMachine machine, MCStreamer streamer) : base(module, machine, streamer)
 	{
+		mObjectFile.mDebugThreadLocalSpecifier = X86.S_DTPOFF;
 		mHasIndirectCSPrefix = module.GetModuleFlag("indirect_branch_cs_prefix") != null;
 		let useGOT = module.GetModuleFlag("RtLibUseGOT") as ConstantInt;
 		mUsesGOTForTLS = (useGOT != null) && !useGOT.IsNullValue && machine.mOptions.mX86RelaxRelocations;
@@ -101,6 +102,7 @@ class X86AsmPrinter : AsmPrinter
 	protected override void EmitBlockEnd(MachineBasicBlock block)
 	{
 		EmitTrap(block);
+		EndBlockSection(block);
 		// Branches go to the start of the next block.
 		EmitShadowPadding();
 	}
@@ -419,7 +421,7 @@ class X86AsmPrinter : AsmPrinter
 	}
 
 	// FIXME: We can use NOOPL on 32-bit targets with FeatureNOPL.
-	protected override int MaxNopSize => Features.Is64Bit ? Features.MaxNopSize : 2;
+	int MaxNopSize => Features.Is64Bit ? Features.MaxNopSize : 2;
 	int ReturnOpcode => Features.Is64Bit ? X86.RET64 : X86.RET32;
 	int CallOpcode => Features.Is64Bit ? X86.CALL64pcrel32 : X86.CALLpcrel32;
 
@@ -573,6 +575,8 @@ class X86AsmPrinter : AsmPrinter
 
 	void EmitKCFICheck(MachineInstr inst)
 	{
+		if (!Features.Is64Bit)
+			CodeGenError.Fatal("checks of KCFI types are only supported on 64-bit x86");
 		let address = inst[0].Reg.Physical;
 		let type = MaskKCFIType((.)inst[1].Imm);
 		// The check is immediately before the call. If the call target is in R10, we can clobber R11 for the check instead. The type is negated,

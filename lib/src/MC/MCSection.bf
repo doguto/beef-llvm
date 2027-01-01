@@ -30,6 +30,8 @@ class MCFragment
 		case LEB;
 		/// An advance of the location in a CFI program by mExpr bytes.
 		case DwarfFrame;
+		/// The opcodes of a line table that advance the line by mValue and the address by mExpr.
+		case DwarfLine;
 		/// mValue bytes up to offset mExpr.
 		case Org;
 	}
@@ -50,7 +52,7 @@ class MCFragment
 	public int32 mFixupStart;
 	public int32 mFixupCount;
 
-	/// The tail of Relaxable, LEB and DwarfFrame.
+	/// The tail of Relaxable, LEB, DwarfFrame and DwarfLine.
 	uint8[cMaxTail] mTail;
 	public uint8 mTailSize;
 	uint8 mTailFixupCount;
@@ -132,6 +134,8 @@ class MCSection
 	public MCSymbol mLinkedToSym;
 	/// The section symbol.
 	public MCSymbol mBegin;
+	/// See MCStreamer.EndSection.
+	public MCSymbol mEnd;
 	public uint64 mAlignment = 1;
 	public bool mIsRegistered;
 	/// Index in the section header table that was written last.

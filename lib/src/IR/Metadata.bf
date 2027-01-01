@@ -6,6 +6,7 @@
 using System;
 using System.Collections;
 using System.Diagnostics;
+using BeefLLVM.Support;
 
 namespace BeefLLVM.IR;
 
@@ -109,6 +110,24 @@ class DIField
 	public Metadata mNode;
 	/// Null when the field refers to metadata.
 	public String mText ~ delete _;
+	String mDecoded ~ delete _;
+	/// The value of a field that is a string: mText without quotes and escapes.
+	public StringView StringValue
+	{
+		get
+		{
+			if (mText == null)
+				return "";
+			if (!mText.StartsWith('"'))
+				return mText;
+			let text = mText.Substring(1, mText.Length - 2);
+			if (!text.Contains('\\'))
+				return text;
+			if (mDecoded == null)
+				mDecoded = StringExtras.Unescape(text, .. new .());
+			return mDecoded;
+		}
+	}
 	/// Not printed, but makes the node differ from one without the field: an explicit size of 0, for example.
 	public bool mHidden;
 }

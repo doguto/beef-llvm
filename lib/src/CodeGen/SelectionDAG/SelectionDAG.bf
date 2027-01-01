@@ -211,6 +211,8 @@ class SelectionDAG
 		mTargetSymbolNodes.Clear();
 		mMCSymbols.Clear();
 		mExtraInfo.Clear();
+		mDbgInfo.Clear();
+		ClearAndDeleteItems!(mCallSites);
 		mFirst = null;
 		mLast = null;
 		mNodeCount = 0;
@@ -660,6 +662,7 @@ class SelectionDAG
 	void DeallocateNode(SDNode node)
 	{
 		Unlink(node);
+		mDbgInfo.Erase(node);
 		mNodeCount--;
 		node.mOperands = null;
 		node.mNumOperands = 0;
@@ -963,6 +966,7 @@ class SelectionDAG
 	public void ReplaceAllUsesWith(SDValue from, SDValue to)
 	{
 		Runtime.Assert((from.mNode.NumValues == 1) && (from.mNode !== to.mNode), "bad replacement of a node");
+		TransferDbgValues(from, to);
 		CopyExtraInfo(from.mNode, to.mNode);
 		{
 			let listener = scope ReplaceListener(this, from.mNode.mUses);
@@ -990,6 +994,14 @@ class SelectionDAG
 	{
 		if (from === to)
 			return;
+		if (from.HasDebugValue)
+		{
+			for (int i < from.NumValues)
+			{
+				if (from.HasAnyUseOfValue(i))
+					TransferDbgValues(.(from, i), .(to, i));
+			}
+		}
 		CopyExtraInfo(from, to);
 		{
 			let listener = scope ReplaceListener(this, from.mUses);
@@ -1020,7 +1032,10 @@ class SelectionDAG
 			return;
 		}
 		for (int i < from.NumValues)
+		{
+			TransferDbgValues(.(from, i), to[i]);
 			CopyExtraInfo(from, to[i].mNode);
+		}
 		{
 			let listener = scope ReplaceListener(this, from.mUses);
 			while (listener.mUse != null)
@@ -1051,6 +1066,7 @@ class SelectionDAG
 			ReplaceAllUsesWith(from, to);
 			return;
 		}
+		TransferDbgValues(from, to);
 		CopyExtraInfo(from.mNode, to.mNode);
 		{
 			let listener = scope ReplaceListener(this, from.mNode.mUses);
@@ -1114,6 +1130,7 @@ class SelectionDAG
 			ReplaceAllUsesOfValueWith(from[0], to[0]);
 			return;
 		}
+		TransferDbgValues(from[0], to[0]);
 		CopyExtraInfo(from[0].mNode, to[0].mNode);
 		let uses = scope List<UseMemo>();
 		for (int i < from.Length)

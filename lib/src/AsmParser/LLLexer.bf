@@ -74,11 +74,7 @@ class LLLexer
 	char8 Peek(int offset = 0) => (mPos + offset < mSource.Length) ? mSource[mPos + offset] : '\0';
 
 	static bool IsLabelChar(char8 c) => c.IsLetterOrDigit || (c == '-') || (c == '$') || (c == '.') || (c == '_');
-	static bool IsHexDigit(char8 c)
-	{
-		let digit = StringExtras.DigitValue(c);
-		return (digit >= 0) && (digit < 16);
-	}
+	static bool IsHexDigit(char8 c) => StringExtras.IsHexDigit(c);
 
 	void Fail(StringView message)
 	{
@@ -238,25 +234,7 @@ class LLLexer
 			return text;
 		let result = new String();
 		mTexts.Add(result);
-		for (int i = 0; i < text.Length; i++)
-		{
-			if (text[i] == '\\')
-			{
-				if ((i + 1 < text.Length) && (text[i + 1] == '\\'))
-				{
-					result.Append('\\');
-					i++;
-					continue;
-				}
-				if ((i + 2 < text.Length) && IsHexDigit(text[i + 1]) && IsHexDigit(text[i + 2]))
-				{
-					result.Append((char8)(StringExtras.DigitValue(text[i + 1]) * 16 + StringExtras.DigitValue(text[i + 2])));
-					i += 2;
-					continue;
-				}
-			}
-			result.Append(text[i]);
-		}
+		StringExtras.Unescape(text, result);
 		return result;
 	}
 

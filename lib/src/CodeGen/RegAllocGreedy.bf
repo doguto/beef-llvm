@@ -17,6 +17,8 @@ class RegAllocation
 {
 	public VirtRegMap mMap ~ delete _;
 	public LiveRegMatrix mMatrix ~ delete _;
+	/// The debug instructions while registers are allocated.
+	public LiveDebugVariables mDebugVariables ~ delete _;
 
 	public this(MachineFunction func, LiveIntervals intervals)
 	{
@@ -94,6 +96,8 @@ class RegAllocGreedy : ILiveRangeEditOwner
 	uint32 mNextCascade = 1;
 	/// Registers without an assignment. The key has the priority, and the lower register number comes first.
 	MaxHeap<Register> mQueue = new .() ~ delete _;
+	/// Follows the debug values of registers that are split.
+	LiveDebugVariables mDebugVariables;
 	/// Intervals that did not get the register of their hint.
 	SetVector<LiveInterval> mBrokenHints = new .() ~ delete _;
 	/// Definitions that are only kept so that they can be executed again elsewhere.
@@ -110,8 +114,6 @@ class RegAllocGreedy : ILiveRangeEditOwner
 		{
 			for (let inst in block.AllInstructions)
 			{
-				if (inst.IsDebugInstr)
-					CodeGenError.Fatal("allocating registers with debug instructions is not supported yet");
 				if (inst.IsBundled)
 					CodeGenError.Fatal("allocating registers in bundles is not supported yet");
 			}
@@ -133,6 +135,9 @@ class RegAllocGreedy : ILiveRangeEditOwner
 		CheckSupported(func);
 		func.mProperties &= ~.IsSSA;
 		func.mProperties |= .TracksDebugUserValues;
+		// Allocating some of the registers first leaves the variables collected.
+		if (manager.Allocation.mDebugVariables == null)
+			manager.Allocation.mDebugVariables = new .(func, manager.Intervals);
 		let allocator = scope RegAllocGreedy(func, manager);
 		allocator.mOnlyClass = onlyClass;
 		allocator.Allocate(manager);
@@ -151,6 +156,7 @@ class RegAllocGreedy : ILiveRangeEditOwner
 		let allocation = manager.Allocation;
 		mMap = allocation.mMap;
 		mMatrix = allocation.mMatrix;
+		mDebugVariables = allocation.mDebugVariables;
 		mClasses = new .(func);
 		mWeights = new .(func, mIntervals, mMap, mLoops, mFrequencies);
 		mSpiller = new .(func, mIntervals, manager.Stacks, manager.Dominators, mFrequencies, mMap, mWeights, mMatrix);
@@ -760,6 +766,11 @@ class RegAllocGreedy : ILiveRangeEditOwner
 		{
 			let edit = scope LiveRangeEdit(interval, created, mFunc, mIntervals, mMap, this, mDeadRemats);
 			mSpiller.Spill(edit, order);
+			// Where the new registers are not live, the values stay with the old one, which is in memory.
+			for (let register in mSpiller.Spilled)
+				mDebugVariables.SplitRegister(register, edit.Registers);
+			for (let register in mSpiller.Replaced)
+				mDebugVariables.SplitRegister(register, edit.Registers);
 		}
 		// All that the list has by now is as small as possible.
 		SetNewStage(created, .Done);

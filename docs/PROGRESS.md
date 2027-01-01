@@ -2,7 +2,7 @@
 
 ## 現在地
 
-E2(x86-64 ELF のコード生成は機械パスまでほぼ揃った。デバッグ情報の出力を移植中)、M7 と E3(`default<O1..O3,Os,Oz>` のパイプラインまで。残りはベクトル化)
+E2(x86-64 ELF のコード生成は DWARF のデバッグ情報も含めてほぼ揃った。32ビットの対象を移植中)、M7 と E3(`default<O1..O3,Os,Oz>` のパイプラインまで。残りはベクトル化)
 
 ## 記録
 
@@ -31,7 +31,7 @@ E2(x86-64 ELF のコード生成は機械パスまでほぼ揃った。デバッ
   21,390命令について乱数で作った約128万件を、本家 `llvm-mc` の逆アセンブルとアセンブルの両方向で照合(`tests/x86-encode.sh`)。
   本家の逆アセンブラ側の制限などで照合できないものは、理由つきで `tests/x86-encode.exceptions` に載せてある。
   オブジェクト出力は402本が `llvm-mc -filetype=obj` とバイト単位で一致(`tests/elf-object.sh`)。
-  - 未対応: 32ビットの対象(`i386`)、DWARF の行番号表(`.file`、`.loc`)、Mach-O / COFF。
+  - 未対応: 32ビットの対象(`i386`)、Mach-O / COFF。
 - M5 / E2: 命令選択からオブジェクト出力まで(`lib/src/CodeGen`、`lib/src/CodeGen/SelectionDAG`、`lib/src/Target/X86`)。`bllc` は既定でアセンブリを、
   `-filetype=obj` で ELF を出す。M5 の素朴な命令選択と RegAllocBasic は捨て、本家の -O2 と同じ流れに置き換えた:
   選択前の IR パス(CodeGenPrepare、AtomicExpand、ExpandMemCmp ほか)、SelectionDAG(構築、型と演算の合法化、DAGCombiner、x86 のロワリング、
@@ -40,7 +40,7 @@ E2(x86-64 ELF のコード生成は機械パスまでほぼ揃った。デバッ
     乱数プログラムは呼び出し側と呼ばれる側を `llc` / `bllc` で別々にコンパイルして全4通りを結合する。
   - `tests/assembly.sh`: 本家 `test/CodeGen/X86` のアセンブリを `llc` と比べる(`scripts/compare-assembly.py`、6本に1本)。開発時に全件を通し、
     x86-64 ELF の対象2,998本のうち2,943本が、コメントを除いて `llc` と1文字も違わない。
-    不一致の多くはデバッグ情報(未対応)と、`optnone` の関数(本家は別の命令選択器を使う)による。`-O0` の全件では2,995本のうち2,935本が一致。
+    この数字を測った時点での不一致の多くは、デバッグ情報(当時は未対応)と、`optnone` の関数(本家は別の命令選択器を使う)による。`-O0` の全件では2,995本のうち2,935本が一致。
   - `tests/objects.sh`: 同じファイルから作ったオブジェクトを `llc` とバイト単位で比べる(5本に1本)。開発時の全件では2,908本のうち2,760本が一致。
   - `tests/selection*.sh`、`tests/mir-passes*.sh` は、選択直後の機械命令と、機械パスごとの結果を本家と比べる。
   - SafeStack、スタックマップ / patchpoint / statepoint、GC のルート(shadow-stack、ocaml、erlang)、`!pcsections`、エミュレーション TLS も
@@ -50,16 +50,26 @@ E2(x86-64 ELF のコード生成は機械パスまでほぼ揃った。デバッ
     本家 `CodeGen/X86/AMX` の全 RUN 行が `llc` と一致する(`tests/codegen/x86-amx.txt`。例外は未対応の `-enable-ipra` だけ)。
   - 未対応(エラーで止まる): funclet 形式の例外処理、投機実行対策のうち LVI のロード、32ビット x86、Windows / Darwin、
     medium コードモデルの一部、関数間のレジスタ割り当て(`-enable-ipra`)。
-  - デバッグ情報は警告を出して捨てる。`-O0` は本家と同じく FastISel、RegAllocFast を使う。ReplaceWithVeclib(`-vector-library`)、ExtTSP による配置、VLIW スケジューラもない。
+  - `-O0` は本家と同じく FastISel、RegAllocFast を使う。ReplaceWithVeclib(`-vector-library`)、ExtTSP による配置、VLIW スケジューラもない。
   - `pr40730.ll` で、定数をシャッフルした結果を畳まず、命令が2つ多くなる。`half.ll` を AVX2 向けにすると、逆に本家が2つに分けるブレンドを1つにまとめる。
     どちらも原因は分かっていない
   - 本家の -O2 で既定では動かないパスとオプションも移植した: 全てのスケジューリング方針(`-misched=`、`-misched-postra`、`-post-RA-scheduler`、
     `-break-anti-dependencies=`)、早期 if 変換(`-x86-early-ifcvt`)、関数の切り出し(`-enable-machine-outliner`)、投機ロードの保護(SLH)、`callbr`、
     分岐の境界合わせ(`-x86-align-branch*`、`-x86-branches-within-32B-boundaries`)、
-    プロファイルによる静的データの分割(`-partition-static-data-sections`)、`-addrsig`、`-limit-float-precision`。切り出した関数の DISubprogram はデバッグ情報の後で足す。
+    プロファイルによる静的データの分割(`-partition-static-data-sections`)、`-addrsig`、`-limit-float-precision`。切り出した関数の DISubprogram はまだない。
     対応するオプションと、まだ受け付けないものは `tests/codegen/x86-options.txt`(本家テストの全 RUN 行)に載っている
   - `-print-after=<パス>`、`-print-after-all`、`-print-before*` は本家と同じ形で機械 IR を表示する。開発時に `CodeGen/X86` の .ll 全件で
-    パスごとの表示、約248万個を `llc` と比べ、違いはデバッグ情報を持つ62ファイルだけだった
+    パスごとの表示、約248万個を `llc` と比べ、違いはデバッグ情報(当時は未対応)を持つ62ファイルだけだった
+- E2: デバッグ情報(`lib/src/CodeGen/AsmPrinter`、`lib/src/CodeGen/LiveDebugValues`、`lib/src/CodeGen/SelectionDAG/*Debug.bf`、`lib/src/MC/MCDwarfLine.bf`)。
+  行番号表、型・関数・変数の DIE、範囲と位置のリスト、索引(`.debug_names`、Apple 形式、gnu_pubnames)、分割 DWARF、DWARF 2〜5。変数の位置は
+  AssignmentTracking、選択、各機械パス、LiveDebugVariables、LiveDebugValues(InstrRef と VarLoc の両方)を通して追う。
+  `tests/debug-info.sh` は、本家 `test/DebugInfo` の全ての .ll を x86-64 Linux 向けにし、-O2 と -O0 のアセンブリとオブジェクトを `llc` と比べる。
+  X86 と Generic は、`-accel-tables=Dwarf`(2本に1本)、DWARF 5 の分割 DWARF(2本に1本)、DWARF 3 で `-debugger-tune=sce`(3本に1本)でも比べる。RUN 行の `llc` のオプションは `debug-info-runs.txt` で比べる。一致しないファイルは `tests/codegen/debug-info*.txt` に載せてある。
+  - 疑似プローブ(`.pseudo_probe`、`.pseudo_probe_desc`)と、ブロックごとのセクション(`-basic-block-sections`、`-split-machine-functions`)にも対応。
+    1つのセクションに関数が3つ以上あるときの `.pseudo_probe` の順序は、本家では実行のたびに変わるので、一致しないことがある。
+  - 未対応(エラーで止まる): `DW_OP_LLVM_implicit_pointer`(本家も落ちる)、CodeView の注釈、`-fs-discriminator` のプロファイル用の識別子、
+    `-split-dwarf-output`(分割 DWARF は1つのオブジェクトに出す)。
+  - 照合していない: 32ビット x86、COFF の CodeView、Mach-O の DWARF。
 - アセンブリのコメント(シャッフルの内容、定数、ブロック、スピル、`-show-mc-encoding`)は `llc` と同じ形で既定で出る。`-asm-verbose=0` で消える。
   `tests/codegen/x86-intel.txt` は、本家 `test/CodeGen/X86` の12本に1本を Intel 構文とコメントつきで `llc` の出力と文字単位で比べる。
 - アセンブラ(`lib/src/MC/MCParser`、`lib/src/Target/X86/AsmParser`)。`bllc input.s` が AT&T 構文を読み、`-filetype=asm|obj` で出す。
@@ -72,9 +82,9 @@ E2(x86-64 ELF のコード生成は機械パスまでほぼ揃った。デバッ
     残りは `tests/assembler/mc.txt` にあり、多くは下の未対応の機能による。`common-error3.s` では本家が異常終了し、こちらはエラーを出す。
     MASM(`llvm-ml`)と、フロントエンドが識別子を解決する Microsoft 形式のインラインアセンブリは未対応。
   - `.code16`、`.code16gcc`、`.code32`、`.code64`: 命令の照合・符号化・表示・詰め物が各モードに従う。出力形式は x86-64 ELF のまま(`-triple=i386` は未対応)。
-    本家 `test/MC/X86` の全ファイルの先頭にこれらを付けたものも開発時に `llvm-mc` と比べ、違いは下の未対応の機能だけ。
+    本家 `test/MC/X86` の全ファイルの先頭にこれらを付けたものも開発時に `llvm-mc` と比べ、違いは当時未対応だった機能だけ。
     本家が32ビットモードで受け付けて REX.W なしの誤った符号を出す命令(`cvtsi2ssq` など)はエラーにする。
-  - 未対応: 番号つきの `.file` / `.loc`、`.debug_frame`、`.cv_*`、`.seh_*`。
+  - 未対応: `.cv_*`、`.seh_*`。
 - E1: Bitcode の読み書き(`lib/src/Bitstream`、`lib/src/Bitcode`)。`bllc` は入力の先頭を見て .bc と .ll を判別し、`-emit-bc` で書き出す。
   書いたバイト列を `llvm-as` / `opt` と、読んだ結果の表示を `llvm-dis` と比べる(`tests/bitcode*.sh`、一致しないものは `tests/bitcode/*.txt`)。
   SYMTAB ブロックは出力しない。モジュール要約、複数モジュールのファイル、型付きポインタなど古い形式のレコードはエラーにする。

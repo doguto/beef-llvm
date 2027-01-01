@@ -109,7 +109,6 @@ class MachinePassManager
 		Register("bb-path-cloning", => BasicBlockPathCloning.Run, .None);
 		Register("insert-code-prefetch", => BasicBlockSections.RunInsertPrefetch, .All);
 		Register("bbsections-prepare", => BasicBlockSections.Run, .None);
-		Register("remove-loads-into-fake-uses", => RemoveLoadsIntoFakeUses.Run, .CFG);
 		Register("machine-cp", => MachineCopyPropagation.Run, .CFG);
 		Register("shrink-wrap", => ShrinkWrap.Run, .None);
 		Register("prologepilog", => PrologEpilogInserter.Run, .None);
@@ -121,6 +120,9 @@ class MachinePassManager
 		Register("break-false-deps", => BreakFalseDeps.Run, .CFG);
 		Register("block-placement", => MachineBlockPlacement.Run, .None);
 		Register("cfi-instr-inserter", => CFIInstrInserter.Run, .All);
+		Register("removeredundantdebugvalues", (func, manager) => { RemoveRedundantDebugValues.Run(func); }, .CFG);
+		Register("remove-loads-into-fake-uses", (func, manager) => { RemoveLoadsIntoFakeUses.Run(func); }, .CFG);
+		Register("livedebugvalues", (func, manager) => { LiveDebugValues.LiveDebugValues.Run(func); }, .CFG);
 		Register(cOutliner, (func, manager) => manager.mError.Append("the outliner cannot run on a single function"), .All);
 		Register("early-ifcvt", => EarlyIfConversion.Run, .CFG);
 		Register("machine-combiner", => MachineCombiner.Run, .CFG);

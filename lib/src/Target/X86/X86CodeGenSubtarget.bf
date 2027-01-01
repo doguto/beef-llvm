@@ -23,6 +23,9 @@ class X86CodeGenSubtarget : TargetSubtargetInfo
 	X86CallLowering mCallLowering ~ delete _;
 	X86InstructionSelector mInstructionSelector ~ delete _;
 
+	public override uint8 MaxNopSize => mFeatures.Is16Bit ? 4 : (!mFeatures.HasNOPL && !mFeatures.Is64Bit) ? 1 : mFeatures.HasFast7ByteNOP ? 7 : mFeatures.HasFast15ByteNOP ? 15 :
+		mFeatures.HasFast11ByteNOP ? 11 : 10;
+
 	/// The features belong to the caller.
 	public this(X86Subtarget features)
 	{

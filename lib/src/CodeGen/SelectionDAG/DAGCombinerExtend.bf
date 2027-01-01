@@ -963,6 +963,7 @@ extension DAGCombiner
 			if (truncatedBits.IsSubsetOf(known.mZero))
 			{
 				let zExtOrTrunc = mDAG.GetZExtOrTrunc(op, loc, type);
+				mDAG.SalvageDebugInfo(n0.mNode);
 				return zExtOrTrunc;
 			}
 		}
@@ -1025,6 +1026,8 @@ extension DAGCombiner
 					op = mDAG.GetZeroExtendInReg(op, loc, minVT);
 					AddToWorklist(op.mNode);
 					let zExtOrTrunc = mDAG.GetZExtOrTrunc(op, loc, type);
+					// Transfer the debug info; the new node is equivalent to N0.
+					mDAG.TransferDbgValues(n0, zExtOrTrunc);
 					return zExtOrTrunc;
 				}
 			}
@@ -1033,6 +1036,9 @@ extension DAGCombiner
 				let op = mDAG.GetAnyExtOrTrunc(n0[0], loc, type);
 				AddToWorklist(op.mNode);
 				let and = mDAG.GetZeroExtendInReg(op, loc, minVT);
+				// We may safely transfer the debug info describing the truncate node over
+				// to the equivalent and operation.
+				mDAG.TransferDbgValues(n0, and);
 				return and;
 			}
 		}

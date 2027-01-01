@@ -1,0 +1,4 @@
+glob CodeGen/X86/[a-s]*.ll
+every 13
+options -mtriple=x86_64-unknown-linux-gnu -O2 -basic-block-sections=all -relocation-model=pic
+flags -filetype=obj

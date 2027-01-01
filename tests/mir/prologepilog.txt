@@ -17,11 +17,8 @@ unsupported CodeGen/X86/branchfolding-catchpads.ll
 unsupported CodeGen/X86/coalesce-esp.ll
 unsupported CodeGen/X86/code_placement_eh.ll
 unsupported CodeGen/X86/codegen-prepare-addrmode-sext.ll
-unsupported CodeGen/X86/dbg-changes-codegen-branch-folding.ll
-unsupported CodeGen/X86/debug-loclists.ll
 unsupported CodeGen/X86/early-ifcvt-crash.ll
 unsupported CodeGen/X86/fast-isel-abort-warm.ll
-unsupported CodeGen/X86/fast-isel-dbg-value-alloca.ll
 unsupported CodeGen/X86/fp-stack-O0.ll
 unsupported CodeGen/X86/i386-shrink-wrapping.ll
 unsupported CodeGen/X86/illegal-vector-args-return.ll

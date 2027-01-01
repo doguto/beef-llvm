@@ -432,6 +432,7 @@ extension Verifier
 
 	void VisitCompileUnit(MDNode node)
 	{
+		mCompileUnits.Add(node);
 		CheckDI!(node.mDistinct, "compile units must be distinct");
 		let file = NodeField(node, "file") as MDNode;
 		CheckDI!(KindOf(file) == "DIFile", "invalid file");

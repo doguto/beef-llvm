@@ -198,6 +198,56 @@ extension Dwarf
 		return -1;
 	}
 
+	/// The version of the standard that introduced an attribute, zero for extensions.
+	public static int AttributeVersion(uint32 attribute)
+	{
+		for (let row in DwarfNames.cAttributeVersion)
+		{
+			if (row.0 == attribute)
+				return row.1;
+		}
+		return 0;
+	}
+
+	/// The language code of a DW_LNAME_ constant with a version.
+	public static uint32 LanguageOfName(uint32 name, uint32 version)
+	{
+		for (let row in DwarfNames.cLanguageOfName)
+		{
+			if ((row.0 == name) && (version <= row.1))
+				return row.2;
+		}
+		return DW_LANG_hi_user;
+	}
+
+	public static bool IsCPlusPlus(uint32 language)
+	{
+		switch (language)
+		{
+		case DW_LANG_C_plus_plus, DW_LANG_C_plus_plus_03, DW_LANG_C_plus_plus_11, DW_LANG_C_plus_plus_14, DW_LANG_C_plus_plus_17,
+			DW_LANG_C_plus_plus_20: return true;
+		default: return false;
+		}
+	}
+
+	public static bool IsC(uint32 language)
+	{
+		switch (language)
+		{
+		case DW_LANG_C, DW_LANG_C89, DW_LANG_C99, DW_LANG_C11, DW_LANG_C17, DW_LANG_ObjC: return true;
+		default: return false;
+		}
+	}
+
+	public static bool IsFortran(uint32 language)
+	{
+		switch (language)
+		{
+		case DW_LANG_Fortran77, DW_LANG_Fortran90, DW_LANG_Fortran95, DW_LANG_Fortran03, DW_LANG_Fortran08, DW_LANG_Fortran18: return true;
+		default: return false;
+		}
+	}
+
 	/// Extensions of vendors are valid in all versions.
 	public static bool IsValidForm(uint32 form, uint16 version)
 	{

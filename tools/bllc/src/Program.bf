@@ -142,6 +142,8 @@ class Program
 				return Fail(scope $"the target '{triple}' is not supported");
 			return EmitCode(emitObject, output, scope (streamer, error) =>
 				{
+					// Line tables without a directory of their own are for this one.
+					Directory.GetCurrentDirectory(streamer.mContext.mCompilationDir);
 					streamer.mContext.SetTarget(.(triple), flags.mIsLargeCodeModel);
 					flags.SetAssemblerOptions(streamer.mContext);
 					streamer.mContext.mHasLongNops32 = X86Subtarget.HasLongNops(flags.mCPU, flags.mFeatures);

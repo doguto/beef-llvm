@@ -580,7 +580,8 @@ class X86SpeculativeLoadHardening
 			}
 			else
 			{
-				Runtime.Assert(Is(X86RegClass.GR64), "Not a supported register class for address hardening!");
+				if (!Is(X86RegClass.GR64))
+					CodeGenError.Fatal("speculative load hardening of this address is only supported on 64-bit x86");
 				if (areFlagsLive)
 					// We need to avoid touching EFLAGS so shift out all but the least significant bit using the instruction that doesn't update flags.
 					Build(X86.SHRX64rr, safe).Use(register).Use(state);

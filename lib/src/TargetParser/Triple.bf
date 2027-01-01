@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/include/llvm/TargetParser/Triple.h (the queries in use so far)
 using System;
+using BeefLLVM.BinaryFormat;
 
 namespace BeefLLVM.TargetParser;
 
@@ -28,6 +29,22 @@ struct Triple
 		}
 	}
 
+	/// The operating system as object files in ELF have it.
+	public uint8 ELFOSABI
+	{
+		get
+		{
+			if (mOS.StartsWith("ps4") || mOS.StartsWith("freebsd"))
+				return (.)ELF.ELFOSABI_FREEBSD;
+			if (mOS.StartsWith("solaris"))
+				return (.)ELF.ELFOSABI_SOLARIS;
+			if (mOS.StartsWith("openbsd"))
+				return (.)ELF.ELFOSABI_OPENBSD;
+			return mOS.StartsWith("hermit") ? (uint8)ELF.ELFOSABI_STANDALONE : ELF.ELFOSABI_NONE;
+		}
+	}
+
+	public bool IsPS => mOS.StartsWith("ps4") || mOS.StartsWith("ps5");
 	public bool IsX86_32 => (mArch.Length == 4) && (mArch[0] == 'i') && (mArch[1] >= '3') && (mArch[1] <= '9') && mArch.EndsWith("86");
 	public bool IsX86_64 => (mArch == "x86_64") || (mArch == "amd64") || (mArch == "x86_64h");
 	public bool IsX86 => IsX86_32 || IsX86_64;

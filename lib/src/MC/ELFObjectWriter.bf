@@ -490,6 +490,7 @@ abstract class ELFObjectWriter
 		}
 	}
 
+	/// The relocations of call graph profiles only name symbols.
 	bool HasAddends(MCSection section) => mHasAddends && (section.mType != ELF.SHT_LLVM_CALL_GRAPH_PROFILE);
 
 	MCSection CreateRelocationSection(MCSection section)

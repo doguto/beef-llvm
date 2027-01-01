@@ -858,6 +858,50 @@ class MachineInstr
 		return false;
 	}
 
+	/// Whether a debug value has no location.
+	public bool IsUndefDebugValue
+	{
+		get
+		{
+			if (!IsDebugValue)
+				return false;
+			let (first, end) = DebugOperandRange;
+			for (int i = first; i < end; i++)
+			{
+				if (mOperandArray[i].IsReg && !mOperandArray[i].Reg.IsValid)
+					return true;
+			}
+			return false;
+		}
+	}
+
+	public bool IsDebugValueLike => IsDebugValue || IsDebugRef;
+	/// Whether this describes the value that a register had on entry.
+	public bool IsDebugEntryValue => IsDebugValue && DIExpr.IsEntryValue((MDNode)DebugExpression.Metadata);
+	/// Whether the location is memory that a register points to.
+	public bool IsIndirectDebugValue => IsNonListDebugValue && this[1].IsImm;
+
+	/// The variable, or part of one, that a DBG_VALUE or DBG_INSTR_REF is about.
+	public BeefLLVM.IR.DebugVariable DescribedVariable => .((MDNode)DebugVariable.Metadata, DIExpr.GetFragment((MDNode)DebugExpression.Metadata), mDebugLoc.GetNode("inlinedAt"));
+
+	/// Whether both say the same about the same variable.
+	public bool IsEquivalentDbgInstr(MachineInstr other)
+	{
+		if (!IsDebugValueLike || !other.IsDebugValueLike || (mDebugLoc != other.mDebugLoc) ||
+			(DebugVariable.Metadata != other.DebugVariable.Metadata))
+			return false;
+		let (first, end) = DebugOperandRange;
+		let (otherFirst, otherEnd) = other.DebugOperandRange;
+		if (end - first != otherEnd - otherFirst)
+			return false;
+		for (int i < end - first)
+		{
+			if (!this[first + i].IsIdenticalTo(other[otherFirst + i]))
+				return false;
+		}
+		return DIExpr.IsEqual((MDNode)DebugExpression.Metadata, IsIndirectDebugValue, (MDNode)other.DebugExpression.Metadata, other.IsIndirectDebugValue);
+	}
+
 	public void SetDebugValueUndef()
 	{
 		let (first, end) = DebugOperandRange;

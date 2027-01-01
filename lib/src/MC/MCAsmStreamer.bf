@@ -40,6 +40,7 @@ class MCAsmStreamer : MCStreamer
 	}
 
 	public override bool IsVerboseAsm => mIsVerbose;
+	public override bool HasRawTextSupport => true;
 	public override bool ShowsEncoding => mEmitter != null;
 
 	/// Adds the bytes to instructions, if the output has comments at all. Takes ownership of emitter and backend.
@@ -90,22 +91,39 @@ class MCAsmStreamer : MCStreamer
 		EmitEOL();
 	}
 
-	/// How many columns the current line takes so far.
+	/// The column behind the first mScanned bytes of the output.
+	int mColumn;
+	int mScanned;
+
+	/// How many columns the current line takes so far. (formatted_raw_ostream)
 	int Column
 	{
 		get
 		{
-			int column = 0;
-			for (int i = mOutput.LastIndexOf('\n') + 1; i < mOutput.Length; i++)
+			while (mScanned < mOutput.Length)
 			{
-				let c = (uint8)mOutput[i];
-				if (c == (.)'\t')
+				let c = (uint8)mOutput[mScanned];
+				let length = (c < 0xC0) ? 1 : (c < 0xE0) ? 2 : (c < 0xF0) ? 3 : (c < 0xF8) ? 4 : (c < 0xFC) ? 5 : 6;
+				if (mScanned + length > mOutput.Length)
+					break;
+				if (length > 1)
+				{
+					// Characters of more than one byte take one column. Upstream goes back two for bytes that are none, even if they include the end of the line.
+					bool isValid = length <= 4;
+					for (int i = 1; i < length; i++)
+						isValid &= ((uint8)mOutput[mScanned + i] & 0xC0) == 0x80;
+					mColumn += isValid ? 1 : -2;
+				}
+				else if (c == (.)'\n' || c == (.)'\r')
+					mColumn = 0;
+				else if (c == (.)'\t')
 					// Upstream does not count a tab at a tab stop, and those at the start of the line are at one.
-					column = (column + 7) & ~7;
-				else if ((c & 0xC0) != 0x80)
-					column++;
+					mColumn = (mColumn + 7) & ~7;
+				else if ((c >= 0x20) && (c < 0x7F))
+					mColumn++;
+				mScanned += length;
 			}
-			return column;
+			return mColumn;
 		}
 	}
 
@@ -582,10 +600,126 @@ class MCAsmStreamer : MCStreamer
 		EmitEOL();
 	}
 
+	public override Result<int> TryEmitDwarfFileDirective(int number, ref StringView directory, ref StringView fileName, uint8[16]? checksum = null,
+		StringView? source = null, int unitID = 0)
+	{
+		let files = mContext.GetDwarfLineTable(unitID).mHeader.mFiles;
+		let count = files.Count;
+		let result = Try!(base.TryEmitDwarfFileDirective(number, ref directory, ref fileName, checksum, source, unitID));
+		// Files that are known already have a directive.
+		if (files.Count != count)
+			PrintDwarfFile(result, directory, fileName, checksum, source);
+		return result;
+	}
+
+	public override void EmitDwarfFile0Directive(StringView directory, StringView fileName, uint8[16]? checksum, StringView? source, int unitID = 0)
+	{
+		// .file 0 is new for DWARF v5.
+		if (mContext.mDwarfVersion < 5)
+			return;
+		base.EmitDwarfFile0Directive(directory, fileName, checksum, source, unitID);
+		PrintDwarfFile(0, directory, fileName, checksum, source);
+	}
+
+	void PrintDwarfFile(int number, StringView directory, StringView fileName, uint8[16]? checksum, StringView? source)
+	{
+		mOutput.AppendF($"\t.file\t{number} ");
+		if (!directory.IsEmpty)
+		{
+			PrintQuotedString(.((.)directory.Ptr, directory.Length));
+			mOutput.Append(' ');
+		}
+		PrintQuotedString(.((.)fileName.Ptr, fileName.Length));
+		if (checksum.HasValue)
+		{
+			mOutput.Append(" md5 0x");
+			for (let byte in checksum.Value)
+				byte.ToString(mOutput, "x2", null);
+		}
+		if (source.HasValue)
+		{
+			mOutput.Append(" source ");
+			PrintQuotedString(.((.)source.Value.Ptr, source.Value.Length));
+		}
+		EmitEOL();
+	}
+
+	public override void EmitDwarfLocDirective(MCDwarfLoc loc, StringView fileName = "", StringView comment = "")
+	{
+		mOutput.AppendF($"\t.loc\t{loc.mFileNum} {loc.mLine} {loc.mColumn}");
+		if ((loc.mFlags & MCDwarfLoc.cBasicBlock) != 0)
+			mOutput.Append(" basic_block");
+		if ((loc.mFlags & MCDwarfLoc.cPrologueEnd) != 0)
+			mOutput.Append(" prologue_end");
+		if ((loc.mFlags & MCDwarfLoc.cEpilogueBegin) != 0)
+			mOutput.Append(" epilogue_begin");
+		if (((loc.mFlags ^ mContext.mCurrentDwarfLoc.mFlags) & MCDwarfLoc.cIsStmt) != 0)
+			mOutput.Append(((loc.mFlags & MCDwarfLoc.cIsStmt) != 0) ? " is_stmt 1" : " is_stmt 0");
+		if (loc.mIsa != 0)
+			mOutput.AppendF($" isa {loc.mIsa}");
+		if (loc.mDiscriminator != 0)
+			mOutput.AppendF($" discriminator {loc.mDiscriminator}");
+		if (mIsVerbose)
+		{
+			mOutput.Append(' ', Math.Max(cCommentColumn - Column, 1));
+			mOutput.Append("# ");
+			if (comment.IsEmpty)
+				mOutput.AppendF($"{fileName}:{loc.mLine}:{loc.mColumn}");
+			else
+				mOutput.Append(comment);
+		}
+		EmitEOL();
+		base.EmitDwarfLocDirective(loc, fileName, comment);
+	}
+
+	public override void EmitDwarfLocLabelDirective(StringView name)
+	{
+		mOutput.Append("\t.loc_label\t", name);
+		EmitEOL();
+	}
+
+	/// The assembler puts all compile units into one line table.
+	public override MCSymbol GetDwarfLineTableSymbol(int unitID) => base.GetDwarfLineTableSymbol(0);
+
+	public override void EmitCFISections(bool hasEHFrame, bool hasDebugFrame)
+	{
+		base.EmitCFISections(hasEHFrame, hasDebugFrame);
+		mOutput.Append("\t.cfi_sections ");
+		if (hasEHFrame)
+			mOutput.Append(hasDebugFrame ? ".eh_frame, " : ".eh_frame");
+		if (hasDebugFrame)
+			mOutput.Append(".debug_frame");
+		EmitEOL();
+	}
+
+	public override void Finish()
+	{
+		base.Finish();
+		// Something refers to the line table: say where the assembler has to put it.
+		if (!mContext.mDwarfLineTables.IsEmpty && (mContext.mDwarfLineTables[0].mHeader.mLabel != null))
+		{
+			SwitchSection(mContext.ObjectFileInfo.DwarfLineSection);
+			EmitLabel(mContext.mDwarfLineTables[0].mHeader.mLabel);
+		}
+	}
+
 	public override void EmitIdent(StringView text)
 	{
 		mOutput.Append("\t.ident\t");
 		PrintQuotedString(.((.)text.Ptr, text.Length));
+		EmitEOL();
+	}
+
+	public override void EmitPseudoProbe(uint64 guid, uint64 index, uint64 type, uint64 attributes, uint64 discriminator, Span<MCInlineSite> inlineStack,
+		MCSymbol func)
+	{
+		mOutput.AppendF($"\t.pseudoprobe\t{guid} {index} {type} {attributes}");
+		if (discriminator != 0)
+			mOutput.AppendF($" {discriminator}");
+		for (let site in inlineStack)
+			mOutput.AppendF($" @ {site.mGuid}:{site.mProbe}");
+		mOutput.Append(' ');
+		mContext.mAsmInfo.PrintName(mOutput, func.mName);
 		EmitEOL();
 	}
 

@@ -5,72 +5,81 @@
 // Port of llvm/lib/CodeGen/RemoveLoadsIntoFakeUses.cpp
 using System;
 using System.Collections;
-using BeefLLVM.ADT;
-using BeefLLVM.MC;
 using BeefLLVM.Support;
 
 namespace BeefLLVM.CodeGen;
 
-/// Removes reloads that only fake uses need: debuggers find the value on the stack.
+/// Removes reloads of spilled registers that only a FAKE_USE uses, and that one with them. The spill slot still has the value for the debugger.
 static class RemoveLoadsIntoFakeUses
 {
-	public static void Run(MachineFunction func, MachinePassManager manager)
+	public static bool Run(MachineFunction func)
 	{
-		// Otherwise there may be debug instructions of the restored values that would become invalid.
+		// With locations of variables from before register allocation there may be DBG_VALUEs of the restored values.
 		if (!func.mUseDebugInstrRef || !func.mHasFakeUses || (func.FirstBlock == null))
-			return;
+			return false;
+		bool changed = false;
 		let instrInfo = func.mInstrInfo;
 		let registerInfo = func.mRegisterInfo;
-		let fakeUses = scope List<MachineInstr>();
 		let live = scope LiveRegUnits(registerInfo);
+		// The FAKE_USEs that a load in front of them may be for.
+		let fakeUses = scope List<MachineInstr>();
 		for (let block in GraphUtils.GetPostOrder(func.FirstBlock, .. scope List<MachineBasicBlock>()))
 		{
 			fakeUses.Clear();
 			live.AddLiveOuts(block);
-			var next = block.LastBundle;
-			while (next != null)
+			MachineInstr previous;
+			for (var inst = block.mLast; inst != null; inst = previous)
 			{
-				let inst = next;
-				next = inst.PrevBundle;
-				if (inst.Opcode == TargetOpcode.FAKE_USE)
+				previous = inst.mPrev;
+				if (inst.IsFakeUse)
 				{
-					// It is not recorded as a use, so that loads without others are found.
-					if ((inst.NumOperands != 0) && inst[0].IsReg)
+					// Uses by FAKE_USEs do not count as such.
+					if (!inst.mOperands.IsEmpty && inst[0].IsReg)
 						fakeUses.Add(inst);
 					continue;
 				}
 				if (instrInfo.IsLoadFromStackSlotPostFE(inst, let slot).IsValid && func.mFrame[slot].mIsSpillSlot)
 				{
 					let register = inst[0].Reg;
-					if (!live.IsAvailable(register.Physical) || func.mRegInfo.IsReserved(register.Physical))
+					// Don't delete live physreg defs, or any reserved register defs.
+					if (!live.IsAvailable(register.Physical) || func.mRegInfo.IsReserved(register))
 						continue;
-					// The register that is loaded may be larger than that of the fake use.
-					bool isFound = false;
-					for (int index = fakeUses.Count - 1; index >= 0; index--)
+					// The register may be larger than what the FAKE_USE wants.
+					let unneeded = scope List<MachineInstr>();
+					for (int i = fakeUses.Count - 1; i >= 0; i--)
 					{
-						if (!fakeUses[index].ReadsRegister(register, registerInfo))
-							continue;
-						fakeUses[index].Erase();
-						fakeUses.RemoveAt(index);
-						isFound = true;
+						if (fakeUses[i].ReadsRegister(register, registerInfo))
+						{
+							unneeded.Add(fakeUses[i]);
+							fakeUses.RemoveAt(i);
+						}
 					}
-					if (isFound)
+					if (!unneeded.IsEmpty)
+					{
 						inst.Erase();
+						for (let fakeUse in unneeded)
+							fakeUse.Erase();
+						changed = true;
+					}
 					continue;
 				}
-				// Fake uses behind a definition do not count for loads in front of it.
-				for (let operand in ref inst.mOperands)
+				// Behind another definition of the register a FAKE_USE does not concern loads in front of it.
+				if (!fakeUses.IsEmpty)
 				{
-					if (!operand.IsReg)
-						continue;
-					for (int index = fakeUses.Count - 1; index >= 0; index--)
+					for (let operand in ref inst.mOperands)
 					{
-						if (fakeUses[index].ReadsRegister(operand.Reg, registerInfo))
-							fakeUses.RemoveAt(index);
+						if (!operand.IsReg)
+							continue;
+						for (int i = fakeUses.Count - 1; i >= 0; i--)
+						{
+							if (fakeUses[i].ReadsRegister(operand.Reg, registerInfo))
+								fakeUses.RemoveAt(i);
+						}
 					}
 				}
 				live.StepBackward(inst);
 			}
 		}
+		return changed;
 	}
 }

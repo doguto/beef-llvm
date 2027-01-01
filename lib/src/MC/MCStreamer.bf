@@ -230,6 +230,36 @@ abstract class MCStreamer
 	/// Emits the distance hi - lo.
 	public void EmitAbsoluteSymbolDiff(MCSymbol hi, MCSymbol lo, int size) => EmitValue(MCBinaryExpr.CreateSub(hi, lo, mContext), size);
 
+	void EmitDwarf64Mark()
+	{
+		if (!mContext.mIsDwarf64)
+			return;
+		AddComment("DWARF64 Mark");
+		EmitInt32(0xFFFFFFFF);
+	}
+
+	/// The size of an offset between DWARF sections.
+	public int DwarfOffsetSize => mContext.mIsDwarf64 ? 8 : 4;
+
+	public void EmitDwarfUnitLength(uint64 length, StringView comment)
+	{
+		EmitDwarf64Mark();
+		AddComment(comment);
+		EmitIntValue(length, DwarfOffsetSize);
+	}
+
+	/// Emits the length of what follows up to the returned label, which the caller emits.
+	public MCSymbol EmitDwarfUnitLength(StringView prefix, StringView comment)
+	{
+		EmitDwarf64Mark();
+		AddComment(comment);
+		let start = mContext.CreateTempSymbol(scope $"{prefix}_start");
+		let end = mContext.CreateTempSymbol(scope $"{prefix}_end");
+		EmitAbsoluteSymbolDiff(end, start, DwarfOffsetSize);
+		EmitLabel(start);
+		return end;
+	}
+
 	public abstract void EmitULEB128Value(MCExpr value);
 	public abstract void EmitSLEB128Value(MCExpr value);
 
@@ -270,12 +300,109 @@ abstract class MCStreamer
 	public abstract void EmitValueToOffset(MCExpr offset, uint8 value);
 
 	public abstract void EmitFileDirective(StringView fileName);
+
+	/// Whether the output is text, where all compile units share a line table.
+	public virtual bool HasRawTextSupport => false;
+
+	/// Gives a file of the line table a number, which is a new one if number is 0. Fails if number has another file.
+	public virtual Result<int> TryEmitDwarfFileDirective(int number, ref StringView directory, ref StringView fileName, uint8[16]? checksum = null,
+		StringView? source = null, int unitID = 0) =>
+		mContext.GetDwarfLineTable(unitID).mHeader.TryGetFile(ref directory, ref fileName, checksum, source, mContext.mDwarfVersion, number);
+
+	public uint32 EmitDwarfFileDirective(int number, StringView directory, StringView fileName, uint8[16]? checksum = null,
+		StringView? source = null, int unitID = 0)
+	{
+		var directory, fileName;
+		if (TryEmitDwarfFileDirective(number, ref directory, ref fileName, checksum, source, unitID) case .Ok(let result))
+			return (.)result;
+		Runtime.FatalError("file number already allocated");
+	}
+
+	/// Sets the file of the compile unit.
+	public virtual void EmitDwarfFile0Directive(StringView directory, StringView fileName, uint8[16]? checksum, StringView? source, int unitID = 0) =>
+		mContext.GetDwarfLineTable(unitID).mHeader.SetRootFile(directory, fileName, checksum, source);
+
+	/// Says where the next instructions come from. comment is for text only; without it, that is fileName with line and column.
+	public virtual void EmitDwarfLocDirective(MCDwarfLoc loc, StringView fileName = "", StringView comment = "")
+	{
+		mContext.mCurrentDwarfLoc = loc;
+		mContext.mDwarfLocSeen = true;
+	}
+
+	public virtual void EmitDwarfLocLabelDirective(StringView name) =>
+		mContext.GetDwarfLineTable(mContext.mDwarfCompileUnitID).EndSequenceAndEmitLineStreamLabel(this, name);
+
+	/// The start of the line table of a compile unit.
+	public virtual MCSymbol GetDwarfLineTableSymbol(int unitID)
+	{
+		let header = mContext.GetDwarfLineTable(unitID).mHeader;
+		if (header.mLabel == null)
+			header.mLabel = mContext.GetOrCreateSymbol(scope $"{mContext.mAsmInfo.mPrivateGlobalPrefix}line_table_start{unitID}");
+		return header.mLabel;
+	}
+
+	/// Puts a label into the line table, where a new sequence starts.
+	public MCSymbol EmitLineTableLabel()
+	{
+		let label = mContext.CreateTempSymbol();
+		mContext.GetDwarfLineTable(mContext.mDwarfCompileUnitID).AddLineEntry(
+			.() { mLoc = mContext.mCurrentDwarfLoc, mLineStreamLabel = label }, mCurrentSection);
+		return label;
+	}
+
+	/// Returns a label at the end of a section. Nothing may be added to the section after that.
+	public MCSymbol EndSection(MCSection section)
+	{
+		if (section.mEnd == null)
+			section.mEnd = mContext.CreateTempSymbol("sec_end");
+		if (!section.mEnd.IsInSection)
+		{
+			SwitchSection(section);
+			EmitLabel(section.mEnd);
+		}
+		return section.mEnd;
+	}
+
+	/// Starts a table of lists of ranges or locations. Returns the label of its end, which the caller emits.
+	public MCSymbol EmitListsTableHeaderStart()
+	{
+		let start = mContext.CreateTempSymbol("debug_list_header_start");
+		let end = mContext.CreateTempSymbol("debug_list_header_end");
+		if (mContext.mIsDwarf64)
+		{
+			AddComment("DWARF64 mark");
+			EmitInt32(0xFFFFFFFF);
+		}
+		AddComment("Length");
+		EmitAbsoluteSymbolDiff(end, start, DwarfOffsetSize);
+		EmitLabel(start);
+		AddComment("Version");
+		EmitInt16((.)mContext.mDwarfVersion);
+		AddComment("Address size");
+		EmitInt8((.)mContext.mAsmInfo.mCodePointerSize);
+		AddComment("Segment selector size");
+		EmitInt8(0);
+		return end;
+	}
+
+	/// Emits the distance hi - lo as ULEB128.
+	public void EmitAbsoluteSymbolDiffAsULEB128(MCSymbol hi, MCSymbol lo) => EmitULEB128Value(MCBinaryExpr.CreateSub(hi, lo, mContext));
 	/// Adds text to the .comment section.
 	public abstract void EmitIdent(StringView text);
 	/// Asks for a list of the symbols whose addresses matter, which EmitAddrsigSymbol fills.
 	public abstract void EmitAddrsig();
 	public abstract void EmitAddrsigSymbol(MCSymbol symbol);
 	/// Tells the linker how often one function calls another.
+	/// Counts the place in the current section as probe index of the function guid. The code belongs to func.
+	public virtual void EmitPseudoProbe(uint64 guid, uint64 index, uint64 type, uint64 attributes, uint64 discriminator, Span<MCInlineSite> inlineStack,
+		MCSymbol func)
+	{
+		let label = mContext.CreateTempSymbol();
+		EmitLabel(label);
+		mContext.mPseudoProbes.Add(func, .() { mLabel = label, mGuid = guid, mIndex = index, mType = (.)type, mAttributes = (.)attributes,
+			mDiscriminator = (.)discriminator }, inlineStack);
+	}
+
 	public abstract void EmitCGProfileEntry(MCSymbol from, MCSymbol to, uint64 count);
 	public abstract void EmitInstruction(MCInst instruction);
 
@@ -285,6 +412,17 @@ abstract class MCStreamer
 	protected abstract void EmitCFIEndProcImpl(MCDwarfFrameInfo frame);
 
 	/// Starts the unwind information of a function. isSimple leaves out the initial instructions of the target.
+	/// Whether unwind information goes into .eh_frame
+	protected bool mHasEHFrame = true;
+	/// Whether it goes into .debug_frame
+	protected bool mHasDebugFrame;
+
+	public virtual void EmitCFISections(bool hasEHFrame, bool hasDebugFrame)
+	{
+		mHasEHFrame = hasEHFrame;
+		mHasDebugFrame = hasDebugFrame;
+	}
+
 	public void EmitCFIStartProc(bool isSimple = false)
 	{
 		if (!mOpenFrames.IsEmpty && (mOpenFrames.Back.section == mCurrentSection))

@@ -2070,7 +2070,11 @@ abstract class SelectionDAGISel
 				}
 				else
 				{
-					let ndl = scope DAGNodeDeletedListener(mDAG, scope (node, replacement) => { while (chainNodesMatched.Remove(node)) {} });
+					let ndl = scope DAGNodeDeletedListener(mDAG, scope (node, replacement) =>
+						{
+							mDAG.SalvageDebugInfo(node);
+							while (chainNodesMatched.Remove(node)) {}
+						});
 					res = (MachineSDNode)MorphNode(nodeToMatch, targetOpc, vtList, ops, emitNodeInfo);
 				}
 				// Set the NoFPExcept flag when no original matched node could

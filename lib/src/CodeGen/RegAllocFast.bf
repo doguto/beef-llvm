@@ -143,6 +143,10 @@ class RegAllocFast
 	List<int> mDefOperands = new .() ~ delete _;
 	List<uint8*> mMasks = new .() ~ delete _;
 	InstrPosIndexes mPositions = new .() ~ delete _;
+	/// The debug values that refer to a register, and get its stack slot if it is spilled.
+	Dictionary<Register, List<MachineInstr>> mLiveDebugValues = new .() ~ DeleteDictionaryAndValues!(_);
+	/// Those in the current block that came before the register had a physical one.
+	Dictionary<Register, List<MachineInstr>> mDanglingValues = new .() ~ DeleteDictionaryAndValues!(_);
 	String mError;
 
 	public static void Run(MachineFunction func, MachinePassManager manager)
@@ -456,10 +460,144 @@ class RegAllocFast
 
 	// Virtual registers
 
-	void Assign(LiveReg live, MCRegister register)
+	void Assign(MachineInstr inst, LiveReg live, MCRegister register)
 	{
 		live.mPhysical = register;
 		SetState(register, live.mVirtual.mID);
+		AssignDanglingDebugValues(inst, live.mVirtual, register);
+	}
+
+	// Debug values. They must not affect the code of the other instructions in any way.
+
+	/// Gives debug values behind the definition of a register, which had none at that point, the physical one if that survives up to there.
+	void AssignDanglingDebugValues(MachineInstr definition, Register register, MCRegister physical)
+	{
+		if (!mDanglingValues.TryGetValue(register, let dangling))
+			return;
+		for (let value in dangling)
+		{
+			if (!value.HasDebugOperandForReg(register))
+				continue;
+			bool survives = true;
+			int limit = 20;
+			for (var inst = definition.NextBundle; inst != value; inst = inst.NextBundle)
+			{
+				if (inst.ModifiesRegister(physical, mRegisterInfo) || (--limit == 0))
+				{
+					survives = false;
+					break;
+				}
+			}
+			let (first, end) = value.DebugOperandRange;
+			for (int i = first; i < end; i++)
+			{
+				if (!value[i].IsReg || (value[i].Reg != register))
+					continue;
+				value[i].Reg = survives ? (Register)physical : .None;
+				if (survives)
+					value[i].IsRenamable = true;
+			}
+		}
+		dangling.Clear();
+	}
+
+	/// The expression for a debug value whose operands with the register, or all if it is null, become a stack slot.
+	static MDNode GetExpressionForSpill(MachineInstr value, Register? register)
+	{
+		var expression = (MDNode)value.DebugExpression.Metadata;
+		if (value.IsIndirectDebugValue)
+			return DIExpr.Prepend(expression, scope List<uint64>()..Add(DIExpr.cDeref), false);
+		if (value.IsDebugValueList)
+		{
+			let (first, end) = value.DebugOperandRange;
+			for (int i = first; i < end; i++)
+			{
+				if (value[i].IsReg && (!register.HasValue || (value[i].Reg == register.Value)))
+					expression = DIExpr.AppendOpsToArg(expression, scope List<uint64>()..Add(DIExpr.cDeref), (.)(i - first), false);
+			}
+		}
+		return expression;
+	}
+
+	/// Replaces a register in a debug value by the slot that it was spilled to.
+	static void UpdateDebugValueForSpill(MachineInstr value, int slot, Register register)
+	{
+		let expression = GetExpressionForSpill(value, register);
+		if (value.IsNonListDebugValue)
+			value[1].ChangeToImmediate(0);
+		let (first, end) = value.DebugOperandRange;
+		for (int i = first; i < end; i++)
+		{
+			if (value[i].IsReg && (value[i].Reg == register))
+				value[i].ChangeTo(.Frame(slot));
+		}
+		value.DebugExpression = .Metadata(expression);
+	}
+
+	/// Once a register is in its slot, the debug values that used the register use the slot.
+	void SpillDebugValues(MachineInstr before, Register register, bool isLiveOut)
+	{
+		if (!mLiveDebugValues.TryGetValue(register, let values))
+			return;
+		let slot = GetSlot(register);
+		let terminator = mBlock.FirstTerminator;
+		for (let value in values)
+		{
+			// We don't have enough support for tracking operands of DBG_VALUE_LISTs.
+			if (value.IsDebugValueList)
+				continue;
+			MachineInstr CreateSpilled() => mFunc.CreateDebugValue(value.mDebugLoc, true, .Frame(slot), (MDNode)value.DebugVariable.Metadata,
+				GetExpressionForSpill(value, null));
+			mBlock.Insert(CreateSpilled(), before);
+			// We need to insert a DBG_VALUE at the end of the block if the spill slot is live out, but there is another use of the value after the spill. This will
+			// allow LiveDebugValues to see the correct live out value to propagate to the successors.
+			if (isLiveOut)
+				mBlock.Insert(CreateSpilled(), terminator);
+			// Rewrite unassigned dbg_values to use the stack slot.
+			if (value[0].IsReg && !value[0].Reg.IsValid)
+				UpdateDebugValueForSpill(value, slot, .None);
+		}
+		values.Clear();
+	}
+
+	void HandleDebugValue(MachineInstr inst)
+	{
+		let (first, end) = inst.DebugOperandRange;
+		for (int i = first; i < end; i++)
+		{
+			// Constants and frame indices stay.
+			if (!inst[i].IsReg || !inst[i].Reg.IsVirtual)
+				continue;
+			let register = inst[i].Reg;
+			// Already spilled to a stackslot?
+			let slot = mSlots[register.VirtualIndex];
+			if (slot != -1)
+			{
+				UpdateDebugValueForSpill(inst, slot, register);
+				continue;
+			}
+			let live = mLiveByIndex[register.VirtualIndex];
+			if ((live != null) && (live.mPhysical != 0))
+			{
+				for (int j = i; j < end; j++)
+				{
+					if (inst[j].IsReg && (inst[j].Reg == register))
+						SetPhysical(inst, ref inst[j], live);
+				}
+			}
+			else
+				Append(mDanglingValues, register, inst);
+			// Future spills of the register will have DBG_VALUEs.
+			Append(mLiveDebugValues, register, inst);
+		}
+	}
+
+	static void Append(Dictionary<Register, List<MachineInstr>> map, Register register, MachineInstr inst)
+	{
+		if (!map.TryGetValue(register, var list))
+			map.Add(register, list = new .());
+		if (list.IsEmpty || (list.Back != inst))
+			list.Add(inst);
 	}
 
 	/// The physical register at the end of a chain of copies, or none.
@@ -511,7 +649,7 @@ class RegAllocFast
 			hints[i] = hint.Physical;
 			if (IsFree(hints[i]))
 			{
-				Assign(live, hints[i]);
+				Assign(inst, live, hints[i]);
 				return;
 			}
 		}
@@ -524,7 +662,7 @@ class RegAllocFast
 			var cost = GetSpillCost(register);
 			if (cost == 0)
 			{
-				Assign(live, register);
+				Assign(inst, live, register);
 				return;
 			}
 			if ((register == hints[0]) || (register == hints[1]))
@@ -542,7 +680,7 @@ class RegAllocFast
 			return;
 		}
 		Displace(inst, best);
-		Assign(live, best);
+		Assign(inst, live, best);
 	}
 
 	/// The register of an operand whose value does not matter.
@@ -630,7 +768,9 @@ class RegAllocFast
 			if (!inst.IsImplicitDef)
 			{
 				let isKill = live.mLastUse == null;
-				Spill(inst.NextBundle, register, physical, isKill);
+				let before = inst.NextBundle;
+				Spill(before, register, physical, isKill);
+				SpillDebugValues(before, register, live.mIsLiveOut);
 				// We need to place additional spills for each indirect destination of an inline asm goto.
 				if (inst.Opcode == TargetOpcode.INLINEASM_BR)
 				{
@@ -999,7 +1139,10 @@ class RegAllocFast
 		{
 			previous = (inst == block.mFirst) ? null : inst.PrevBundle;
 			if (inst.IsDebugValue)
-				CodeGenError.Fatal(scope $"'{mFunc.mSource.Name}': fast register allocation with debug values is not supported yet");
+			{
+				HandleDebugValue(inst);
+				continue;
+			}
 			AllocateInstruction(inst);
 			if (inst.Opcode == TargetOpcode.BUNDLE)
 				HandleBundle(inst);
@@ -1007,5 +1150,15 @@ class RegAllocFast
 		ReloadAtBegin(block);
 		for (let inst in mCoalesced)
 			inst.Erase();
+		for (let (register, values) in mDanglingValues)
+		{
+			for (let value in values)
+			{
+				// Nothing to do if the vreg was spilled in the meantime.
+				if (value.HasDebugOperandForReg(register))
+					value.SetDebugValueUndef();
+			}
+			values.Clear();
+		}
 	}
 }

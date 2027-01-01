@@ -54,6 +54,17 @@ static class SysPath
 		return (slash < 0) ? path : path.Substring(slash + 1);
 	}
 
+	/// Without the separators at its end, unless it is the root. Empty if there is none.
+	public static StringView ParentPath(StringView path)
+	{
+		var end = path.LastIndexOf('/');
+		if (end < 0)
+			return "";
+		while ((end > 0) && (path[end - 1] == '/'))
+			end--;
+		return path.Substring(0, Math.Max(end, 1));
+	}
+
 	/// With the dot; empty if there is none.
 	public static StringView Extension(StringView path)
 	{

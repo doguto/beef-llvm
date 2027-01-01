@@ -14,6 +14,8 @@ namespace BeefLLVM.CodeGen;
 /// What a function is compiled for: the parts of the target, which know the features of the processor.
 abstract class TargetSubtargetInfo
 {
+	/// The longest instruction without effect that the processor decodes fast.
+	public virtual uint8 MaxNopSize => 15;
 	public abstract TargetMachine TargetMachine { get; }
 	public abstract TargetInstrInfo InstrInfo { get; }
 	public abstract TargetRegisterInfo RegisterInfo { get; }

@@ -119,6 +119,12 @@ class X86FrameLowering : TargetFrameLowering
 
 	public override int64 InitialCFAOffset => mSlotSize;
 	public override MCRegister InitialCFARegister => mIs64Bit ? X86.RSP : X86.ESP;
+	public override int64? GetDwarfFrameBaseCFA(MachineFunction func)
+	{
+		if ((func.mRegisterInfo.GetFrameRegister(func) != InitialCFARegister) || !Info(func).mHasCFIAdjustCfa)
+			return null;
+		return -(int64)func.mFrame.mStackSize - InitialCFAOffset;
+	}
 
 	public static bool HasInlineStackProbe(MachineFunction func) =>
 		!func.mSource.HasFnAttribute("no-stack-arg-probe") && (func.mSource.GetFnAttribute("probe-stack")?.mString == "inline-asm");

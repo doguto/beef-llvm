@@ -52,6 +52,15 @@ class FunctionLoweringInfo
 	/// Registers that take the place of others.
 	public HashSet<Register> mRegsWithFixups = new .() ~ delete _;
 
+	/// Debug values of arguments, for the start of the function.
+	public List<MachineInstr> mArgDbgValues = new .() ~ delete _;
+	/// Arguments that one of these describes.
+	public BitVector mDescribedArgs = new .() ~ delete _;
+	/// Declarations that the table of variables has.
+	/// Where the variables are according to assignment tracking. Without that, this is null and the records tell.
+	public FunctionVarLocs mVarLocs ~ delete _;
+	public HashSet<DbgRecord> mPreprocessedDeclares = new .() ~ delete _;
+
 	/// The block that is being lowered.
 	public MachineBasicBlock mBlock;
 	/// Where code goes in it, or null for the end.
@@ -174,7 +183,7 @@ class FunctionLoweringInfo
 				{
 					for (int i < mTLI.GetNumRegisters(type))
 					{
-						func.Build(machineBlock, null, TargetOpcode.PHI).Def(register);
+						func.Build(machineBlock, null, TargetOpcode.PHI, phi.DebugLoc).Def(register);
 						register.mID++;
 					}
 				}

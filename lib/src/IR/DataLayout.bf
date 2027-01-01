@@ -41,7 +41,7 @@ class DataLayout
 		public uint64 mPreferred;
 	}
 
-	struct PointerSpec
+	public struct PointerSpec
 	{
 		public int mAddressSpace;
 		public int mBits;
@@ -425,7 +425,7 @@ class DataLayout
 			mPointerSpecs.Insert(index, spec);
 	}
 
-	PointerSpec GetPointerSpec(int addressSpace)
+	public PointerSpec GetPointerSpec(int addressSpace)
 	{
 		for (let spec in mPointerSpecs)
 		{

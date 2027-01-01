@@ -64,6 +64,9 @@ class MachineSink
 
 	// Of one block
 
+	/// Debug values behind the current instruction by the registers they read, and whether there is another value of the variable behind them.
+	Dictionary<Register, List<(MachineInstr mInst, bool mIsReordered)>> mDebugUsers = new .() ~ DeleteDictionaryAndValues!(_);
+	HashSet<DebugVariable> mSeenVariables = new .() ~ delete _;
 	/// Successors, and blocks further down that the block dominates directly, rare ones first.
 	Dictionary<MachineBasicBlock, List<MachineBasicBlock>> mSuccessors = new .() ~ DeleteDictionaryAndValues!(_);
 	Dictionary<MachineBasicBlock, List<int32>> mPressures = new .() ~ DeleteDictionaryAndValues!(_);
@@ -129,12 +132,35 @@ class MachineSink
 		{
 			previous = inst.PrevBundle;
 			if (inst.IsDebugOrPseudoInstr || inst.IsFakeUse)
+			{
+				if (inst.IsDebugValue)
+					AddDebugUser(inst);
 				continue;
+			}
 			changed |= Coalesce(inst) || Sink(inst, ref sawStore);
 		}
+		for (let users in mDebugUsers.Values)
+			delete users;
+		mDebugUsers.Clear();
+		mSeenVariables.Clear();
 		ClearAndDeleteValues(mSuccessors);
 		ClearAndDeleteValues(mPressures);
 		return changed;
+	}
+
+	/// Records the registers that a debug value reads, so that it is known what to sink if a definition sinks.
+	void AddDebugUser(MachineInstr inst)
+	{
+		let isSeen = !mSeenVariables.Add(inst.DescribedVariable);
+		let (start, end) = inst.DebugOperandRange;
+		for (int i = start; i < end; i++)
+		{
+			if (!inst[i].IsReg || !inst[i].Reg.IsVirtual)
+				continue;
+			if (mDebugUsers.TryAdd(inst[i].Reg, ?, let users))
+				*users = new .();
+			(*users).Add((inst, isSeen));
+		}
 	}
 
 	static void ClearAndDeleteValues<T>(Dictionary<MachineBasicBlock, T> dictionary) where T : delete
@@ -561,17 +587,27 @@ class MachineSink
 		let place = target.SkipPHIsAndLabels(target.mFirst);
 		if (PrologueInterferes(target, place, inst, mRegInfo))
 			return false;
+		// Debug users of any register that this instruction defines
+		let toSink = scope DebugUsers();
 		for (let operand in ref inst.mOperands)
 		{
 			if (!operand.IsReg || !operand.IsDef || !operand.Reg.IsVirtual)
 				continue;
-			for (let use in mRegInfo.Uses(operand.Reg))
+			if (!mDebugUsers.TryGetValue(operand.Reg, let users))
+				continue;
+			for (let (user, isReordered) in users)
 			{
-				if (use.mParent.IsDebugInstr)
-					CodeGenError.Fatal("sinking an instruction whose result debug instructions refer to is not supported yet");
+				if (!isReordered)
+					toSink.Add(user, operand.Reg, false);
+				// This would re-order assignments. If we can't copy-propagate it, it can't be recovered.
+				else if (!PropagateDebugCopy(inst, user, operand.Reg))
+					user.SetDebugValueUndef();
 			}
 		}
-		Move(inst, target, place);
+		// After sinking, some debug users may not be dominated any more. If possible, copy-propagate their operands.
+		if (inst.IsCopy && (mFunc.mSource.Subprogram != null))
+			SalvageDebugUsersOfCopy(inst, target);
+		Move(inst, target, place, toSink);
 		for (let operand in ref inst.mOperands)
 		{
 			if (operand.IsReg && operand.IsUse)
@@ -610,10 +646,115 @@ class MachineSink
 		return false;
 	}
 
-	public static void Move(MachineInstr inst, MachineBasicBlock target, MachineInstr place)
+	/// Moves an instruction with the debug values that read its results.
+	public static void Move(MachineInstr inst, MachineBasicBlock target, MachineInstr place, DebugUsers users)
 	{
 		inst.mDebugLoc = (place != null) ? DebugInfo.GetMergedLocation(inst.mDebugLoc, place.mDebugLoc) : null;
 		target.Splice(place, inst.mParent, inst, inst.NextBundle);
+		// The original debug values become undefined, which ends any earlier location of the variable, as we've optimised away the value at this point.
+		for (let (user, registers) in users.mUsers)
+		{
+			target.Insert(user.Clone(), place);
+			for (let register in registers)
+			{
+				if (user.HasDebugOperandForReg(register) && !PropagateDebugCopy(inst, user, register))
+				{
+					user.SetDebugValueUndef();
+					break;
+				}
+			}
+		}
+	}
+
+	/// If the instruction that moves is a copy, has a debug value read its source. Don't do this if there's any subregister weirdness involved.
+	static bool PropagateDebugCopy(MachineInstr sunk, MachineInstr user, Register register)
+	{
+		let func = sunk.mParent.mFunc;
+		if (!func.mInstrInfo.IsCopyInstr(sunk))
+			return false;
+		let dest = ref sunk[0];
+		let source = ref sunk[1];
+		// Trying to forward between physical and virtual registers is too hard. Only try virtual register copy-forwarding before register allocation, and physical
+		// register copy-forwarding after it.
+		let isAllocated = func.mRegInfo.NumVirtual == 0;
+		if ((register.IsVirtual != source.Reg.IsVirtual) || (register.IsVirtual == isAllocated))
+			return false;
+		let (start, end) = user.DebugOperandRange;
+		if (!isAllocated)
+		{
+			for (int i = start; i < end; i++)
+			{
+				if (user[i].IsReg && (user[i].Reg == register) && ((user[i].SubReg != source.SubReg) || (user[i].SubReg != dest.SubReg)))
+					return false;
+			}
+		}
+		// We may be sinking a debug value of a sub or super-register of this copy.
+		else if (register != dest.Reg)
+			return false;
+		for (int i = start; i < end; i++)
+		{
+			if (user[i].IsReg && (user[i].Reg == register))
+			{
+				user[i].Reg = source.Reg;
+				user[i].SubReg = source.SubReg;
+			}
+		}
+		return true;
+	}
+
+	/// Debug values in other blocks that the target does not dominate read the source of the copy instead.
+	void SalvageDebugUsersOfCopy(MachineInstr copy, MachineBasicBlock target)
+	{
+		let users = scope List<MachineInstr>();
+		let register = copy[0].Reg;
+		if (!register.IsVirtual)
+			return;
+		for (let user in mRegInfo.UseInstructions(register))
+		{
+			// If it is in the same block, it will either sink or be a use before the definition.
+			if (user.IsDebugValue && (user.mParent != copy.mParent) && !mManager.Dominators.Dominates(target, user.mParent))
+				users.Add(user);
+		}
+		for (let user in users)
+		{
+			let (start, end) = user.DebugOperandRange;
+			for (int i = start; i < end; i++)
+			{
+				if (user[i].IsReg && (user[i].Reg == register))
+				{
+					user[i].Reg = copy[1].Reg;
+					user[i].SubReg = copy[1].SubReg;
+				}
+			}
+		}
+	}
+}
+
+/// Debug values that move with an instruction, and the registers of it that they read.
+class DebugUsers
+{
+	public List<(MachineInstr mInst, List<Register> mRegisters)> mUsers = new .() ~ delete _;
+
+	public ~this()
+	{
+		for (let user in mUsers)
+			delete user.mRegisters;
+	}
+
+	/// Upstream keeps a list with duplicates before register allocation, and one without after it.
+	public void Add(MachineInstr inst, Register register, bool isUnique)
+	{
+		if (isUnique)
+		{
+			for (let user in mUsers)
+			{
+				if (user.mInst != inst)
+					continue;
+				user.mRegisters.Add(register);
+				return;
+			}
+		}
+		mUsers.Add((inst, new List<Register>()..Add(register)));
 	}
 }
 
@@ -626,6 +767,8 @@ class PostRAMachineSink
 	LiveRegUnits mUsed ~ delete _;
 	/// Successors that only the block leads to, with what is live into them.
 	List<MachineBasicBlock> mTargets = new .() ~ delete _;
+	/// Debug values behind the current instruction by the register units they read, with the register.
+	Dictionary<MCRegUnit, List<(MachineInstr mInst, Register mRegister)>> mDebugUsers = new .() ~ DeleteDictionaryAndValues!(_);
 	List<int> mUses = new .() ~ delete _;
 	List<MCRegister> mDefs = new .() ~ delete _;
 
@@ -653,12 +796,18 @@ class PostRAMachineSink
 			return;
 		mModified.Clear();
 		mUsed.Clear();
+		for (let users in mDebugUsers.Values)
+			delete users;
+		mDebugUsers.Clear();
 		MachineInstr previous;
 		for (var inst = block.LastBundle; inst != null; inst = previous)
 		{
 			previous = inst.PrevBundle;
 			if (inst.IsDebugValue)
-				CodeGenError.Fatal("debug instructions in postra-machine-sink are not supported yet");
+			{
+				AddDebugUser(inst);
+				continue;
+			}
 			if (!mFunc.mInstrInfo.ShouldPostRASink(inst) || inst.IsDebugOrPseudoInstr)
 				continue;
 			// Arguments and results of calls need their copies next to them.
@@ -666,6 +815,29 @@ class PostRAMachineSink
 				return;
 			if (!TrySink(inst))
 				LiveRegUnits.AccumulateUsedAndModified(inst, mModified, mUsed, mFunc.mRegisterInfo);
+		}
+	}
+
+	/// Records a debug value, which must move if its register does.
+	void AddDebugUser(MachineInstr inst)
+	{
+		let (start, end) = inst.DebugOperandRange;
+		// If a register changes behind it, moving the copy would be rejected.
+		for (int i = start; i < end; i++)
+		{
+			if (inst[i].IsReg && inst[i].Reg.IsPhysical && !mModified.IsAvailable(inst[i].Reg.Physical))
+				return;
+		}
+		for (int i = start; i < end; i++)
+		{
+			if (!inst[i].IsReg || !inst[i].Reg.IsPhysical)
+				continue;
+			for (let unit in mFunc.mRegisterInfo.GetUnits(inst[i].Reg.Physical))
+			{
+				if (mDebugUsers.TryAdd(unit.mUnit, ?, let users))
+					*users = new .();
+				(*users).Add((inst, inst[i].Reg));
+			}
 		}
 	}
 
@@ -679,6 +851,17 @@ class PostRAMachineSink
 		let place = target.SkipPHIsAndLabels(target.mFirst);
 		if (MachineSink.PrologueInterferes(target, place, inst, null))
 			return false;
+		let toSink = scope DebugUsers();
+		for (let register in mDefs)
+		{
+			for (let unit in mFunc.mRegisterInfo.GetUnits(register))
+			{
+				if (!mDebugUsers.TryGetValue(unit.mUnit, let users))
+					continue;
+				for (let (user, read) in users)
+					toSink.Add(user, read, true);
+			}
+		}
 		// If the source is used behind the copy, the copy is now the last use.
 		for (let i in mUses)
 		{
@@ -694,7 +877,7 @@ class PostRAMachineSink
 				break;
 			}
 		}
-		MachineSink.Move(inst, target, place);
+		MachineSink.Move(inst, target, place, toSink);
 		for (let register in mDefs)
 		{
 			for (int i = target.mLiveIns.Count - 1; i >= 0; i--)

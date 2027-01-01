@@ -29,8 +29,8 @@ class VirtRegRewriter
 		rewriter.AddKillFlags();
 		rewriter.AddLiveIns();
 		rewriter.Rewrite();
+		manager.Allocation.mDebugVariables.EmitDebugValues(rewriter.mMap);
 		func.mRegInfo.ClearVirtual();
-		// Upstream puts debug values back at this place.
 		func.mProperties |= .NoVRegs | .TracksDebugUserValues;
 	}
 

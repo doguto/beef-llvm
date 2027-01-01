@@ -11,7 +11,7 @@ using BeefLLVM.MC;
 
 namespace BeefLLVM.CodeGen;
 
-/// Makes machine instructions out of the selected nodes of a basic block. Debug values are not supported.
+/// Makes machine instructions out of the selected nodes of a basic block.
 class InstrEmitter
 {
 	/// The smallest register class to which virtual registers are constrained. If more would be needed, there is a copy to a new register instead.
@@ -323,7 +323,7 @@ class InstrEmitter
 		// nodes, and the InstrEmitter later adds implicit uses on the users of the
 		// glue node. This can sometimes make it seem like there is only one use,
 		// which is the glue node itself.
-		bool isKill = value.HasOneUse && !IsConvergenceControl(value) && (value.Opcode != ISD.CopyFromReg) && !(isClone || isCloned);
+		bool isKill = value.HasOneUse && !IsConvergenceControl(value) && (value.Opcode != ISD.CopyFromReg) && !(isClone || isCloned || inst.IsDebugInstr);
 		if (isKill)
 		{
 			int index = inst.NumOperands;

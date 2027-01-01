@@ -1,0 +1,5 @@
+glob DebugInfo/X86/*.ll
+glob DebugInfo/Generic/*.ll
+every 2
+options -mtriple=x86_64-unknown-linux-gnu -O2
+flags -dwarf-version=5 -split-dwarf-file=split.dwo -generate-type-units

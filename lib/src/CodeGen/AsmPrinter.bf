@@ -32,7 +32,7 @@ abstract class AsmPrinter
 
 	// The current function
 
-	protected MachineFunction mFunc;
+	public MachineFunction mFunc;
 	/// Whether there are functions with and without split stacks. The linker has to know.
 	bool mHasSplitStack, mHasNoSplitStack;
 	protected MCSymbol mFunctionSymbol;
@@ -43,6 +43,8 @@ abstract class AsmPrinter
 	/// A label at the start, if something refers to it.
 	public MCSymbol mFunctionBegin;
 	public MCSymbol mFunctionEnd;
+	/// The parts of the function that are in sections of their own, the one with the entry first.
+	public List<BlockSectionRange> mSectionRanges = new .() ~ delete _;
 	/// The symbol that this module uses for a function that others may not replace, or null.
 	MCSymbol mFunctionLocal;
 	MachineDominatorTree mDominators ~ delete _;
@@ -59,6 +61,14 @@ abstract class AsmPrinter
 		mObjectFile = new .(mContext, module, machine);
 		mExceptions = new .(this);
 	}
+
+	/// Where the instructions that unwind functions go.
+	public enum CFISection
+	{
+		None, EH, Debug
+	}
+	/// What the functions of the module need at least.
+	public CFISection mCFISection;
 
 	protected abstract void EmitInstruction(MachineInstr inst);
 	/// Assembles source in the current section.
@@ -86,10 +96,8 @@ abstract class AsmPrinter
 	protected virtual void EmitEndOfFile()
 	{
 	}
-	/// For what a target has behind a block.
-	protected virtual void EmitBlockEnd(MachineBasicBlock block)
-	{
-	}
+	/// For what a target has behind a block. Overrides have to call EndBlockSection.
+	protected virtual void EmitBlockEnd(MachineBasicBlock block) => EndBlockSection(block);
 	/// Explains constants that an instruction loads.
 	protected virtual void EmitTargetComments(MachineInstr inst)
 	{
@@ -158,8 +166,6 @@ abstract class AsmPrinter
 		}
 	}
 
-	/// The longest no-op that is fast for the function.
-	protected abstract int MaxNopSize { get; }
 	protected abstract void EmitNops(int count);
 	/// The type for checks of indirect calls, in front of the function.
 	protected abstract void EmitKCFIType();
@@ -208,9 +214,73 @@ abstract class AsmPrinter
 			Comment("End of file scope inline assembly");
 			mStreamer.AddBlankLine();
 		}
+		mHasDebugInfo = HasDebugInfo(mModule);
+		for (let func in mModule.mFunctions)
+		{
+			let section = GetCFISection(func);
+			if (section != .None)
+				mCFISection = section;
+			// If any function needs .eh_frame, the module needs it.
+			if (section == .EH)
+				break;
+		}
+		if (!mHasDebugInfo)
+			return;
+		// A module with CodeView only is for Windows.
+		if ((GetModuleFlag("CodeView") != 0) && (GetModuleFlag("Dwarf Version") == 0))
+			return;
+		mDwarfDebug = new .(this);
+		mDwarfDebug.BeginModule(mModule);
 	}
 
-	NamedMDNode GetNamedMetadata(StringView name)
+	/// What the Objective-C runtime wants to know about the module.
+	void EmitObjCImageInfo()
+	{
+		let section = mModule.GetModuleFlagMetadata("Objective-C Image Info Section") as MDString;
+		if ((section == null) || section.mString.IsEmpty)
+			return;
+		uint64 flags = GetModuleFlag("Swift ABI Version") << 8 | GetModuleFlag("Swift Major Version") << 24 | GetModuleFlag("Swift Minor Version") << 16;
+		for (let name in StringView[?]("Objective-C Garbage Collection", "Objective-C GC Only", "Objective-C Is Simulated", "Objective-C Class Properties",
+			"Objective-C Image Swift Version"))
+			flags |= GetModuleFlag(name);
+		mStreamer.SwitchSection(mContext.GetELFSection(section.mString, ELF.SHT_PROGBITS, ELF.SHF_ALLOC));
+		mStreamer.EmitLabel(mContext.GetOrCreateSymbol("OBJC_IMAGE_INFO"));
+		mStreamer.EmitInt32((.)GetModuleFlag("Objective-C Image Info Version"));
+		mStreamer.EmitInt32((.)flags);
+		mStreamer.AddBlankLine();
+	}
+
+	bool mHasDebugInfo;
+
+	uint64 GetModuleFlag(StringView name) => (mModule.GetModuleFlag(name) as ConstantInt)?.ZExtValue ?? 0;
+
+	/// Whether a compile unit wants debug information.
+	public static bool HasDebugInfo(Module module)
+	{
+		for (let node in module.mNamedMetadata)
+		{
+			if (node.mName != "llvm.dbg.cu")
+				continue;
+			for (let unit in node.mOperands)
+			{
+				if (unit.GetUInt("emissionKind") != 0)
+					return true;
+			}
+		}
+		return false;
+	}
+
+	public CFISection GetCFISection(IRFunction func)
+	{
+		// Ignore functions that won't get emitted.
+		if (func.IsDeclaration || (func.mLinkage == .AvailableExternally))
+			return .None;
+		if (NeedsUnwindTable(func))
+			return .EH;
+		return (mHasDebugInfo || mMachine.mOptions.mForceDwarfFrameSection) ? .Debug : .None;
+	}
+
+	public NamedMDNode GetNamedMetadata(StringView name)
 	{
 		for (let named in mModule.mNamedMetadata)
 		{
@@ -240,6 +310,7 @@ abstract class AsmPrinter
 		{
 			mStreamer.SwitchSection(mContext.ObjectFileInfo.DataSection);
 			EmitAlignment((.)mContext.mAsmInfo.mCodePointerSize);
+			mObjectFile.mStubs.Sort(scope (a, b) => StringView(a.mStub.mName) <=> StringView(b.mStub.mName));
 			for (let stub in mObjectFile.mStubs)
 			{
 				mStreamer.EmitLabel(stub.mStub);
@@ -250,6 +321,7 @@ abstract class AsmPrinter
 		EmitAliases();
 		for (let ifunc in mModule.mIFuncs)
 			EmitIFunc(ifunc);
+		mDwarfDebug?.EndModule();
 		mExceptions.EndModule();
 		for (let func in mModule.mFunctions)
 			EmitExternalWeak(func);
@@ -365,22 +437,10 @@ abstract class AsmPrinter
 				mStreamer.EmitInt8(0);
 			}
 		}
-		for (let name in StringView[?]("llvm.pseudo_probe_desc", "llvm.stats"))
-		{
-			if (GetNamedMetadata(name) != null)
-				CodeGenError.Fatal(scope $"output for the metadata !{name} is not supported yet");
-		}
-		if (let section = mModule.GetModuleFlagMetadata("Objective-C Image Info Section") as MDString)
-		{
-			uint32 Flag(StringView name) => (.)((mModule.GetModuleFlag(name) as ConstantInt)?.ZExtValue ?? 0);
-			mStreamer.SwitchSection(mContext.GetELFSection(section.mString, ELF.SHT_PROGBITS, ELF.SHF_ALLOC));
-			mStreamer.EmitLabel(mContext.GetOrCreateSymbol("OBJC_IMAGE_INFO"));
-			mStreamer.EmitInt32(Flag("Objective-C Image Info Version"));
-			mStreamer.EmitInt32(Flag("Objective-C Garbage Collection") | Flag("Objective-C GC Only") | Flag("Objective-C Is Simulated") |
-				Flag("Objective-C Class Properties") | Flag("Objective-C Image Swift Version") | (Flag("Swift ABI Version") << 8) |
-				(Flag("Swift Major Version") << 24) | (Flag("Swift Minor Version") << 16));
-			mStreamer.AddBlankLine();
-		}
+		EmitPseudoProbeDescriptors();
+		if (GetNamedMetadata("llvm.stats") != null)
+			CodeGenError.Fatal("output for the metadata !llvm.stats is not supported yet");
+		EmitObjCImageInfo();
 		let profile = mModule.GetModuleFlagMetadata("CG Profile") as MDNode;
 		if (profile == null)
 			return;
@@ -530,6 +590,7 @@ abstract class AsmPrinter
 		let kind = mObjectFile.GetKind(global);
 		let size = mLayout.AllocSize(global.mValueType);
 		let alignment = mObjectFile.GetAlign(global);
+		mDwarfDebug?.SetSymbolSize(symbol, (.)size);
 		if (kind == .Common)
 		{
 			mStreamer.EmitCommonSymbol(symbol, Math.Max(size, 1), alignment);

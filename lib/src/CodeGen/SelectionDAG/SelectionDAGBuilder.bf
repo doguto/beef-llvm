@@ -158,7 +158,9 @@ class SelectionDAGBuilder
 			return default;
 		let registers = scope RegsForValue(TLI, Layout, register, type, null);
 		var chain = mDAG.EntryNode;
-		return registers.GetCopyFromRegs(mDAG, mFuncInfo, Loc, ref chain, null, value);
+		let result = registers.GetCopyFromRegs(mDAG, mFuncInfo, Loc, ref chain, null, value);
+		ResolveDanglingDebugInfo(value, result);
+		return result;
 	}
 
 	/// The node for a value, made now if need be.
@@ -172,6 +174,7 @@ class SelectionDAGBuilder
 			return copy;
 		let result = GetValueImpl(value);
 		mNodeMap[value] = result;
+		ResolveDanglingDebugInfo(value, result);
 		return result;
 	}
 
@@ -187,6 +190,7 @@ class SelectionDAGBuilder
 		}
 		let result = GetValueImpl(value);
 		mNodeMap[value] = result;
+		ResolveDanglingDebugInfo(value, result);
 		return result;
 	}
 
@@ -333,6 +337,7 @@ class SelectionDAGBuilder
 
 	public void Visit(Instruction inst)
 	{
+		VisitDbgInfo(inst);
 		if (inst.IsTerminator)
 			HandlePHINodesInSuccessorBlocks(inst.mParent);
 		mOrder++;
