@@ -304,6 +304,8 @@ class X86RegisterInfo : TargetRegisterInfo
 		return GetSaveList(name);
 	}
 
+	public override Span<MCRegister> GetIPRACalleeSavedRegs(MachineFunction func) => GetSaveList(mIs64Bit ? "CSR_IPRA_64" : "CSR_IPRA_32");
+
 	/// The registers that copies save if IsSplitCSR is set.
 	public Span<MCRegister> GetCalleeSavedRegsViaCopy(MachineFunction func) =>
 		((func.mSource.mCallingConv == CallingConv.cCXXFastTLS) && Info(func).mIsSplitCSR) ? GetSaveList("CSR_64_CXX_TLS_Darwin_ViaCopy") : default;

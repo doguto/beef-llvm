@@ -636,7 +636,7 @@ abstract class ScheduleDAGSDNodes : ScheduleDAG
 		{
 			if (info.mCalledGlobal != null)
 				CodeGenError.Fatal("information about the callee of an import call is not supported");
-			if (mMF.TargetMachine.mOptions.mEmitCallSiteInfo && (info.mCallSite != null))
+			if ((info.mCallSite != null))
 				mMF.AddCallSite(first, info.mCallSite);
 		}
 		if (info.mNoMerge)

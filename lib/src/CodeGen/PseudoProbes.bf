@@ -50,7 +50,7 @@ static class PseudoProbeInserter
 		return MCPseudoProbe.GetGUID(name);
 	}
 
-	static bool HasDescriptors(Module module)
+	public static bool HasDescriptors(Module module)
 	{
 		for (let named in module.mNamedMetadata)
 		{
@@ -126,7 +126,9 @@ extension AsmPrinter
 			return;
 		let stack = scope List<MCInlineSite>();
 		PseudoProbeInserter.GetInlineStack(inst.mDebugLoc, stack);
-		mStreamer.EmitPseudoProbe((.)inst.mOperands[0].Imm, (.)inst.mOperands[1].Imm, (.)inst.mOperands[2].Imm, (.)inst.mOperands[3].Imm, 0, stack,
+		// Only probes of blocks have flow-sensitive discriminators.
+		let discriminator = (Discriminators.sIsFlowSensitive && (inst.mOperands[2].Imm == 0)) ? (inst.mDebugLoc?.Discriminator ?? 0) : 0;
+		mStreamer.EmitPseudoProbe((.)inst.mOperands[0].Imm, (.)inst.mOperands[1].Imm, (.)inst.mOperands[2].Imm, (.)inst.mOperands[3].Imm, discriminator, stack,
 			mFunctionSymbol);
 	}
 

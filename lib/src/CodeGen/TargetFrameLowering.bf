@@ -60,12 +60,15 @@ abstract class TargetFrameLowering
 	{
 		let source = func.mSource;
 		saved.Resize(func.mRegisterInfo.NumRegisters);
+		// With register allocation across functions, callers save what they need, except for what the function may have to restore to return.
+		let registers = (func.TargetMachine.mOptions.mEnableIPRA && RegisterUsageInfo.IsSafeWithoutSaving(source)) ?
+			func.mRegisterInfo.GetIPRACalleeSavedRegs(func) : func.mRegInfo.CalleeSavedRegs;
 		if (source.HasFnAttribute(.Naked))
 			return;
 		// Such a function neither returns nor is unwound.
 		if (source.HasFnAttribute(.NoReturn) && source.HasFnAttribute(.NoUnwind) && !source.HasFnAttribute(.UWTable) && EnablesCalleeSaveSkip(func))
 			return;
-		for (let register in func.mRegInfo.CalleeSavedRegs)
+		for (let register in registers)
 		{
 			if (func.mCallsUnwindInit || func.mRegInfo.IsPhysRegModified(register))
 				saved.Add(register);

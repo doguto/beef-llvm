@@ -1,3 +1,22 @@
 glob CodeGen/X86/*.ll
 every 10
 runs x86_64-unknown-linux-gnux32
+reject CodeGen/X86/2011-08-23-Trampoline.ll : trampolines are not supported with N-bit pointers in N-bit mode
+reject CodeGen/X86/branchfolding-catchpads.ll : function 'test1' has an exception pad of the kind that Windows uses
+reject CodeGen/X86/ipra-reg-alias.ll -enable-ipra: unknown option '-enable-ipra'
+reject CodeGen/X86/load-sample-profile.ll -enable-fs-discriminator=true -improved-fs-discriminator=true: unknown option '-enable-fs-discriminator=true'
+reject CodeGen/X86/lvi-hardening-loads.ll -x86-lvi-load-no-cbranch: unknown option '-x86-lvi-load-no-cbranch'
+reject CodeGen/X86/lvi-hardening-loads.ll : machine pass 'x86-lvi-load', which the function 'test' asks for, is not supporte
+reject CodeGen/X86/machine-sink.ll -check-bfi-unknown-block-queries=true: unknown option '-check-bfi-unknown-block-queries=true'
+reject CodeGen/X86/ms-secure-hotpatch-bad-file.ll -ms-secure-hotpatch-functions-file=%S/this-file-is-intentionally-missing-do-not-create-it.txt: unknown option '-ms-secure-hotpatch-functions-file=%S/this-file-is-intentionally
+reject CodeGen/X86/seh-exception-code.ll -O0: function 'ehcode' has an exception pad of the kind that Windows uses
+reject CodeGen/X86/seh-exception-code.ll : function 'ehcode' has an exception pad of the kind that Windows uses
+reject CodeGen/X86/swift-dynamic-async-frame.ll -swift-async-fp=always: 'foo': frames with a context for asynchronous functions are only supported with 
+reject CodeGen/X86/swift-dynamic-async-frame.ll -swift-async-fp=auto: 'foo': frames with a context for asynchronous functions are only supported with 
+reject CodeGen/X86/swift-dynamic-async-frame.ll -swift-async-fp=never: 'foo': frames with a context for asynchronous functions are only supported with 
+reject CodeGen/X86/swift-dynamic-async-frame.ll : 'foo': frames with a context for asynchronous functions are only supported with 
+reject CodeGen/X86/tailcall-msvc-conventions.ll -O0: the calling convention x86_vectorcallcc is not supported
+reject CodeGen/X86/tailcall-msvc-conventions.ll -O1: the calling convention x86_vectorcallcc is not supported
+reject CodeGen/X86/win-catchpad-varargs.ll -stack-symbol-ordering=0: function 'f' has an exception pad of the kind that Windows uses
+reject CodeGen/X86/win32-seh-nested-finally.ll : function 'nested_finally' has an exception pad of the kind that Windows uses
+reject CodeGen/X86/win64-funclet-savexmm.ll -mattr=+avx: function '?foo@@YAXHHHHH@Z' has an exception pad of the kind that Windows uses

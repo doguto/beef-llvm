@@ -4,6 +4,9 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of the options of passes in llvm/lib/CodeGen and llvm/lib/Target/X86, which are variables in the files of the passes there
 using System;
+using BeefLLVM.Analysis;
+using BeefLLVM.IR;
+using BeefLLVM.Transforms.Utils;
 
 namespace BeefLLVM.CodeGen;
 
@@ -102,6 +105,10 @@ static class CodeGenTuning
 	public static int sTailDuplicateSize = 2, sTailDuplicatePredecessors = 16, sTailDuplicateSuccessors = 16;
 	public static bool sEnableTailDuplicatePlacement = true;
 	public static int? sTailDuplicatePlacementSize;
+	/// Block placement by the Ext-TSP model. Its weights are in CodeLayout.
+	public static bool sPrintsRegisterUsage;
+	public static bool sEnableExtTSP, sExtTSPForSize, sExtTSPWithoutProfile = true;
+	public static uint64 sExtTSPMaxBlocks = uint32.MaxValue;
 	/// Power of two.
 	public static int sAlignAllBlocks;
 	public static bool? sEnablePostRAScheduler, sEnablePostMachineScheduler;
@@ -165,6 +172,13 @@ static class CodeGenTuning
 		int Number()
 		{
 			if (int.Parse(value) case .Ok(let number))
+				return number;
+			isValid = false;
+			return 0;
+		}
+		double Real()
+		{
+			if (double.Parse(value) case .Ok(let number))
 				return number;
 			isValid = false;
 			return 0;
@@ -243,6 +257,32 @@ static class CodeGenTuning
 		case "tail-dup-size": sTailDuplicateSize = Number();
 		case "tail-dup-pred-size": sTailDuplicatePredecessors = Number();
 		case "tail-dup-succ-size": sTailDuplicateSuccessors = Number();
+		case "enable-ext-tsp-block-placement": sEnableExtTSP = Flag();
+		case "apply-ext-tsp-for-size": sExtTSPForSize = Flag();
+		case "ext-tsp-apply-without-profile": sExtTSPWithoutProfile = Flag();
+		case "ext-tsp-block-placement-max-blocks": sExtTSPMaxBlocks = (.)Number();
+		case "ext-tsp-max-chain-size": CodeLayout.sMaxChainSize = Number();
+		case "ext-tsp-chain-split-threshold": CodeLayout.sChainSplitThreshold = Number();
+		case "ext-tsp-forward-distance": CodeLayout.sForwardDistance = (.)Number();
+		case "ext-tsp-backward-distance": CodeLayout.sBackwardDistance = (.)Number();
+		case "ext-tsp-max-merge-density-ratio": CodeLayout.sMaxMergeDensityRatio = Real();
+		case "ext-tsp-forward-weight-cond": CodeLayout.sForwardWeightCond = Real();
+		case "ext-tsp-forward-weight-uncond": CodeLayout.sForwardWeightUncond = Real();
+		case "ext-tsp-backward-weight-cond": CodeLayout.sBackwardWeightCond = Real();
+		case "ext-tsp-backward-weight-uncond": CodeLayout.sBackwardWeightUncond = Real();
+		case "ext-tsp-fallthrough-weight-cond": CodeLayout.sFallthroughWeightCond = Real();
+		case "ext-tsp-fallthrough-weight-uncond": CodeLayout.sFallthroughWeightUncond = Real();
+		case "enable-fs-discriminator": Discriminators.sIsFlowSensitive = Flag();
+		case "improved-fs-discriminator": MIRFSDiscriminator.sIsImproved = Flag();
+		case "force-pgso": ProfileSummaryInfo.sForcesSize = Flag();
+		case "pgso": ProfileSummaryInfo.sEnableSize = Flag();
+		case "pgso-lwss-only": ProfileSummaryInfo.sSizeNeedsLargeWorkingSet = Flag();
+		case "pgso-cold-code-only": ProfileSummaryInfo.sSizeOnlyColdCode = Flag();
+		case "profile-summary-huge-working-set-size-threshold": ProfileSummaryInfo.sHugeWorkingSet = (.)Number();
+		case "profile-summary-large-working-set-size-threshold": ProfileSummaryInfo.sLargeWorkingSet = (.)Number();
+		// Checks of upstream in builds with assertions, or settings of other targets
+		case "check-bfi-unknown-block-queries", "arm-atomic-cfg-tidy": Flag();
+		case "print-regusage": sPrintsRegisterUsage = Flag();
 		case "tail-dup-placement": sEnableTailDuplicatePlacement = Flag();
 		case "tail-dup-placement-threshold": sTailDuplicatePlacementSize = Number();
 		case "align-all-blocks": sAlignAllBlocks = Number();

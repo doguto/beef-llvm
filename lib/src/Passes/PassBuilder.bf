@@ -238,6 +238,7 @@ class PassBuilder
 		case "scalarize-masked-mem-intrin": return new ScalarizeMaskedMemIntrinPass();
 		case "bdce": return new BDCEPass();
 		case "sccp": return new SCCPPass();
+		case "add-discriminators": return new AddDiscriminatorsPass();
 		case "dce": return new DCEPass();
 		case "dse": return new DSEPass();
 		case "instcombine": return InstCombinePass.Create(options);

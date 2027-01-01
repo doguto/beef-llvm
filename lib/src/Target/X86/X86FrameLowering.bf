@@ -145,10 +145,13 @@ class X86FrameLowering : TargetFrameLowering
 	public uint64 CalculateMaxStackAlign(MachineFunction func)
 	{
 		var align = func.mFrame.mMaxAlign;
-		if (func.mSource.HasFnAttribute("stackrealign"))
+		let realigns = func.mSource.HasFnAttribute("stackrealign");
+		if (realigns)
 			align = Math.Max(align, func.mFrame.mHasCalls ? mStackAlign : (uint64)mSlotSize);
-		// The processor only aligns the stack pointer for interrupts in 64-bit mode.
-		return (!mIs64Bit && (func.mSource.mCallingConv == cInterruptHandler)) ? Math.Max(align, 16) : align;
+		// The processor only aligns the stack pointer for interrupts in 64-bit mode. Without the attribute, 16 bytes are enough for everything.
+		if (!mIs64Bit && (func.mSource.mCallingConv == cInterruptHandler))
+			return realigns ? Math.Max(align, 16) : 16;
+		return align;
 	}
 
 	public override void DetermineCalleeSaves(MachineFunction func, BitVector saved)

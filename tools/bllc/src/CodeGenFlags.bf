@@ -34,7 +34,7 @@ class CodeGenFlags
 	int mGlobalISelAbort = 1;
 	bool mFunctionSections, mDataSections, mUniqueSectionNames = true, mSeparateNamedSections, mNoZerosInBSS, mUseConstructors, mTrapUnreachable,
 		mNoTrapAfterNoreturn, mGuaranteedTailCallOpt, mKeepSymbolOrder;
-	bool mEmitCallSiteInfo, mForceDwarfFrameSection;
+	bool mEnableIPRA, mEmitCallGraphSection, mEmitCallSiteInfo, mForceDwarfFrameSection;
 	public DwarfDebugOptions mDwarf = new .() ~ delete _;
 	bool mUseRegistersForDeoptValues, mUseRegistersForGCPointersInLandingPad, mPassGCPointersInCSR, mRestrictStatepointRemat, mEnablePatchPointLiveness = true, mEnableImplicitNullChecks;
 	int mMaxRegistersForGCPointers;
@@ -140,10 +140,10 @@ class CodeGenFlags
 			if (!value.StartsWith("gisel"))
 				return false;
 			GISel.sRemarks = true;
-		case "-O0": mOptLevel = .None;
-		case "-O1": mOptLevel = .Less;
-		case "-O2": mOptLevel = .Default;
-		case "-O3": mOptLevel = .Aggressive;
+		case "-O0", "-O=0": mOptLevel = .None;
+		case "-O1", "-O=1": mOptLevel = .Less;
+		case "-O2", "-O=2": mOptLevel = .Default;
+		case "-O3", "-O=3": mOptLevel = .Aggressive;
 		case "-frame-pointer": mFramePointer.Set(value);
 		case "-start-before", "-start-after", "-stop-before", "-stop-after":
 			if (mPassRange == null)
@@ -199,6 +199,8 @@ class CodeGenFlags
 		case "-enable-patchpoint-liveness": mEnablePatchPointLiveness = Flag();
 		case "-asm-verbose": mIsVerbose = Flag();
 		case "-emit-call-site-info": mEmitCallSiteInfo = Flag();
+		case "-call-graph-section": mEmitCallGraphSection = Flag();
+		case "-enable-ipra": mEnableIPRA = Flag();
 		case "-force-dwarf-frame-section": mForceDwarfFrameSection = Flag();
 		case "-debug-entry-values": mDwarf.mForceEntryValues = Flag();
 		case "-strict-dwarf": mDwarf.mIsStrict = Flag();
@@ -552,6 +554,8 @@ class CodeGenFlags
 		options.mStackSymbolOrdering = !mKeepSymbolOrder;
 		options.mNoTrapAfterNoreturn = mNoTrapAfterNoreturn;
 		options.mEmitCallSiteInfo = mEmitCallSiteInfo;
+		options.mEmitCallGraphSection = mEmitCallGraphSection;
+		options.mEnableIPRA = mEnableIPRA;
 		options.mForceDwarfFrameSection = mForceDwarfFrameSection;
 		options.mDwarf.Set(mDwarf);
 		options.mDwarf.mSupportsEntryValues = true;

@@ -113,7 +113,23 @@ static class X86TargetMachine
 		X86MachinePasses.Register();
 		int number = 0;
 		// Selection may declare functions of the library.
-		let functions = scope List<IRFunction>(module.mFunctions.GetEnumerator());
+		let functions = scope List<IRFunction>();
+		DeleteAndNullify!(machine.mRegisterUsage);
+		if (machine.mOptions.mEnableIPRA)
+		{
+			// What a function calls must be finished before. Functions that nothing can call are not compiled at all.
+			machine.mRegisterUsage = new .();
+			scope CallGraph(module).ForEachSCC(scope [&] (nodes, hasCycle) =>
+				{
+					for (let node in nodes)
+					{
+						if (node.mFunc != null)
+							functions.Add(node.mFunc);
+					}
+				});
+		}
+		else
+			functions.AddRange(module.mFunctions.GetEnumerator());
 		// The functions that passes add, with their numbers.
 		let added = scope List<IRFunction>();
 		let addedNumbers = scope List<int>();
@@ -249,6 +265,8 @@ static class X86TargetMachine
 			machine.ResetTargetOptions(func.mSource);
 			consume(func);
 		}
+		if (CodeGenTuning.sPrintsRegisterUsage)
+			machine.mRegisterUsage?.Print();
 		if (let missing = machine.mPassRange?.Missing)
 			CodeGenError.Fatal(scope $"the pass '{missing}' is not part of code generation");
 	}

@@ -23,7 +23,7 @@ abstract class TargetLowering : TargetLoweringBase
 	/// in the exit blocks. This function is called at the end of instruction selection.
 	public virtual void InsertCopiesSplitCSR(MachineBasicBlock entry, List<MachineBasicBlock> exits) => CodeGenError.Fatal("this target does not save registers with copies");
 
-	public this(TargetMachine machine, MCRegisterInfo registerInfo) : base(machine, registerInfo)
+	public this(TargetMachine machine, MCRegisterInfo registerInfo, bool is32BitX86) : base(machine, registerInfo, is32BitX86)
 	{
 	}
 

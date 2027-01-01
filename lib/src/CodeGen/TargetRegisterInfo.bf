@@ -629,6 +629,8 @@ namespace BeefLLVM.CodeGen
 		public abstract void GetReservedRegs(MachineFunction func, BitVector reserved);
 		/// In the order to save them.
 		public abstract Span<MCRegister> GetCalleeSavedRegs(MachineFunction func);
+		/// The registers that functions save even if their callers know which ones they change.
+		public virtual Span<MCRegister> GetIPRACalleeSavedRegs(MachineFunction func) => default;
 		/// Null if nothing is known.
 		public abstract uint8* GetCallPreservedMask(MachineFunction func, uint32 callingConv);
 		public virtual uint8* NoPreservedMask => null;

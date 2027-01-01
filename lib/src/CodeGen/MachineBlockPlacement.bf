@@ -7,6 +7,7 @@ using System;
 using System.Collections;
 using BeefLLVM.ADT;
 using BeefLLVM.IR;
+using BeefLLVM.Transforms.Utils;
 using BeefLLVM.Support;
 
 namespace BeefLLVM.CodeGen;
@@ -103,11 +104,22 @@ class MachineBlockPlacement
 				highest = Math.Max(highest, mFrequencies[block]);
 			mDuplicationThreshold = highest * DuplicationPenalty;
 		}
-		let duplicateSize = mFunc.ShouldOptimizeForSize(mFrequencies) ? 1 : CodeGenTuning.sTailDuplicatePlacementSize ?? ((mFunc.OptLevel >= .Aggressive) ? 4 : 2);
-		mDuplicator = new .(mFunc, mFrequencies, false, true, duplicateSize);
-		FindTriangleChains();
-		BuildAllChains();
+		let optForSize = mFunc.ShouldOptimizeForSize(mFrequencies);
 		int count = 0;
+		for (let block in mFunc.Blocks)
+			count++;
+		// The layout by the Ext-TSP model comes last, and replaces this one if only the size matters.
+		let allowsExtTSP = (count >= 3) && ((uint64)count <= CodeGenTuning.sExtTSPMaxBlocks);
+		let usesExtTSP = allowsExtTSP && CodeGenTuning.sEnableExtTSP && (CodeGenTuning.sExtTSPWithoutProfile || mHasProfile);
+		let usesExtTSPForSize = allowsExtTSP && optForSize && CodeGenTuning.sExtTSPForSize;
+		let duplicateSize = optForSize ? 1 : CodeGenTuning.sTailDuplicatePlacementSize ?? ((mFunc.OptLevel >= .Aggressive) ? 4 : 2);
+		mDuplicator = new .(mFunc, mFrequencies, false, true, duplicateSize);
+		if (!usesExtTSPForSize)
+		{
+			FindTriangleChains();
+			BuildAllChains();
+		}
+		count = 0;
 		for (let block in mFunc.Blocks)
 			count++;
 		if (count > 3)
@@ -117,12 +129,112 @@ class MachineBlockPlacement
 			{
 				delete mPostDominators;
 				mPostDominators = new .(mFunc);
-				mComputedEdges.Clear();
-				BuildAllChains();
+				if (!usesExtTSPForSize)
+				{
+					mComputedEdges.Clear();
+					BuildAllChains();
+				}
 			}
+		}
+		if (usesExtTSP || usesExtTSPForSize)
+		{
+			if (usesExtTSP && usesExtTSPForSize)
+				CodeGenError.Fatal("-enable-ext-tsp-block-placement and -apply-ext-tsp-for-size cannot be used for the same function");
+			ApplyExtTSP(usesExtTSPForSize);
+			MakeSingleChain();
 		}
 		OptimizeBranches();
 		AlignBlocks();
+	}
+
+	void ApplyExtTSP(bool optForSize)
+	{
+		let blocks = scope List<MachineBasicBlock>();
+		let indices = scope Dictionary<MachineBasicBlock, int>();
+		for (let block in mFunc.Blocks)
+		{
+			indices[block] = blocks.Count;
+			blocks.Add(block);
+		}
+		let counts = scope uint64[blocks.Count];
+		let sizes = scope uint64[blocks.Count];
+		let jumps = scope List<CodeLayout.EdgeCount>();
+		let condition = scope List<MachineOperand>();
+		for (int i < blocks.Count)
+		{
+			let block = blocks[i];
+			let frequency = mFrequencies[block];
+			counts[i] = optForSize ? 1 : frequency.mValue;
+			// An instruction counts as four bytes.
+			for (let inst in block.Instructions)
+			{
+				if (!inst.IsDebugInstr && !inst.IsPseudoProbe)
+					sizes[i] += 4;
+			}
+			if (!optForSize)
+			{
+				for (let successor in block.mSuccessors)
+					jumps.Add(.(i, indices[successor], (frequency * GetProbability(block, successor)).mValue));
+				continue;
+			}
+			condition.Clear();
+			if (mInstrInfo.AnalyzeBranch(block, let target, let otherwise, condition))
+				continue;
+			let next = block.GetFallThrough();
+			let successors = scope List<MachineBasicBlock>(3);
+			if ((target != null) && (target != next))
+				successors.Add(target);
+			if ((otherwise != null) && (otherwise != next))
+				successors.Add(otherwise);
+			if (next != null)
+				successors.Add(next);
+			// A single successor is a bit better, since its jump goes away.
+			for (let successor in successors)
+				jumps.Add(.(i, indices[successor], (successors.Count == 1) ? 110 : 100));
+		}
+		let original = scope int[blocks.Count];
+		for (int i < original.Count)
+			original[i] = i;
+		let order = scope List<int>();
+		CodeLayout.ComputeExtTSP(sizes, counts, jumps, order);
+		let isWorse = optForSize && (CodeLayout.GetExtTSPScore(original, sizes, jumps) > CodeLayout.GetExtTSPScore(.(order.Ptr, order.Count), sizes, jumps));
+
+		mFunc.RenumberBlocks();
+		DeleteAndNullify!(mPostDominators);
+		bool hasChanges = false;
+		for (int i < order.Count)
+			hasChanges |= order[i] != i;
+		if (isWorse || !hasChanges)
+			return;
+		let fallThroughs = scope MachineBasicBlock[blocks.Count];
+		for (int i < blocks.Count)
+			fallThroughs[i] = blocks[i].GetFallThrough();
+		for (int i = 1; i < order.Count; i++)
+			blocks[order[i]].MoveAfter(blocks[order[i - 1]]);
+		for (let index in order)
+		{
+			let block = blocks[index];
+			let fallThrough = fallThroughs[index];
+			if ((fallThrough != null) && (block.mNext != fallThrough))
+				mInstrInfo.InsertBranch(block, fallThrough, null, .(), block.FindBranchDebugLoc());
+			if (!mInstrInfo.AnalyzeBranch(block, ?, ?, scope .()))
+				block.UpdateTerminator(fallThrough);
+		}
+	}
+
+	/// All blocks in their order, for what comes after the layout.
+	void MakeSingleChain()
+	{
+		mComputedEdges.Clear();
+		ClearAndDeleteItems!(mAllChains);
+		delete mChains;
+		mChains = new .[mFunc.NumBlockIDs];
+		let chain = mAllChains.Add(.. new .());
+		for (let block in mFunc.Blocks)
+		{
+			chain.mBlocks.Add(block);
+			mChains[block.mNumber] = chain;
+		}
 	}
 
 	BlockChain GetChain(MachineBasicBlock block) => mChains[block.mNumber];

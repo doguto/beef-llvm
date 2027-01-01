@@ -2,7 +2,7 @@
 
 ## 現在地
 
-E2(x86-64 ELF のコード生成は DWARF のデバッグ情報も含めてほぼ揃った。32ビットの対象を移植中)、M7 と E3(`default<O1..O3,Os,Oz>` のパイプラインまで。残りはベクトル化)
+E2(x86-64 ELF のコード生成は DWARF のデバッグ情報も含めてほぼ揃い、i686 と x32 も出せる)、M7 と E3(`default<O1..O3,Os,Oz>` のパイプラインまで。残りはベクトル化)
 
 ## 記録
 
@@ -31,7 +31,7 @@ E2(x86-64 ELF のコード生成は DWARF のデバッグ情報も含めてほ�
   21,390命令について乱数で作った約128万件を、本家 `llvm-mc` の逆アセンブルとアセンブルの両方向で照合(`tests/x86-encode.sh`)。
   本家の逆アセンブラ側の制限などで照合できないものは、理由つきで `tests/x86-encode.exceptions` に載せてある。
   オブジェクト出力は402本が `llvm-mc -filetype=obj` とバイト単位で一致(`tests/elf-object.sh`)。
-  - 未対応: 32ビットの対象(`i386`)、Mach-O / COFF。
+  - 未対応: Mach-O / COFF。
 - M5 / E2: 命令選択からオブジェクト出力まで(`lib/src/CodeGen`、`lib/src/CodeGen/SelectionDAG`、`lib/src/Target/X86`)。`bllc` は既定でアセンブリを、
   `-filetype=obj` で ELF を出す。M5 の素朴な命令選択と RegAllocBasic は捨て、本家の -O2 と同じ流れに置き換えた:
   選択前の IR パス(CodeGenPrepare、AtomicExpand、ExpandMemCmp ほか)、SelectionDAG(構築、型と演算の合法化、DAGCombiner、x86 のロワリング、
@@ -47,16 +47,18 @@ E2(x86-64 ELF のコード生成は DWARF のデバッグ情報も含めてほ�
     本家のテストで `llc` と一致する(`tests/codegen/x86-gc-stackmaps.txt`、`x86-fast-isel.txt`)。
   - 分割スタック、HiPE のプロローグ、2 GB 以上のスタックフレーム(RegScavenger)、暗黙の NULL チェック(`-enable-implicit-null-checks`)に対応。
   - AMX: タイルのレジスタ割り当てと構成の読み込み(最適化あり・なし)、タイルとベクトルの変換、タイルを使わないループへの展開(`-enable-x86-scalar-amx`)。
-    本家 `CodeGen/X86/AMX` の全 RUN 行が `llc` と一致する(`tests/codegen/x86-amx.txt`。例外は未対応の `-enable-ipra` だけ)。
-  - 未対応(エラーで止まる): funclet 形式の例外処理、投機実行対策のうち LVI のロード、32ビット x86、Windows / Darwin、
-    medium コードモデルの一部、関数間のレジスタ割り当て(`-enable-ipra`)。
-  - `-O0` は本家と同じく FastISel、RegAllocFast を使う。ReplaceWithVeclib(`-vector-library`)、ExtTSP による配置、VLIW スケジューラもない。
+    本家 `CodeGen/X86/AMX` の全 RUN 行が `llc` と一致する(`tests/codegen/x86-amx.txt`。IPRA を使うものも含む)。
+  - 未対応(エラーで止まる): funclet 形式の例外処理、投機実行対策のうち LVI のロード、Windows / Darwin、
+    medium コードモデルの一部。
+  - `-O0` は本家と同じく FastISel、RegAllocFast を使う。ReplaceWithVeclib(`-vector-library`)、VLIW スケジューラもない。
   - `pr40730.ll` で、定数をシャッフルした結果を畳まず、命令が2つ多くなる。`half.ll` を AVX2 向けにすると、逆に本家が2つに分けるブレンドを1つにまとめる。
     どちらも原因は分かっていない
   - 本家の -O2 で既定では動かないパスとオプションも移植した: 全てのスケジューリング方針(`-misched=`、`-misched-postra`、`-post-RA-scheduler`、
     `-break-anti-dependencies=`)、早期 if 変換(`-x86-early-ifcvt`)、関数の切り出し(`-enable-machine-outliner`)、投機ロードの保護(SLH)、`callbr`、
     分岐の境界合わせ(`-x86-align-branch*`、`-x86-branches-within-32B-boundaries`)、
-    プロファイルによる静的データの分割(`-partition-static-data-sections`)、`-addrsig`、`-limit-float-precision`。切り出した関数の DISubprogram はまだない。
+    プロファイルによる静的データの分割(`-partition-static-data-sections`)、`-addrsig`、`-limit-float-precision`、
+    関数間のレジスタ割り当て(`-enable-ipra`)、Ext-TSP によるブロックの配置(`-enable-ext-tsp-block-placement`)、`-call-graph-section`、
+    標本プロファイル用の識別子(`-enable-fs-discriminator`。プロファイルの読み込みはまだない)。切り出した関数の DISubprogram はまだない。
     対応するオプションと、まだ受け付けないものは `tests/codegen/x86-options.txt`(本家テストの全 RUN 行)に載っている
   - `-print-after=<パス>`、`-print-after-all`、`-print-before*` は本家と同じ形で機械 IR を表示する。開発時に `CodeGen/X86` の .ll 全件で
     パスごとの表示、約248万個を `llc` と比べ、違いはデバッグ情報(当時は未対応)を持つ62ファイルだけだった
@@ -67,9 +69,9 @@ E2(x86-64 ELF のコード生成は DWARF のデバッグ情報も含めてほ�
   X86 と Generic は、`-accel-tables=Dwarf`(2本に1本)、DWARF 5 の分割 DWARF(2本に1本)、DWARF 3 で `-debugger-tune=sce`(3本に1本)でも比べる。RUN 行の `llc` のオプションは `debug-info-runs.txt` で比べる。一致しないファイルは `tests/codegen/debug-info*.txt` に載せてある。
   - 疑似プローブ(`.pseudo_probe`、`.pseudo_probe_desc`)と、ブロックごとのセクション(`-basic-block-sections`、`-split-machine-functions`)にも対応。
     1つのセクションに関数が3つ以上あるときの `.pseudo_probe` の順序は、本家では実行のたびに変わるので、一致しないことがある。
-  - 未対応(エラーで止まる): `DW_OP_LLVM_implicit_pointer`(本家も落ちる)、CodeView の注釈、`-fs-discriminator` のプロファイル用の識別子、
+  - 未対応(エラーで止まる): `DW_OP_LLVM_implicit_pointer`(本家も落ちる)、CodeView の注釈、
     `-split-dwarf-output`(分割 DWARF は1つのオブジェクトに出す)。
-  - 照合していない: 32ビット x86、COFF の CodeView、Mach-O の DWARF。
+  - 照合していない: COFF の CodeView、Mach-O の DWARF。
 - アセンブリのコメント(シャッフルの内容、定数、ブロック、スピル、`-show-mc-encoding`)は `llc` と同じ形で既定で出る。`-asm-verbose=0` で消える。
   `tests/codegen/x86-intel.txt` は、本家 `test/CodeGen/X86` の12本に1本を Intel 構文とコメントつきで `llc` の出力と文字単位で比べる。
 - アセンブラ(`lib/src/MC/MCParser`、`lib/src/Target/X86/AsmParser`)。`bllc input.s` が AT&T 構文を読み、`-filetype=asm|obj` で出す。
@@ -81,7 +83,7 @@ E2(x86-64 ELF のコード生成は DWARF のデバッグ情報も含めてほ�
   - `tests/mc.sh`: 本家 `test/MC/{ELF,AsmParser,X86}` の x86-64 ELF 向けの RUN 行772本を `llvm-mc` と比べる(出力、エラーの行)。708本が一致。
     残りは `tests/assembler/mc.txt` にあり、多くは下の未対応の機能による。`common-error3.s` では本家が異常終了し、こちらはエラーを出す。
     MASM(`llvm-ml`)と、フロントエンドが識別子を解決する Microsoft 形式のインラインアセンブリは未対応。
-  - `.code16`、`.code16gcc`、`.code32`、`.code64`: 命令の照合・符号化・表示・詰め物が各モードに従う。出力形式は x86-64 ELF のまま(`-triple=i386` は未対応)。
+  - `.code16`、`.code16gcc`、`.code32`、`.code64`: 命令の照合・符号化・表示・詰め物が各モードに従う。出力形式は対象のトリプルに従う。
     本家 `test/MC/X86` の全ファイルの先頭にこれらを付けたものも開発時に `llvm-mc` と比べ、違いは当時未対応だった機能だけ。
     本家が32ビットモードで受け付けて REX.W なしの誤った符号を出す命令(`cvtsi2ssq` など)はエラーにする。
   - 未対応: `.cv_*`、`.seh_*`。

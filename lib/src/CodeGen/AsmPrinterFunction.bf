@@ -33,7 +33,7 @@ extension AsmPrinter
 	/// Whether something refers to the start and the end of a function.
 	bool NeedsFunctionLabels(MachineFunction func)
 	{
-		if (mHasDebugInfo || func.TargetMachine.mOptions.mEmitStackSizeSection || func.TargetMachine.mOptions.mBlockAddressMap || func.mSource.HasFnAttribute("patchable-function-entry") || func.mSource.HasFnAttribute("function-instrument") ||
+		if (mHasDebugInfo || func.TargetMachine.mOptions.mEmitStackSizeSection || func.TargetMachine.mOptions.mEmitCallGraphSection || func.TargetMachine.mOptions.mBlockAddressMap || func.mSource.HasFnAttribute("patchable-function-entry") || func.mSource.HasFnAttribute("function-instrument") ||
 			func.mSource.HasFnAttribute("xray-instruction-threshold") || !func.mLandingPads.IsEmpty || func.mHasEHFunclets ||
 			(func.mSource.GetMetadata((.)MDKind.PCSections) != null))
 			return true;
@@ -249,6 +249,7 @@ extension AsmPrinter
 		EmitAddressMap();
 		EmitPCSections();
 		EmitStackSizeSection();
+		EmitCallGraphSection();
 		EmitPatchableEntries();
 		Comment("-- End function");
 		mStreamer.AddBlankLine();
@@ -535,6 +536,8 @@ extension AsmPrinter
 			CodeGenError.Fatal(scope $"'{mFunc.mSource.Name}': output for {mFunc.mInstrInfo.GetName(inst.Opcode)} is not supported yet");
 		default: EmitInstruction(inst);
 		}
+		if (mMachine.mOptions.mEmitCallGraphSection && inst.IsCall)
+			AddCallGraphEntry(inst);
 		// If there is a post-instruction symbol, emit a label for it here.
 		if (inst.PostSymbol != null)
 			mStreamer.EmitLabel(inst.PostSymbol);

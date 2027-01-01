@@ -122,6 +122,8 @@ class MachinePassManager
 		Register("cfi-instr-inserter", => CFIInstrInserter.Run, .All);
 		Register("removeredundantdebugvalues", (func, manager) => { RemoveRedundantDebugValues.Run(func); }, .CFG);
 		Register("remove-loads-into-fake-uses", (func, manager) => { RemoveLoadsIntoFakeUses.Run(func); }, .CFG);
+		Register("reg-usage-propagation", => RegisterUsageInfo.Propagate, .All);
+		Register("RegUsageInfoCollector", => RegisterUsageInfo.Collect, .All);
 		Register("livedebugvalues", (func, manager) => { LiveDebugValues.LiveDebugValues.Run(func); }, .CFG);
 		Register(cOutliner, (func, manager) => manager.mError.Append("the outliner cannot run on a single function"), .All);
 		Register("early-ifcvt", => EarlyIfConversion.Run, .CFG);

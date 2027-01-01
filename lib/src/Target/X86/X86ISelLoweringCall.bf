@@ -189,7 +189,9 @@ extension X86TargetLowering
 			chain = returnAddress.GetValue(1);
 		}
 
-		let callSite = (mTM.mOptions.mEmitCallSiteInfo) ? dag.CreateCallSiteInfo() : null;
+		let callSite = (mTM.mOptions.mEmitCallSiteInfo || mTM.mOptions.mEmitCallGraphSection) ? dag.CreateCallSiteInfo() : null;
+		if (mTM.mOptions.mEmitCallGraphSection && (call.mCall != null) && call.mCall.IsIndirectCall)
+			callSite.SetCalleeTypes(call.mCall);
 		let registers = scope List<(Register register, SDValue value)>();
 		let stores = scope List<SDValue>();
 		int index = -1;
@@ -243,7 +245,8 @@ extension X86TargetLowering
 			else if (place.IsReg)
 			{
 				registers.Add((place.Register, value));
-				callSite?.mArgRegs.Add((place.Register, i));
+				if (mTM.mOptions.mEmitCallSiteInfo)
+					callSite.mArgRegs.Add((place.Register, i));
 				if (isVarArg && isWin64)
 				{
 					// Variable arguments are in both kinds of registers.

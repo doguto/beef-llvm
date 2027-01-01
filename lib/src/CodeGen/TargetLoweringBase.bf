@@ -118,11 +118,12 @@ abstract class TargetLoweringBase
 	/// Narrower divisions to try first at run time, by width.
 	public Dictionary<int, int> mBypassSlowDivWidths = new .() ~ delete _;
 
-	public this(TargetMachine machine, MCRegisterInfo registerInfo)
+	/// The machine is null if only costs are asked for.
+	public this(TargetMachine machine, MCRegisterInfo registerInfo, bool is32BitX86)
 	{
 		mTM = machine;
 		mRegisterInfo = registerInfo;
-		mIs32Bit = Triple(mTM.mTriple).IsX86_32;
+		mIs32Bit = is32BitX86;
 		InitActions();
 	}
 

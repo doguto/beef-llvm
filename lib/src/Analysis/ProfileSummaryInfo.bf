@@ -122,8 +122,12 @@ class ProfileSummaryInfo
 {
 	const uint64 cCutoffHot = 990000;
 	const uint64 cCutoffCold = 999999;
-	const uint64 cHugeWorkingSet = 15000;
-	const uint64 cLargeWorkingSet = 12500;
+	// Options of the process, as in upstream
+	public static uint64 sHugeWorkingSet = 15000, sLargeWorkingSet = 12500;
+	/// Optimize for size wherever there is a profile, or never because of it.
+	public static bool sForcesSize, sEnableSize = true;
+	/// Only cold code, unless there is much code that runs often.
+	public static bool sSizeNeedsLargeWorkingSet = true, sSizeOnlyColdCode;
 	const double cPartialSampleScale = 0.008;
 	/// The cutoffs to decide what is optimized for size.
 	const uint64 cSizeCutoffInstr = 950000;
@@ -157,8 +161,8 @@ class ProfileSummaryInfo
 		var count = hot.mNumCounts;
 		if (HasPartialSampleProfile)
 			count = (uint64)((double)count * mSummary.mPartialRatio * cPartialSampleScale);
-		mHasHugeWorkingSet = count > cHugeWorkingSet;
-		mHasLargeWorkingSet = count > cLargeWorkingSet;
+		mHasHugeWorkingSet = count > sHugeWorkingSet;
+		mHasLargeWorkingSet = count > sLargeWorkingSet;
 	}
 
 	/// The smallest count that is hot, or null without a profile.
@@ -249,7 +253,7 @@ class ProfileSummaryInfo
 	public bool IsFunctionColdInCallGraph(IRFunction func, BlockFrequencyInfo frequencies) =>
 		IsFunctionCold(func.EntryCount?.mValue.ZExtValue, scope (visit) => VisitCounts(func, frequencies, visit), scope (count) => IsColdCount(count));
 
-	bool SizeOptimizesOnlyColdCode => !mHasLargeWorkingSet;
+	bool SizeOptimizesOnlyColdCode => sSizeOnlyColdCode || (sSizeNeedsLargeWorkingSet && !mHasLargeWorkingSet);
 
 	/// Whether the profile suggests to make a function small rather than fast.
 	public bool ShouldOptimizeForSize(IRFunction func, BlockFrequencyInfo frequencies)
@@ -264,6 +268,10 @@ class ProfileSummaryInfo
 	/// The same for a function with these counts, if there is a summary.
 	public bool ShouldOptimizeForSize(uint64? entryCount, BlockCounts blocks)
 	{
+		if (sForcesSize)
+			return true;
+		if (!sEnableSize)
+			return false;
 		if (SizeOptimizesOnlyColdCode)
 			return IsFunctionCold(entryCount, blocks, scope (count) => IsColdCount(count));
 		if (HasSampleProfile)
@@ -275,6 +283,10 @@ class ProfileSummaryInfo
 	public bool ShouldOptimizeForSize(uint64? count)
 	{
 		if (mSummary == null)
+			return false;
+		if (sForcesSize)
+			return true;
+		if (!sEnableSize)
 			return false;
 		if (SizeOptimizesOnlyColdCode)
 			return IsColdCount(count);

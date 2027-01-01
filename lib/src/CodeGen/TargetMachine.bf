@@ -89,6 +89,9 @@ class TargetOptions
 	public bool mNoTrapAfterNoreturn;
 	public bool mIsSoftFloat;
 	public bool mEmitCallSiteInfo;
+	public bool mEmitCallGraphSection;
+	/// Whether callers know which registers the functions of the module change.
+	public bool mEnableIPRA;
 	public FPOpFusion mAllowFPOpFusion = .Standard;
 	/// Whether .debug_frame is there besides .eh_frame.
 	public bool mForceDwarfFrameSection;
@@ -132,6 +135,8 @@ abstract class TargetMachine
 	public String mCPU = new .() ~ delete _;
 
 	BasicBlockSectionsProfileReader mBlockSectionsProfile ~ delete _;
+	/// Null unless registers are allocated across functions.
+	public RegisterUsageInfo mRegisterUsage ~ delete _;
 	/// Null unless static data goes into sections by hotness.
 	public StaticDataProfile mStaticData ~ delete _;
 	Module mProfiledModule;

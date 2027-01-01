@@ -52,7 +52,9 @@ class MIRTool
 		case "-verify-machineinstrs":
 			mPasses.mVerify = true;
 			return true;
-		case "-emit-call-site-info", "-emit-callgraph-section": mWithCallSites = true;
+		case "-emit-call-site-info", "-call-graph-section":
+			mWithCallSites = true;
+			return mFlags.ParseOption(arg);
 		default:
 			if (arg.StartsWith("--"))
 				return ParseOption(arg.Substring(1));

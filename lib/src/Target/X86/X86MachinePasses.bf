@@ -5,6 +5,7 @@
 // Port of llvm/lib/Target/X86/X86.h
 using System;
 using BeefLLVM.CodeGen;
+using BeefLLVM.IR;
 
 namespace BeefLLVM.Target;
 
@@ -15,21 +16,21 @@ static class X86MachinePasses
 	/// functions that do not ask for special protection. For -run-pass.
 	const String cPipelineName = "x86-machine-passes";
 	const String cBeforeAllocation = "x86-missing-passes x86-local-dynamic-tls-cleanup x86-global-base-reg x86-argument-stack-rebase finalize-isel x86-domain-reassignment early-tailduplication opt-phis stack-coloring" +
-		" dead-mi-elimination early-ifcvt machine-combiner x86-cmov-conversion early-machinelicm machine-cse machine-sink peephole-opt dead-mi-elimination lrshrink" +
+		" dead-mi-elimination early-ifcvt machine-combiner x86-cmov-conversion early-machinelicm machine-cse machine-sink peephole-opt dead-mi-elimination optional-reg-usage-propagation lrshrink" +
 		" x86-fixup-setcc x86-optimize-leas x86-cf-opt x86-avoid-sfb x86-suppress-apx-for-relocation x86-slh x86-flags-copy-lowering x86-dyn-alloca-expander tilepreconfig";
-	const String cAllocation = " machine-loops init-undef processimpdefs unreachable-mbb-elimination livevars" +
+	const String cAllocation = " optional-fs-discriminators1 machine-loops init-undef processimpdefs unreachable-mbb-elimination livevars" +
 		" phi-node-elimination twoaddressinstruction register-coalescer machine-scheduler greedy<tile-reg> x86-tile-config greedy virtregrewriter stack-slot-coloring machine-cp machinelicm";
 	const String cAfterAllocation = " x86-lower-tile-copy x86-fp-stackifier removeredundantdebugvalues fixup-statepoint-caller-saved postra-machine-sink shrink-wrap prologepilog machine-latecleanup branch-folder tailduplication machine-cp postrapseudos" +
-		" x86-expand-pseudo kcfi optional-implicit-null-checks post-RA-sched gc-analysis block-placement fentry-insert xray-instrumentation patchable-function x86-execution-domain-fix break-false-deps x86-indirect-branch-tracking x86-vzeroupper" +
+		" x86-expand-pseudo kcfi optional-implicit-null-checks post-RA-sched gc-analysis optional-fs-discriminators2 block-placement fentry-insert xray-instrumentation patchable-function x86-execution-domain-fix break-false-deps x86-indirect-branch-tracking x86-vzeroupper" +
 		" x86-fixup-bw-insts x86-pad-short-functions x86-fixup-leas x86-fixup-inst-tuning x86-fixup-vector-constants x86-compress-evex x86-insert-wait" +
-		" remove-loads-into-fake-uses stackmap-liveness livedebugvalues optional-outliner optional-gc-empty-basic-blocks block-sections x86-seses x86-indirect-thunks x86-return-thunks cfi-instr-inserter x86-lvi-ret pseudo-probe-inserter unpack-mi-bundles";
+		" optional-reg-usage-collector remove-loads-into-fake-uses stackmap-liveness livedebugvalues optional-outliner optional-gc-empty-basic-blocks optional-fs-discriminators4 block-sections x86-seses x86-indirect-thunks x86-return-thunks cfi-instr-inserter x86-lvi-ret pseudo-probe-inserter unpack-mi-bundles";
 
 	/// The same for -O0.
 	const String cFastPipelineName = "x86-machine-passes-O0";
-	const String cBeforeFastAllocation = "x86-missing-passes x86-global-base-reg x86-argument-stack-rebase finalize-isel x86-suppress-apx-for-relocation x86-slh x86-flags-copy-lowering x86-dyn-alloca-expander x86-fast-pre-tile-config";
-	const String cFastAllocation = " phi-node-elimination twoaddressinstruction regallocfast x86-fast-tile-config";
+	const String cBeforeFastAllocation = "x86-missing-passes x86-global-base-reg x86-argument-stack-rebase finalize-isel optional-reg-usage-propagation x86-suppress-apx-for-relocation x86-slh x86-flags-copy-lowering x86-dyn-alloca-expander x86-fast-pre-tile-config";
+	const String cFastAllocation = " optional-fs-discriminators1 phi-node-elimination twoaddressinstruction regallocfast x86-fast-tile-config";
 	const String cAfterFastAllocation = " x86-lower-tile-copy x86-fp-stackifier removeredundantdebugvalues fixup-statepoint-caller-saved prologepilog postrapseudos x86-expand-pseudo kcfi gc-analysis fentry-insert xray-instrumentation patchable-function" +
-		" x86-indirect-branch-tracking x86-vzeroupper x86-compress-evex x86-insert-wait remove-loads-into-fake-uses stackmap-liveness livedebugvalues optional-gc-empty-basic-blocks block-sections x86-seses x86-indirect-thunks x86-return-thunks cfi-instr-inserter" +
+		" x86-indirect-branch-tracking x86-vzeroupper x86-compress-evex x86-insert-wait optional-reg-usage-collector remove-loads-into-fake-uses stackmap-liveness livedebugvalues optional-gc-empty-basic-blocks optional-fs-discriminators4 block-sections x86-seses x86-indirect-thunks x86-return-thunks cfi-instr-inserter" +
 		" x86-lvi-ret pseudo-probe-inserter unpack-mi-bundles";
 
 	/// All passes that run between instruction selection and the assembly printer.
@@ -52,6 +53,14 @@ static class X86MachinePasses
 					if ((CodeGenTuning.sOutlinerMode == .Default) || (CodeGenTuning.sOutlinerMode == .Never))
 						continue;
 					name = MachinePassManager.cOutliner;
+				}
+				if (name.StartsWith("optional-fs-discriminators") && !Discriminators.sIsFlowSensitive)
+					continue;
+				if (name.StartsWith("optional-reg-usage"))
+				{
+					if (!machine.mOptions.mEnableIPRA)
+						continue;
+					name = (name == "optional-reg-usage-collector") ? "RegUsageInfoCollector" : "reg-usage-propagation";
 				}
 				if ((name == "post-RA-sched") && CodeGenTuning.sUsesPostMachineScheduler)
 					name = "postmisched";
@@ -146,6 +155,12 @@ static class X86MachinePasses
 		// AddPipeline puts the passes that options ask for here. The pipelines by name have none.
 		MachinePassManager.Register("block-sections", (func, manager) => {}, .All);
 		MachinePassManager.Register("optional-outliner", (func, manager) => {}, .All);
+		// Upstream has one name for all three. Each has bits of its own in the discriminators.
+		MachinePassManager.Register("optional-fs-discriminators1", (func, manager) => MIRFSDiscriminator.Run(func, 1), .CFG);
+		MachinePassManager.Register("optional-fs-discriminators2", (func, manager) => MIRFSDiscriminator.Run(func, 2), .CFG);
+		MachinePassManager.Register("optional-fs-discriminators4", (func, manager) => MIRFSDiscriminator.Run(func, 4), .CFG);
+		MachinePassManager.Register("optional-reg-usage-propagation", (func, manager) => {}, .All);
+		MachinePassManager.Register("optional-reg-usage-collector", (func, manager) => {}, .All);
 		MachinePassManager.RegisterPipeline(cPipelineName, cBeforeAllocation + cAllocation + cAfterAllocation);
 		MachinePassManager.RegisterPipeline(cFastPipelineName, cBeforeFastAllocation + cFastAllocation + cAfterFastAllocation);
 	}

@@ -115,6 +115,15 @@ class CallSiteInfo
 	public List<(Register register, int argument)> mArgRegs = new .() ~ delete _;
 	/// Type IDs of an indirect call, for the call graph section.
 	public List<uint64> mCalleeTypeIDs = new .() ~ delete _;
+
+	public void SetCalleeTypes(CallBase call)
+	{
+		let types = call.GetMetadata((.)MDKind.CalleeType);
+		if (types == null)
+			return;
+		for (let type in types.mOperands)
+			mCalleeTypeIDs.Add(MCPseudoProbe.GetGUID(((MDString)((MDNode)type).mOperands[1]).mString));
+	}
 }
 
 enum CombineLevel

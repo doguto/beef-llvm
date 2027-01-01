@@ -49,7 +49,9 @@ extension X86InstrInfo
 			group.mOpcodes[i] = (.)mInstructions.FindOpcode(scope $"{name.Substring(0, at)}{forms[i]}{name.Substring(at + 3)}");
 			Runtime.Assert(group.mOpcodes[i] >= 0);
 		}
-		group.mIsIntrinsic = name.Contains("_Int");
+		// Upstream's table also has the scalar ones with a rounding mode as intrinsics.
+		let suffix = name.Substring(at + 3);
+		group.mIsIntrinsic = name.Contains("_Int") || (((tsFlags & X86II.EVEX_RC) != 0) && suffix.StartsWith('S'));
 		return true;
 	}
 

@@ -67,6 +67,8 @@ static class MachinePassPrinting
 		("regallocfast", "Fast Register Allocator"),
 		("regallocscoringpass", "Register Allocation Pass Scoring"),
 		("register-coalescer", "Register Coalescer"),
+		("reg-usage-propagation", "Register Usage Information Propagation"),
+		("RegUsageInfoCollector", "Register Usage Information Collector Pass"),
 		("remove-loads-into-fake-uses", "Remove Loads Into Fake Uses"),
 		("removeredundantdebugvalues", "Remove Redundant DEBUG_VALUE analysis"),
 		("rename-independent-subregs", "Rename Disconnected Subregister Components"),

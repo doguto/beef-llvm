@@ -32,7 +32,7 @@ class X86TargetLowering : TargetLowering
 		}
 	}
 
-	public this(X86Subtarget subtarget) : base(subtarget.mTM, X86MCTargetDesc.GetRegisterInfo(subtarget.Width))
+	public this(X86Subtarget subtarget) : base(subtarget.mTM, X86MCTargetDesc.GetRegisterInfo(subtarget.Width), subtarget.Width == .I386)
 	{
 		mSubtarget = subtarget;
 		SetActions();

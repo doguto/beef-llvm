@@ -64,7 +64,7 @@ class CallGraph
 	}
 
 	/// Like IRFunction.HasAddressTaken, except that being called back by a function that says so does not count.
-	static bool IsAddressTaken(IRFunction func)
+	public static bool IsAddressTaken(IRFunction func)
 	{
 		if (!func.HasAddressTaken)
 			return false;

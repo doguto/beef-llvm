@@ -21,7 +21,7 @@ class SelectionDAGTests
 
 	class TestLowering : TargetLowering
 	{
-		public this(TargetMachine machine) : base(machine, X86MCTargetDesc.RegisterInfo)
+		public this(TargetMachine machine) : base(machine, X86MCTargetDesc.RegisterInfo, false)
 		{
 		}
 	}

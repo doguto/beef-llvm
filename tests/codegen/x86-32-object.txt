@@ -2,3 +2,10 @@ glob CodeGen/X86/*.ll
 every 10
 flags -filetype=obj
 runs i686-unknown-linux-gnu
+diff CodeGen/X86/x86-interrupt_vzeroupper.ll -mattr=+avx
+reject CodeGen/X86/ipra-reg-alias.ll -enable-ipra: unknown option '-enable-ipra'
+reject CodeGen/X86/load-sample-profile.ll -enable-fs-discriminator=true -improved-fs-discriminator=true: unknown option '-enable-fs-discriminator=true'
+reject CodeGen/X86/machine-sink.ll -check-bfi-unknown-block-queries=true: unknown option '-check-bfi-unknown-block-queries=true'
+reject CodeGen/X86/ms-secure-hotpatch-bad-file.ll -ms-secure-hotpatch-functions-file=%S/this-file-is-intentionally-missing-do-not-create-it.txt: unknown option '-ms-secure-hotpatch-functions-file=%S/this-file-is-intentionally
+reject CodeGen/X86/tailcall-msvc-conventions.ll -O0: the calling convention x86_vectorcallcc is not supported
+reject CodeGen/X86/tailcall-msvc-conventions.ll -O1: the calling convention x86_vectorcallcc is not supported

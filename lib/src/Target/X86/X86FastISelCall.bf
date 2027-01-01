@@ -358,6 +358,8 @@ extension X86FastISel
 		Build(mTII.mCallFrameDestroyOpcode).Imm(size).Imm(popped);
 		CopyResults(info);
 		info.mInst = inst;
+		if (mTM.mOptions.mEmitCallGraphSection && (info.mCall != null) && info.mCall.IsIndirectCall)
+			mMF.AddCallSite(inst, scope CallSiteInfo()..SetCalleeTypes(info.mCall));
 		return true;
 	}
 
