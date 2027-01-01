@@ -185,8 +185,9 @@ class PassBuilder
 			case "should-not-run-function-passes": return new AllowFunctionPassesPass();
 			default: return null;
 			}
-		// These only print. There is no option for a library with vector functions, which is what inject-tli-mappings looks for.
-		case "transform-warning", "annotation-remarks", "inject-tli-mappings": return options.IsEmpty ? new NoOpFunctionPass() : null;
+		case "inject-tli-mappings": return options.IsEmpty ? new InjectTLIMappingsPass() : null;
+		// These only print.
+		case "transform-warning", "annotation-remarks": return options.IsEmpty ? new NoOpFunctionPass() : null;
 		case "constraint-elimination": return options.IsEmpty ? new ConstraintEliminationPass() : null;
 		case "callsite-splitting": return options.IsEmpty ? new CallSiteSplittingPass() : null;
 		case "jump-threading":
