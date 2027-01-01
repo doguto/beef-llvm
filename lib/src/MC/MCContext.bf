@@ -29,6 +29,20 @@ class MCContext
 	public readonly MCRegisterInfo mRegisterInfo;
 	/// The standard sections.
 	public readonly MCObjectFileInfo ObjectFileInfo = new .(this) ~ delete _;
+	public int mDwarfVersion = 4;
+	/// Whether offsets between DWARF sections have 8 bytes.
+	public bool mIsDwarf64;
+	/// Where the compiler ran, for line tables whose compile unit does not say it.
+	public String mCompilationDir = new .() ~ delete _;
+	/// Sorted by the numbers of the compile units.
+	public MCPseudoProbeTable mPseudoProbes = new .() ~ delete _;
+	public List<MCDwarfLineTable> mDwarfLineTables = new .() ~ DeleteContainerAndItems!(_);
+	/// Of the compile unit whose line table gets new entries.
+	public int mDwarfCompileUnitID;
+	/// From the last .loc.
+	public MCDwarfLoc mCurrentDwarfLoc = .() { mFlags = MCDwarfLoc.cIsStmt };
+	/// Whether the line table still needs an entry for it.
+	public bool mDwarfLocSeen;
 	/// How unwind tables refer to code, which the large code model changes.
 	public int mFDEEncoding = MCDwarf.DW_EH_PE_pcrel | MCDwarf.DW_EH_PE_sdata4;
 	/// What ELF objects say about the operating system.
@@ -63,18 +77,29 @@ class MCContext
 		mRegisterInfo = registerInfo;
 	}
 
+	/// The line table of a compile unit, which is created on first use.
+	public MCDwarfLineTable GetDwarfLineTable(int unitID)
+	{
+		int index = 0;
+		while ((index < mDwarfLineTables.Count) && (mDwarfLineTables[index].mID < unitID))
+			index++;
+		if ((index == mDwarfLineTables.Count) || (mDwarfLineTables[index].mID != unitID))
+			mDwarfLineTables.Insert(index, new .(unitID));
+		return mDwarfLineTables[index];
+	}
+
+	public bool IsValidDwarfFileNumber(int64 number)
+	{
+		if (number == 0)
+			return mDwarfVersion >= 5;
+		let files = GetDwarfLineTable(0).mHeader.mFiles;
+		return (number > 0) && (number < files.Count) && !files[(int)number].mName.IsEmpty;
+	}
+
 	/// Sets what objects depend on besides the processor.
 	public void SetTarget(Triple triple, bool isLargeCodeModel)
 	{
-		let os = triple.mOS;
-		if (os.StartsWith("hermit"))
-			mOSABI = (.)ELF.ELFOSABI_STANDALONE;
-		else if (os.StartsWith("ps4") || os.StartsWith("freebsd"))
-			mOSABI = (.)ELF.ELFOSABI_FREEBSD;
-		else if (os.StartsWith("solaris"))
-			mOSABI = (.)ELF.ELFOSABI_SOLARIS;
-		else if (os.StartsWith("openbsd"))
-			mOSABI = (.)ELF.ELFOSABI_OPENBSD;
+		mOSABI = triple.ELFOSABI;
 		mFDEEncoding = MCDwarf.DW_EH_PE_pcrel | (isLargeCodeModel ? MCDwarf.DW_EH_PE_sdata8 : MCDwarf.DW_EH_PE_sdata4);
 	}
 

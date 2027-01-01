@@ -106,7 +106,7 @@ class MCDwarfFrameInfo
 	}
 }
 
-/// Writes .eh_frame.
+/// Writes .eh_frame and .debug_frame.
 class MCDwarfFrameEmitter
 {
 	MCObjectStreamer mStreamer;
@@ -114,8 +114,11 @@ class MCDwarfFrameEmitter
 	int64 mCFAOffset;
 	int64 mInitialCFAOffset;
 
-	this(MCObjectStreamer streamer)
+	bool mIsEH;
+
+	this(MCObjectStreamer streamer, bool isEH)
 	{
+		mIsEH = isEH;
 		mStreamer = streamer;
 		mContext = streamer.mContext;
 	}
@@ -152,10 +155,11 @@ class MCDwarfFrameEmitter
 			bytes.Add((uint8)(delta >> (i * 8)));
 	}
 
-	public static void Emit(MCObjectStreamer streamer, Span<MCDwarfFrameInfo> frames)
+	/// Emits .eh_frame or .debug_frame.
+	public static void Emit(MCObjectStreamer streamer, Span<MCDwarfFrameInfo> frames, bool isEH)
 	{
-		let emitter = scope MCDwarfFrameEmitter(streamer);
-		streamer.SwitchSection(streamer.mContext.ObjectFileInfo.EHFrameSection);
+		let emitter = scope MCDwarfFrameEmitter(streamer, isEH);
+		streamer.SwitchSection(isEH ? streamer.mContext.ObjectFileInfo.EHFrameSection : streamer.mContext.ObjectFileInfo.DwarfFrameSection);
 		// Frames that can share a CIE follow each other, otherwise in order.
 		let sorted = scope List<(MCDwarfFrameInfo frame, int index)>();
 		for (int i < frames.Length)
@@ -171,7 +175,7 @@ class MCDwarfFrameEmitter
 		for (int i < sorted.Count)
 		{
 			let frame = sorted[i].frame;
-			if ((last == null) || (last.CompareCIE(frame) != 0))
+			if ((last == null) || (isEH && (last.CompareCIE(frame) != 0)))
 				cieStart = emitter.EmitCIE(frame);
 			last = frame;
 			emitter.EmitFDE(cieStart, frame, i == sorted.Count - 1);
@@ -209,27 +213,55 @@ class MCDwarfFrameEmitter
 		let start = mContext.CreateTempSymbol();
 		mStreamer.EmitLabel(start);
 		let end = mContext.CreateTempSymbol();
+		let isDwarf64 = EmitDwarf64Mark();
 		// The length does not include its own field.
-		mStreamer.EmitValue(MCBinaryExpr.CreateSub(MCBinaryExpr.CreateSub(end, start, mContext), MCConstantExpr.Create(4, mContext), mContext), 4);
-		mStreamer.EmitInt32(0);
-		mStreamer.EmitInt8(1);
+		mStreamer.EmitValue(MCBinaryExpr.CreateSub(MCBinaryExpr.CreateSub(end, start, mContext), MCConstantExpr.Create(isDwarf64 ? 12 : 4, mContext),
+			mContext), OffsetSize);
+		mStreamer.EmitIntValue(mIsEH ? 0 : (isDwarf64 ? uint64.MaxValue : uint32.MaxValue), OffsetSize);
+		let version = (mIsEH || (mContext.mDwarfVersion == 2)) ? 1 : Math.Min(mContext.mDwarfVersion, 4);
+		mStreamer.EmitInt8((.)version);
 
-		let augmentation = scope String("z");
-		if (frame.mPersonality != null)
-			augmentation.Append('P');
-		if (frame.mLsda != null)
-			augmentation.Append('L');
-		augmentation.Append('R');
-		if (frame.mIsSignalFrame)
-			augmentation.Append('S');
-		mStreamer.EmitBytes(augmentation);
+		if (mIsEH)
+		{
+			let augmentation = scope String("z");
+			if (frame.mPersonality != null)
+				augmentation.Append('P');
+			if (frame.mLsda != null)
+				augmentation.Append('L');
+			augmentation.Append('R');
+			if (frame.mIsSignalFrame)
+				augmentation.Append('S');
+			mStreamer.EmitBytes(augmentation);
+		}
 		mStreamer.EmitInt8(0);
+		if (version >= 4)
+		{
+			mStreamer.EmitInt8((.)asmInfo.mCodePointerSize);
+			// The size of segment selectors
+			mStreamer.EmitInt8(0);
+		}
 
 		mStreamer.EmitULEB128IntValue((.)asmInfo.mMinInstAlignment);
 		mStreamer.EmitSLEB128IntValue(asmInfo.mStackGrowth);
 		let registerInfo = mContext.mRegisterInfo;
-		mStreamer.EmitInt8((frame.mRAReg != uint32.MaxValue) ? frame.mRAReg : (.)registerInfo.GetDwarfRegNum(registerInfo.RARegister));
+		let returnRegister = (frame.mRAReg != uint32.MaxValue) ? (uint32)frame.mRAReg : (uint32)registerInfo.GetDwarfRegNum(registerInfo.RARegister);
+		if (version == 1)
+			mStreamer.EmitInt8((.)returnRegister);
+		else
+			mStreamer.EmitULEB128IntValue(returnRegister);
+		if (mIsEH)
+			EmitAugmentationData(frame);
 
+		if (!frame.mIsSimple)
+			EmitInstructions(asmInfo.mInitialFrameState, null);
+		mInitialCFAOffset = mCFAOffset;
+		mStreamer.EmitValueToAlignment(mIsEH ? 4 : (.)asmInfo.mCodePointerSize);
+		mStreamer.EmitLabel(end);
+		return start;
+	}
+
+	void EmitAugmentationData(MCDwarfFrameInfo frame)
+	{
 		int augmentationLength = 1;
 		if (frame.mPersonality != null)
 			augmentationLength += 1 + GetSizeForEncoding(frame.mPersonalityEncoding);
@@ -243,14 +275,18 @@ class MCDwarfFrameEmitter
 		}
 		if (frame.mLsda != null)
 			mStreamer.EmitInt8(frame.mLsdaEncoding);
-		mStreamer.EmitInt8((.)mStreamer.mContext.mFDEEncoding);
+		mStreamer.EmitInt8((.)mContext.mFDEEncoding);
+	}
 
-		if (!frame.mIsSimple)
-			EmitInstructions(asmInfo.mInitialFrameState, null);
-		mInitialCFAOffset = mCFAOffset;
-		mStreamer.EmitValueToAlignment(4);
-		mStreamer.EmitLabel(end);
-		return start;
+	int OffsetSize => (!mIsEH && mContext.mIsDwarf64) ? 8 : 4;
+
+	/// Returns whether offsets have 8 bytes.
+	bool EmitDwarf64Mark()
+	{
+		if (OffsetSize == 4)
+			return false;
+		mStreamer.EmitInt32(uint32.MaxValue);
+		return true;
 	}
 
 	void EmitFDE(MCSymbol cieStart, MCDwarfFrameInfo frame, bool isLast)
@@ -258,16 +294,25 @@ class MCDwarfFrameEmitter
 		let start = mContext.CreateTempSymbol();
 		let end = mContext.CreateTempSymbol();
 		mCFAOffset = mInitialCFAOffset;
-		mStreamer.EmitAbsoluteSymbolDiff(end, start, 4);
+		EmitDwarf64Mark();
+		mStreamer.EmitAbsoluteSymbolDiff(end, start, OffsetSize);
 		mStreamer.EmitLabel(start);
-		mStreamer.EmitAbsoluteSymbolDiff(start, cieStart, 4);
-		EmitEncodedSymbol(frame.mBegin, mStreamer.mContext.mFDEEncoding);
-		mStreamer.EmitAbsoluteSymbolDiff(frame.mEnd, frame.mBegin, GetSizeForEncoding(mStreamer.mContext.mFDEEncoding));
-		mStreamer.EmitULEB128IntValue((frame.mLsda != null) ? (.)GetSizeForEncoding(frame.mLsdaEncoding) : 0);
-		if (frame.mLsda != null)
-			EmitEncodedSymbol(frame.mLsda, frame.mLsdaEncoding);
+		if (mIsEH)
+			mStreamer.EmitAbsoluteSymbolDiff(start, cieStart, OffsetSize);
+		else
+			mStreamer.EmitSymbolValue(cieStart, OffsetSize);
+		let encoding = mIsEH ? mContext.mFDEEncoding : MCDwarf.DW_EH_PE_absptr;
+		let addressSize = GetSizeForEncoding(encoding);
+		EmitEncodedSymbol(frame.mBegin, encoding);
+		mStreamer.EmitAbsoluteSymbolDiff(frame.mEnd, frame.mBegin, addressSize);
+		if (mIsEH)
+		{
+			mStreamer.EmitULEB128IntValue((frame.mLsda != null) ? (.)GetSizeForEncoding(frame.mLsdaEncoding) : 0);
+			if (frame.mLsda != null)
+				EmitEncodedSymbol(frame.mLsda, frame.mLsdaEncoding);
+		}
 		EmitInstructions(frame.mInstructions, frame.mBegin);
-		mStreamer.EmitValueToAlignment(isLast ? (.)mContext.mAsmInfo.mCodePointerSize : (.)GetSizeForEncoding(mContext.mFDEEncoding));
+		mStreamer.EmitValueToAlignment(isLast ? (.)mContext.mAsmInfo.mCodePointerSize : (.)addressSize);
 		mStreamer.EmitLabel(end);
 	}
 

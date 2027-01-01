@@ -29,6 +29,8 @@ class RegisterCoalescer : ILiveRangeEditOwner
 
 	/// The DBG_VALUE instructions with a register, and the instructions after which they stand.
 	Dictionary<Register, List<(SlotIndex mIndex, MachineInstr mInst)>> mDebugValues = new .() ~ DeleteDictionaryAndValues!(_);
+	/// The PHI instructions that the function had whose values are in a register, by their debug instruction numbers.
+	Dictionary<Register, List<int32>> mRegisterDebugPHIs = new .() ~ DeleteDictionaryAndValues!(_);
 	/// The lanes of the result of a join that may be live too long, and whether the whole register may be.
 	LaneBitmask mShrinkMask;
 	bool mShrinksMainRange;
@@ -70,6 +72,12 @@ class RegisterCoalescer : ILiveRangeEditOwner
 
 	void Run()
 	{
+		for (let (number, position) in mFunc.mDebugPHIPositions)
+		{
+			if (mRegisterDebugPHIs.TryAdd(position.mRegister, ?, let list))
+				*list = new .();
+			(*list).Add(number);
+		}
 		CollectDebugValues();
 		JoinAll();
 		// Registers may have a larger class now that some instructions are gone.
@@ -1347,6 +1355,7 @@ class RegisterCoalescer : ILiveRangeEditOwner
 			ShrinkToUses(mIntervals[toShrink.PopBack()]);
 		CheckDebugValues(pair.mSource, dest, source, sourceVals);
 		CheckDebugValues(pair.mDest, source, dest, destVals);
+		UpdateDebugPHIs(pair, source);
 		dest.Join(source, destVals.Assignments, sourceVals.Assignments, newValues);
 		// Kill flags may be wrong where the other register was live.
 		mRegInfo.ClearKillFlags(pair.mDest);
@@ -1391,6 +1400,32 @@ class RegisterCoalescer : ILiveRangeEditOwner
 		}
 		for (let list in mDebugValues.Values)
 			list.Sort(scope (a, b) => a.mIndex <=> b.mIndex);
+	}
+
+	/// Values of PHI instructions, which debug values refer to, move with the register that is joined into another one.
+	void UpdateDebugPHIs(CoalescerPair pair, LiveRange source)
+	{
+		if (!(mRegisterDebugPHIs.GetAndRemove(pair.mSource) case .Ok(let entry)))
+			return;
+		for (let number in entry.value)
+		{
+			var position = ref mFunc.mDebugPHIPositions[number];
+			if (!source.IsLiveAt(mIndexes.GetStart(position.mBlock)))
+				continue;
+			// If we're moving between different subregisters, ignore this join. The PHI will not get a location, dropping variable locations.
+			if (((pair.mSourceIndex != 0) || (pair.mDestIndex != 0)) && (position.mSubReg != 0) && (position.mSubReg != pair.mSourceIndex))
+				continue;
+			position.mRegister = pair.mDest;
+			if (pair.mSourceIndex != 0)
+				position.mSubReg = pair.mSourceIndex;
+		}
+		if (mRegisterDebugPHIs.TryAdd(pair.mDest, ?, let list))
+		{
+			*list = entry.value;
+			return;
+		}
+		(*list).AddRange(entry.value);
+		delete entry.value;
 	}
 
 	/// Makes debug values undefined where the register would have the value of the other one after joining.

@@ -134,7 +134,12 @@ class Program
 			// The option for the syntax is only that of the source here, as in llvm-mc.
 			if (flags.mOutputVariant < 0)
 				flags.mOutputVariant = 0;
-			return EmitCode(emitObject, output, scope (streamer, error) => X86MCTargetDesc.ParseAssembly(input, source, streamer) ? Result<void>.Err : Result<void>.Ok, flags);
+			return EmitCode(emitObject, output, scope (streamer, error) =>
+				{
+					// Line tables without a directory of their own are for this one.
+					Directory.GetCurrentDirectory(streamer.mContext.mCompilationDir);
+					return X86MCTargetDesc.ParseAssembly(input, source, streamer) ? Result<void>.Err : Result<void>.Ok;
+				}, flags);
 		}
 
 		if (input.EndsWith(".mir") || machine.mIsMIR)
@@ -142,12 +147,12 @@ class Program
 		if (machine.mNeedsMIR)
 			return Fail("-run-pass and options for call sites need machine IR as input");
 
-		// opt merges types with the same identifier, and llc does not.
-		let context = scope Context() { mMergesDebugTypes = emitIR || emitBitcode || !passes.IsEmpty };
+		let bytes = Span<uint8>((uint8*)source.Ptr, source.Length);
+		// opt merges types with the same identifier. llc does not, nor does llvm-dis.
+		let context = scope Context() { mMergesDebugTypes = !passes.IsEmpty || ((emitIR || emitBitcode) && !BitcodeReader.IsBitcode(bytes)) };
 		let error = scope String();
 		let name = (input == "-") ? "<stdin>" : input;
 		let layout = (emitIR || emitBitcode) ? "" : X86TargetMachine.cDataLayout;
-		let bytes = Span<uint8>((uint8*)source.Ptr, source.Length);
 		let parsed = BitcodeReader.IsBitcode(bytes) ? BitcodeReader.Parse(context, bytes, name, error, layout) : LLParser.Parse(context, source, name, error, layout);
 		if (!(parsed case .Ok(let module)))
 		{

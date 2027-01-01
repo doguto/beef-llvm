@@ -1,0 +1,2 @@
+glob DebugInfo/X86/*.ll
+glob DebugInfo/Generic/*.ll

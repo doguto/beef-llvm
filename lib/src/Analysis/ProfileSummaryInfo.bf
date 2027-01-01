@@ -201,8 +201,42 @@ class ProfileSummaryInfo
 		return result;
 	}
 
-	static void VisitCounts(IRFunction func, BlockFrequencyInfo frequencies, delegate bool(uint64? count) visit)
+	/// The number of samples in a call, if it has any. (extractProfTotalWeight)
+	static uint64? GetTotalWeight(Instruction inst)
 	{
+		let prof = inst.GetMetadata((.)MDKind.Prof);
+		if ((prof == null) || prof.mOperands.IsEmpty)
+			return null;
+		uint64? Number(int index) => (((prof.mOperands[index] as ValueAsMetadata)?.Value) as ConstantInt)?.ZExtValue;
+		switch ((prof.mOperands[0] as MDString)?.mString)
+		{
+		case "branch_weights":
+			uint64 sum = 0;
+			for (int i = (prof.mOperands.Count > 1) && (prof.mOperands[1] is MDString) ? 2 : 1; i < prof.mOperands.Count; i++)
+				sum += Number(i) ?? 0;
+			return sum;
+		case "VP": return (prof.mOperands.Count > 3) ? Number(2) : null;
+		default: return null;
+		}
+	}
+
+	/// The samples in all calls of a function together count like those in a block.
+	void VisitCounts(IRFunction func, BlockFrequencyInfo frequencies, delegate bool(uint64? count) visit)
+	{
+		if (HasSampleProfile)
+		{
+			uint64 total = 0;
+			for (let block in func.Blocks)
+			{
+				for (let inst in block.Instructions)
+				{
+					if ((inst.mOpcode == .Call) || (inst.mOpcode == .Invoke))
+						total &+= GetTotalWeight(inst) ?? 0;
+				}
+			}
+			if (!visit(total))
+				return;
+		}
 		for (let block in func.Blocks)
 		{
 			if (!visit(frequencies.GetProfileCount(block)))

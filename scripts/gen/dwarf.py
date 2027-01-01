@@ -130,6 +130,21 @@ def main():
     out.append(",\n".join(f"\t\t(0x{int(value, 0):X}, {version})" for value, version in
                           re.findall(r"^HANDLE_DW_FORM\((\w+), \w+, (\d+), DWARF\)", dwarf, re.M)) + ");")
     out.append("")
+    out.append("\t/// Attributes by the version of the standard that has them, zero for extensions.")
+    out.append("\tpublic static readonly (uint32, uint32)[?] cAttributeVersion = .(")
+    out.append(",\n".join(f"\t\t(0x{int(value, 0):X}, {version})" for value, version in
+                          re.findall(r"^HANDLE_DW_AT\((\w+), \w+, (\d+), \w+\)", dwarf, re.M)) + ");")
+    out.append("")
+    # The rows of toDW_LANG: name, largest version, language
+    body = header[header.index("toDW_LANG("):header.index("toDW_LNAME(")]
+    rows = []
+    for name, cases in re.findall(r"^  case (DW_LNAME_\w+):[^\n]*\n(.*?)(?=^  case|^  //|^  })", body, re.M | re.S):
+        for equal, limit, value in re.findall(r"(?:if \(version (==|<=) (\d+)\)\s*)?return (DW_LANG_\w+);", cases):
+            rows.append(f"\t\t(Dwarf.{name}, {(limit if equal else "") or "uint32.MaxValue"}, Dwarf.{value})")
+    out.append("\t/// Names of languages with the largest version that stands for a language code of DWARF 5.")
+    out.append("\tpublic static readonly (uint32, uint32, uint32)[?] cLanguageOfName = .(")
+    out.append(",\n".join(rows) + ");")
+    out.append("")
     kinds = re.findall(r"^HANDLE_DW_TAG\((\w+), \w+, \d+, \w+, DW_KIND_TYPE\)", dwarf, re.M)
     out.append("\t/// The tags of types.")
     out.append("\tpublic static readonly uint32[?] cTypeTags = .(" + ", ".join(f"0x{int(value, 0):X}" for value in kinds) + ");")

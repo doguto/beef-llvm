@@ -50,21 +50,30 @@ class PrologEpilogInserter
 		mLowering.SpillFramePointers(mFunc);
 		CalculateCallFrameInfo();
 		CalculateSaveRestoreBlocks();
-		// Debug values of parameters would have to move behind the prologue.
+		// Debug values that should not be moved by the insertion of prologue code.
+		let stashed = scope List<(MachineBasicBlock mBlock, List<MachineInstr> mValues)>();
+		defer
+		{
+			for (let entry in stashed)
+				delete entry.mValues;
+		}
 		for (let block in mSaveBlocks)
 		{
-			for (let inst in block.Instructions)
-			{
-				if (inst.IsDebugInstr)
-					CodeGenError.Fatal("prologues before debug instructions are not supported yet");
-				break;
-			}
+			let values = new List<MachineInstr>();
+			StashEntryDebugValues(block, values);
+			stashed.Add((block, values));
 		}
 		SpillCalleeSavedRegs(isNaked);
 		mLowering.ProcessBeforeFrameFinalized(mFunc);
 		CalculateFrameObjectOffsets();
 		if (!isNaked)
 			InsertPrologEpilogCode();
+		for (let (block, values) in stashed)
+		{
+			let first = block.mFirst;
+			for (let inst in values)
+				block.Insert(inst, first);
+		}
 		mLowering.ProcessBeforeFrameIndicesReplaced(mFunc);
 		if (mLowering.NeedsFrameIndexResolution(mFunc))
 			ReplaceFrameIndices();
@@ -419,6 +428,74 @@ class PrologEpilogInserter
 
 	// Frame indices
 
+	/// Takes debug values of parameters from the start of a block. They come back in front of the prologue.
+	static void StashEntryDebugValues(MachineBasicBlock block, List<MachineInstr> values)
+	{
+		let frameValues = scope List<MachineInstr>();
+		for (let inst in block.Instructions)
+		{
+			if (!inst.IsDebugInstr)
+				break;
+			if (!inst.IsDebugValue || !((MDNode)inst.DebugVariable.Metadata).IsParameter)
+				continue;
+			// We can only emit valid locations for frame indices after the frame setup, so do not stash away them.
+			let (start, end) = inst.DebugOperandRange;
+			bool hasFrameIndex = false;
+			for (int i = start; i < end; i++)
+				hasFrameIndex |= inst[i].IsFrameIndex;
+			if (hasFrameIndex)
+			{
+				frameValues.Add(inst);
+				continue;
+			}
+			// See if the debug value overlaps with any preceding debug value that will not be stashed. Then we would reorder the values at reinsertion.
+			bool overlaps = false;
+			for (let other in frameValues)
+			{
+				overlaps |= (inst.DebugVariable.Metadata == other.DebugVariable.Metadata) &&
+					DIExpr.FragmentsOverlap((MDNode)inst.DebugExpression.Metadata, (MDNode)other.DebugExpression.Metadata);
+			}
+			if (!overlaps)
+				values.Add(inst);
+		}
+		for (let inst in values)
+			block.Remove(inst);
+	}
+
+	/// Replaces the frame index of a debug value by a register and an offset. The index of a DBG_PHI stays.
+	void ReplaceDebugFrameIndex(MachineInstr inst, int operand)
+	{
+		if (!inst.IsDebugValue)
+			return;
+		let index = inst[operand].Index;
+		let offset = mLowering.GetFrameIndexReference(mFunc, index, let register);
+		inst[operand].ChangeToRegister(.(register), .Debug);
+		var expression = (MDNode)inst.DebugExpression.Metadata;
+		let ops = scope List<uint64>();
+		if (inst.IsNonListDebugValue)
+		{
+			// If we have a direct DBG_VALUE, and its location expression isn't currently complex, then adding an offset will morph it into a complex location
+			// that is interpreted as being a memory address. This changes a pointer-valued variable to dereference that pointer, which is incorrect. Fix by
+			// adding DW_OP_stack_value.
+			let isValue = !inst.IsIndirectDebugValue && !DIExpr.IsComplex(expression);
+			// If we have DBG_VALUE that is indirect and has a Implicit location expression need to insert a deref before prepending a Memory location
+			// expression. Also after doing this we change the DBG_VALUE to be direct.
+			if (inst.IsIndirectDebugValue && DIExpr.IsImplicit(expression))
+			{
+				expression = DIExpr.Prepend(expression, scope List<uint64>()..AddRange(scope uint64[](DIExpr.cDerefSize, (.)mFrame[index].mSize)), true);
+				inst[1].ChangeToRegister(.None, .Debug);
+			}
+			DIExpr.AppendOffset(ops, offset);
+			expression = DIExpr.Prepend(expression, ops, isValue);
+		}
+		else
+		{
+			DIExpr.AppendOffset(ops, offset);
+			expression = DIExpr.AppendOpsToArg(expression, ops, (.)(operand - inst.DebugOperandRange.first), false);
+		}
+		inst.DebugExpression.Metadata = expression;
+	}
+
 	void ReplaceFrameIndices()
 	{
 		for (let block in mFunc.Blocks)
@@ -449,7 +526,15 @@ class PrologEpilogInserter
 			if (index < inst.NumOperands)
 			{
 				if (inst.IsDebugInstr)
-					CodeGenError.Fatal("frame indices in debug instructions are not supported yet");
+				{
+					for (; index < inst.NumOperands; index++)
+					{
+						if (inst[index].IsFrameIndex)
+							ReplaceDebugFrameIndex(inst, index);
+					}
+					inst = inst.NextBundle;
+					continue;
+				}
 				if (inst.Opcode == TargetOpcode.STATEPOINT)
 				{
 					let offset = mLowering.GetFrameIndexReferencePreferSP(mFunc, inst[index].Index, let register);

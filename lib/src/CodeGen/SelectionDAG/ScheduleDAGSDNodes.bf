@@ -620,8 +620,8 @@ abstract class ScheduleDAGSDNodes : ScheduleDAG
 		}
 	}
 
-	/// Makes the instructions of a node and gives the first one what goes along with the node.
-	void EmitNode(InstrEmitter emitter, SDNode node, bool isClone, bool isCloned)
+	/// Makes the instructions of a node and gives the first one what goes along with the node. Returns this one, or null.
+	MachineInstr EmitNode(InstrEmitter emitter, SDNode node, bool isClone, bool isCloned)
 	{
 		// Zero, one, or multiple instructions can be created when emitting a node.
 		let before = mBlock.GetPrevious(emitter.mInsertPos);
@@ -629,11 +629,16 @@ abstract class ScheduleDAGSDNodes : ScheduleDAG
 		let after = mBlock.GetPrevious(emitter.mInsertPos);
 		// If the iterator did not change, no instructions were inserted.
 		if (before == after)
-			return;
+			return null;
 		let first = (before == null) ? mBlock.mFirst : before.NextBundle;
 		let info = mDAG.GetExtraInfo(node);
-		if (first.IsCandidateForAdditionalCallInfo() && (info.mCalledGlobal != null))
-			CodeGenError.Fatal("information about the callee of an import call is not supported");
+		if (first.IsCandidateForAdditionalCallInfo())
+		{
+			if (info.mCalledGlobal != null)
+				CodeGenError.Fatal("information about the callee of an import call is not supported");
+			if (mMF.TargetMachine.mOptions.mEmitCallSiteInfo && (info.mCallSite != null))
+				mMF.AddCallSite(first, info.mCallSite);
+		}
 		if (info.mNoMerge)
 			first.SetFlag(.NoMerge);
 		if (info.mPCSections != null)
@@ -646,6 +651,104 @@ abstract class ScheduleDAGSDNodes : ScheduleDAG
 		}
 		if ((info.mHeapAllocSite != null) && first.IsCall)
 			first.HeapAllocMarker = info.mHeapAllocSite;
+		return first;
+	}
+
+	/// Emits the debug values that need a node.
+	void ProcessDbgValues(InstrEmitter emitter, SDNode node, List<(int32 order, MachineInstr inst)> orders, int32 order)
+	{
+		if (!node.HasDebugValue)
+			return;
+		// Opportunistically insert immediate dbg_value uses, i.e. those with the same source order number as the node.
+		search: for (let value in mDAG.mDbgInfo.ValuesOf(node))
+		{
+			if (value.mIsEmitted || ((order != 0) && (value.mOrder != order)))
+				continue;
+			// If the value has any VReg location operands which haven't been mapped then either that node is no longer available or we just haven't visited the node
+			// yet. In the former case we should emit an undef dbg_value, but we can do it later. And for the latter we'll want to wait until all dependent nodes have
+			// been visited.
+			if (!value.mIsInvalidated)
+			{
+				for (let location in value.mLocations)
+				{
+					if ((location.mKind == .Node) && !emitter.HasRegister(location.mValue))
+						continue search;
+				}
+			}
+			let inst = emitter.EmitDbgValue(value);
+			orders.Add((value.mOrder, inst));
+			mBlock.Insert(inst, emitter.mInsertPos);
+		}
+	}
+
+	/// Remembers the source order of a new instruction, to know where to put debug values.
+	void ProcessSourceNode(InstrEmitter emitter, SDNode node, List<(int32 order, MachineInstr inst)> orders, HashSet<int32> seen, MachineInstr added)
+	{
+		let order = node.mIROrder;
+		if ((order == 0) || seen.Contains(order))
+		{
+			// Process any valid SDDbgValues even if node does not have any order assigned.
+			ProcessDbgValues(emitter, node, orders, 0);
+			return;
+		}
+		// If a new instruction was generated for this Order number, record it. Otherwise, leave this order number unseen: we will either find later instructions
+		// for it, or leave it unseen if there were no instructions at all.
+		if (added != null)
+		{
+			seen.Add(order);
+			orders.Add((order, added));
+		}
+		// Even if no instruction was generated, a Value may have become defined via earlier nodes. Try to process them now.
+		ProcessDbgValues(emitter, node, orders, order);
+	}
+
+	/// Inserts all the dbg_values which have not already been inserted in source order sequence.
+	void EmitRemainingDbgValues(InstrEmitter emitter, List<(int32 order, MachineInstr inst)> orders)
+	{
+		let info = mDAG.mDbgInfo;
+		let blockBegin = mBlock.FirstNonPHI;
+		// Sort the source order instructions and use the order to insert debug values.
+		StableSort.Sort(orders, scope (a, b) => a.order <=> b.order);
+		StableSort.Sort(info.mValues, scope (a, b) => a.mOrder <=> b.mOrder);
+		int next = 0;
+		int32 lastOrder = 0;
+		for (let (order, inst) in orders)
+		{
+			// Insert all SDDbgValue's whose order(s) are before "order".
+			for (; next < info.mValues.Count; next++)
+			{
+				let value = info.mValues[next];
+				if ((value.mOrder < lastOrder) || (value.mOrder >= order))
+					break;
+				if (value.mIsEmitted)
+					continue;
+				// Insert to start of the BB (after PHIs), or at the instruction.
+				mBlock.Insert(emitter.EmitDbgValue(value), (lastOrder == 0) ? blockBegin : inst);
+			}
+			lastOrder = order;
+		}
+		// Add trailing DbgValue's before the terminator. FIXME: May want to add some of them before one or more conditional branches?
+		let trailing = scope List<MachineInstr>();
+		for (; next < info.mValues.Count; next++)
+		{
+			if (!info.mValues[next].mIsEmitted)
+				trailing.Add(emitter.EmitDbgValue(info.mValues[next]));
+		}
+		let terminator = mBlock.FirstTerminator;
+		for (let inst in trailing)
+			mBlock.Insert(inst, terminator);
+
+		next = 0;
+		lastOrder = 0;
+		for (let (order, inst) in orders)
+		{
+			// Insert all SDDbgLabel's whose order(s) are before "order".
+			for (; (next < info.mLabels.Count) && (info.mLabels[next].mOrder >= lastOrder) && (info.mLabels[next].mOrder < order); next++)
+				mBlock.Insert(emitter.EmitDbgLabel(info.mLabels[next]), (lastOrder == 0) ? blockBegin : inst);
+			if (next == info.mLabels.Count)
+				break;
+			lastOrder = order;
+		}
 	}
 
 	/// Makes the instructions in the order of the schedule in front of the given one.
@@ -654,6 +757,19 @@ abstract class ScheduleDAGSDNodes : ScheduleDAG
 		let emitter = scope InstrEmitter(mDAG.mTLI, mBlock, insertPos);
 		let copyRegisters = scope Dictionary<SUnit, Register>();
 		let glued = scope List<SDNode>();
+		let hasDbg = !mDAG.mDbgInfo.IsEmpty;
+		let orders = scope List<(int32 order, MachineInstr inst)>();
+		let seen = scope HashSet<int32>();
+		// If this is the first BB, emit byval parameter dbg_value's.
+		if (hasDbg && (mBlock == mMF.FirstBlock))
+		{
+			for (let value in mDAG.mDbgInfo.mByValParameters)
+			{
+				mBlock.Insert(emitter.EmitDbgValue(value), insertPos);
+				// We re-emit the dbg_value closer to its use, too, after instructions are emitted to the BB.
+				value.mIsEmitted = false;
+			}
+		}
 		for (let unit in mSequence)
 		{
 			if (unit == null)
@@ -669,7 +785,33 @@ abstract class ScheduleDAGSDNodes : ScheduleDAG
 			for (var node = unit.mNode; node != null; node = node.GluedNode)
 				glued.Add(node);
 			while (!glued.IsEmpty)
-				EmitNode(emitter, glued.PopBack(), unit.mOrigNode != unit, unit.mIsCloned);
+			{
+				let node = glued.PopBack();
+				let added = EmitNode(emitter, node, unit.mOrigNode != unit, unit.mIsCloned);
+				// Remember the source order of the inserted instruction.
+				if (hasDbg)
+					ProcessSourceNode(emitter, node, orders, seen, added);
+			}
+		}
+		if (hasDbg)
+			EmitRemainingDbgValues(emitter, orders);
+
+		// In some cases, DBG_VALUEs might be inserted after the first terminator, which results in an invalid MBB. If that happens, move the DBG_VALUEs before the
+		// first terminator.
+		let terminator = mBlock.FirstTerminator;
+		if (terminator == null)
+			return;
+		for (var inst = terminator.NextBundle; (inst != null) && (inst != insertPos);)
+		{
+			let following = inst.NextBundle;
+			if (inst.IsDebugValue)
+			{
+				// The DBG_VALUE was referencing a value produced by a terminator. By moving the DBG_VALUE, the referenced value also needs invalidating.
+				inst[0].ChangeTo(.Use(.None));
+				mBlock.Remove(inst);
+				mBlock.Insert(inst, terminator);
+			}
+			inst = following;
 		}
 	}
 }

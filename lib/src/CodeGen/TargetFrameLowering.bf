@@ -45,6 +45,8 @@ abstract class TargetFrameLowering
 	public virtual void EmitFullCFA(MachineBasicBlock block, MachineInstr before) => CodeGenError.Fatal("the target has no unwind information for sections of blocks");
 
 	/// The canonical frame address on entry to a function is this far from a register.
+	/// Where the frame base of the debugger is relative to the CFA, or null if it is the frame register.
+	public virtual int64? GetDwarfFrameBaseCFA(MachineFunction func) => null;
 	public abstract int64 InitialCFAOffset { get; }
 	public abstract MCRegister InitialCFARegister { get; }
 

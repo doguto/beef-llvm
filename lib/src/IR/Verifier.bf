@@ -29,6 +29,7 @@ class Verifier
 	bool mBrokenDebugInfo;
 
 	HashSet<Metadata> mVisitedMetadata = new .() ~ delete _;
+	List<MDNode> mCompileUnits = new .() ~ delete _;
 	HashSet<Constant> mVisitedConstants = new .() ~ delete _;
 	/// The function each subprogram is attached to.
 	Dictionary<MDNode, IRFunction> mSubprograms = new .() ~ delete _;
@@ -151,7 +152,25 @@ class Verifier
 		VisitStringList("llvm.ident");
 		VisitStringList("llvm.commandline");
 		VisitErrnoTBAA();
+		VerifyCompileUnits();
 		VerifyDeoptimizeCallingConvs();
+	}
+
+	/// Where equal types of several modules are merged, they may refer to units of other modules.
+	void VerifyCompileUnits()
+	{
+		if (mContext.mMergesDebugTypes)
+			return;
+		let listed = scope HashSet<Metadata>();
+		for (let named in mModule.mNamedMetadata)
+		{
+			if (named.mName != "llvm.dbg.cu")
+				continue;
+			for (let unit in named.mOperands)
+				listed.Add(unit);
+		}
+		for (let unit in mCompileUnits)
+			CheckDI!(listed.Contains(unit), "DICompileUnit not listed in llvm.dbg.cu");
 	}
 
 	// Helpers

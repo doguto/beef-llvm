@@ -199,29 +199,12 @@ class MachineFunction
 		{
 			if (mSource.HasFnAttribute(.UWTable) || !mSource.HasFnAttribute(.NoUnwind) || (mSource.Personality != null))
 				return true;
-			return HasDebugInfo;
+			return HasDebugInfo || ((TargetMachine != null) && TargetMachine.mOptions.mForceDwarfFrameSection);
 		}
 	}
 
 	/// Whether a compile unit of the module wants debug information.
-	public bool HasDebugInfo
-	{
-		get
-		{
-			for (let node in mSource.mModule.mNamedMetadata)
-			{
-				if (node.mName != "llvm.dbg.cu")
-					continue;
-				for (let unit in node.mOperands)
-				{
-					let kind = unit?.GetField("emissionKind");
-					if ((kind != null) && (kind.mText != "NoDebug"))
-						return true;
-				}
-			}
-			return false;
-		}
-	}
+	public bool HasDebugInfo => AsmPrinter.HasDebugInfo(mSource.mModule);
 
 	// Blocks
 
@@ -390,6 +373,20 @@ class MachineFunction
 		return inst;
 	}
 
+	/// A DBG_VALUE that is not in a block yet.
+	public MachineInstr CreateDebugValue(MDNode debugLoc, bool isIndirect, MachineOperand location, MDNode variable, MDNode expression)
+	{
+		let inst = CreateInstr(TargetOpcode.DBG_VALUE, debugLoc);
+		inst.Add(location);
+		if (isIndirect)
+			inst.Imm(0);
+		else
+			inst.Use(.None);
+		inst.Add(.Metadata(variable));
+		inst.Add(.Metadata(expression));
+		return inst;
+	}
+
 	/// Copies an instruction with those that follow it in its bundle.
 	public MachineInstr CloneBundle(MachineBasicBlock block, MachineInstr before, MachineInstr original)
 	{
@@ -422,8 +419,12 @@ class MachineFunction
 	}
 	public void CopyCallSite(MachineInstr old, MachineInstr added)
 	{
-		if (!mCallSites.TryGetValue(CallOf(old), let info))
-			return;
+		if (mCallSites.TryGetValue(CallOf(old), let info))
+			AddCallSite(added, info);
+	}
+	/// Remembers a copy of the information about a call.
+	public void AddCallSite(MachineInstr added, CallSiteInfo info)
+	{
 		let copy = new CallSiteInfo();
 		copy.mArgRegs.AddRange(info.mArgRegs);
 		copy.mCalleeTypeIDs.AddRange(info.mCalleeTypeIDs);

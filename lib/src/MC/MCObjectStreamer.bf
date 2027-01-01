@@ -67,6 +67,7 @@ class MCObjectStreamer : MCStreamer
 
 	protected override void ChangeSection(MCSection section)
 	{
+		mContext.mDwarfLocSeen = false;
 		if (section.mGroup != null)
 			mAssembler.RegisterSymbol(section.mGroup);
 		if ((section.mFlags & ELF.SHF_GNU_RETAIN) != 0)
@@ -176,6 +177,7 @@ class MCObjectStreamer : MCStreamer
 
 	public override void EmitBytes(Span<uint8> data)
 	{
+		MCDwarfLineEntry.Make(this, mCurrentSection);
 		CurrentFragment.mFixedSize += (.)data.Length;
 		mCurrentSection.mContents.AddRange(data);
 	}
@@ -183,6 +185,7 @@ class MCObjectStreamer : MCStreamer
 	public override void EmitValue(MCExpr value, int size)
 	{
 		VisitUsedExpr(value);
+		MCDwarfLineEntry.Make(this, mCurrentSection);
 		if (value.EvaluateAsAbsolute(let intValue, mAssembler))
 		{
 			if (!MathExtras.IsUIntN(8 * size, (.)intValue) && !MathExtras.IsIntN(8 * size, intValue))
@@ -319,6 +322,7 @@ class MCObjectStreamer : MCStreamer
 			if (instruction[i].IsExpr)
 				VisitUsedExpr(instruction[i].Expr);
 		}
+		MCDwarfLineEntry.Make(this, mCurrentSection);
 		let bytes = scope List<uint8>();
 		let fixups = scope List<MCFixup>();
 		mAssembler.mEmitter.EncodeInstruction(instruction, bytes, fixups);
@@ -356,6 +360,54 @@ class MCObjectStreamer : MCStreamer
 		EmitLabel(frame.mEnd);
 	}
 
+	public override void EmitDwarfLocDirective(MCDwarfLoc loc, StringView fileName = "", StringView comment = "")
+	{
+		// Of two directives in a row, the first one gets an entry, too.
+		MCDwarfLineEntry.Make(this, mCurrentSection);
+		base.EmitDwarfLocDirective(loc, fileName, comment);
+	}
+
+	/// Emits the opcodes for a row of a line table that is lineDelta after the one at lastLabel, or the first one if that is null.
+	/// A lineDelta of int64.MaxValue ends the sequence.
+	public void EmitDwarfAdvanceLineAddr(int64 lineDelta, MCSymbol lastLabel, MCSymbol label)
+	{
+		let bytes = scope List<uint8>();
+		if (lastLabel == null)
+		{
+			let pointerSize = mContext.mAsmInfo.mCodePointerSize;
+			EmitInt8(Dwarf.DW_LNS_extended_op);
+			EmitULEB128IntValue((.)pointerSize + 1);
+			EmitInt8(Dwarf.DW_LNE_set_address);
+			EmitSymbolValue(label, pointerSize);
+			MCDwarfLineAddr.Encode(mContext, lineDelta, 0, bytes);
+			EmitBytes((Span<uint8>)bytes);
+			return;
+		}
+		if (!label.IsVariable && !lastLabel.IsVariable && (label.mFragment != null) && (label.mFragment == lastLabel.mFragment))
+		{
+			MCDwarfLineAddr.Encode(mContext, lineDelta, label.mOffset - lastLabel.mOffset, bytes);
+			EmitBytes((Span<uint8>)bytes);
+			return;
+		}
+		let fragment = CurrentFragment;
+		fragment.mKind = .DwarfLine;
+		fragment.mExpr = MCBinaryExpr.CreateSub(label, lastLabel, mContext);
+		fragment.mValue = lineDelta;
+		NewFragment();
+	}
+
+	/// Ends a sequence at endLabel, or at the end of the section if that is null.
+	public void EmitDwarfLineEndEntry(MCSection section, MCSymbol lastLabel, MCSymbol endLabel)
+	{
+		var label = endLabel;
+		if (label == null)
+		{
+			label = EndSection(section);
+			SwitchSection(mContext.ObjectFileInfo.DwarfLineSection);
+		}
+		EmitDwarfAdvanceLineAddr(int64.MaxValue, lastLabel, label);
+	}
+
 	/// Emits a CFI advance from lastLabel to label.
 	public void EmitDwarfAdvanceFrameAddr(MCSymbol lastLabel, MCSymbol label)
 	{
@@ -372,7 +424,14 @@ class MCObjectStreamer : MCStreamer
 			return;
 		FinalizeCGProfile();
 		if (!mFrames.IsEmpty)
-			MCDwarfFrameEmitter.Emit(this, mFrames);
+		{
+			if (mHasEHFrame)
+				MCDwarfFrameEmitter.Emit(this, mFrames, true);
+			if (mHasDebugFrame)
+				MCDwarfFrameEmitter.Emit(this, mFrames, false);
+		}
+		MCDwarfLineTable.Emit(this);
+		mContext.mPseudoProbes.Emit(this);
 		mAssembler.Finish();
 	}
 }

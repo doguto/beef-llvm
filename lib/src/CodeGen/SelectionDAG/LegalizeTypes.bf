@@ -160,7 +160,11 @@ class DAGTypeLegalizer
 	/// corresponding to the original type are exactly equal to Op. The extra bits contain rubbish, so the promoted value may need to be zero- or
 	/// sign-extended from the original type before it is usable (the helpers SExtPromotedInteger and ZExtPromotedInteger can do this for you).
 	SDValue GetPromotedInteger(SDValue op) => GetMapped(mPromotedIntegers, op);
-	void SetPromotedInteger(SDValue op, SDValue result) => SetMapped(mPromotedIntegers, op, result);
+	void SetPromotedInteger(SDValue op, SDValue result)
+	{
+		SetMapped(mPromotedIntegers, op, result);
+		mDAG.TransferDbgValues(op, GetPromotedInteger(op));
+	}
 
 	/// Get a promoted operand and sign extend it to the final size.
 	SDValue SExtPromotedInteger(SDValue op)
@@ -188,7 +192,17 @@ class DAGTypeLegalizer
 	/// Given a processed operand Op which was expanded into two integers of half the size, this returns the two halves. The low bits of Op are exactly
 	/// equal to the bits of Lo; the high bits exactly equal Hi.
 	void GetExpandedInteger(SDValue op, ref SDValue lo, ref SDValue hi) => GetMapped(mExpandedIntegers, op, ref lo, ref hi);
-	void SetExpandedInteger(SDValue op, SDValue lo, SDValue hi) => SetMapped(mExpandedIntegers, op, lo, hi);
+	void SetExpandedInteger(SDValue op, SDValue first, SDValue second)
+	{
+		SetMapped(mExpandedIntegers, op, first, second);
+		if (!op.mNode.HasDebugValue)
+			return;
+		// Don't invalidate the source debug value until it's been transferred to the high and low bits.
+		SDValue lo = default, hi = default;
+		GetExpandedInteger(op, ref lo, ref hi);
+		mDAG.TransferDbgValues(op, lo, 0, (.)lo.Type.Bits, false);
+		mDAG.TransferDbgValues(op, hi, (.)lo.Type.Bits, (.)hi.Type.Bits);
+	}
 
 	/// Given an operand Op of Float type, returns the integer if the Op is not supported in target HW and converted to the integer. The integer contains
 	/// exactly the same bits as Op - only the type changed. If the Op doesn't need to be softened, it is returned itself.

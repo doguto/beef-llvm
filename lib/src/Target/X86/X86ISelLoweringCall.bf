@@ -189,7 +189,7 @@ extension X86TargetLowering
 			chain = returnAddress.GetValue(1);
 		}
 
-		let callSite = (mTM.mOptions.mEmitCallSiteInfo) ? new CallSiteInfo() : null;
+		let callSite = (mTM.mOptions.mEmitCallSiteInfo) ? dag.CreateCallSiteInfo() : null;
 		let registers = scope List<(Register register, SDValue value)>();
 		let stores = scope List<SDValue>();
 		int index = -1;

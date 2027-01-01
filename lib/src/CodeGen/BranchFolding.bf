@@ -1077,7 +1077,13 @@ class BranchFolder
 	static void HoistDebugInstr(MachineInstr inst, MachineInstr place)
 	{
 		if (inst.IsDebugRef)
-			CodeGenError.Fatal("references to instructions in debug information are not supported yet in branch folding");
+		{
+			// The reference itself stays where it is.
+			let func = inst.mParent.mFunc;
+			place.mParent.Insert(func.CreateDebugValue(inst.mDebugLoc, false, .Use(.None), (MDNode)inst.DebugVariable.Metadata,
+				(MDNode)inst.DebugExpression.Metadata), place);
+			return;
+		}
 		if (inst.IsDebugPHI)
 		{
 			inst.Erase();

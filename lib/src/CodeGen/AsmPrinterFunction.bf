@@ -14,12 +14,26 @@ using BeefLLVM.Support;
 
 namespace BeefLLVM.CodeGen;
 
+struct BlockSectionRange
+{
+	public MBBSectionID mSection;
+	public MCSymbol mBegin;
+	public MCSymbol mEnd;
+
+	public this(MBBSectionID section, MCSymbol begin, MCSymbol end)
+	{
+		mSection = section;
+		mBegin = begin;
+		mEnd = end;
+	}
+}
+
 extension AsmPrinter
 {
 	/// Whether something refers to the start and the end of a function.
-	static bool NeedsFunctionLabels(MachineFunction func)
+	bool NeedsFunctionLabels(MachineFunction func)
 	{
-		if (func.HasDebugInfo || func.TargetMachine.mOptions.mEmitStackSizeSection || func.TargetMachine.mOptions.mBlockAddressMap || func.mSource.HasFnAttribute("patchable-function-entry") || func.mSource.HasFnAttribute("function-instrument") ||
+		if (mHasDebugInfo || func.TargetMachine.mOptions.mEmitStackSizeSection || func.TargetMachine.mOptions.mBlockAddressMap || func.mSource.HasFnAttribute("patchable-function-entry") || func.mSource.HasFnAttribute("function-instrument") ||
 			func.mSource.HasFnAttribute("xray-instruction-threshold") || !func.mLandingPads.IsEmpty || func.mHasEHFunclets ||
 			(func.mSource.GetMetadata((.)MDKind.PCSections) != null))
 			return true;
@@ -28,9 +42,38 @@ extension AsmPrinter
 		return (personality != null) && !EHPersonality.Classify(personality).IsNoOpWithoutInvoke;
 	}
 
+	/// Whether a function asks to keep its frame pointer, even if it would not need it.
+	public static bool KeepsFramePointer(MachineFunction func)
+	{
+		let kind = func.mSource.GetFnAttribute("frame-pointer")?.mString;
+		return (kind == "all") || (((kind == "non-leaf") || (kind == "non-leaf-no-reserve")) && func.mFrame.mHasCalls);
+	}
+
 	/// Whether the unwinder has to know about a function.
 	public static bool NeedsUnwindTable(IRFunction func) =>
 		func.HasFnAttribute(.UWTable) || !func.HasFnAttribute(.NoUnwind) || (func.Personality != null);
+
+	/// The part of the current function that a block belongs to.
+	public BlockSectionRange GetSectionRange(MachineBasicBlock block) => GetSectionRange(block.mSection);
+
+	public BlockSectionRange GetSectionRange(MBBSectionID section)
+	{
+		for (let range in mSectionRanges)
+		{
+			if (range.mSection == section)
+				return range;
+		}
+		Runtime.FatalError("the section has not been emitted");
+	}
+
+	/// Ends the section of a block if it is the last one there.
+	protected void EndBlockSection(MachineBasicBlock block)
+	{
+		if (!block.mIsEndSection)
+			return;
+		mDwarfDebug?.EndBlockSection();
+		mExceptions.EndFrame();
+	}
 
 	public void EmitFunction(MachineFunction func)
 	{
@@ -42,9 +85,8 @@ extension AsmPrinter
 		mFunctionBegin = NeedsFunctionLabels(func) ? mContext.CreateTempSymbol("func_begin") : null;
 		mFunctionLocal = null;
 		StartSections();
+		mSectionRanges.Add(.((func.FirstBlock != null) ? func.FirstBlock.mSection : .(.Default), mFunctionBegin, null));
 		EmitFunctionHeader();
-		if (func.FirstBlock != null)
-			mSectionRanges[func.FirstBlock.mSection] = (mBegin: mFunctionBegin, mEnd: null);
 		if (mIsVerbose)
 		{
 			DeleteAndNullify!(mLoops);
@@ -171,6 +213,7 @@ extension AsmPrinter
 		}
 		if (mFunctionBegin != null)
 			mStreamer.EmitLabel(mFunctionBegin);
+		mDwarfDebug?.BeginFunction(mFunc);
 		mExceptions.BeginFunction(mFunc);
 		if (source.PrologueData != null)
 			EmitConstant(source.PrologueData);
@@ -197,11 +240,11 @@ extension AsmPrinter
 		mStreamer.EmitELFSize(mFunctionSymbol, size);
 		if (mFunctionLocal != null)
 			mStreamer.EmitELFSize(mFunctionLocal, size);
+		mSectionRanges[0].mEnd = mFunctionEnd;
 		if ((mFunc.LastBlock == null) || !mFunc.LastBlock.mIsEndSection)
 			mExceptions.EndFrame();
-		if (mFunc.FirstBlock != null)
-			mSectionRanges[mFunc.FirstBlock.mSection] = (mBegin: mFunctionBegin, mEnd: mFunctionEnd);
 		EmitJumpTables();
+		mDwarfDebug?.EndFunction(mFunc);
 		mExceptions.EndFunction(mFunc);
 		EmitAddressMap();
 		EmitPCSections();
@@ -324,6 +367,7 @@ extension AsmPrinter
 		if (block.mIsEHFuncletEntry)
 			CodeGenError.Fatal(scope $"'{mFunc.mSource.Name}': funclets are not supported yet");
 		SwitchToBlockSection(block);
+		mDwarfDebug?.BeginCodeAlignment(block);
 		// Emit an alignment directive for this block, if needed.
 		EmitAlignment(block.mAlign, null, block.mMaxBytesForAlignment);
 		// If the block has its address taken, emit any labels that were used to reference the block. It is possible that there is more than one label
@@ -356,7 +400,10 @@ extension AsmPrinter
 			mStreamer.EmitRawComment(scope $" %bb.{block.mNumber}:", false);
 		// With BB sections, each basic block must handle CFI information on its own if it begins a section.
 		if (StartsOtherSection(block))
+		{
+			mDwarfDebug?.BeginBlockSection(block);
 			mExceptions.BeginSection(block);
+		}
 	}
 
 	/// Tells where a block is in the loops around it.
@@ -403,6 +450,7 @@ extension AsmPrinter
 			mStreamer.EmitLabel(inst.PreSymbol);
 		if (inst.PCSections != null)
 			EmitPCSectionsLabel(inst.PCSections);
+		mDwarfDebug?.BeginInstruction(inst);
 		if (mIsVerbose)
 			EmitSpillComments(inst);
 		switch (inst.Opcode)
@@ -413,8 +461,14 @@ extension AsmPrinter
 			Comment("EH_LABEL");
 			mStreamer.EmitLabel(inst[0].Symbol);
 		case TargetOpcode.INLINEASM, TargetOpcode.INLINEASM_BR: EmitInlineAsm(inst);
-		// Variables are not in the output yet.
-		case TargetOpcode.DBG_VALUE, TargetOpcode.DBG_VALUE_LIST, TargetOpcode.DBG_INSTR_REF, TargetOpcode.DBG_PHI, TargetOpcode.DBG_LABEL:
+		case TargetOpcode.DBG_VALUE, TargetOpcode.DBG_VALUE_LIST:
+			if (mIsVerbose)
+				EmitDebugValueComment(inst);
+		// These have become debug values.
+		case TargetOpcode.DBG_INSTR_REF, TargetOpcode.DBG_PHI:
+		case TargetOpcode.DBG_LABEL:
+			if (mIsVerbose)
+				EmitDebugLabelComment(inst);
 		case TargetOpcode.IMPLICIT_DEF:
 			if (mIsVerbose)
 				CommentLine(scope String("implicit-def: ")..PrintRegister(inst[0].Reg, mFunc.mRegisterInfo));
@@ -441,13 +495,104 @@ extension AsmPrinter
 		case TargetOpcode.MEMBARRIER: mStreamer.EmitRawComment("MEMBARRIER");
 		// This instruction is only used to note jump table debug info, it's purely meta information.
 		case TargetOpcode.JUMP_TABLE_DEBUG_INFO, TargetOpcode.INIT_UNDEF:
-		case TargetOpcode.LOCAL_ESCAPE, TargetOpcode.PSEUDO_PROBE, TargetOpcode.RELOC_NONE:
+		case TargetOpcode.PSEUDO_PROBE: EmitPseudoProbe(inst);
+		case TargetOpcode.LOCAL_ESCAPE, TargetOpcode.RELOC_NONE:
 			CodeGenError.Fatal(scope $"'{mFunc.mSource.Name}': output for {mFunc.mInstrInfo.GetName(inst.Opcode)} is not supported yet");
 		default: EmitInstruction(inst);
 		}
 		// If there is a post-instruction symbol, emit a label for it here.
 		if (inst.PostSymbol != null)
 			mStreamer.EmitLabel(inst.PostSymbol);
+		mDwarfDebug?.EndInstruction();
+	}
+
+	/// Explains where a variable is.
+	void EmitDebugValueComment(MachineInstr inst)
+	{
+		let text = scope String("DEBUG_VALUE: ");
+		let variable = (MDNode)inst.DebugVariable.Metadata;
+		if (variable.ScopeNode.Is("DISubprogram") && !variable.ScopeNode.Name.IsEmpty)
+			text.Append(variable.ScopeNode.Name, ":");
+		text.Append(variable.Name, " <- ");
+		let expression = (MDNode)inst.DebugExpression.Metadata;
+		let elements = scope List<uint64>();
+		// First convert this to a non-variadic expression if possible, to simplify the output.
+		if (!DIExpr.GetSingleLocationElements(expression, elements))
+			DIExpr.GetElements(expression, elements);
+		if (!elements.IsEmpty)
+		{
+			text.Append('[');
+			for (int i = 0; i < elements.Count; i += DIExpr.SizeAt(elements, i))
+			{
+				if (i != 0)
+					text.Append(", ");
+				text.Append(BeefLLVM.BinaryFormat.Dwarf.OperationName((.)elements[i]));
+				for (int j = 1; j < DIExpr.SizeAt(elements, i); j++)
+					text.AppendF($" {elements[i + j]}");
+			}
+			text.Append("] ");
+		}
+		let (first, end) = inst.DebugOperandRange;
+		for (int i = first; i < end; i++)
+		{
+			if (i != first)
+				text.Append(", ");
+			let operand = inst[i];
+			switch (operand.mKind)
+			{
+			case .FPImmediate:
+				let constant = operand.FPImm;
+				if (constant.mValue.mBits.Width > 64)
+					text.Append("(long double) ");
+				let number = constant.mValue.ToDouble().ToString(.. scope String(), "e", null);
+				// C has only two digits in an exponent if that is enough.
+				let exponent = number.LastIndexOf('e');
+				if ((exponent >= 0) && (number.Length == exponent + 5) && (number[exponent + 2] == '0'))
+					number.Remove(exponent + 2, 1);
+				text.Append(number);
+			case .Immediate: operand.Imm.ToString(text);
+			case .CImmediate: operand.CImm.mValue.ToString(text, 10, false);
+			case .TargetIndex: text.AppendF($"!target-index({operand.Index},{operand.Offset})");
+			case .Register, .FrameIndex:
+				Register register;
+				int64? offset = null;
+				if (operand.IsReg)
+					register = operand.Reg;
+				else
+				{
+					offset = mFunc.mFrameLowering.GetFrameIndexReference(mFunc, operand.Index, let base_);
+					register = .(base_);
+				}
+				if (!register.IsValid)
+				{
+					// Suppress offset, it is not meaningful here.
+					text.Append("undef");
+					break;
+				}
+				// The second operand is only an offset if it's an immediate.
+				if (inst.IsNonListDebugValue && inst[1].IsImm)
+					offset = inst[1].Imm;
+				if (offset.HasValue)
+					text.Append('[');
+				text.PrintRegister(register, mFunc.mRegisterInfo);
+				if (offset.HasValue)
+					text.AppendF($"+{offset.Value}]");
+			default: Runtime.FatalError("unexpected operand of a DBG_VALUE");
+			}
+		}
+		// NOTE: Want this comment at start of line, don't emit with AddComment.
+		mStreamer.EmitRawComment(text);
+	}
+
+	void EmitDebugLabelComment(MachineInstr inst)
+	{
+		let text = scope String("DEBUG_LABEL: ");
+		let label = (MDNode)inst[0].Metadata;
+		let scopeNode = label.ScopeNode.NonLexicalBlockFileScope;
+		if (scopeNode.Is("DISubprogram") && !scopeNode.Name.IsEmpty)
+			text.Append(scopeNode.Name, ":");
+		text.Append(label.Name);
+		mStreamer.EmitRawComment(text);
 	}
 
 	void CommentLine(StringView text)
@@ -511,7 +656,7 @@ extension AsmPrinter
 
 	void EmitCFI(MachineInstr inst)
 	{
-		if (!NeedsUnwindTable(mFunc.mSource))
+		if (GetCFISection(mFunc.mSource) == .None)
 			return;
 		// If there is no "real" instruction following this CFI instruction, skip emitting it; it would be beyond the end of the function's FDE range.
 		if (inst.mParent == mFunc.LastBlock)

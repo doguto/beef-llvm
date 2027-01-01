@@ -444,6 +444,7 @@ extension RegAllocGreedy
 		}
 		let numbers = scope List<int>();
 		mEditor.Finish(numbers);
+		mDebugVariables.SplitRegister(interval.mRegister, edit.Registers);
 		let oldBlocks = mAnalysis.NumLiveBlocks;
 		for (int i < edit.Count)
 		{
@@ -541,6 +542,7 @@ extension RegAllocGreedy
 			return;
 		let numbers = scope List<int>();
 		mEditor.Finish(numbers);
+		mDebugVariables.SplitRegister(interval.mRegister, edit.Registers);
 		for (int i < edit.Count)
 		{
 			var info = ref GetInfo(edit[i]);
@@ -580,6 +582,7 @@ extension RegAllocGreedy
 		if (edit.IsEmpty)
 			return;
 		mEditor.Finish(scope .());
+		mDebugVariables.SplitRegister(interval.mRegister, edit.Registers);
 		// These are as small as possible.
 		SetNewStage(edit.Registers, .Spill);
 	}
@@ -734,6 +737,7 @@ extension RegAllocGreedy
 		mEditor.Use(start, mEditor.LeaveAfter(uses[bestEnd]));
 		let numbers = scope List<int>();
 		mEditor.Finish(numbers);
+		mDebugVariables.SplitRegister(interval.mRegister, edit.Registers);
 		// If the new interval has as many instructions as the old one, the next split must make progress.
 		let newGaps = (((bestStart != 0) || info.mLiveIn) ? 1 : 0) + bestEnd - bestStart + (((bestEnd != count) || info.mLiveOut) ? 1 : 0);
 		if (newGaps >= count)

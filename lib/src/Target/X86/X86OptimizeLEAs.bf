@@ -6,6 +6,7 @@
 using System;
 using System.Collections;
 using BeefLLVM.CodeGen;
+using BeefLLVM.IR;
 
 namespace BeefLLVM.Target;
 
@@ -141,6 +142,27 @@ class X86OptimizeLEAs
 		return true;
 	}
 
+	/// Has a debug value use another register, which differs by a number.
+	static void ReplaceDebugValue(MachineInstr inst, Register old, Register replacement, int64 distance)
+	{
+		var expression = (MDNode)inst.DebugExpression.Metadata;
+		let (start, end) = inst.DebugOperandRange;
+		for (int i = start; i < end; i++)
+		{
+			if (!inst[i].IsReg || (inst[i].Reg != old))
+				continue;
+			if (distance != 0)
+			{
+				let ops = scope List<uint64>();
+				DIExpr.AppendOffset(ops, distance);
+				expression = inst.IsNonListDebugValue ? DIExpr.Prepend(expression, ops, true) : DIExpr.AppendOpsToArg(expression, ops, (.)(i - start), false);
+			}
+			inst[i].Reg = replacement;
+			inst[i].SubReg = 0;
+		}
+		inst.DebugExpression.Metadata = expression;
+	}
+
 	void Replace(MachineInstr first, MachineInstr last)
 	{
 		let register = last[0].Reg;
@@ -150,7 +172,10 @@ class X86OptimizeLEAs
 			let use = mRegInfo.Uses(register).First;
 			let inst = use.mParent;
 			if (inst.IsDebugInstr)
-				CodeGenError.Fatal("x86-optimize-leas: debug values of removed address computations are not supported yet");
+			{
+				ReplaceDebugValue(inst, register, first[0].Reg, distance);
+				continue;
+			}
 			use.Reg = first[0].Reg;
 			let displacement = &inst[GetMemoryOperand(inst) + X86.AddrDisp];
 			if (displacement.IsImm)

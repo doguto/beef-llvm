@@ -159,7 +159,7 @@ class MCAssembler
 	{
 		switch (fragment.mKind)
 		{
-		case .Data, .Relaxable, .LEB, .DwarfFrame:
+		case .Data, .Relaxable, .LEB, .DwarfFrame, .DwarfLine:
 			return (.)(fragment.mFixedSize + fragment.mTailSize);
 		case .Align:
 			return (.)fragment.mFixedSize + fragment.mPadding;
@@ -271,6 +271,15 @@ class MCAssembler
 		fragment.SetTail(bytes);
 	}
 
+	void RelaxDwarfLine(MCFragment fragment)
+	{
+		if (!fragment.mExpr.EvaluateKnownAbsolute(let delta, this))
+			Runtime.FatalError("the distance between two rows of a line table is not known");
+		let bytes = scope List<uint8>();
+		MCDwarfLineAddr.Encode(mContext, fragment.mValue, (.)delta, bytes);
+		fragment.SetTail(bytes);
+	}
+
 	/// Returns whether the size changed.
 	bool RelaxFragment(MCFragment fragment)
 	{
@@ -280,6 +289,7 @@ class MCAssembler
 		case .Relaxable: RelaxInstruction(fragment);
 		case .LEB: RelaxLEB(fragment);
 		case .DwarfFrame: RelaxDwarfFrame(fragment);
+		case .DwarfLine: RelaxDwarfLine(fragment);
 		case .Fill, .Org: return fragment.mNext.mOffset - fragment.mOffset != size;
 		case .Data, .Align: return false;
 		}
@@ -359,7 +369,7 @@ class MCAssembler
 		switch (fragment.mKind)
 		{
 		case .Data:
-		case .Relaxable, .LEB, .DwarfFrame:
+		case .Relaxable, .LEB, .DwarfFrame, .DwarfLine:
 			output.AddRange(fragment.Tail);
 		case .Align:
 			if (fragment.mEmitNops)

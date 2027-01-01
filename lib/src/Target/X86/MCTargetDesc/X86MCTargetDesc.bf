@@ -40,7 +40,7 @@ static class X86MCTargetDesc
 		new X86IntelInstPrinter(asmInfo ?? IntelAsmInfo, InstrInfo, RegisterInfo) : new X86ATTInstPrinter(asmInfo ?? AsmInfo, InstrInfo, RegisterInfo);
 	public static MCCodeEmitter CreateCodeEmitter(MCContext context) => new X86MCCodeEmitter(InstrInfo, context);
 
-	public static MCAsmBackend CreateAsmBackend(MCContext context, int maxNopSize = X86AsmBackend.cDefaultMaxNopSize) => new X86AsmBackend(context, maxNopSize);
+	public static MCAsmBackend CreateAsmBackend(MCContext context) => new X86AsmBackend(context);
 
 	/// A streamer that appends assembly text to output. isVerbose adds comments that explain it, and showsEncoding the bytes of instructions.
 	/// variant is the syntax of instructions, 0 for that of AT&T, 1 for that of Intel, or -1 for that of the context.
@@ -53,9 +53,9 @@ static class X86MCTargetDesc
 		return streamer;
 	}
 
-	/// A streamer that appends an ELF object to output in Finish. Padding in code consists of instructions of up to maxNopSize bytes.
-	public static MCStreamer CreateObjectStreamer(MCContext context, List<uint8> output, int maxNopSize = X86AsmBackend.cDefaultMaxNopSize) =>
-		new MCObjectStreamer(new MCAssembler(context, CreateAsmBackend(context, maxNopSize), CreateCodeEmitter(context), new X86ELFObjectWriter(context, output)));
+	/// A streamer that appends an ELF object to output in Finish.
+	public static MCStreamer CreateObjectStreamer(MCContext context, List<uint8> output) =>
+		new MCObjectStreamer(new MCAssembler(context, CreateAsmBackend(context), CreateCodeEmitter(context), new X86ELFObjectWriter(context, output)));
 
 	/// Assembles source in the syntax of the context. Errors go to the context of streamer; returns true if there were any.
 	public static bool ParseAssembly(StringView sourceName, StringView source, MCStreamer streamer) =>

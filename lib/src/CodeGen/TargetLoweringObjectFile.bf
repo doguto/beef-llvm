@@ -101,6 +101,9 @@ enum RelocationInfo
 class TargetLoweringObjectFile
 {
 	public readonly MCContext mContext;
+	/// What stands for the offset of a thread-local variable in its block.
+	public uint16 mDebugThreadLocalSpecifier;
+	public MCExpr GetDebugThreadLocalSymbol(MCSymbol symbol) => MCSymbolRefExpr.Create(symbol, mContext, mDebugThreadLocalSpecifier);
 	readonly TargetMachine mMachine;
 	readonly DataLayout mLayout;
 	/// Tells sections that have the same name apart.

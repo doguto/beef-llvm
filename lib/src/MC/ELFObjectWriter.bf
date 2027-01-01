@@ -413,12 +413,16 @@ abstract class ELFObjectWriter
 		}
 	}
 
+	/// The relocations of call graph profiles only name symbols.
+	static bool HasAddends(MCSection section) => section.mType != ELF.SHT_LLVM_CALL_GRAPH_PROFILE;
+
 	MCSection CreateRelocationSection(MCSection section)
 	{
 		if (!mRelocations.ContainsKey(section))
 			return null;
-		let result = mContext.CreateSection(scope $".rela{section.mName}", ELF.SHT_RELA,
-			((section.mFlags & ELF.SHF_GROUP) != 0) ? ELF.SHF_GROUP : ELF.SHF_INFO_LINK, cRelocationSize, section.mGroup, false,
+		let hasAddends = HasAddends(section);
+		let result = mContext.CreateSection(scope $"{hasAddends ? ".rela" : ".rel"}{section.mName}", hasAddends ? ELF.SHT_RELA : ELF.SHT_REL,
+			((section.mFlags & ELF.SHF_GROUP) != 0) ? ELF.SHF_GROUP : ELF.SHF_INFO_LINK, (.)(hasAddends ? cRelocationSize : cRelocationSize - sizeof(int64)), section.mGroup, false,
 			MCSection.cNonUniqueID, section.mBegin);
 		result.mAlignment = 8;
 		return result;
@@ -431,7 +435,8 @@ abstract class ELFObjectWriter
 		{
 			Write(relocation.mOffset);
 			Write(((uint64)((relocation.mSymbol != null) ? relocation.mSymbol.mIndex : 0) << 32) | relocation.mType);
-			Write(relocation.mAddend);
+			if (HasAddends(section))
+				Write(relocation.mAddend);
 		}
 	}
 
@@ -460,13 +465,13 @@ abstract class ELFObjectWriter
 			uint32 info = 0;
 			switch (section.mType)
 			{
-			case ELF.SHT_RELA:
+			case ELF.SHT_REL, ELF.SHT_RELA:
 				link = mSymbolTableIndex;
 				info = section.mLinkedToSym.Section.mOrdinal;
 			case ELF.SHT_SYMTAB:
 				link = mStringTableIndex;
 				info = mFirstExternalSymbol;
-			case ELF.SHT_SYMTAB_SHNDX:
+			case ELF.SHT_SYMTAB_SHNDX, ELF.SHT_LLVM_CALL_GRAPH_PROFILE:
 				link = mSymbolTableIndex;
 			case ELF.SHT_GROUP:
 				link = mSymbolTableIndex;

@@ -53,7 +53,7 @@ extension SelectionDAGISel
 		mStackCheck = default;
 		SetFunction(func, dag);
 		// Of the targets here, it is x86-64 that has them.
-		func.mUseDebugInstrRef = (func.OptLevel != .None) && !source.HasFnAttribute(.OptimizeNone);
+		func.mUseDebugInstrRef = (func.TargetMachine.mOptions.mDwarf.mUseDebugInstrRef ?? true) && (func.OptLevel != .None) && !source.HasFnAttribute(.OptimizeNone);
 		delete mSDB;
 		delete mFuncInfo;
 		mFuncInfo = new .();
@@ -92,6 +92,9 @@ extension SelectionDAGISel
 			registers.ReplaceRegister(from, to);
 		}
 		registers.EmitLiveInCopies(func.FirstBlock);
+		InsertArgDbgValues();
+		if (func.mUseDebugInstrRef)
+			func.FinalizeDebugInstrRefs();
 
 		// Insert copies in the entry block and the return blocks.
 		if (mFuncInfo.mSplitCSR)
@@ -172,8 +175,11 @@ extension SelectionDAGISel
 		{
 			if (!mElidedArgCopyInstrs.Contains(inst))
 				mSDB.Visit(inst);
+			else
+				mSDB.VisitDbgInfo(inst);
 		}
 		mDAG.SetRoot(mSDB.GetControlRoot());
+		mSDB.ResolveOrClearDbgInfo();
 		hadTailCall = mSDB.mHasTailCall;
 		mSDB.Clear();
 		CodeGenAndEmitDAG();
@@ -196,6 +202,7 @@ extension SelectionDAGISel
 			if (IsFoldedOrDead(inst) || mElidedArgCopyInstrs.Contains(inst))
 			{
 				end = inst;
+				fast.HandleDbgInfo(inst);
 				continue;
 			}
 			// The code goes before that of the instructions after it.
@@ -203,6 +210,7 @@ extension SelectionDAGISel
 			if (fast.SelectInstruction(inst))
 			{
 				end = inst;
+				fast.HandleDbgInfo(inst);
 				// The instruction may take the value from memory itself.
 				var before = inst;
 				while (before != begin)
@@ -212,7 +220,10 @@ extension SelectionDAGISel
 						break;
 				}
 				if ((before != inst) && (before.mOpcode == .Load) && before.HasOneUse && fast.TryToFoldLoad((MemoryInst)before, inst))
+				{
+					fast.HandleDbgInfo(before);
 					end = before;
+				}
 				continue;
 			}
 			mFastISelFailed = true;
@@ -401,6 +412,7 @@ extension SelectionDAGISel
 			// All other code comes after that for the arguments.
 			fast.LastLocalValue = (mFuncInfo.mInsertPoint != null) ? mFuncInfo.mInsertPoint.mPrev : mFuncInfo.mBlock.mLast;
 		}
+		ProcessDbgDeclares();
 
 		if (mSwiftError.CreateEntries(mSDB.Loc.mDebugLoc) && (fast != null))
 			fast.LastLocalValue = (mFuncInfo.mInsertPoint != null) ? mFuncInfo.mInsertPoint.mPrev : mFuncInfo.mBlock.mLast;

@@ -9,6 +9,7 @@ using BeefLLVM.Analysis;
 using BeefLLVM.CodeGen;
 using BeefLLVM.IR;
 using BeefLLVM.MC;
+using BeefLLVM.TargetParser;
 
 namespace BeefLLVM.Target;
 

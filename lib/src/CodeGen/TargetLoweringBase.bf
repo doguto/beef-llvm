@@ -417,7 +417,8 @@ abstract class TargetLoweringBase
 	public virtual MCRegisterClass GetRegClassFor(MVT type, bool isDivergent = false)
 	{
 		let regClass = mRegClassForVT[(int)type];
-		Runtime.Assert(regClass != null, "the target has no registers for a type");
+		if (regClass == null)
+			CodeGenError.Fatal(scope $"values of type {EVT(type)} in registers are not supported yet");
 		return regClass;
 	}
 

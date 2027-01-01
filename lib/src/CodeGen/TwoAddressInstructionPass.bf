@@ -557,7 +557,16 @@ class TwoAddressInstructionPass
 		if (converted != inst)
 		{
 			if (inst.mDebugInstrNum != 0)
-				CodeGenError.Fatal("debug instruction numbers of converted instructions are not supported yet");
+			{
+				static int32 FindDef(MachineInstr inst)
+				{
+					int i = 0;
+					while (!inst[i].IsReg || !inst[i].IsDef)
+						i++;
+					return (.)i;
+				}
+				mFunc.AddDebugSubstitution((inst.mDebugInstrNum, FindDef(inst)), (mFunc.GetDebugInstrNum(converted), FindDef(converted)));
+			}
 			Erase(inst, true);
 			distance--;
 		}

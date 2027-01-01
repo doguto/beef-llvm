@@ -34,6 +34,8 @@ class InlineSpiller
 	Register mOriginal;
 	/// The register, and tiny ones that are connected to it by copies and that also go into the slot.
 	List<Register> mSpilled = new .() ~ delete _;
+	/// Registers whose values were all computed again.
+	List<Register> mReplaced = new .() ~ delete _;
 	/// Copies between these.
 	HashSet<MachineInstr> mInnerCopies = new .() ~ delete _;
 	/// Values that are needed after computing others again.
@@ -124,10 +126,15 @@ class InlineSpiller
 		return true;
 	}
 
+	/// What the last call of Spill did.
+	public Span<Register> Spilled => mSpilled;
+	public Span<Register> Replaced => mReplaced;
+
 	void CollectRegisters()
 	{
 		let register = mEdit.mParent.mRegister;
 		mSpilled.Clear();
+		mReplaced.Clear();
 		mSpilled.Add(register);
 		mInnerCopies.Clear();
 		// Only registers that have been split have siblings.
@@ -351,7 +358,10 @@ class InlineSpiller
 		for (let register in mSpilled)
 		{
 			if (mRegInfo.IsUnusedNoDebug(register))
+			{
+				mReplaced.Add(register);
 				mEdit.EraseRegister(register);
+			}
 			else
 				mSpilled[count++] = register;
 		}
@@ -423,6 +433,16 @@ class InlineSpiller
 		mIntervals.mIndexes.Replace(inst, folded);
 		if (inst.ShouldUpdateAdditionalCallInfo)
 			mFunc.MoveCallSite(inst, folded);
+		if (inst.mDebugInstrNum != 0)
+		{
+			let operand = operands[0].mOperand;
+			if (operand != 0)
+				// Most likely this is a load being folded in. We don't know what the new operand indexes will be past that point.
+				mFunc.SubstituteDebugValues(inst, folded, operand);
+			else if (inst[0].IsDef && ((operands.Count == 1) || ((operands.Count == 2) && inst[1].IsTied && (inst[0].Reg == inst[1].Reg))))
+				// The value of the old operand zero is in memory now.
+				mFunc.AddDebugSubstitution((inst.mDebugInstrNum, 0), (mFunc.GetDebugInstrNum(folded), MachineFunction.cDebugOperandMemNumber));
+		}
 		inst.Erase();
 		int count = 0;
 		for (var added = (previous == null) ? block.mFirst : previous.NextBundle; added != next; added = added.NextBundle)

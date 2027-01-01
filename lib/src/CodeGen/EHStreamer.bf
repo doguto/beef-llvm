@@ -50,6 +50,7 @@ class EHStreamer
 	List<GlobalValue> mPersonalities = new .() ~ delete _;
 
 	bool mHasFrame;
+	bool mHasSections;
 	/// The one of the current function if it needs a table, or null.
 	GlobalValue mPersonality;
 	/// The label of the table of each section.
@@ -93,7 +94,7 @@ class EHStreamer
 		let personality = source.Personality?.StripPointerCasts() as GlobalValue;
 		// If any landing pads survive, we need an EH table.
 		let hasPersonality = (personality != null) && (!func.mLandingPads.IsEmpty || (!EHPersonality.Classify(personality).IsNoOpWithoutInvoke && needsTable));
-		mHasFrame = hasPersonality || needsTable;
+		mHasFrame = hasPersonality || (mPrinter.GetCFISection(source) != .None);
 		if (!mHasFrame)
 			return;
 		if (hasPersonality)
@@ -107,6 +108,14 @@ class EHStreamer
 
 	void StartFrame(MBBSectionID section)
 	{
+		if (!mHasSections)
+		{
+			// If we don't say anything it implies `.cfi_sections .eh_frame`, so we chose not to be verbose in that case. And with
+			// `ForceDwarfFrameSection`, we should always emit .debug_frame.
+			if ((mPrinter.mCFISection == .Debug) || mPrinter.mMachine.mOptions.mForceDwarfFrameSection)
+				mStreamer.EmitCFISections(mPrinter.mCFISection == .EH, true);
+			mHasSections = true;
+		}
 		mStreamer.EmitCFIStartProc();
 		if (mPersonality == null)
 			return;
@@ -394,7 +403,8 @@ class EHStreamer
 	void EmitCallSites(CallSiteRange part, List<CallSite> sites, MCSymbol typeBase, MCSymbol sitesEnd, MCSymbol explicitPadBegin, MCSymbol padBegin)
 	{
 		let isVerbose = mStreamer.IsVerboseAsm;
-		let (sectionBegin, sectionEnd) = mPrinter.mSectionRanges[part.mSection];
+		let range = mPrinter.GetSectionRange(part.mSection);
+		let sectionBegin = range.mBegin, sectionEnd = range.mEnd;
 		// The first range is already aligned due to the exception table alignment.
 		if (part.mFirst != 0)
 			mStreamer.EmitValueToAlignment(4);
@@ -477,7 +487,7 @@ class EHStreamer
 			if (part.mHasPads)
 				padPart = @part.Index;
 		}
-		let padBegin = (padPart >= 0) ? mPrinter.mSectionRanges[parts[padPart].mSection].mBegin : null;
+		let padBegin = (padPart >= 0) ? mPrinter.GetSectionRange(parts[padPart].mSection).mBegin : null;
 		for (let part in parts)
 			EmitCallSites(part, sites, typeBase, sitesEnd, (parts.Count > 1) ? padBegin : null, padBegin);
 		mStreamer.EmitLabel(sitesEnd);
@@ -540,7 +550,7 @@ class EHStreamer
 		}
 		for (let id in func.mFilterIDs)
 		{
-			if (isVerbose && (id != 0))
+			if (isVerbose && ((int32)id < 0))
 				Comment(scope $"FilterInfo {-1 - @id.Index}");
 			mStreamer.EmitULEB128IntValue((.)id);
 		}

@@ -14,8 +14,6 @@ namespace BeefLLVM.CodeGen;
 
 extension AsmPrinter
 {
-	/// The labels at the start and the end of each section of the function. The end of the first one is only known after all blocks.
-	public Dictionary<MBBSectionID, (MCSymbol mBegin, MCSymbol mEnd)> mSectionRanges = new .() ~ delete _;
 	/// The label at the start of the current section, unless it is that of the function.
 	MCSymbol mSectionBegin;
 	/// The labels behind the calls of blocks.
@@ -57,9 +55,8 @@ extension AsmPrinter
 		if (block.mSection != mFunc.FirstBlock.mSection)
 		{
 			mStreamer.EmitELFSize(mSectionBegin, MCBinaryExpr.CreateSub(block.EndSymbol, mSectionBegin, mContext));
-			mSectionRanges[block.mSection] = (mBegin: mSectionBegin, mEnd: block.EndSymbol);
+			mSectionRanges.Add(.(block.mSection, mSectionBegin, block.EndSymbol));
 		}
-		mExceptions.EndFrame();
 	}
 
 	/// Marks code that something else in the program prefetches.

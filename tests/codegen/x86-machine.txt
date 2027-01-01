@@ -2,7 +2,5 @@ glob CodeGen/X86/*.ll
 every 8
 whole
 passes cfi-instr-inserter x86-machine-passes
-CodeGen/X86/debug-loclists.ll 1 of 2, 1 diff
-CodeGen/X86/frame-lowering-debug-intrinsic-2.ll 1 of 2, 1 diff
 CodeGen/X86/kcfi.ll 0 of 10, 9 diff
 CodeGen/X86/lvi-hardening-gadget-graph.ll 0 of 1, 1 machine pass 'x86-lvi-load', which the function 'test' asks for, is not supporte

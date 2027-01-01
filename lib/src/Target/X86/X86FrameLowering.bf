@@ -70,6 +70,12 @@ class X86FrameLowering : TargetFrameLowering
 	/// Whether the 128 bytes below the stack pointer belong to the function.
 	public bool HasRedZone(MachineFunction func) => (func.mSource.mCallingConv != CallingConv.cWin64) && !func.mSource.HasFnAttribute(.NoRedZone);
 
+	public override int64? GetDwarfFrameBaseCFA(MachineFunction func)
+	{
+		if ((func.mRegisterInfo.GetFrameRegister(func) != InitialCFARegister) || !Info(func).mHasCFIAdjustCfa)
+			return null;
+		return -(int64)func.mFrame.mStackSize - InitialCFAOffset;
+	}
 	public override int64 InitialCFAOffset => X86RegisterInfo.cSlotSize;
 	public override MCRegister InitialCFARegister => X86.RSP;
 

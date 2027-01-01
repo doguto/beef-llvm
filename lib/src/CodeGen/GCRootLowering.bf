@@ -130,7 +130,8 @@ static class GCMachineCodeAnalysis
 	{
 		if (func.mSource.mGC == null)
 			return;
-		let info = func.mGCInfo;
+		// Machine IR that was read has none.
+		let info = func.mGCInfo ?? (func.mGCInfo = new .());
 		// There may be no correct static frame size.
 		let isDynamic = func.mFrame.mHasVariableSizedObjects || func.mRegisterInfo.HasStackRealignment(func);
 		info.mFrameSize = isDynamic ? GCFunctionInfo.cUnknownSize : (uint64)func.mFrame.mStackSize;

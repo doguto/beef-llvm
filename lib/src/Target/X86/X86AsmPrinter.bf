@@ -22,6 +22,7 @@ class X86AsmPrinter : AsmPrinter
 
 	public this(Module module, TargetMachine machine, MCStreamer streamer) : base(module, machine, streamer)
 	{
+		mObjectFile.mDebugThreadLocalSpecifier = X86.S_DTPOFF;
 		mHasIndirectCSPrefix = module.GetModuleFlag("indirect_branch_cs_prefix") != null;
 		let useGOT = module.GetModuleFlag("RtLibUseGOT") as ConstantInt;
 		mUsesGOTForTLS = (useGOT != null) && !useGOT.IsNullValue && machine.mOptions.mX86RelaxRelocations;
@@ -99,6 +100,7 @@ class X86AsmPrinter : AsmPrinter
 	protected override void EmitBlockEnd(MachineBasicBlock block)
 	{
 		EmitTrap(block);
+		EndBlockSection(block);
 		// Branches go to the start of the next block.
 		EmitShadowPadding();
 	}
@@ -366,14 +368,7 @@ class X86AsmPrinter : AsmPrinter
 			Emit(lowered);
 	}
 
-	protected override int MaxNopSize
-	{
-		get
-		{
-			let features = Features;
-			return features.Has(.Fast7ByteNOP) ? 7 : (features.Has(.Fast15ByteNOP) ? 15 : (features.Has(.Fast11ByteNOP) ? 11 : 10));
-		}
-	}
+	protected override int MaxNopSize => mFunc.mSubtarget.MaxNopSize;
 
 	/// Writes a no-op of at most count bytes that the processor decodes fast, and returns its size.
 	int EmitNop(int count)

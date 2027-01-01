@@ -1,0 +1,4 @@
+glob DebugInfo/X86/*.ll
+glob DebugInfo/Generic/*.ll
+options -mtriple=x86_64-unknown-linux-gnu -O2 -basic-block-sections=all
+reject DebugInfo/X86/LLVM_implicit_pointer.ll: operation DW_OP_LLVM_implicit_pointer of a DIExpression cannot be emitted

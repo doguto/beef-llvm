@@ -1,11 +1,5 @@
 glob CodeGen/X86/*.ll
 every 6
-CodeGen/X86/dbg-list-dependencies.ll 0 of 1, 1 diff
-CodeGen/X86/fp128-g.ll 2 of 6, 4 diff
-CodeGen/X86/frame-order.ll 0 of 1, 1 diff
-CodeGen/X86/machinesink-null-debuginfo.ll 0 of 1, 1 diff
-CodeGen/X86/pr149841.ll 0 of 1, 1 diff
 CodeGen/X86/pr40730.ll 1 of 2, 1 diff
 CodeGen/X86/statepoint-stack-usage.ll 1 of 4, 3 diff
 CodeGen/X86/statepoint-vector.ll 4 of 5, 1 diff
-CodeGen/X86/xor-combine-debugloc.ll 0 of 1, 1 diff

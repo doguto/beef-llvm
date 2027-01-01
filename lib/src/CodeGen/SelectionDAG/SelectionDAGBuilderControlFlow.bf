@@ -640,7 +640,10 @@ extension SelectionDAGBuilder
 			if (i == item.mLast)
 			{
 				fallThrough = defaultBlock;
-				isUnreachable = defaultBlock.mSource.FirstNonPHI.mOpcode == .Unreachable;
+				var first = defaultBlock.mSource.FirstNonPHI;
+				while (first.IsDebugOrPseudoInst)
+					first = first.mNext;
+				isUnreachable = first.mOpcode == .Unreachable;
 			}
 			else
 			{

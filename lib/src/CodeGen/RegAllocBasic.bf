@@ -39,6 +39,8 @@ class RegAllocBasic : ILiveRangeEditOwner
 		mIntervals = manager.Intervals;
 		let allocation = manager.Allocation;
 		mMap = allocation.mMap;
+		if (allocation.mDebugVariables == null)
+			allocation.mDebugVariables = new .(func, mIntervals);
 		mMatrix = allocation.mMatrix;
 		mClasses = new .(func);
 		mWeights = new .(func, mIntervals, mMap, manager.Loops, manager.Frequencies, func.mSource.HasOptSize);

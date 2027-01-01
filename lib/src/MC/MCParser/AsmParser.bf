@@ -770,18 +770,230 @@ class AsmParser
 		case ".ds.d": return ParseDirectiveDS(name, 8);
 		case ".ds.p", ".ds.x": return ParseDirectiveDS(name, 12);
 		case ".file":
-			let text = scope String();
-			if (mLexer.Is(.Integer))
-				return Error(location, "'.file' with a file number is not supported");
-			if (ParseEscapedString(text) || ParseEOL())
+			return ParseDirectiveFile(location);
+		case ".loc": return ParseDirectiveLoc();
+		case ".pseudoprobe": return ParseDirectivePseudoProbe();
+		case ".loc_label":
+			StringView label = default;
+			if (ParseIdentifier(ref label))
+				return TokError("expected identifier");
+			if (ParseEOL())
 				return true;
-			mStreamer.EmitFileDirective(text);
+			mStreamer.EmitDwarfLocLabelDirective(label);
 			return false;
 		default:
 			if (name.StartsWith(".cfi_"))
 				return ParseCFIDirective(name, location);
 			return Error(location, scope $"unknown or unsupported directive '{name}'");
 		}
+	}
+
+	bool mReportedInconsistentMD5;
+
+	/// Names the source file, or adds a file to the line table.
+	bool ParseDirectiveFile(char8* location)
+	{
+		int64 number = -1;
+		if (mLexer.Is(.Integer))
+		{
+			number = (.)Token.mValue;
+			Lex();
+			if (number < 0)
+				return TokError("negative file number");
+		}
+		// Usually the directory and filename together, otherwise just the directory.
+		let path = scope String(), name = scope String();
+		if (ParseEscapedString(path))
+			return true;
+		StringView directory = "", fileName = path;
+		if (mLexer.Is(.String))
+		{
+			if (Check(number == -1, "explicit path specified, but no file number") || ParseEscapedString(name))
+				return true;
+			fileName = name;
+			directory = path;
+		}
+		uint8[16]? checksum = null;
+		bool hasSource = false;
+		let source = scope String();
+		while (!ParseOptionalToken(.EndOfStatement))
+		{
+			StringView keyword = default;
+			if (Check(!mLexer.Is(.Identifier), "unexpected token in '.file' directive") || ParseIdentifier(ref keyword))
+				return true;
+			if (keyword == "md5")
+			{
+				if (Check(number == -1, "MD5 checksum specified, but no file number"))
+					return true;
+				if (!mLexer.Is(.Integer) && !mLexer.Is(.BigNum))
+					return TokError("unknown token in expression");
+				uint8[16] sum = default;
+				let high = mLexer.Is(.BigNum) ? Token.mHighValue : 0;
+				let low = (uint64)Token.mValue;
+				for (int i < 8)
+				{
+					sum[i] = (uint8)(high >> ((7 - i) * 8));
+					sum[i + 8] = (uint8)(low >> ((7 - i) * 8));
+				}
+				checksum = sum;
+				Lex();
+			}
+			else if (keyword == "source")
+			{
+				hasSource = true;
+				if (Check(number == -1, "source specified, but no file number") ||
+					Check(!mLexer.Is(.String), "unexpected token in '.file' directive") || ParseEscapedString(source))
+					return true;
+			}
+			else
+				return TokError("unexpected token in '.file' directive");
+		}
+		if (number == -1)
+		{
+			mStreamer.EmitFileDirective(fileName);
+			return false;
+		}
+		StringView? sourceText = hasSource ? (StringView?)(StringView)source : null;
+		if (number == 0)
+		{
+			// Upgrade to Version 5 for assembly actions like clang -c a.s.
+			if (mContext.mDwarfVersion < 5)
+				mContext.mDwarfVersion = 5;
+			mStreamer.EmitDwarfFile0Directive(directory, fileName, checksum, sourceText);
+		}
+		else
+		{
+			StringView directoryName = directory, name = fileName;
+			if (mStreamer.TryEmitDwarfFileDirective((.)number, ref directoryName, ref name, checksum, sourceText) case .Err)
+				return Error(location, "file number already allocated");
+		}
+		// Alert the user if there are some .file directives with MD5 and some not. But only do that once.
+		if (!mReportedInconsistentMD5 && !mContext.GetDwarfLineTable(0).mHeader.IsMD5UsageConsistent)
+		{
+			mReportedInconsistentMD5 = true;
+			return Warning(location, "inconsistent use of MD5 checksums");
+		}
+		return false;
+	}
+
+	/// Tells where the next instructions come from.
+	bool ParseDirectivePseudoProbe()
+	{
+		uint64[5] numbers = .();
+		for (int i < 5)
+		{
+			if ((i == 4) && ((numbers[3] & MCPseudoProbe.cHasDiscriminator) == 0))
+				break;
+			if (!mLexer.Is(.Integer))
+				return TokError("expected integer");
+			numbers[i] = (.)Token.mValue;
+			Lex();
+		}
+		let inlineStack = scope List<MCInlineSite>();
+		uint64 OptionalNumber()
+		{
+			if (!mLexer.Is(.Integer))
+				return 0;
+			let result = (uint64)Token.mValue;
+			Lex();
+			return result;
+		}
+		while (mLexer.Is(.At))
+		{
+			Lex();
+			let guid = OptionalNumber();
+			if (mLexer.Is(.Colon))
+				Lex();
+			inlineStack.Add(.(guid, OptionalNumber()));
+		}
+		let location = mLexer.Loc;
+		StringView name = default;
+		if (ParseIdentifier(ref name))
+			return TokError("expected identifier");
+		let func = mContext.LookupSymbol(name);
+		if (func == null)
+			return Error(location, scope $"unknown function '{name}' in '.pseudoprobe' directive");
+		if (ParseEOL())
+			return true;
+		mStreamer.EmitPseudoProbe(numbers[0], numbers[1], numbers[2], numbers[3], numbers[4], inlineStack, func);
+		return false;
+	}
+
+	bool ParseDirectiveLoc()
+	{
+		var location = mLexer.Loc;
+		if (!mLexer.Is(.Integer))
+			return TokError("unexpected token, expected integer");
+		let number = (int64)Token.mValue;
+		Lex();
+		if ((number < 1) && (mContext.mDwarfVersion < 5))
+			return Error(location, "file number less than one in '.loc' directive");
+		if (!mContext.IsValidDwarfFileNumber(number))
+			return Error(location, "unassigned file number in '.loc' directive");
+		int64 line = 0, column = 0;
+		if (mLexer.Is(.Integer))
+		{
+			line = (.)Token.mValue;
+			if (line < 0)
+				return TokError("line number less than zero in '.loc' directive");
+			Lex();
+		}
+		if (mLexer.Is(.Integer))
+		{
+			column = (.)Token.mValue;
+			if (column < 0)
+				return TokError("column position less than zero in '.loc' directive");
+			Lex();
+		}
+		var flags = mContext.mCurrentDwarfLoc.mFlags & MCDwarfLoc.cIsStmt;
+		int64 isa = 0, discriminator = 0;
+		while (!ParseOptionalToken(.EndOfStatement))
+		{
+			StringView name = default;
+			location = mLexer.Loc;
+			if (ParseIdentifier(ref name))
+				return TokError("unexpected token in '.loc' directive");
+			switch (name)
+			{
+			case "basic_block": flags |= MCDwarfLoc.cBasicBlock;
+			case "prologue_end": flags |= MCDwarfLoc.cPrologueEnd;
+			case "epilogue_begin": flags |= MCDwarfLoc.cEpilogueBegin;
+			case "is_stmt":
+				location = mLexer.Loc;
+				MCExpr value = null;
+				if (ParseExpression(ref value))
+					return true;
+				let constant = value as MCConstantExpr;
+				if (constant == null)
+					return Error(location, "is_stmt value not the constant value of 0 or 1");
+				if (constant.mValue == 0)
+					flags &= ~MCDwarfLoc.cIsStmt;
+				else if (constant.mValue == 1)
+					flags |= MCDwarfLoc.cIsStmt;
+				else
+					return Error(location, "is_stmt value not 0 or 1");
+			case "isa":
+				location = mLexer.Loc;
+				MCExpr value = null;
+				if (ParseExpression(ref value))
+					return true;
+				let constant = value as MCConstantExpr;
+				if (constant == null)
+					return Error(location, "isa number not a constant value");
+				isa = constant.mValue;
+				if (isa < 0)
+					return Error(location, "isa number less than zero");
+			case "discriminator":
+				if (ParseAbsoluteExpression(ref discriminator))
+					return true;
+			default: return Error(location, "unknown sub-directive in '.loc' directive");
+			}
+		}
+		mStreamer.EmitDwarfLocDirective(.()
+			{
+				mFileNum = (.)number, mLine = (.)line, mColumn = (.)column, mFlags = flags, mIsa = (.)isa, mDiscriminator = (.)discriminator
+			});
+		return false;
 	}
 
 	bool ParseDirectiveSet(AssignmentKind kind)
@@ -1261,16 +1473,22 @@ class AsmParser
 		switch (name)
 		{
 		case ".cfi_sections":
+			bool hasEHFrame = false, hasDebugFrame = false;
 			while (!ParseOptionalToken(.EndOfStatement))
 			{
 				StringView section = default;
 				if (ParseIdentifier(ref section))
 					return TokError("expected .eh_frame, .debug_frame, or .sframe");
-				if (section != ".eh_frame")
+				if (section == ".eh_frame")
+					hasEHFrame = true;
+				else if (section == ".debug_frame")
+					hasDebugFrame = true;
+				else
 					return Error(location, scope $"unwind information in {section} is not supported");
 				if (!mLexer.Is(.EndOfStatement) && ParseComma())
 					return true;
 			}
+			mStreamer.EmitCFISections(hasEHFrame, hasDebugFrame);
 		case ".cfi_startproc":
 			StringView simple = default;
 			if (!mLexer.Is(.EndOfStatement) && Check(ParseIdentifier(ref simple) || (simple != "simple"), "unexpected token"))

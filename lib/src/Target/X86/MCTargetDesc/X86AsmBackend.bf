@@ -12,8 +12,8 @@ namespace BeefLLVM.Target;
 
 class X86AsmBackend : MCAsmBackend
 {
-	/// What processors decode fast unless they are known to be slower, for example the baseline "x86-64" with 10.
-	public const int cDefaultMaxNopSize = 15;
+	/// What processors decode fast unless they are known to be slower.
+	const int cDefaultMaxNopSize = 15;
 	const int cMaxNopSize = 10;
 	/// Instructions without effect of 1 to 10 bytes.
 	const uint8[cMaxNopSize][cMaxNopSize] cNops = .(
@@ -32,13 +32,8 @@ class X86AsmBackend : MCAsmBackend
 	static uint16[] sRelaxedOpcodes ~ delete _;
 
 	MCContext mContext;
-	int mMaxNopSize;
-
-	/// Pads code with instructions of up to maxNopSize bytes.
-	public this(MCContext context, int maxNopSize = cDefaultMaxNopSize)
+	public this(MCContext context)
 	{
-		Runtime.Assert((maxNopSize >= 1) && (maxNopSize <= 15));
-		mMaxNopSize = maxNopSize;
 		mContext = context;
 		if (sRelaxedOpcodes == null)
 		{
@@ -165,7 +160,7 @@ class X86AsmBackend : MCAsmBackend
 		var rest = (int)count;
 		while (rest > 0)
 		{
-			let size = Math.Min(rest, (maxNopSize != 0) ? maxNopSize : mMaxNopSize);
+			let size = Math.Min(rest, (maxNopSize != 0) ? maxNopSize : cDefaultMaxNopSize);
 			rest -= size;
 			// The longest ones have additional operand size prefixes.
 			let prefixes = Math.Max(size - cMaxNopSize, 0);

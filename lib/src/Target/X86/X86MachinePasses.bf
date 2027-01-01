@@ -11,26 +11,31 @@ namespace BeefLLVM.Target;
 /// The machine passes that only exist for X86.
 static class X86MachinePasses
 {
-	/// All passes that upstream runs at -O2 between instruction selection and the assembly printer, except those that do nothing for programs for Linux without
-	/// debug information and without functions that ask for special protection. For -run-pass.
+	/// All passes that upstream runs at -O2 between instruction selection and the assembly printer, except those that do nothing for programs for Linux and
+	/// functions that do not ask for special protection. For -run-pass.
 	const String cPipelineName = "x86-machine-passes";
 	const String cBeforeAllocation = "x86-missing-passes x86-local-dynamic-tls-cleanup x86-global-base-reg x86-argument-stack-rebase finalize-isel x86-domain-reassignment early-tailduplication opt-phis stack-coloring" +
 		" dead-mi-elimination machine-combiner x86-cmov-conversion early-machinelicm machine-cse machine-sink peephole-opt dead-mi-elimination lrshrink" +
 		" x86-fixup-setcc x86-optimize-leas x86-cf-opt x86-avoid-sfb x86-suppress-apx-for-relocation x86-flags-copy-lowering x86-dyn-alloca-expander tilepreconfig";
 	const String cAllocation = " machine-loops init-undef processimpdefs unreachable-mbb-elimination livevars" +
 		" phi-node-elimination twoaddressinstruction register-coalescer machine-scheduler greedy<tile-reg> x86-tile-config greedy virtregrewriter stack-slot-coloring machine-cp machinelicm";
-	const String cAfterAllocation = " x86-lower-tile-copy x86-fp-stackifier fixup-statepoint-caller-saved postra-machine-sink shrink-wrap prologepilog machine-latecleanup branch-folder tailduplication machine-cp postrapseudos" +
+	const String cBeforeBlockSections = " x86-lower-tile-copy x86-fp-stackifier removeredundantdebugvalues fixup-statepoint-caller-saved postra-machine-sink shrink-wrap prologepilog machine-latecleanup branch-folder tailduplication machine-cp postrapseudos" +
 		" x86-expand-pseudo kcfi optional-implicit-null-checks post-RA-sched gc-analysis block-placement fentry-insert xray-instrumentation patchable-function x86-execution-domain-fix break-false-deps x86-indirect-branch-tracking x86-vzeroupper" +
 		" x86-fixup-bw-insts x86-pad-short-functions x86-fixup-leas x86-fixup-inst-tuning x86-fixup-vector-constants x86-compress-evex x86-insert-wait" +
-		" remove-loads-into-fake-uses stackmap-liveness optional-gc-empty-basic-blocks block-sections x86-seses x86-indirect-thunks x86-return-thunks cfi-instr-inserter x86-lvi-ret unpack-mi-bundles";
+		" remove-loads-into-fake-uses stackmap-liveness livedebugvalues optional-gc-empty-basic-blocks";
+	const String cAfterBlockSections = " x86-seses x86-indirect-thunks x86-return-thunks cfi-instr-inserter x86-lvi-ret pseudo-probe-inserter unpack-mi-bundles";
 
 	/// The same for -O0.
 	const String cFastPipelineName = "x86-machine-passes-O0";
 	const String cBeforeFastAllocation = "x86-missing-passes x86-global-base-reg x86-argument-stack-rebase finalize-isel x86-suppress-apx-for-relocation x86-flags-copy-lowering x86-dyn-alloca-expander x86-fast-pre-tile-config";
 	const String cFastAllocation = " phi-node-elimination twoaddressinstruction regallocfast x86-fast-tile-config";
-	const String cAfterFastAllocation = " x86-lower-tile-copy x86-fp-stackifier fixup-statepoint-caller-saved prologepilog postrapseudos x86-expand-pseudo kcfi gc-analysis fentry-insert xray-instrumentation patchable-function" +
-		" x86-indirect-branch-tracking x86-vzeroupper x86-compress-evex x86-insert-wait remove-loads-into-fake-uses stackmap-liveness optional-gc-empty-basic-blocks block-sections x86-seses x86-indirect-thunks x86-return-thunks cfi-instr-inserter" +
-		" x86-lvi-ret unpack-mi-bundles";
+	const String cBeforeFastBlockSections = " x86-lower-tile-copy x86-fp-stackifier removeredundantdebugvalues fixup-statepoint-caller-saved prologepilog postrapseudos x86-expand-pseudo kcfi gc-analysis fentry-insert xray-instrumentation patchable-function" +
+		" x86-indirect-branch-tracking x86-vzeroupper x86-compress-evex x86-insert-wait remove-loads-into-fake-uses stackmap-liveness livedebugvalues optional-gc-empty-basic-blocks";
+	const String cAfterFastBlockSections = " x86-seses x86-indirect-thunks x86-return-thunks cfi-instr-inserter" +
+		" x86-lvi-ret pseudo-probe-inserter unpack-mi-bundles";
+
+	const String cAfterAllocation = cBeforeBlockSections + " block-sections" + cAfterBlockSections;
+	const String cAfterFastAllocation = cBeforeFastBlockSections + " block-sections" + cAfterFastBlockSections;
 
 	/// All passes that run between instruction selection and the assembly printer.
 	public static bool AddPipeline(MachinePassManager manager, TargetMachine machine)
@@ -118,11 +123,13 @@ static class X86MachinePasses
 		MachinePassManager.Register("x86-fp-stackifier", => X86FloatingPoint.Run, .CFG);
 		MachinePassManager.Register("x86-expand-pseudo", => X86ExpandPseudo.Run, .None);
 		MachinePassManager.Register("kcfi", => KCFI.Run, .CFG);
+		MachinePassManager.Register("pseudo-probe-inserter", => PseudoProbeInserter.Run, .All);
 		MachinePassManager.Register("unpack-mi-bundles", => KCFI.Unpack, .CFG);
 		MachinePassManager.Register("x86-seses", => X86SpeculativeExecutionSideEffectSuppression.Run, .CFG);
 		MachinePassManager.Register("x86-indirect-thunks", => X86IndirectThunks.Run, .None);
 		MachinePassManager.Register("x86-lvi-ret", => X86LoadValueInjectionRetHardening.Run, .CFG);
-		MachinePassManager.RegisterPipeline(cPipelineName, cBeforeAllocation + cAllocation + cAfterAllocation);
-		MachinePassManager.RegisterPipeline(cFastPipelineName, cBeforeFastAllocation + cFastAllocation + cAfterFastAllocation);
+		// These lack the passes for sections of blocks, which depend on options.
+		MachinePassManager.RegisterPipeline(cPipelineName, cBeforeAllocation + cAllocation + cBeforeBlockSections + cAfterBlockSections);
+		MachinePassManager.RegisterPipeline(cFastPipelineName, cBeforeFastAllocation + cFastAllocation + cBeforeFastBlockSections + cAfterFastBlockSections);
 	}
 }

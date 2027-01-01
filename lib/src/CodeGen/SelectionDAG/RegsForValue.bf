@@ -50,6 +50,18 @@ class RegsForValue
 		}
 	}
 
+	/// The registers with their sizes in bits.
+	public void GetRegsAndSizes(TargetLowering lowering, List<(Register register, uint64 size)> result)
+	{
+		int next = 0;
+		for (int i < mCounts.Count)
+		{
+			let size = (uint64)RegisterVT(lowering, i).Bits;
+			for (int j < mCounts[i])
+				result.Add((mRegisters[next++], size));
+		}
+	}
+
 	public bool IsEmpty => mRegisters.IsEmpty;
 
 	public void Clear()

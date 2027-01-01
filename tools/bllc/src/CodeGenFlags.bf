@@ -23,13 +23,16 @@ class CodeGenFlags
 	public String mFeatures = new .() ~ delete _;
 	String mFramePointer = new .() ~ delete _;
 	RelocModel mRelocModel = .Static;
-	CodeModel mCodeModel = .Small;
+	/// Null for that of the module.
+	CodeModel? mCodeModel;
 	public CodeGenOptLevel mOptLevel = .Default;
 	uint64 mLargeDataThreshold;
 	bool? mEmulatedTLS;
 	bool? mFastISel;
 	bool mFunctionSections, mDataSections, mUniqueSectionNames = true, mSeparateNamedSections, mNoZerosInBSS, mUseConstructors, mTrapUnreachable,
 		mNoTrapAfterNoreturn, mGuaranteedTailCallOpt, mKeepSymbolOrder;
+	bool mEmitCallSiteInfo, mForceDwarfFrameSection;
+	public DwarfDebugOptions mDwarf = new .() ~ delete _;
 	bool mUseRegistersForDeoptValues, mUseRegistersForGCPointersInLandingPad, mPassGCPointersInCSR, mRestrictStatepointRemat, mEnablePatchPointLiveness = true, mEnableImplicitNullChecks;
 	int mMaxRegistersForGCPointers;
 	int? mMaxCSRStatepoints;
@@ -77,6 +80,18 @@ class CodeGenFlags
 				return false;
 			}
 		}
+		bool? Choice()
+		{
+			switch (value)
+			{
+			case "Default": return null;
+			case "Enable": return true;
+			case "Disable": return false;
+			default:
+				isValid = false;
+				return null;
+			}
+		}
 		switch ((equals < 0) ? arg : arg.Substring(0, equals))
 		{
 		case "-mtriple": mTriple.Set(value);
@@ -119,6 +134,8 @@ class CodeGenFlags
 		case "-data-sections": mDataSections = Flag();
 		case "-unique-section-names": mUniqueSectionNames = Flag();
 		case "-separate-named-sections": mSeparateNamedSections = Flag();
+		case "-experimental-debug-variable-locations": mDwarf.mUseDebugInstrRef = Flag();
+		case "-force-instr-ref-livedebugvalues": mDwarf.mForceInstrRefValues = Flag();
 		case "-nozero-initialized-in-bss": mNoZerosInBSS = Flag();
 		case "-use-ctors": mUseConstructors = Flag();
 		case "-emulated-tls": mEmulatedTLS = Flag();
@@ -149,6 +166,65 @@ class CodeGenFlags
 				ImplicitNullChecks.sMaxInstructions = limit;
 		case "-enable-patchpoint-liveness": mEnablePatchPointLiveness = Flag();
 		case "-asm-verbose": mIsVerbose = Flag();
+		case "-emit-call-site-info": mEmitCallSiteInfo = Flag();
+		case "-force-dwarf-frame-section": mForceDwarfFrameSection = Flag();
+		case "-debug-entry-values": mDwarf.mForceEntryValues = Flag();
+		case "-strict-dwarf": mDwarf.mIsStrict = Flag();
+		case "-dwarf64": mDwarf.mIsDwarf64 = Flag();
+		case "-dwarf-version":
+			if (!(int.Parse(value) case .Ok(out mDwarf.mVersion)))
+				return false;
+		case "-split-dwarf-file": mDwarf.mSplitDwarfFile.Set(value);
+		case "-debugger-tune":
+			switch (value)
+			{
+			case "gdb": mDwarf.mTuning = .GDB;
+			case "lldb": mDwarf.mTuning = .LLDB;
+			case "dbx": mDwarf.mTuning = .DBX;
+			case "sce": mDwarf.mTuning = .SCE;
+			default: return false;
+			}
+		case "-accel-tables":
+			switch (value)
+			{
+			case "Default": mDwarf.mAccelTables = .Default;
+			case "Disable": mDwarf.mAccelTables = .None;
+			case "Apple": mDwarf.mAccelTables = .Apple;
+			case "Dwarf": mDwarf.mAccelTables = .Dwarf;
+			default: return false;
+			}
+		case "-minimize-addr-in-v5":
+			switch (value)
+			{
+			case "Default": mDwarf.mMinimizeAddr = .Default;
+			case "Disabled": mDwarf.mMinimizeAddr = .Disabled;
+			case "Ranges": mDwarf.mMinimizeAddr = .Ranges;
+			case "Expressions": mDwarf.mMinimizeAddr = .Expressions;
+			case "Form": mDwarf.mMinimizeAddr = .Form;
+			default: return false;
+			}
+		case "-dwarf-linkage-names":
+			switch (value)
+			{
+			case "Default": mDwarf.mUseAllLinkageNames = null;
+			case "All": mDwarf.mUseAllLinkageNames = true;
+			case "Abstract": mDwarf.mUseAllLinkageNames = false;
+			default: return false;
+			}
+		case "-generate-type-units": mDwarf.mGenerateTypeUnits = Flag();
+		case "-generate-arange-section": mDwarf.mGenerateARanges = Flag();
+		case "-use-gnu-debug-macro": mDwarf.mUseGNUDebugMacro = Flag();
+		case "-no-dwarf-ranges-section": mDwarf.mNoRangesSection = Flag();
+		// Nothing reads this one upstream either.
+		case "-use-dwarf-ranges-base-address-specifier": Flag();
+		case "-split-dwarf-cross-cu-references": mDwarf.mSplitCrossUnitReferences = Flag();
+		case "-add-linkage-names-to-declaration-call-origins": mDwarf.mAddLinkageNamesToCallOrigins = Flag();
+		case "-emit-func-debug-line-table-offsets": mDwarf.mEmitFuncLineTableOffsets = Flag();
+		case "-dwarf-use-key-instructions": mDwarf.mKeyInstructionsAreStmts = Flag();
+		case "-dwarf-sections-as-references": mDwarf.mUseSectionsAsReferences = Choice() == true;
+		case "-dwarf-inlined-strings": mDwarf.mUseInlineStrings = Choice() == true;
+		case "-dwarf-op-convert": mDwarf.mUseOpConvert = Choice();
+		case "-use-unknown-locations": mDwarf.mUnknownLocations = Choice();
 		case "-disable-lsr", "-disable-select-optimize": mPassOptions.Add(new .(arg.Substring(1)));
 		case "-x86-asm-syntax":
 			switch (value)
@@ -304,7 +380,12 @@ class CodeGenFlags
 		}
 		let machine = new X86ELFMachine(module);
 		machine.mRelocModel = mRelocModel;
-		machine.mCodeModel = mCodeModel;
+		machine.mCodeModel = mCodeModel ?? .Small;
+		if (!mCodeModel.HasValue)
+		{
+			if (let flag = module.GetModuleFlag("Code Model") as ConstantInt)
+				machine.mCodeModel = (.)flag.ZExtValue;
+		}
 		machine.mOptLevel = mOptLevel;
 		machine.mPassRange = mPassRange;
 		machine.mLargeDataThreshold = mLargeDataThreshold;
@@ -318,6 +399,10 @@ class CodeGenFlags
 		options.mGuaranteedTailCallOpt = mGuaranteedTailCallOpt;
 		options.mStackSymbolOrdering = !mKeepSymbolOrder;
 		options.mNoTrapAfterNoreturn = mNoTrapAfterNoreturn;
+		options.mEmitCallSiteInfo = mEmitCallSiteInfo;
+		options.mForceDwarfFrameSection = mForceDwarfFrameSection;
+		options.mDwarf.Set(mDwarf);
+		options.mDwarf.mSupportsEntryValues = true;
 		options.mFastISel = mFastISel;
 		options.mUseRegistersForDeoptValues = mUseRegistersForDeoptValues;
 		options.mUseRegistersForGCPointersInLandingPad = mUseRegistersForGCPointersInLandingPad;

@@ -11,6 +11,22 @@ namespace BeefLLVM.Support;
 /// Integers in groups of seven bits, lowest first. All but the last byte have the high bit set.
 static class LEB128
 {
+	public static int GetULEB128Size(uint64 value)
+	{
+		int size = 1;
+		for (var rest = value >> 7; rest != 0; rest >>= 7)
+			size++;
+		return size;
+	}
+
+	public static int GetSLEB128Size(int64 value)
+	{
+		int size = 1;
+		for (var rest = value; (rest < -64) || (rest > 63); rest >>= 7)
+			size++;
+		return size;
+	}
+
 	/// Appends value with at least padTo bytes.
 	public static void EncodeULEB128(uint64 value, List<uint8> bytes, int padTo = 0)
 	{

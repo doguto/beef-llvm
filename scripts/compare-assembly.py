@@ -10,9 +10,10 @@ usage: compare-assembly.py [--update] [--show] [--jobs=<n>] <expectation file>
 A test is compiled with the options of the first of its RUN lines that is for x86-64 ELF, see compare-graphs.py.
 
 The expectation file has lines "glob <pattern>", relative to llvm/test, maybe "every <n>" to take one of n files, maybe
-"flags <options for both>", "llc <options of llc>" and "runs <triple>", which takes all RUN lines with their options for llc, but
-with this triple, and also with each of the options after it, separated by commas. Then "<result> <file>[: <reason>]", or with "runs"
-"<result> <file> <options>[: <reason>]", for each that is not the same:
+"flags <options for both>", "options <options in place of those of the RUN line, for all files>", "llc <options of llc>" and
+"runs <triple>", which takes all RUN lines with their options for llc, but with this triple, and also with each of the options
+after it, separated by commas. Then "<result> <file>[: <reason>]", or with "runs" "<result> <file> <options>[: <reason>]", for each
+that is not the same:
   diff         the output differs
   unsupported  bllc names something that it does not support yet
   reject       bllc reports another error
@@ -70,9 +71,12 @@ def runs_of(path, triple, variants):
         while position < len(words):
             word = re.sub("^--", "-", words[position])
             position += 1
+            if word == "-split-dwarf-file" and position < len(words):
+                word += "=" + words[position]
+                position += 1
             if re.fullmatch("-(o|mtriple|march|filetype|stop-after|stop-before)", word):
                 position += 1
-            elif word.startswith("-") and not re.match(r"-($|mtriple|march|filetype|stop-|verify|debug|print-|stats|pass-remarks|early-live|fast-isel-abort|fast-isel-report|x86-tile-ra|show-mc-encoding|asm-verbose)", word):
+            elif word.startswith("-") and not re.match(r"-($|mtriple|march|filetype|stop-|verify|debug$|debug-(only|pass|counter)|split-dwarf-output|print-|stats|pass-remarks|early-live|fast-isel-abort|fast-isel-report|x86-tile-ra|show-mc-encoding|asm-verbose)", word):
                 options.append(word)
         for variant in [""] + variants:
             if options + variant.split() not in result:
@@ -112,7 +116,7 @@ def main():
     expectation = pathlib.Path(arguments[-1])
     header, expected = [], []
     for line in expectation.read_text().splitlines():
-        (header if line.startswith(("glob ", "every ", "flags ", "llc ", "runs ")) else expected).append(line)
+        (header if line.startswith(("glob ", "every ", "options ", "flags ", "llc ", "runs ")) else expected).append(line)
 
     def value(name):
         return next((line.split()[1:] for line in header if line.startswith(name + " ")), [])
@@ -125,7 +129,7 @@ def main():
         variants = [variant.strip() for variant in " ".join(triple[1:]).split(",") if variant.strip()]
         tasks = [(file, options) for file in files for options in runs_of(file, triple[0], variants)]
     else:
-        tasks = [(file, graphs.options_of(file)) for file in files]
+        tasks = [(file, value("options") or graphs.options_of(file)) for file in files]
     with concurrent.futures.ThreadPoolExecutor(jobs) as executor:
         results = list(executor.map(lambda task: compare(*task, value("flags"), value("llc"), show), tasks))
     total, reasons, actual = collections.Counter(), collections.Counter(), []

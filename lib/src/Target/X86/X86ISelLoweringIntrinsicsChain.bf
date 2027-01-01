@@ -224,7 +224,7 @@ extension X86TargetLowering
 		return dag.GetMemIntrinsicNode(opc, loc, vts, ops, memVT, mmo);
 	}
 
-	static bool IsExtendedSwiftAsyncFrameSupported(X86Subtarget subtarget, MachineFunction mf)
+	public static bool IsExtendedSwiftAsyncFrameSupported(X86Subtarget subtarget, MachineFunction mf)
 	{
 		if (!subtarget.Is64Bit)
 			return false;

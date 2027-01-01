@@ -482,6 +482,17 @@ class ScheduleDAGLinearize : ScheduleDAGSDNodes
 	{
 		let emitter = scope InstrEmitter(mDAG.mTLI, mBlock, insertPos);
 		for (int i = mNodes.Count - 1; i >= 0; i--)
-			emitter.EmitNode(mNodes[i], false, false);
+		{
+			let node = mNodes[i];
+			emitter.EmitNode(node, false, false);
+			// Emit any debug values associated with the node.
+			if (!node.HasDebugValue)
+				continue;
+			for (let value in mDAG.mDbgInfo.ValuesOf(node))
+			{
+				if (!value.mIsEmitted)
+					mBlock.Insert(emitter.EmitDbgValue(value), emitter.mInsertPos);
+			}
+		}
 	}
 }

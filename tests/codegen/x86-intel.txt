@@ -1,6 +1,3 @@
 glob CodeGen/X86/*.ll
 every 12
 flags -x86-asm-syntax=intel
-diff CodeGen/X86/debug-loclists.ll
-diff CodeGen/X86/dwo-stats.ll
-diff CodeGen/X86/xray-custom-log.ll

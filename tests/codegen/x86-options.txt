@@ -4,47 +4,14 @@ accept CodeGen/X86/cfguard-checks.ll -fast-isel -mtriple=x86_64-unknown-linux-gn
 accept CodeGen/X86/fast-isel-args-fail2.ll -fast-isel -fast-isel-abort=2 -mtriple=x86_64-unknown-linux-gnu
 accept CodeGen/X86/pr23273.ll -mtriple=x86_64-unknown-linux-gnu -mcpu=generic -mattr=-sse2 -fast-isel
 accept CodeGen/X86/version_directive.ll -mtriple=x86_64-unknown-linux-gnu /dev/null
-diff CodeGen/X86/2010-01-18-DbgValue.ll -mtriple=x86_64-unknown-linux-gnu -O0 -filetype=obj
-diff CodeGen/X86/2010-05-25-DotDebugLoc.ll -mtriple=x86_64-unknown-linux-gnu -O2 -regalloc=basic
-diff CodeGen/X86/2010-05-28-Crash.ll -mtriple=x86_64-unknown-linux-gnu -regalloc=basic
-diff CodeGen/X86/2010-06-01-DeadArg-DbgInfo.ll -O2 -regalloc=basic
-diff CodeGen/X86/2011-01-24-DbgValue-Before-Use.ll -filetype=obj
-diff CodeGen/X86/2011-01-24-DbgValue-Before-Use.ll -filetype=obj -regalloc=basic
-diff CodeGen/X86/PR34565.ll -mtriple=x86_64-unknown-linux-gnu -x86-cmov-converter=true -verify-machineinstrs
-diff CodeGen/X86/bit-piece-comment.ll -filetype=asm
-diff CodeGen/X86/dbg-baseptr.ll -filetype=obj
-diff CodeGen/X86/dbg-distringtype-uint.ll -mtriple=x86_64-unknown-linux-gnu -filetype=obj
-diff CodeGen/X86/dbg-list-dependencies.ll -stop-after=finalize-isel
-diff CodeGen/X86/dbg-value-func-arg.ll -mtriple=x86_64-unknown-linux-gnu -O1 -stop-before=finalize-isel
-diff CodeGen/X86/dbg-value-swift-async-non-entry-block.ll -mtriple=x86_64-unknown-linux-gnu -O0 -fast-isel -stop-after=finalize-isel
-diff CodeGen/X86/dbg-value-swift-async-non-entry-block.ll -mtriple=x86_64-unknown-linux-gnu -O0 -fast-isel=false -global-isel=false -stop-after=finalize-isel
-diff CodeGen/X86/dbg-value-swift-async.ll -mtriple=x86_64-unknown-linux-gnu -O0 -fast-isel -stop-after=finalize-isel
-diff CodeGen/X86/dbg-value-swift-async.ll -mtriple=x86_64-unknown-linux-gnu -O0 -fast-isel=false -global-isel=false -stop-after=finalize-isel
-diff CodeGen/X86/debug-loclists-lto.ll -mtriple=x86_64-unknown-linux-gnu -filetype=asm -function-sections
-diff CodeGen/X86/dwo-stats.ll -mtriple=x86_64-unknown-linux-gnu -filetype=obj
-diff CodeGen/X86/fast-isel-dbg-value-alloca.ll -fast-isel -fast-isel-abort=1 -mtriple=x86_64-unknown-linux-gnu -stop-after=finalize-isel
-diff CodeGen/X86/fast-isel-prolog-dbgloc.ll -mtriple=x86_64-unknown-linux-gnu -fast-isel
-diff CodeGen/X86/fixed-stack-di-mir.ll -mtriple=x86_64-unknown-linux-gnu -stop-before=finalize-isel -simplify-mir
-diff CodeGen/X86/fp128-g.ll -O2 -mtriple=x86_64-unknown-linux-gnu -mattr=+mmx -enable-legalize-types-checking
-diff CodeGen/X86/fpstack-debuginstr-kill.ll -mcpu=generic -mtriple=x86_64-unknown-linux-gnu -no-integrated-as
-diff CodeGen/X86/heap-alloc-markers.mir -mtriple=x86_64-unknown-linux-gnu -start-before=x86-flags-copy-lowering
-diff CodeGen/X86/line-zero-prologue-end.ll -filetype=asm -mtriple=x86_64-unknown-linux-gnu -O0
 diff CodeGen/X86/machine-combiner-int.ll -mtriple=x86_64-unknown-linux-gnu -mcpu=x86-64 -stop-after machine-combiner -machine-combiner-verify-pattern-order=true
-diff CodeGen/X86/machinesink-merge-debuginfo.ll -simplify-mir -stop-after=machine-sink
-diff CodeGen/X86/machinesink-null-debuginfo.ll -simplify-mir -stop-after=machine-sink
-diff CodeGen/X86/no-non-zero-debug-loc-prologue.ll -filetype=asm -mtriple=x86_64-unknown-linux-gnu -O0
 diff CodeGen/X86/opt_phis.mir -passes opt-phis -mtriple=x86_64-unknown-linux-gnu
 diff CodeGen/X86/opt_phis.mir -run-pass opt-phis -mtriple=x86_64-unknown-linux-gnu
-diff CodeGen/X86/pr39896.ll -start-after=codegenprepare -stop-after=finalize-isel
-diff CodeGen/X86/pr53243-tail-call-fastisel.ll -O0 -fast-isel -mtriple=x86_64-unknown-linux-gnu
-diff CodeGen/X86/selection-dag-salvagetrunc.ll -stop-after=finalize-isel
-diff CodeGen/X86/stack-protector.ll -code-model=kernel -mtriple=x86_64-unknown-linux-gnu
+diff CodeGen/X86/pr57673.mir -mtriple=x86_64-unknown-linux-gnu -mcpu=x86-64 -passes=x86-optimize-leas
+diff CodeGen/X86/pr57673.mir -mtriple=x86_64-unknown-linux-gnu -mcpu=x86-64 -run-pass=x86-optimize-leas
 diff CodeGen/X86/statepoint-fixup-shared-ehpad.mir -fixup-allow-gcptr-in-csr=false -passes=fixup-statepoint-caller-saved
 diff CodeGen/X86/statepoint-fixup-shared-ehpad.mir -fixup-allow-gcptr-in-csr=false -run-pass fixup-statepoint-caller-saved
 diff CodeGen/X86/statepoint-invoke-ra.mir -x mir -run-pass=twoaddressinstruction,register-coalescer,greedy -verify-regalloc
-diff CodeGen/X86/xor-combine-debugloc.ll -stop-after=finalize-isel
-unsupported CodeGen/X86/2010-05-26-DotDebugLoc.ll -O2 -experimental-debug-variable-locations=true
-unsupported CodeGen/X86/2010-05-26-DotDebugLoc.ll -O2 -regalloc=basic -experimental-debug-variable-locations=true
 unsupported CodeGen/X86/AMX/amx-across-func.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+amx-int8 -mattr=+avx512f -verify-machineinstrs -enable-ipra
 unsupported CodeGen/X86/GlobalISel/GV.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -verify-machineinstrs
 unsupported CodeGen/X86/GlobalISel/GV.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -verify-machineinstrs -relocation-model=pic
@@ -390,16 +357,7 @@ unsupported CodeGen/X86/critical-anti-dep-breaker.ll -mtriple=x86_64-unknown-lin
 unsupported CodeGen/X86/cycle-info.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=print-machine-cycles
 unsupported CodeGen/X86/dag-combine-counter.ll -mtriple=x86_64-unknown-linux-gnu -debug-counter=dagcombine=0-5
 unsupported CodeGen/X86/dagcombine-tokenfactor-limit-crash.ll -combiner-tokenfactor-inline-limit=5
-unsupported CodeGen/X86/dbg-value-superreg-copy.mir -O1 -start-after register-coalescer -experimental-debug-variable-locations=false
-unsupported CodeGen/X86/dbg-value-superreg-copy2.mir -O1 -start-after register-coalescer -experimental-debug-variable-locations=true
-unsupported CodeGen/X86/debug-loclists-lto.ll -dwarf64 -mtriple=x86_64-unknown-linux-gnu -filetype=asm -function-sections
-unsupported CodeGen/X86/debug-spilled-snippet.ll -mtriple=x86_64-unknown-linux-gnu -stop-after=livedebugvalues
 unsupported CodeGen/X86/debug-spilled-snippet.mir -mtriple=x86_64-unknown-linux-gnu -start-before=greedy -stop-after=livedebugvars
-unsupported CodeGen/X86/dwarf-aranges-available-externally.ll -generate-arange-section
-unsupported CodeGen/X86/dwarf-aranges-zero-size.ll -generate-arange-section
-unsupported CodeGen/X86/dwarf-headers.ll -dwarf-version=4 -generate-type-units -filetype=obj -O0 -mtriple=x86_64-unknown-linux-gnu
-unsupported CodeGen/X86/dwarf-headers.ll -dwarf-version=5 -generate-type-units -filetype=obj -O0 -mtriple=x86_64-unknown-linux-gnu
-unsupported CodeGen/X86/dwarf-headers.ll -split-dwarf-file=foo.dwo -dwarf-version=5 -generate-type-units -filetype=obj -O0 -mtriple=x86_64-unknown-linux-gnu
 unsupported CodeGen/X86/early-ifcvt-crash.ll -x86-early-ifcvt -mcpu=k8 -verify-machineinstrs
 unsupported CodeGen/X86/early-ifcvt-crash.ll -x86-early-ifcvt -stress-early-ifcvt -verify-machineinstrs
 unsupported CodeGen/X86/early-ifcvt-crash.ll -x86-early-ifcvt -verify-machineinstrs
@@ -409,13 +367,9 @@ unsupported CodeGen/X86/exp10-libcall-names.ll -mtriple=x86_64-unknown-linux-gnu
 unsupported CodeGen/X86/exp10l-libcall-names.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
 unsupported CodeGen/X86/expand-call-rvmarker.mir -passes=x86-expand-pseudo -verify-machineinstrs
 unsupported CodeGen/X86/expand-call-rvmarker.mir -run-pass=x86-expand-pseudo -verify-machineinstrs
-unsupported CodeGen/X86/extend-set-cc-uses-dbg.ll -O0 -stop-after=livedebugvalues
 unsupported CodeGen/X86/fast-isel-abort-warm.ll -fast-isel -fast-isel-report-on-fallback
-unsupported CodeGen/X86/fast-regalloc-live-out-debug-values.mir -O0 -mtriple=x86_64-unknown-linux-gnu -start-before=regallocfast -stop-after=livedebugvalues -verify-machineinstrs -experimental-debug-variable-locations=true
 unsupported CodeGen/X86/finite-libcalls.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
 unsupported CodeGen/X86/flt-rounds.ll -mtriple=x86_64-unknown-linux-gnu -global-isel=1 -global-isel-abort=1 -verify-machineinstrs
-unsupported CodeGen/X86/fold-sext-trunc.ll -O0 -mtriple=x86_64-unknown-linux-gnu -mcpu=x86-64 -stop-after livedebugvalues
-unsupported CodeGen/X86/fold-zext-trunc.ll -O0 -mtriple=x86_64-unknown-linux-gnu -mcpu=x86-64 -stop-after livedebugvalues
 unsupported CodeGen/X86/fsafdo_probe.ll -enable-fs-discriminator -improved-fs-discriminator=false
 unsupported CodeGen/X86/fsafdo_probe.ll -enable-fs-discriminator -improved-fs-discriminator=true
 unsupported CodeGen/X86/fsafdo_test1.ll -enable-fs-discriminator -improved-fs-discriminator=false
@@ -558,22 +512,11 @@ unsupported CodeGen/X86/pgo-profile-o0.ll -mtriple=x86_64-unknown-linux-gnu -O0 
 unsupported CodeGen/X86/pgo-profile-o0.ll -mtriple=x86_64-unknown-linux-gnu -O0 -pgo-kind=pgo-sample-use-pipeline -debug-pass=Structure
 unsupported CodeGen/X86/pgo-profile-o0.ll -mtriple=x86_64-unknown-linux-gnu -O0 -pgo-kind=pgo-sample-use-pipeline -stop-after=finalize-isel
 unsupported CodeGen/X86/pic_jumptable.ll -relocation-model=pic -mark-data-regions -mtriple=x86_64-unknown-linux-gnu -asm-verbose=false
-unsupported CodeGen/X86/post-ra-sched-with-debug.mir -mtriple=x86_64-unknown-linux-gnu -mcpu=btver2 -passes=post-RA-sched -experimental-debug-variable-locations
-unsupported CodeGen/X86/post-ra-sched-with-debug.mir -mtriple=x86_64-unknown-linux-gnu -mcpu=btver2 -run-pass=post-RA-sched -experimental-debug-variable-locations
-unsupported CodeGen/X86/postra-ignore-dbg-instrs.mir -mtriple=x86_64-unknown-linux-gnu -passes=postra-machine-sink
-unsupported CodeGen/X86/postra-ignore-dbg-instrs.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=postra-machine-sink -verify-machineinstrs
 unsupported CodeGen/X86/powi.ll -mtriple=x86_64-unknown-linux-gnu -global-isel -global-isel-abort=1
 unsupported CodeGen/X86/pr114360.ll -mtriple=x86_64-unknown-linux-gnu -debug-counter=dagcombine=0
 unsupported CodeGen/X86/pr131389.ll -mtriple=x86_64-unknown-linux-gnu -use-constant-fp-for-fixed-length-splat
 unsupported CodeGen/X86/pr20020.ll -mtriple=x86_64-unknown-linux-gnu -disable-lsr -post-RA-scheduler=1 -break-anti-dependencies=critical
 unsupported CodeGen/X86/pr28560.ll -mtriple=x86_64-unknown-linux-gnu -print-after=postrapseudos
-unsupported CodeGen/X86/pr38952.mir -passes=postra-machine-sink
-unsupported CodeGen/X86/pr38952.mir -run-pass=postra-machine-sink
-unsupported CodeGen/X86/pr57673.ll -mtriple=x86_64-unknown-linux-gnu -mcpu=x86-64 -stop-after=x86-optimize-leas -experimental-debug-variable-locations
-unsupported CodeGen/X86/pr57673.ll -mtriple=x86_64-unknown-linux-gnu -mcpu=x86-64 -stop-after=x86-optimize-leas -experimental-debug-variable-locations=false
-unsupported CodeGen/X86/pr57673.mir -mtriple=x86_64-unknown-linux-gnu -mcpu=x86-64 -passes=x86-optimize-leas
-unsupported CodeGen/X86/pr57673.mir -mtriple=x86_64-unknown-linux-gnu -mcpu=x86-64 -run-pass=x86-optimize-leas
-unsupported CodeGen/X86/prologepilog_deref_size.mir -run-pass=prologepilog
 unsupported CodeGen/X86/regalloc-spill-at-ehpad.ll -regalloc=greedy -mtriple=x86_64-unknown-linux-gnu
 unsupported CodeGen/X86/remarks-section.ll -mtriple=x86_64-unknown-linux-gnu -remarks-section
 unsupported CodeGen/X86/remarks-section.ll -mtriple=x86_64-unknown-linux-gnu -remarks-section=false
@@ -613,19 +556,17 @@ unsupported CodeGen/X86/stack-protector-trap-unreachable.ll -mtriple=x86_64-unkn
 unsupported CodeGen/X86/stack-protector-trap-unreachable.ll -mtriple=x86_64-unknown-linux-gnu -fast-isel -global-isel=false -verify-machineinstrs -print-after=finalize-isel -trap-unreachable=false
 unsupported CodeGen/X86/stack-protector-weight.ll -mtriple=x86_64-unknown-linux-gnu -print-after=finalize-isel -enable-selectiondag-sp=false
 unsupported CodeGen/X86/stack-protector-weight.ll -mtriple=x86_64-unknown-linux-gnu -print-after=finalize-isel -enable-selectiondag-sp=true
-unsupported CodeGen/X86/statepoint-allocas.ll -verify-machineinstrs -debug-entry-values
 unsupported CodeGen/X86/subreg-fail.mir -mtriple=x86_64-unknown-linux-gnu -verify-coalescing -enable-subreg-liveness -run-pass=register-coalescer
 unsupported CodeGen/X86/swap.ll -mtriple=x86_64-unknown-linux-gnu -mcpu=haswell -combiner-global-alias-analysis=1
 unsupported CodeGen/X86/switch-bit-test-unreachable-default.ll -mtriple=x86_64-unknown-linux-gnu -global-isel=0 -print-after=finalize-isel -stop-after=finalize-isel
 unsupported CodeGen/X86/switch-bit-test-unreachable-default.ll -mtriple=x86_64-unknown-linux-gnu -global-isel=1 -print-after=finalize-isel -stop-after=finalize-isel
 unsupported CodeGen/X86/switch-edge-weight.ll -mtriple=x86_64-unknown-linux-gnu -print-after=finalize-isel
 unsupported CodeGen/X86/switch-jump-table.ll -mtriple=x86_64-unknown-linux-gnu -print-after=finalize-isel
-unsupported CodeGen/X86/tail-dup-repeat.ll -mtriple=x86_64-unknown-linux-gnu -debug-entry-values
+unsupported CodeGen/X86/taildup-callsiteinfo.mir -emit-call-site-info -run-pass=block-placement -tail-dup-placement-threshold=4
 unsupported CodeGen/X86/testb-je-fusion.ll -mtriple=x86_64-unknown-linux-gnu -mattr=+macrofusion,-branchfusion -enable-misched=0 -misched-postra=1 -enable-post-misched
 unsupported CodeGen/X86/testb-je-fusion.ll -mtriple=x86_64-unknown-linux-gnu -mattr=-macrofusion,+branchfusion -enable-misched=0 -misched-postra=1 -enable-post-misched
 unsupported CodeGen/X86/testb-je-fusion.ll -mtriple=x86_64-unknown-linux-gnu -mattr=-macrofusion,-branchfusion -enable-misched=0 -misched-postra=1 -enable-post-misched
 unsupported CodeGen/X86/topdepthreduce-postra.mir -mtriple=x86_64-unknown-linux-gnu -enable-post-misched -run-pass=postmisched
-unsupported CodeGen/X86/unknown-location.ll -asm-verbose=false -mtriple=x86_64-unknown-linux-gnu -use-unknown-locations=Enable
 unsupported CodeGen/X86/unreachable-trap.ll -trap-unreachable -global-isel -mtriple=x86_64-unknown-linux-gnu
 unsupported CodeGen/X86/unreachable-ubsantrap.ll -global-isel -mtriple=x86_64-unknown-linux-gnu
 unsupported CodeGen/X86/unreachable-ubsantrap.ll -trap-unreachable -global-isel -mtriple=x86_64-unknown-linux-gnu
@@ -636,5 +577,4 @@ unsupported CodeGen/X86/win32-seh-catchpad-realign.ll -stack-symbol-ordering=0
 unsupported CodeGen/X86/win64-eh-unwindv2-push-pop-stack-alloc.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=x86-wineh-unwindv2
 unsupported CodeGen/X86/win64-eh-unwindv2-too-many-epilogs.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=x86-wineh-unwindv2
 unsupported CodeGen/X86/win64-eh-unwindv2-too-many-epilogs.mir -mtriple=x86_64-unknown-linux-gnu -run-pass=x86-wineh-unwindv2 -x86-wineh-unwindv2-max-unwind-codes=8 -x86-wineh-unwindv2-force-mode=1
-unsupported CodeGen/X86/zero-call-used-regs-debug-info.mir -run-pass=prologepilog
 unsupported CodeGen/X86/zlib-longest-match.ll -block-placement-exit-block-bias=20 -no-phi-elim-live-out-early-exit

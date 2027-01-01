@@ -41,6 +41,13 @@ struct DebugVariable : IHashable
 		mInlinedAt = DebugInfo.GetNode(record.DebugLoc, "inlinedAt");
 	}
 
+	public this(MDNode variable, DIFragment? fragment, MDNode inlinedAt)
+	{
+		mVariable = variable;
+		mFragment = fragment;
+		mInlinedAt = inlinedAt;
+	}
+
 	public int GetHashCode() => (int)mVariable.mId &* 31 &+ ((mInlinedAt != null) ? mInlinedAt.mId : 0) &+ (mFragment.HasValue ? mFragment.Value.GetHashCode() : 0);
 	[Commutable]
 	public static bool operator==(Self a, Self b) => (a.mVariable == b.mVariable) && (a.mInlinedAt == b.mInlinedAt)

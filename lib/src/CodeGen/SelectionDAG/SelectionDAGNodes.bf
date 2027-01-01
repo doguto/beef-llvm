@@ -387,6 +387,19 @@ class SDNode : IHashable
 	public const uint16 cTruncatingBit = 1 << 10;
 	public const uint16 cCompressingBit = 1 << 11;
 
+	/// Whether SDDbgInfo knows of a debug value that this node is a part of.
+	public bool HasDebugValue
+	{
+		get => (mBits & cHasDebugValueBit) != 0;
+		set
+		{
+			if (value)
+				mBits |= cHasDebugValueBit;
+			else
+				mBits &= (uint16)~(int32)cHasDebugValueBit;
+		}
+	}
+
 	public this(int32 opcode, SDLoc loc, SDVTList types)
 	{
 		mOpcode = opcode;

@@ -38,4 +38,34 @@ static class StringExtras
 			}
 		}
 	}
+
+	public static bool IsHexDigit(char8 c)
+	{
+		let digit = DigitValue(c);
+		return (digit >= 0) && (digit < 16);
+	}
+
+	/// Turns \\ and \XX into the bytes they stand for.
+	public static void Unescape(StringView text, String result)
+	{
+		for (int i = 0; i < text.Length; i++)
+		{
+			if (text[i] == '\\')
+			{
+				if ((i + 1 < text.Length) && (text[i + 1] == '\\'))
+				{
+					result.Append('\\');
+					i++;
+					continue;
+				}
+				if ((i + 2 < text.Length) && IsHexDigit(text[i + 1]) && IsHexDigit(text[i + 2]))
+				{
+					result.Append((char8)(DigitValue(text[i + 1]) * 16 + DigitValue(text[i + 2])));
+					i += 2;
+					continue;
+				}
+			}
+			result.Append(text[i]);
+		}
+	}
 }

@@ -184,13 +184,21 @@ extension SelectionDAG
 			Check(HaveSameShape(type, sourceType) && sourceType.BitsLT(type), "extension to a type that is not wider");
 			// ext(ext(x)) with the inner one, if that decides the bits.
 			if ((source == ISD.ZERO_EXTEND) || ((source == ISD.SIGN_EXTEND) && (opcode != ISD.ZERO_EXTEND)) || ((source == ISD.ANY_EXTEND) && (opcode == ISD.ANY_EXTEND)))
-				return GetNode(source, loc, type, a[0], extendFlags);
+			{
+				let result = GetNode(source, loc, type, a[0], extendFlags);
+				if (opcode != ISD.ANY_EXTEND)
+					TransferDbgValues(a, result);
+				return result;
+			}
 			if (opcode == ISD.ANY_EXTEND)
 			{
 				if (a.IsUndef)
 					return GetUndef(type);
 				if ((source == ISD.TRUNCATE) && (a[0].Type == type))
+				{
+					TransferDbgValues(a, a[0]);
 					return a[0];
+				}
 				break;
 			}
 			if (source == ISD.POISON)
@@ -203,13 +211,13 @@ extension SelectionDAG
 			{
 				let wide = a[0];
 				let cut = type.ScalarBits - sourceType.ScalarBits;
-				if (opcode == ISD.SIGN_EXTEND)
+				let isSame = (opcode == ISD.SIGN_EXTEND) ? (ComputeNumSignBits(wide) > cut) :
+					((wide.Opcode != ISD.AND) && MaskedValueIsZero(wide, .HighBitsSet(type.ScalarBits, cut)));
+				if (isSame)
 				{
-					if (ComputeNumSignBits(wide) > cut)
-						return wide;
-				}
-				else if ((wide.Opcode != ISD.AND) && MaskedValueIsZero(wide, .HighBitsSet(type.ScalarBits, cut)))
+					TransferDbgValues(a, wide);
 					return wide;
+				}
 			}
 		case ISD.TRUNCATE:
 			Check(type.IsInteger && sourceType.IsInteger && (type.IsVector == sourceType.IsVector), "truncation of a value that is not an integer");
