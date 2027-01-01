@@ -70,6 +70,9 @@ class WeakValueList : IValueHandle
 	}
 
 	public bool IsEmpty => mItems.IsEmpty;
+	public int Count => mItems.Count;
+	/// Null if the value no longer exists.
+	public Value this[int index] => mItems[index];
 
 	public void Add(Value value)
 	{

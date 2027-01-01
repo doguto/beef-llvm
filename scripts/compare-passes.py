@@ -79,6 +79,7 @@ SHARED = re.compile("-((enable-epilogue-vectorization|epilogue-vectorization-for
                     "((pragma-)?unroll-[a-z-]+|flat-loop-tripcount-threshold|enable-peeling-for-iv|disable-advanced-peeling)(=.*)?|"
                     "(enable-lsr-phielim|lsr-[a-z-]+|stress-ivchain)(=.*)?|"
                     "force-(remove-)?attribute=.*|internalize-public-api-list=.*|(aggressive-instcombine-max-scan-instrs|(strncmp|memchr)-inline-threshold|vectorize-(loops|slp)|inline-priority-mode|module-inliner-top-priority-threshold|vector-combine-max-scan-instrs)=.*|disable-(vector-combine|binop-extract-shuffle)|"
+                    "slp-[a-z0-9-]+(=.*)?|"
                     # The command line options of simplifycfg.
                     "(bonus-inst-threshold|forward-switch-cond|switch-range-to-icmp|switch-to-lookup|keep-loops|hoist-common-insts|"
                     "hoist-loads-stores-with-cond-faulting|sink-common-insts|speculate-unpredictables|phi-node-folding-threshold|"
@@ -139,7 +140,8 @@ def pipelines(data, names, triples, ignored=()):
                 options.append(word)
             elif MODULE.match(word) and (not triples or not word.startswith("-mtriple=") or any(re.fullmatch(triple, word[9:]) for triple in triples)):
                 options.append(word)
-            elif word not in HARMLESS:
+            # Remarks go to a file of their own, which is not compared.
+            elif word not in HARMLESS and not word.startswith("-pass-remarks-output="):
                 break
         else:
             if chosen and set(re.findall(r"[\w-]+", chosen)) & set(names) and (chosen, tuple(options)) not in found:
@@ -243,7 +245,7 @@ def main():
     files = files[::int(settings["every"][-1])]
     files = [file for file in files if file[len(ir.TESTS):] not in settings["skip"]]
     assert files
-    with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as executor:
+    with concurrent.futures.ThreadPoolExecutor(int(os.environ.get("JOBS", os.cpu_count()))) as executor:
         results = list(executor.map(lambda file: compare(file, settings, show), files))
     actual = {"%s %s" % (result, file[len(ir.TESTS):]) for result, file in zip(results, files) if result not in ("same", "skipped")}
     actual -= {"diff " + path for path in settings["varies"]}

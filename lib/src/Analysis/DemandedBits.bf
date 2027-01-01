@@ -30,12 +30,14 @@ class DemandedBits : IAnalysis<DemandedBits>
 	/// Uses of which no bit matters. Those in instructions without a demanded bit are not listed.
 	HashSet<Use*> mDeadUses = new .() ~ delete _;
 
+	/// The analysis runs at the first question, as upstream's does: passes that changed the function before that see the result for its new state.
+	bool mIsAnalyzed;
+
 	public this(IRFunction func, AssumptionCache assumptions, DominatorTree tree)
 	{
 		mFunc = func;
 		mAssumptions = assumptions;
 		mTree = tree;
-		PerformAnalysis();
 	}
 
 	static bool IsAlwaysLive(Instruction inst) => inst.IsTerminator || inst.IsEHPad || inst.MayHaveSideEffects;
@@ -392,6 +394,9 @@ class DemandedBits : IAnalysis<DemandedBits>
 
 	void PerformAnalysis()
 	{
+		if (mIsAnalyzed)
+			return;
+		mIsAnalyzed = true;
 		let worklist = scope SetVector<Instruction>();
 		// The roots are instructions that are certain to be live.
 		for (let block in mFunc.Blocks)
@@ -473,6 +478,7 @@ class DemandedBits : IAnalysis<DemandedBits>
 	/// All bits for values other than integers.
 	public APInt GetDemandedBits(Instruction inst)
 	{
+		PerformAnalysis();
 		if (mAliveBits.TryGetValue(inst, let bits))
 			return bits;
 		return APInt.AllOnes((int)mFunc.DataLayout.TypeSizeInBits(inst.mType.ScalarType));
@@ -495,7 +501,11 @@ class DemandedBits : IAnalysis<DemandedBits>
 	}
 
 	/// The analysis did not reach the instruction.
-	public bool IsInstructionDead(Instruction inst) => !mVisited.Contains(inst) && !mAliveBits.ContainsKey(inst) && !IsAlwaysLive(inst);
+	public bool IsInstructionDead(Instruction inst)
+	{
+		PerformAnalysis();
+		return !mVisited.Contains(inst) && !mAliveBits.ContainsKey(inst) && !IsAlwaysLive(inst);
+	}
 
 	/// No bit of the operand matters here.
 	public bool IsUseDead(Use* use)
@@ -505,6 +515,7 @@ class DemandedBits : IAnalysis<DemandedBits>
 		let user = (Instruction)use.mUser;
 		if (IsAlwaysLive(user))
 			return false;
+		PerformAnalysis();
 		if (mDeadUses.Contains(use))
 			return true;
 		// Of an instruction without demanded bits the uses were not recorded one by one.

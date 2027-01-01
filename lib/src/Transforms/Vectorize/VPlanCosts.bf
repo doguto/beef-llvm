@@ -529,10 +529,10 @@ extension VPWidenMemoryRecipe
 			let pointer = mIngredient.Pointer;
 			let pointerType = VPUtils.IsSingleScalar(Address) ? pointer.mType : Widen(pointer.mType, count);
 			return target.GetAddressComputationCost(pointerType, null, null, context.mKind) +
-				target.GetMaskedAccessCost(isLoad ? .MaskedGather : .MaskedScatter, type, pointer, mIsMasked, mAlign, addressSpace, context.mKind);
+				target.GetMemIntrinsicInstrCost(isLoad ? .MaskedGather : .MaskedScatter, type, pointer, mIsMasked, mAlign, addressSpace, context.mKind);
 		}
 		if (mIsMasked)
-			return target.GetMaskedAccessCost(isLoad ? .MaskedLoad : .MaskedStore, type, null, true, mAlign, addressSpace, context.mKind);
+			return target.GetMemIntrinsicInstrCost(isLoad ? .MaskedLoad : .MaskedStore, type, null, true, mAlign, addressSpace, context.mKind);
 		return target.GetMemoryOpCost(isLoad ? .Load : .Store, type, mAlign, addressSpace, context.mKind, context.GetOperandInfo(mOperands[isLoad ? 0 : 1]),
 			mIngredient);
 	}

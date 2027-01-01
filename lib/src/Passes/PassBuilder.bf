@@ -67,6 +67,11 @@ class PassBuilder
 			if ((name == option) || (name.StartsWith(option) && (name[option.Length] == '=')))
 				return true;
 		}
+		for (let option in SLPOptions.cNames)
+		{
+			if ((name == option) || (name.StartsWith(option) && (name[option.Length] == '=')))
+				return true;
+		}
 		for (let option in SelectOptimize.cOptions)
 		{
 			if ((name == option) || (name.StartsWith(option) && (name[option.Length] == '=')))
@@ -167,7 +172,8 @@ class PassBuilder
 		case "loop-distribute": return options.IsEmpty ? new LoopDistributePass() : null;
 		case "loop-load-elim": return options.IsEmpty ? new LoopLoadEliminationPass() : null;
 		case "loop-versioning": return options.IsEmpty ? new LoopVersioningPass() : null;
-		case "slp-vectorizer": return options.IsEmpty ? new UnportedSLPVectorizerPass() : null;
+		case "slp-vectorizer": return options.IsEmpty ? new SLPVectorizerPass() : null;
+		case "load-store-vectorizer": return options.IsEmpty ? new LoadStoreVectorizerPass() : null;
 		case "vector-combine": return (options.IsEmpty || (options == "early")) ? new VectorCombinePass(options == "early") : null;
 		case "loop-vectorize":
 			bool vectorizeOnlyForced = false, interleaveOnlyForced = false;

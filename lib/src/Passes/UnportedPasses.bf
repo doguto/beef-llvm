@@ -150,14 +150,3 @@ class InvalidateAAPass : FunctionPass
 		return .All();
 	}
 }
-
-/// slp-vectorizer: the run fails unless it is switched off.
-class UnportedSLPVectorizerPass : FunctionPass
-{
-	public override PreservedAnalyses Run(IRFunction func, AnalysisManager analyses)
-	{
-		if (analyses.GetOption("vectorize-slp", 1) != 0)
-			analyses.ReportUnsupported("slp-vectorizer");
-		return .All();
-	}
-}

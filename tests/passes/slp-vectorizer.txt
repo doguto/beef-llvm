@@ -1,0 +1,4 @@
+glob Transforms/SLPVectorizer/*.ll
+glob Transforms/SLPVectorizer/X86/*.ll
+passes slp-vectorizer
+unsupported Transforms/SLPVectorizer/reduction-whole-regs-loads.ll

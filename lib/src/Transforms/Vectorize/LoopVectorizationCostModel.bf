@@ -889,7 +889,7 @@ class LoopVectorizationCostModel
 		let addressSpace = inst.Pointer.mType.AddressSpace;
 		InstructionCost cost;
 		if (mLegal.IsMaskRequired(inst))
-			cost = mTarget.GetMaskedAccessCost((inst.mOpcode == .Load) ? .MaskedLoad : .MaskedStore, type, null, true, inst.mAlign, addressSpace, mKind);
+			cost = mTarget.GetMemIntrinsicInstrCost((inst.mOpcode == .Load) ? .MaskedLoad : .MaskedStore, type, null, true, inst.mAlign, addressSpace, mKind);
 		else
 			cost = mTarget.GetMemoryOpCost(inst.mOpcode, type, inst.mAlign, addressSpace, mKind, TargetTransformInfo.GetOperandInfo(inst.GetOperand(0)), inst);
 		if (mLegal.IsConsecutivePtr(inst.AccessType, inst.Pointer) < 0)
@@ -915,7 +915,7 @@ class LoopVectorizationCostModel
 	{
 		let pointer = inst.Pointer;
 		let pointerType = mLegal.IsUniform(pointer, count) ? pointer.mType : Widen(pointer.mType, count);
-		return mTarget.GetAddressComputationCost(pointerType, null, null, mKind) + mTarget.GetMaskedAccessCost(
+		return mTarget.GetAddressComputationCost(pointerType, null, null, mKind) + mTarget.GetMemIntrinsicInstrCost(
 			(inst.mOpcode == .Load) ? .MaskedGather : .MaskedScatter, Widen(inst.AccessType, count), pointer, mLegal.IsMaskRequired(inst), inst.mAlign,
 			pointer.mType.AddressSpace, mKind);
 	}

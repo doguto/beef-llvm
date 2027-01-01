@@ -1,0 +1,5 @@
+glob Transforms/SLPVectorizer/*.ll
+glob Transforms/SLPVectorizer/X86/**/*.ll
+every 3
+pipeline default<O2> -vectorize-loops=false
+diff Transforms/SLPVectorizer/X86/funclet.ll

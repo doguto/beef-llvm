@@ -40,25 +40,14 @@ extension TargetTransformInfo
 	public virtual InstructionCost GetInterleavedMemoryOpCost(Opcode opcode, IRType type, int factor, Span<int> indices, uint64 alignment, int addressSpace,
 		TargetCostKind kind, bool usesMaskForCondition = false, bool usesMaskForGaps = false) => 1;
 
-	/// Of a masked load or store, a gather or a scatter. The pointer is only of interest for the last two.
-	public virtual InstructionCost GetMaskedAccessCost(IntrinsicID id, IRType type, Value pointer, bool hasVariableMask, uint64 alignment, int addressSpace,
-		TargetCostKind kind) => 1;
-
 	// Operations
 
-	/// The type is that of the function's result.
-	public virtual InstructionCost GetCallInstrCost(IRFunction func, IRType type, Span<IRType> parameters, TargetCostKind kind) => 1;
-	/// The identifier is that of the intrinsic for two operands.
-	public virtual InstructionCost GetMinMaxReductionCost(IntrinsicID id, IRType type, InstFlags flags, TargetCostKind kind) => 1;
 	public virtual InstructionCost GetOperandsScalarizationOverhead(Span<IRType> types, TargetCostKind kind) => 0;
 	public virtual InstructionCost GetIndexedVectorInstrCostFromEnd(Opcode opcode, IRType type, TargetCostKind kind, int index) => 1;
 
 	/// Arguments may be missing if they are not known; the call is the one in the original code, if there is one.
 	public virtual InstructionCost GetIntrinsicCost(IntrinsicID id, IRType type, Span<Value> arguments, Span<IRType> types, InstFlags flags, CallBase call,
 		TargetCostKind kind) => GetIntrinsicInstrCost(Intrinsic.Get(id).mName, type, arguments, call, kind);
-
-	/// The number of registers a value of the type takes, 0 if it cannot be in registers
-	public virtual int GetNumberOfParts(IRType type) => 1;
 
 	// Preferences
 

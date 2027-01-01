@@ -15,8 +15,6 @@ namespace BeefLLVM.CodeGen;
 extension BasicTTIImpl
 {
 	public override int GetRegUsageForType(IRType type) => Lowering.GetNumRegisters(TypeOf(type));
-	public override int GetNumberOfParts(IRType type) => GetLegalizationCost(type).cost;
-	public override InstructionCost GetCallInstrCost(IRFunction func, IRType type, Span<IRType> parameters, TargetCostKind kind) => 10;
 	public override InstructionCost GetIndexedVectorInstrCostFromEnd(Opcode opcode, IRType type, TargetCostKind kind, int index) =>
 		type.IsScalableVector ? GetVectorInstrCost(opcode, type, kind, null) : GetVectorInstrCost(opcode, type, kind, CountOf(type) - 1 - index);
 
@@ -31,14 +29,8 @@ extension BasicTTIImpl
 		return cost;
 	}
 
-	public override InstructionCost GetMinMaxReductionCost(IntrinsicID id, IRType type, InstFlags flags, TargetCostKind kind) =>
-		GetMinMaxReductionCost(Intrinsic.Get(id).mName, type, flags, kind);
-
 	public override InstructionCost GetIntrinsicCost(IntrinsicID id, IRType type, Span<Value> arguments, Span<IRType> types, InstFlags flags, CallBase call,
 		TargetCostKind kind) => GetIntrinsicCost(scope .(Intrinsic.Get(id).mName, type, types, flags) { mArguments = arguments, mCall = call }, kind);
-
-	public override InstructionCost GetMaskedAccessCost(IntrinsicID id, IRType type, Value pointer, bool hasVariableMask, uint64 alignment, int addressSpace,
-		TargetCostKind kind) => GetMemIntrinsicCost(Intrinsic.Get(id).mName, type, pointer, hasVariableMask, alignment, addressSpace, kind);
 
 	public override InstructionCost GetInterleavedMemoryOpCost(Opcode opcode, IRType type, int factor, Span<int> indices, uint64 alignment, int addressSpace,
 		TargetCostKind kind, bool usesMaskForCondition = false, bool usesMaskForGaps = false)
@@ -50,7 +42,7 @@ extension BasicTTIImpl
 		let part = FixedVector(type.ElementType, count);
 		let isLoad = opcode == .Load;
 		InstructionCost cost = (usesMaskForCondition || usesMaskForGaps) ?
-			GetMaskedAccessCost(isLoad ? .MaskedLoad : .MaskedStore, type, null, true, alignment, addressSpace, kind) :
+			GetMemIntrinsicInstrCost(isLoad ? .MaskedLoad : .MaskedStore, type, null, true, alignment, addressSpace, kind) :
 			GetMemoryOpCost(opcode, type, alignment, addressSpace, kind);
 
 		// Some of the instructions for the access may go away if nobody uses what they load.
