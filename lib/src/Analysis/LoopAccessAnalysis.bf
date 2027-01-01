@@ -295,7 +295,7 @@ class LoopAccessInfo
 	HashSet<Metadata> mLoopScopes = new .() ~ delete _;
 	bool mNeedsAnalysis;
 
-	public this(Loop loop, LoopAccessInfoManager manager, bool allowPartial)
+	public this(Loop loop, LoopAccessInfoManager manager, bool allowPartial, bool analyze = true)
 	{
 		mLoop = loop;
 		mFunc = loop.Header.mFunc;
@@ -317,7 +317,7 @@ class LoopAccessInfo
 		mCanUseDiffChecks = true;
 		let width = manager.mAnalyses.GetOption("force-vector-width", 0), interleave = manager.mAnalyses.GetOption("force-vector-interleave", 0);
 		mMinIterations = (.)Math.Max(Math.Max(width, 1) * Math.Max(interleave, 1), 2);
-		if (CanAnalyzeLoop())
+		if (analyze && CanAnalyzeLoop())
 			mCanVectorizeMemory = AnalyzeLoop();
 	}
 

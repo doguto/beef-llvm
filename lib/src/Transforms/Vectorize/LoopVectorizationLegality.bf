@@ -692,6 +692,8 @@ class LoopVectorizationLegality
 			return false;
 		// Pointers that are known to be dereferenceable in each iteration
 		let safePointers = scope HashSet<Value>();
+		// Not analyzed yet, since the flags of expressions depend on the order in which they are made.
+		let access = scope LoopAccessInfo(mLoop, mManager, false, false);
 		for (let block in mLoop.mBlocks)
 		{
 			let needsPredication = BlockNeedsPredication(block);
@@ -703,7 +705,7 @@ class LoopVectorizationLegality
 				if (!needsPredication)
 					safePointers.Add(memory.Pointer);
 				else if ((inst.mOpcode == .Load) && !inst.mType.IsVector && !Loads.MustSuppressSpeculation(memory) && CanSpeculatePointer(memory.Pointer) &&
-					mManager.GetInfo(mLoop).IsDereferenceableInLoop(memory))
+					access.IsDereferenceableInLoop(memory))
 					safePointers.Add(memory.Pointer);
 			}
 		}
@@ -778,7 +780,7 @@ class LoopVectorizationLegality
 		// Upstream looks at more here, and then gives up on all such loops.
 		if (hasSideEffects)
 			return false;
-		let access = mManager.GetInfo(mLoop);
+		let access = scope LoopAccessInfo(mLoop, mManager, false, false);
 		let faulting = scope List<MemoryInst>();
 		for (let block in mLoop.mBlocks)
 		{

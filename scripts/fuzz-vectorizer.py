@@ -33,7 +33,7 @@ target triple = "x86_64-unknown-linux-gnu"
 @a = global [4096 x i8] zeroinitializer, align 64
 @b = global [4096 x i8] zeroinitializer, align 64
 @c = global [4096 x i8] zeroinitializer, align 64
-@format = constant [6 x i8] c"%016lx"
+@format = constant [8 x i8] c"%016lx\\0A\\00"
 declare i32 @printf(ptr, ...)
 declare void @llvm.assume(i1)
 """
@@ -434,8 +434,7 @@ def compare_run(seed, keep):
             command(ir.ORACLE / "opt", "-S", *words, base + "upstream.ll")
             command(ir.ORACLE / "llc", "-filetype=obj", base + "upstream.ll", "-o", base + "upstream.o")
             results = {name: output(name) for name in ("ours", "upstream")}
-            # The sign and the payload of a NaN are not fixed.
-            if not fast and b" x float" not in data and b"= load float" not in data and b"= load double" not in data:
+            if not fast:
                 command(ir.ORACLE / "llc", "-O0", "-filetype=obj", base + "source.ll", "-o", base + "plain.o")
                 results["plain"] = output("plain")
             if all(result == results["ours"] for result in results.values()):
