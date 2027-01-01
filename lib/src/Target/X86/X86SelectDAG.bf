@@ -133,6 +133,8 @@ static class X86SelectDAG
 	public static void PrepareModule(Module module, AnalysisManager analyses, TargetMachine machine)
 	{
 		analyses.mMachine = machine;
+		if (Triple(module.mTargetTriple).IsWindows)
+			WindowsSecureHotPatching.Run(module);
 		if (machine.mOptions.mEmulatedTLS)
 			LowerEmuTLS.Run(module);
 		machine.mPassRange?.Begin();
@@ -148,9 +150,6 @@ static class X86SelectDAG
 	/// The passes between the optimizer and the selection. (TargetPassConfig::addISelPasses)
 	public static void PrepareIR(IRFunction source, AnalysisManager analyses, TargetMachine machine)
 	{
-		// Upstream makes these functions reach variables through pointers that the loader of patches can change.
-		if (source.HasFnAttribute("marked_for_windows_hot_patching"))
-			CodeGenError.Fatal(scope $"'{source.Name}': functions marked for hot patching of Windows are not supported yet");
 		let level = machine.mOptLevel;
 		analyses.mMachine = machine;
 		// These also expand what functions with optnone cannot keep.

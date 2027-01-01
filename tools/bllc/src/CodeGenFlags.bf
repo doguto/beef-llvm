@@ -353,6 +353,10 @@ class CodeGenFlags
 				if (File.ReadAllText(value, mBlockSectionsProfile, true) case .Err)
 					CodeGenError.Fatal(scope $"Error loading basic block sections function list file: {value}");
 			}
+		case "-ms-secure-hotpatch-functions-list": WindowsSecureHotPatching.sFunctionsList.Set(value);
+		case "-ms-secure-hotpatch-functions-file":
+			if (File.ReadAllText(value, WindowsSecureHotPatching.sFunctionsFile..Clear(), true) case .Err)
+				CodeGenError.Fatal(scope $"failed to open hotpatch functions file (--ms-hotpatch-functions-file): {value} : No such file or directory");
 		case "-basic-block-address-map": mBlockAddressMap = Flag();
 		case "-unique-basic-block-section-names": mUniqueBlockSectionNames = Flag();
 		case "-split-machine-functions": mSplitsFunctions = Flag();
