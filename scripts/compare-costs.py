@@ -142,6 +142,17 @@ def casts(count):
     return lines, [value(element) for element in ints + floats]
 
 
+def reductions(element):
+    """Reductions of vectors with this element, and the vectors they need."""
+    counts = [2, 3, 4, 5, 6, 8, 10, 12, 16, 24, 32, 40]
+    lines = []
+    for count in counts:
+        vector = "<%d x %s> %%r%d" % (count, element, count)
+        for name in "fmin fmax fminimum fmaximum".split() if element in SIZES else "add mul and or xor smin smax umin umax".split():
+            lines.append("call %s @llvm.vector.reduce.%s.v%d%s(%s)" % (element, name, count, SUFFIX.get(element, element), vector))
+    return lines, ["<%d x %s> %%r%d" % (count, element, count) for count in counts]
+
+
 def function(name, parameters, lines):
     body = "\n".join("  %%v%d = %s" % line for line in enumerate(lines))
     return "define void @%s(%s) ATTRIBUTES {\n%s\n  ret void\n}\n" % (name, ", ".join(parameters), body)
@@ -164,6 +175,9 @@ def generate():
     for count in (1, 2, 4, 8, 16, 32):
         lines, parameters = casts(count)
         functions.append(function("casts%d" % count, parameters, lines))
+    for element in ("i1", "i8", "i16", "i32", "i64", "float", "double"):
+        lines, parameters = reductions(element)
+        functions.append(function("reductions_" + element, parameters, lines))
     text = "\n".join(functions)
     declarations = set()
     for result, name, operands in re.findall(r"call (.*?) (@llvm[^(]*)\((.*)\)", text):
