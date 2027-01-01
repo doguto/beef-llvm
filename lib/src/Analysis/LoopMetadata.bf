@@ -26,7 +26,7 @@ extension Loop
 	const String cEstimatedTripCount = "llvm.loop.estimated_trip_count";
 
 	/// A node that refers to itself first, followed by the options.
-	static MDNode CreateLoopID(Context context, List<Metadata> options)
+	public static MDNode CreateLoopID(Context context, List<Metadata> options)
 	{
 		let node = context.CreateNode();
 		node.mDistinct = true;
@@ -36,7 +36,7 @@ extension Loop
 	}
 
 	/// The options on the loop that the filter keeps.
-	void GetOptions(List<Metadata> result, delegate bool(MDNode option) filter)
+	public void GetOptions(List<Metadata> result, delegate bool(MDNode option) filter)
 	{
 		let id = LoopID;
 		if (id == null)
@@ -49,7 +49,7 @@ extension Loop
 		}
 	}
 
-	static StringView GetOptionName(MDNode option) => (option.mOperands.IsEmpty ? null : option.mOperands[0] as MDString)?.mString ?? "";
+	public static StringView GetOptionName(MDNode option) => (option.mOperands.IsEmpty ? null : option.mOperands[0] as MDString)?.mString ?? "";
 
 	/// (addStringMetadataToLoop)
 	public void SetIntOption(StringView name, uint32 value)
@@ -194,6 +194,40 @@ extension Loop
 	{
 		if (ExitingLatchBranch != null)
 			SetIntOption(cEstimatedTripCount, count);
+	}
+
+	/// How often the loop is probably left, in terms of the branch weights of the latch, or null.
+	public uint32? EstimatedInvocationWeight
+	{
+		get
+		{
+			let branch = ExitingLatchBranch;
+			if (branch == null)
+				return null;
+			if (!ProfData.Extract(branch, var back, var exit))
+				return null;
+			if (Contains(branch.GetSuccessor(1)))
+				Swap!(back, exit);
+			return (exit == 0) ? null : (uint32?)(uint32)exit;
+		}
+	}
+
+	/// Sets the branch weights of the latch as well.
+	public void SetEstimatedTripCount(uint32 count, uint32 invocationWeight)
+	{
+		let branch = ExitingLatchBranch;
+		if (branch == null)
+			return;
+		SetIntOption(cEstimatedTripCount, count);
+		uint32 exit = 1, back = 0;
+		if (count != 0)
+		{
+			exit = invocationWeight;
+			back = (count - 1) &* exit;
+		}
+		if (branch.GetSuccessor(0) != Header)
+			Swap!(back, exit);
+		branch.SetMetadata((.)MDKind.Prof, ProfData.CreateBranchWeights(Header.Context, scope uint64[](back, exit)));
 	}
 
 	/// The probability that the latch goes on with another iteration.

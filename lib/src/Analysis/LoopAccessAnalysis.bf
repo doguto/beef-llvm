@@ -203,7 +203,9 @@ class LoopAccessInfo
 	/// Runtime checks are merged until this many comparisons were made.
 	const int cMergeThreshold = 100;
 	int mMaxDependences, mMaxForkDepth;
-	bool mUsesStrides;
+	bool mUsesStrides, mHoistsChecks;
+	/// Iterations of the vector loop that have to be independent, at least 2
+	uint64 mMinIterations;
 	const uint64 cMaxVectorWidth = 64;
 
 	/// An expression a pointer may stand for, and whether it may be undef or poison.
@@ -257,6 +259,7 @@ class LoopAccessInfo
 	public String mReport ~ delete _;
 	/// Strides that are variables: the predicate that they are one was added for those pointers.
 	Dictionary<Value, SCEV> mSymbolicStrides = new .() ~ delete _;
+	public Dictionary<Value, SCEV> SymbolicStrides => mSymbolicStrides;
 
 	// The accesses of the loop (MemoryDepChecker)
 
@@ -292,7 +295,7 @@ class LoopAccessInfo
 	HashSet<Metadata> mLoopScopes = new .() ~ delete _;
 	bool mNeedsAnalysis;
 
-	public this(Loop loop, LoopAccessInfoManager manager, bool allowPartial)
+	public this(Loop loop, LoopAccessInfoManager manager, bool allowPartial, bool analyze = true)
 	{
 		mLoop = loop;
 		mFunc = loop.Header.mFunc;
@@ -310,7 +313,11 @@ class LoopAccessInfo
 		mUsesStrides = manager.mAnalyses.GetOption("enable-mem-access-versioning", 1) != 0;
 		// Without a limit for targets with scalable vectors, of which there is none.
 		mMaxTargetWidth = (uint64)manager.mTarget.VectorRegisterBitWidth * 2;
-		if (CanAnalyzeLoop())
+		mHoistsChecks = manager.mAnalyses.GetOption("hoist-runtime-checks", 1) != 0;
+		mCanUseDiffChecks = true;
+		let width = manager.mAnalyses.GetOption("force-vector-width", 0), interleave = manager.mAnalyses.GetOption("force-vector-interleave", 0);
+		mMinIterations = (.)Math.Max(Math.Max(width, 1) * Math.Max(interleave, 1), 2);
+		if (analyze && CanAnalyzeLoop())
 			mCanVectorizeMemory = AnalyzeLoop();
 	}
 
@@ -361,7 +368,7 @@ class LoopAccessInfo
 	// Strides
 
 	/// The expression of a pointer. If its stride is a variable, that is taken to be one.
-	static SCEV ReplaceSymbolicStride(PredicatedScalarEvolution predicated, Dictionary<Value, SCEV> strides, Value pointer)
+	public static SCEV ReplaceSymbolicStride(PredicatedScalarEvolution predicated, Dictionary<Value, SCEV> strides, Value pointer)
 	{
 		let expr = predicated.GetSCEV(pointer);
 		SCEV stride = null;
@@ -590,6 +597,8 @@ class LoopAccessInfo
 
 	void ResetChecks()
 	{
+		mCanUseDiffChecks = true;
+		mDiffChecks.Clear();
 		mNeedsChecks = false;
 		mPointers.Clear();
 		mChecks.Clear();
@@ -627,7 +636,10 @@ class LoopAccessInfo
 			for (int j = i + 1; j < mGroups.Count; j++)
 			{
 				if (NeedsChecking(mGroups[i], mGroups[j]))
+				{
+					mCanUseDiffChecks = mCanUseDiffChecks && TryDiffCheck(mGroups[i], mGroups[j]);
 					mChecks.Add(.(mGroups[i], mGroups[j]));
+				}
 			}
 		}
 	}
@@ -1298,8 +1310,6 @@ class LoopAccessInfo
 		if (!hasSameSize)
 			return UnlessApart(.Unknown);
 
-		// The minimum number of iterations for a vectorized/unrolled version.
-		const uint64 cMinIterations = 2;
 		// It's not vectorizable if the distance is smaller than the minimum distance needed for a vectroized/unrolled version. Vectorizing one iteration
 		// in front needs MaxStride. Vectorizing the last iteration needs TypeByteSize. (No need to plus the last gap distance).
 		//
@@ -1307,7 +1317,7 @@ class LoopAccessInfo
 
 		// We know that Dist is positive, but it may not be constant. Use the signed minimum for computations below, as this ensures we compute the closest
 		// possible dependence distance.
-		let needed = info.mMaxStride * (cMinIterations - 1) + typeSize;
+		let needed = info.mMaxStride * (mMinIterations - 1) + typeSize;
 		if (needed > (uint64)minDistance)
 		{
 			// For non-constant distances, we checked the lower bound of the dependence distance and the distance may be larger at runtime (and safe for
@@ -1384,6 +1394,78 @@ class LoopAccessInfo
 			}
 		}
 		return mSafety == .Safe;
+	}
+
+	// What the vectorizer asks
+
+	public Loop InnermostLoop => mLoop;
+	/// Stores to addresses that do not change in the loop
+	public List<MemoryInst> mInvariantStores = new .() ~ delete _;
+	public bool HasLoadStoreDependenceOnInvariantAddress => mHasLoadStoreDependence;
+	public bool HasStoreStoreDependenceOnInvariantAddress => mHasStoreStoreDependence;
+	public uint64 MaxSafeWidthInBits => mMaxSafeWidth;
+	public bool IsSafeForAnyWidth => mMaxSafeWidth == uint32.MaxValue;
+	public bool IsSafeForAnyForwardDistance => mMaxForwardDistance == uint64.MaxValue;
+	public uint64 ForwardSafeDistanceInBits => mMaxForwardDistance;
+
+	/// The pointers that access ahead of and behind a distance, with the size of their steps
+	public struct DiffCheck
+	{
+		public SCEV mSourceStart, mSinkStart;
+		public int mAccessSize;
+		public bool mNeedsFreeze;
+	}
+
+	List<DiffCheck> mDiffChecks = new .() ~ delete _;
+	bool mCanUseDiffChecks;
+	/// Cheaper checks that do the work of all others, or null
+	public List<DiffCheck> DiffChecks => mCanUseDiffChecks ? mDiffChecks : null;
+
+	/// Try to create add a new (pointer-difference, access size) pair to DiffCheck for the two pointer groups, if possible. This is the case if both groups
+	/// contain just a single pointer, and both pointers are addrecs with the same step.
+	bool TryDiffCheck(PointerGroup a, PointerGroup b)
+	{
+		// If either group contains multiple different pointers, bail out.
+		if ((a.mMembers.Count != 1) || (b.mMembers.Count != 1))
+			return false;
+		var source = mPointers[a.mMembers[0]], sink = mPointers[b.mMembers[0]];
+		// If either pointer is read and written, multiple checks may be needed. Bail out.
+		if (!GetOrder(source.mPointer, !source.mIsWrite).IsEmpty || !GetOrder(sink.mPointer, !sink.mIsWrite).IsEmpty)
+			return false;
+		let sourceOrder = GetOrder(source.mPointer, source.mIsWrite), sinkOrder = GetOrder(sink.mPointer, sink.mIsWrite);
+		// If either pointer is accessed multiple times, there may not be a clear src/sink relation. Bail out for now.
+		if ((sourceOrder.Length != 1) || (sinkOrder.Length != 1))
+			return false;
+		let sourceType = GetAccessType(mMemoryInstructions[sourceOrder[0]]), sinkType = GetAccessType(mMemoryInstructions[sinkOrder[0]]);
+		// If the sink is accessed before src, swap src/sink.
+		if (sinkOrder[0] < sourceOrder[0])
+			Swap!(source, sink);
+		let sourceRec = source.mExpr as SCEVAddRecExpr, sinkRec = sink.mExpr as SCEVAddRecExpr;
+		if ((sourceRec == null) || (sinkRec == null) || !sourceRec.IsAffine || !sinkRec.IsAffine || (sourceRec.mLoop != mLoop) || (sinkRec.mLoop != mLoop))
+			return false;
+		let step = sourceRec.GetStepRecurrence(mEvolution) as SCEVConstant;
+		if ((step == null) || (sinkRec.GetStepRecurrence(mEvolution) != step) || sourceType.IsScalable || sinkType.IsScalable)
+			return false;
+		let size = Math.Max(mLayout.AllocSize(sourceType), mLayout.AllocSize(sinkType));
+		// Only matching constant steps matching the AllocSize are supported at the moment. This simplifies the difference computation.
+		if (step.mValue.mValue.Abs() != size)
+			return false;
+		let intType = mFunc.mModule.mContext.GetInt((.)mLayout.PointerBits(a.mAddressSpace));
+		var sourceStart = sourceRec.mOperands[0], sinkStart = sinkRec.mOperands[0];
+		// When counting down, the dependence distance needs to be swapped.
+		if (step.mValue.mValue.IsNegative)
+			Swap!(sourceStart, sinkStart);
+		let sinkInt = mEvolution.GetPtrToIntExpr(sinkStart, intType), sourceInt = mEvolution.GetPtrToIntExpr(sourceStart, intType);
+		if ((sinkInt is SCEVCouldNotCompute) || (sourceInt is SCEVCouldNotCompute))
+			return false;
+		// If the start values for both Src and Sink also vary according to an outer loop, then it's probably better to avoid creating diff checks because
+		// they may not be hoisted. We should instead let llvm::addRuntimeChecks do the expanded full range overlap checks, which can be hoisted.
+		let sourceOuter = sourceInt as SCEVAddRecExpr, sinkOuter = sinkInt as SCEVAddRecExpr;
+		if (mHoistsChecks && (mLoop.mParent != null) && (sourceOuter != null) && (sinkOuter != null) && (sourceOuter.mLoop == sinkOuter.mLoop) &&
+			(sourceOuter.mLoop == mLoop.mParent) && (sourceOuter.GetStepRecurrence(mEvolution) != sinkOuter.GetStepRecurrence(mEvolution)))
+			return false;
+		mDiffChecks.Add(.() { mSourceStart = sourceInt, mSinkStart = sinkInt, mAccessSize = (.)size, mNeedsFreeze = source.mNeedsFreeze || sink.mNeedsFreeze });
+		return true;
 	}
 
 	// The loop
@@ -1528,8 +1610,8 @@ class LoopAccessInfo
 					// If the function has an explicit vectorized counterpart, and does not take output/input pointers, we can safely assume that it can be
 					// vectorized.
 					if (isCall && !call.IsNoBuiltin && (call.CalledFunction != null) && !HasPointerArguments(call) &&
-						call.HasFnAttr("vector-function-abi-variant") && (mUnsupported == null))
-						mUnsupported = new $"loop-accesses of calls with vector variants, here of {call.CalledFunction.Name}";
+						VFDatabase.HasMappings(call))
+						continue;
 					if (inst.mOpcode != .Load)
 					{
 						Complain("instruction cannot be vectorized");
@@ -1593,7 +1675,10 @@ class LoopAccessInfo
 		{
 			let pointer = store.Pointer;
 			if (IsInvariant(pointer))
+			{
+				mInvariantStores.Add(store);
 				mHasStoreStoreDependence |= !uniformStores.Add(pointer);
+			}
 			// If we did *not* see this pointer before, insert it to the read-write list. At this phase it is only a 'write' list.
 			let type = GetAccessType(store);
 			if (seen.Add(PointerAndType() { mPointer = pointer, mType = type }))
@@ -1710,7 +1795,7 @@ class LoopAccessInfo
 		}
 	}
 
-	bool IsInvariant(Value value) => mLoop.IsInvariant(value) || (mEvolution.IsSCEVable(value.mType) && mEvolution.IsLoopInvariant(mEvolution.GetSCEV(value), mLoop));
+	public bool IsInvariant(Value value) => mLoop.IsInvariant(value) || (mEvolution.IsSCEVable(value.mType) && mEvolution.IsLoopInvariant(mEvolution.GetSCEV(value), mLoop));
 
 	/// If the pointer is a GEP, which has a loop-variant operand, return that operand. Otherwise, return the pointer.
 	Value GetVariantOperand(Value pointer)

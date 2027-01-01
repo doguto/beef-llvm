@@ -112,7 +112,10 @@ static class Discriminators
 	}
 
 	/// For code of which there are factor copies now. Returns the location itself if that cannot be encoded.
-	public static MDNode MultiplyDuplicationFactor(MDNode location, uint32 factor)
+	public static MDNode MultiplyDuplicationFactor(MDNode location, uint32 factor) => TryMultiplyDuplicationFactor(location, factor) ?? location;
+
+	/// The same, but null if that cannot be encoded.
+	public static MDNode TryMultiplyDuplicationFactor(MDNode location, uint32 factor)
 	{
 		let current = location.Discriminator;
 		if (IsPseudoProbe(current))
@@ -124,7 +127,7 @@ static class Discriminators
 			return location;
 		if (let encoded = Encode(Decode(current), product, Decode(GetNextComponent(next))))
 			return CloneWithDiscriminator(location, encoded);
-		return location;
+		return null;
 	}
 
 	public static bool IsForProfiling(IRFunction func) =>

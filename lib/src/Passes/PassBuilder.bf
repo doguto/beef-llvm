@@ -62,6 +62,11 @@ class PassBuilder
 			if ((name == option) || (name.StartsWith(option) && (name[option.Length] == '=')))
 				return true;
 		}
+		for (let option in LoopVectorizeOptions.cOptions)
+		{
+			if ((name == option) || (name.StartsWith(option) && (name[option.Length] == '=')))
+				return true;
+		}
 		for (let option in SelectOptimize.cOptions)
 		{
 			if ((name == option) || (name.StartsWith(option) && (name[option.Length] == '=')))
@@ -165,19 +170,19 @@ class PassBuilder
 		case "slp-vectorizer": return options.IsEmpty ? new UnportedSLPVectorizerPass() : null;
 		case "vector-combine": return (options.IsEmpty || (options == "early")) ? new VectorCombinePass(options == "early") : null;
 		case "loop-vectorize":
-			bool onlyForced = false, isInDefault = false;
+			bool vectorizeOnlyForced = false, interleaveOnlyForced = false;
 			for (let option in options.Split(';', .RemoveEmptyEntries))
 			{
 				switch (option)
 				{
-				// Of our own: -vectorize-loops=false counts for the default pipelines only.
-				case "in-default-pipeline": isInDefault = true;
-				case "vectorize-forced-only": onlyForced = true;
-				case "no-vectorize-forced-only", "no-interleave-forced-only": break;
+				case "vectorize-forced-only": vectorizeOnlyForced = true;
+				case "no-vectorize-forced-only": vectorizeOnlyForced = false;
+				case "interleave-forced-only": interleaveOnlyForced = true;
+				case "no-interleave-forced-only": interleaveOnlyForced = false;
 				default: return null;
 				}
 			}
-			return new UnportedLoopVectorizePass(onlyForced, isInDefault);
+			return new LoopVectorizePass(interleaveOnlyForced, vectorizeOnlyForced);
 		case "invalidate":
 			switch (options)
 			{
@@ -185,8 +190,9 @@ class PassBuilder
 			case "should-not-run-function-passes": return new AllowFunctionPassesPass();
 			default: return null;
 			}
-		// These only print. There is no option for a library with vector functions, which is what inject-tli-mappings looks for.
-		case "transform-warning", "annotation-remarks", "inject-tli-mappings": return options.IsEmpty ? new NoOpFunctionPass() : null;
+		case "inject-tli-mappings": return options.IsEmpty ? new InjectTLIMappingsPass() : null;
+		// These only print.
+		case "transform-warning", "annotation-remarks": return options.IsEmpty ? new NoOpFunctionPass() : null;
 		case "constraint-elimination": return options.IsEmpty ? new ConstraintEliminationPass() : null;
 		case "callsite-splitting": return options.IsEmpty ? new CallSiteSplittingPass() : null;
 		case "jump-threading":

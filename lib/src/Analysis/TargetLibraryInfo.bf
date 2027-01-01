@@ -78,7 +78,7 @@ class TargetLibraryInfo : IAnalysis<TargetLibraryInfo>
 		SetNoBuiltins(func);
 	}
 
-	public static TargetLibraryInfo Run(IRFunction func, AnalysisManager analyses) => new .(func);
+	public static TargetLibraryInfo Run(IRFunction func, AnalysisManager analyses) => new TargetLibraryInfo(func)..ReadVectorLibrary(analyses);
 	public static bool DependsOnlyOnCFG => true;
 	public static bool IsStateless => true;
 

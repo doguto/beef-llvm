@@ -111,6 +111,35 @@ static class RuntimeChecks
 		expander.EraseDead(result);
 		return result;
 	}
+
+	/// Tells at run time whether the sinks start too shortly behind the sources for count elements at a time. (addDiffRuntimeChecks)
+	public static Value AddDifferences(Instruction before, List<LoopAccessInfo.DiffCheck> checks, SCEVExpander expander, ScalarEvolution evolution, uint64 count)
+	{
+		let builder = scope InstSimplifyBuilder(before.Context, evolution.mLayout);
+		builder.SetInsertPoint(before);
+		// Our instructions might fold to a constant.
+		Value result = null;
+		// Map to keep track of created compares. The key is the pair of operands for the compare.
+		let seen = scope List<(Value difference, Value distance)>();
+		for (let check in checks)
+		{
+			let type = check.mSinkStart.mType;
+			let distance = builder.GetInt(type, count * (.)check.mAccessSize);
+			let difference = expander.ExpandCodeFor(evolution.GetMinusSCEV(check.mSinkStart, check.mSourceStart), type, before);
+			// Check if the same compare has already been created earlier. In that case, there is no need to check it again.
+			if (seen.Contains((difference, distance)))
+				continue;
+			seen.Add((difference, distance));
+			var isConflict = builder.CreateICmpULT(difference, distance, "diff.check");
+			if (check.mNeedsFreeze)
+				isConflict = builder.CreateFreeze(isConflict, scope $"{isConflict.Name}.fr");
+			if (result != null)
+				isConflict = builder.CreateOr(result, isConflict, "conflict.rdx");
+			result = isConflict;
+		}
+		expander.EraseDead(result);
+		return result;
+	}
 }
 
 /// Copies of whole loops
@@ -310,7 +339,7 @@ class LoopVersioning
 		return node;
 	}
 
-	void PrepareNoAlias()
+	public void PrepareNoAlias()
 	{
 		// We need to turn the no-alias relation between pointer checking groups into no-aliasing annotations between instructions.
 		//
@@ -345,18 +374,29 @@ class LoopVersioning
 	public void AnnotateNoAlias()
 	{
 		PrepareNoAlias();
-		let context = mLoop.Header.Context;
 		// Add the scope and no-alias metadata to the instructions.
 		for (let inst in mAccesses.mMemoryInstructions)
 		{
-			// Find the group for the pointer and then add the scope metadata.
-			if (!mGroupOf.TryGetValue(((MemoryInst)inst).Pointer, let group))
-				continue;
-			inst.SetMetadata((.)MDKind.AliasScope, MetadataMerge.Concatenate(inst.GetMetadata((.)MDKind.AliasScope), context.GetTuple(mScopes[group])));
+			let (scopes, noAlias) = GetNoAliasMetadata((.)inst);
+			if (scopes != null)
+				inst.SetMetadata((.)MDKind.AliasScope, scopes);
 			// Add the no-alias metadata.
-			if (mNoAliasLists.TryGetValue(group, let list))
-				inst.SetMetadata((.)MDKind.NoAlias, MetadataMerge.Concatenate(inst.GetMetadata((.)MDKind.NoAlias), list));
+			if (noAlias != null)
+				inst.SetMetadata((.)MDKind.NoAlias, noAlias);
 		}
+	}
+
+	/// The metadata for an access or a copy of it. Parts that stay as they are are null. PrepareNoAlias must have been called.
+	public (MDNode scopes, MDNode noAlias) GetNoAliasMetadata(MemoryInst inst)
+	{
+		// Find the group for the pointer and then add the scope metadata.
+		if (!mGroupOf.TryGetValue(inst.Pointer, let group))
+			return (null, null);
+		let context = mLoop.Header.Context;
+		let scopes = MetadataMerge.Concatenate(inst.GetMetadata((.)MDKind.AliasScope), context.GetTuple(mScopes[group]));
+		if (!mNoAliasLists.TryGetValue(group, let list))
+			return (scopes, null);
+		return (scopes, MetadataMerge.Concatenate(inst.GetMetadata((.)MDKind.NoAlias), list));
 	}
 }
 

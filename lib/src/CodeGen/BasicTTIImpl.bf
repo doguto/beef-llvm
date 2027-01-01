@@ -220,9 +220,12 @@ abstract class BasicTTIImpl : TargetTransformInfo
 		}
 	}
 
-	public override InstructionCost GetReplicationShuffleCost(IRType elementType, int factor, int count, TargetCostKind kind) =>
-		ScalarizationOverhead(FixedVector(elementType, count), false, true, kind) +
-			ScalarizationOverhead(FixedVector(elementType, count * factor), true, false, kind);
+	public override InstructionCost GetReplicationShuffleCost(IRType elementType, int factor, int count, TargetCostKind kind, APInt? demanded = null)
+	{
+		let results = demanded ?? APInt.AllOnes(count * factor);
+		return GetScalarizationOverhead(FixedVector(elementType, count), APInt.ScaleBitMask(results, count), false, true, kind) +
+			GetScalarizationOverhead(FixedVector(elementType, count * factor), results, true, false, kind);
+	}
 
 	public override InstructionCost GetVectorInstrCost(Opcode opcode, IRType vectorType, TargetCostKind kind, int? index, Value operand0 = null, Value operand1 = null) =>
 		GetLegalizationCost(vectorType.ElementType).cost;

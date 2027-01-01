@@ -31,7 +31,6 @@ unsupported Transforms/PhaseOrdering/AArch64/quant_4x4.ll
 unsupported Transforms/PhaseOrdering/AArch64/sinking-vs-if-conversion.ll
 unsupported Transforms/PhaseOrdering/AArch64/udotabd.ll
 unsupported Transforms/PhaseOrdering/ARM/arm_fill_q7.ll
-unsupported Transforms/PhaseOrdering/X86/preserve-access-group.ll
 unsupported Transforms/PhaseOrdering/always-inline-alloca-promotion.ll
 unsupported Transforms/PhaseOrdering/varargs.ll
 unsupported Transforms/SimplifyCFG/2006-08-03-Crash.ll

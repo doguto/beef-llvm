@@ -41,12 +41,38 @@ struct InstructionCost : IHashable
 	}
 
 	public static implicit operator Self(int value) => .(value);
-	public static Self operator+(Self a, Self b) => a.With(b, a.mValue + b.mValue);
-	public static Self operator-(Self a, Self b) => a.With(b, a.mValue - b.mValue);
-	public static Self operator*(Self a, Self b) => a.With(b, a.mValue * b.mValue);
+	// These stop at the limits instead of wrapping around.
+
+	public static Self operator+(Self a, Self b)
+	{
+		int result = a.mValue &+ b.mValue;
+		if (((a.mValue ^ result) & (b.mValue ^ result)) < 0)
+			result = (b.mValue > 0) ? int.MaxValue : int.MinValue;
+		return a.With(b, result);
+	}
+
+	public static Self operator-(Self a, Self b)
+	{
+		int result = a.mValue &- b.mValue;
+		if (((a.mValue ^ b.mValue) & (a.mValue ^ result)) < 0)
+			result = (b.mValue > 0) ? int.MinValue : int.MaxValue;
+		return a.With(b, result);
+	}
+
+	public static Self operator*(Self a, Self b)
+	{
+		int result = a.mValue &* b.mValue;
+		if ((a.mValue == -1) ? (b.mValue == int.MinValue) : ((a.mValue != 0) && (result / a.mValue != b.mValue)))
+			result = ((a.mValue > 0) == (b.mValue > 0)) ? int.MaxValue : int.MinValue;
+		return a.With(b, result);
+	}
+
+	public static Self operator/(Self a, Self b) => a.With(b, a.mValue / b.mValue);
 	public static bool operator==(Self a, Self b) => (a <=> b) == 0;
 	public static int operator<=>(Self a, Self b) => (a.mInvalid != b.mInvalid) ? (a.mInvalid <=> b.mInvalid) : (a.mValue <=> b.mValue);
+	public static Self Highest => .(int.MaxValue);
 	public static Self Max(Self a, Self b) => (a > b) ? a : b;
+	public static Self Min(Self a, Self b) => (b < a) ? b : a;
 
 	public override void ToString(String strBuffer)
 	{

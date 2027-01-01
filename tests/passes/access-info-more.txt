@@ -96,7 +96,6 @@ unsupported Transforms/LoopVectorize/AArch64/reduction-recurrence-costs-sve.ll
 unsupported Transforms/LoopVectorize/AArch64/reduction-small-size.ll
 unsupported Transforms/LoopVectorize/AArch64/replicating-load-store-costs.ll
 unsupported Transforms/LoopVectorize/AArch64/scalable-avoid-scalarization.ll
-unsupported Transforms/LoopVectorize/AArch64/scalable-call.ll
 unsupported Transforms/LoopVectorize/AArch64/scalable-fp-ext-trunc-illegal-type.ll
 unsupported Transforms/LoopVectorize/AArch64/scalable-predicate-instruction.ll
 unsupported Transforms/LoopVectorize/AArch64/scalable-struct-return.ll
@@ -256,15 +255,6 @@ unsupported Transforms/LoopVectorize/WebAssembly/int-mac-reduction-costs.ll
 unsupported Transforms/LoopVectorize/WebAssembly/memory-interleave.ll
 unsupported Transforms/LoopVectorize/WebAssembly/partial-reduce-accumulate.ll
 unsupported Transforms/LoopVectorize/XCore/no-vector-registers.ll
-unsupported Transforms/LoopVectorize/early_exit_legality.ll
-unsupported Transforms/LoopVectorize/metadata.ll
-unsupported Transforms/LoopVectorize/scalarize-masked-call.ll
-unsupported Transforms/LoopVectorize/struct-return-replicate.ll
-unsupported Transforms/LoopVectorize/struct-return.ll
-unsupported Transforms/LoopVectorize/uniform-args-call-variants.ll
-unsupported Transforms/LoopVectorize/unsupported_early_exit.ll
-unsupported Transforms/LoopVectorize/vplan-printing.ll
-unsupported Transforms/LoopVectorize/vplan-widen-struct-return.ll
 unsupported Transforms/PhaseOrdering/AArch64/block_scaling_decompr_8bit.ll
 unsupported Transforms/PhaseOrdering/AArch64/constraint-elimination-placement.ll
 unsupported Transforms/PhaseOrdering/AArch64/extra-unroll-simplifications.ll

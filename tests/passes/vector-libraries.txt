@@ -1,0 +1,10 @@
+glob Transforms/LoopVectorize/X86/*lib*.ll
+glob Transforms/LoopVectorize/X86/*call*.ll
+glob Transforms/LoopVectorize/*intrinsic*.ll
+glob Transforms/LoopVectorize/*call*.ll
+glob Transforms/InstCombine/*libcall*.ll
+glob Transforms/Util/libcalls-*.ll
+glob Transforms/LoopVectorize/AArch64/veclib*.ll
+pipeline inject-tli-mappings,loop-vectorize -vector-library=SVML -mtriple=x86_64-unknown-linux-gnu -mattr=+avx2 -force-vector-width=4
+pipeline inject-tli-mappings,loop-vectorize -vector-library=LIBMVEC -mtriple=x86_64-unknown-linux-gnu -mattr=+avx2
+pipeline inject-tli-mappings,loop-vectorize -vector-library=AMDLIBM -mtriple=x86_64-unknown-linux-gnu -mattr=+avx512f -force-vector-width=8

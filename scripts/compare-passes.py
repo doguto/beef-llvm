@@ -12,6 +12,7 @@ The expectation file starts with settings:
   every <n>         take only every n-th file, for checks that would take too long
   passes <name>...  take from the RUN lines of each file the pipelines that contain one of these passes
   pipeline <text>   run this pipeline, maybe followed by options, on every file instead
+  ignore <regex>    drop these options from RUN lines: they only change the messages
   triple <regex>    leave out RUN lines with another -mtriple
   output stderr     compare what the passes print instead of the module
   varies <path>     upstream's output for this file differs from run to run, as it goes through a set of pointers: accept "diff"
@@ -53,7 +54,23 @@ HARMLESS = {"-S", "-o", "-", "<", "%s", "-disable-output", "-verify-each", "-ver
 
 
 # Options that both programs take.
-SHARED = re.compile("-(cost-kind=.*|strip-global-constants|(force-specialization|funcspec-[a-z-]+)(=.*)?|enable-loop-distribute|enable-mem-access-versioning=.*|max-dependences=.*|max-forked-scev-depth=.*|runtime-check-per-loop-load-elim=.*|loop-load-elimination-scev-check-threshold=.*|"
+SHARED = re.compile("-((enable-epilogue-vectorization|epilogue-vectorization-force-VF|epilogue-vectorization-minimum-VF|"
+                    "vectorizer-min-trip-count|vectorize-memory-check-threshold|enable-wide-lane-mask|"
+                    "vectorizer-maximize-bandwidth|enable-interleaved-mem-accesses|enable-masked-interleaved-mem-accesses|"
+                    "force-target-num-scalar-regs|force-target-num-vector-regs|force-target-max-scalar-interleave|"
+                    "force-target-max-vector-interleave|force-target-instruction-cost|"
+                    "force-target-supports-scalable-vectors|small-loop-cost|loop-vectorize-with-block-frequency|"
+                    "enable-loadstore-runtime-interleave|vectorize-num-stores-pred|enable-ind-var-reg-heur|"
+                    "enable-cond-stores-vec|max-nested-scalar-reduction-interleave|prefer-inloop-reductions|"
+                    "force-ordered-reductions|prefer-predicated-reduction-select|enable-vplan-native-path|"
+                    "vplan-build-stress-test|interleave-loops|force-widen-divrem-via-safe-divisor|"
+                    "vectorizer-maximize-bandwidth-for-vector-calls|enable-early-exit-vectorization|"
+                    "vectorizer-consider-reg-pressure|enable-if-conversion|lv-strided-pointer-ivs|hints-allow-reordering|"
+                    "vectorize-scev-check-threshold|pragma-vectorize-scev-check-threshold|"
+                    "enable-histogram-loop-vectorization|force-vector-width|force-vector-interleave|hoist-runtime-checks|"
+                    "runtime-memory-check-threshold|prefer-predicate-over-epilogue|force-tail-folding-style|"
+                    "scalable-vectorization|vector-library|max-interleave-group-factor|laa-speculate-unit-stride)(=.*)?|"
+                    "cost-kind=.*|strip-global-constants|(force-specialization|funcspec-[a-z-]+)(=.*)?|enable-loop-distribute|enable-mem-access-versioning=.*|max-dependences=.*|max-forked-scev-depth=.*|runtime-check-per-loop-load-elim=.*|loop-load-elimination-scev-check-threshold=.*|"
     "aa-pipeline=.*|print-all-alias-modref-info|evaluate-aa-metadata|print-(no|may|partial|must)-aliases|"
                     "print-(no-modref|ref|mod|modref)|memssa-check-limit=.*|"
                     "scalar-evolution-(classify-expressions|max-iterations|max-arith-depth|max-cast-depth|max-add-rec-size|huge-expr-threshold)=.*|"
@@ -98,7 +115,7 @@ def oracle(data, pipeline, options, need_messages=False):
     return result
 
 
-def pipelines(data, names, triples):
+def pipelines(data, names, triples, ignored=()):
     """The pipelines in RUN lines that contain one of the passes and need no option that bllc lacks, each with its options.
     If there are patterns for triples, a -mtriple option has to match one."""
     text = re.sub(r"\\\n[;#]\s*RUN:\s*", " ", data.decode("latin1"))
@@ -116,6 +133,8 @@ def pipelines(data, names, triples):
             word = re.sub("^--", "-", word)
             if word.startswith(("-passes=", "-p=")):
                 chosen = word.split("=", 1)[1]
+            elif any(re.fullmatch(pattern, word) for pattern in ignored):
+                continue
             elif SHARED.match(word):
                 options.append(word)
             elif MODULE.match(word) and (not triples or not word.startswith("-mtriple=") or any(re.fullmatch(triple, word[9:]) for triple in triples)):
@@ -157,7 +176,7 @@ def with_layout(data, module):
 
 def compare(path, settings, show):
     data = pathlib.Path(path).read_bytes()
-    chosen = [(words[0], tuple(words[1:])) for words in map(str.split, settings["pipeline"])] or pipelines(data, " ".join(settings["passes"]).split(), settings["triple"])
+    chosen = [(words[0], tuple(words[1:])) for words in map(str.split, settings["pipeline"])] or pipelines(data, " ".join(settings["passes"]).split(), settings["triple"], settings.get("ignore", ()))
     use_stderr = "stderr" in settings["output"]
     reprint = bool(settings["reprint"])
     worst = "same" if chosen else "skipped"
@@ -211,7 +230,7 @@ def compare(path, settings, show):
 def main():
     expectation = pathlib.Path(sys.argv[-1])
     show = "--show" in sys.argv
-    settings = {"glob": [], "every": ["1"], "passes": [], "pipeline": [], "triple": [], "output": [], "varies": [], "skip": [], "reprint": []}
+    settings = {"glob": [], "every": ["1"], "passes": [], "pipeline": [], "triple": [], "ignore": [], "output": [], "varies": [], "skip": [], "reprint": []}
     header, expected = [], set()
     for line in expectation.read_text().splitlines():
         key, _, value = line.partition(" ")

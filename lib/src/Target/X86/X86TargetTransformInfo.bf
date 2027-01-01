@@ -334,6 +334,11 @@ class X86TTIImpl : BasicTTIImpl
 			}
 			return needed;
 		}
+		if (let number = value as ConstantInt)
+		{
+			isSigned = number.mValue.IsNegative;
+			return number.mValue.SignificantBits - 1;
+		}
 		if (let cast = value as Instruction)
 		{
 			if (cast.mOpcode == .SExt)
