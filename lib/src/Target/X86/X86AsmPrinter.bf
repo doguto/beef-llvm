@@ -362,13 +362,43 @@ class X86AsmPrinter : AsmPrinter
 			Comment(scope $"eh_return, addr: %{mContext.mRegisterInfo.GetAsmName(inst[0].Reg.Physical)}");
 		case X86.TAILJMPd64:
 			EmitIndirectPrefix(inst);
+			if (mImportCallOptimization && IsImportedFunction(inst[0]))
+				RecordImportCall(cImportBranch);
 			isTailJump = true;
 			Comment("TAILCALL");
 		case X86.TAILJMPr, X86.TAILJMPm, X86.TAILJMPd, X86.TAILJMPd_CC, X86.TAILJMPr64, X86.TAILJMPm64, X86.TAILJMPd64_CC, X86.TAILJMPm64_REX,
 			X86.TAILJMPr64_REX:
+			if (mImportCallOptimization)
+				RecordTailCall(inst);
 			isTailJump = true;
 			Comment("TAILCALL");
-		case X86.CALL64pcrel32: EmitIndirectPrefix(inst);
+		case X86.CALL64pcrel32:
+			EmitIndirectPrefix(inst);
+			if (mImportCallOptimization && IsImportedFunction(inst[0]))
+			{
+				RecordImportCall(cImportCall);
+				// The linker needs a REX prefix and five more bytes.
+				Emit(X86.REX64_PREFIX);
+				EmitCallWithNop(inst, 5);
+				return;
+			}
+		case X86.CALL64r:
+			if (mImportCallOptimization)
+			{
+				Runtime.Assert(inst[0].Reg.Physical == X86.RAX, "indirect calls go through RAX for the import call optimization");
+				RecordImportCall(cIndirectCall);
+				EmitCallWithNop(inst, 3);
+				return;
+			}
+		case X86.CALL64m:
+			if (mImportCallOptimization && IsCallToCFGuard(inst))
+				RecordImportCall(cGuardCall);
+		case X86.JMP64r:
+			if (mImportCallOptimization && HasJumpTableInfoInBlock(inst))
+				RecordImportCall((.)(cSwitchTableFirst + mContext.mRegisterInfo.GetEncodingValue(inst[0].Reg.Physical)));
+		case X86.JMP16r, X86.JMP16m, X86.JMP32r, X86.JMP32m, X86.JMP64m:
+			if (mImportCallOptimization && HasJumpTableInfoInBlock(inst))
+				CodeGenError.Fatal("Unexpected JMP instruction was emitted for a jump-table when import call optimization was enabled");
 		case X86.JCC_1:
 			// The prefix 3EH tells the processor that the branch will probably be taken.
 			if (CodeGenTuning.sEnableBranchHint && ((X86CodeGenSubtarget)mFunc.mSubtarget).mFeatures.HasBranchHint)

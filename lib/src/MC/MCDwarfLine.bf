@@ -140,6 +140,19 @@ class MCDwarfLineTableHeader
 		mHasAnySource |= source.HasValue;
 	}
 
+	public void ResetFiles()
+	{
+		ClearAndDeleteItems!(mDirs);
+		ClearAndDeleteItems!(mFiles);
+		mRootFile.mName.Clear();
+		for (let key in mSourceIDs.Keys)
+			delete key;
+		mSourceIDs.Clear();
+		mHasAllMD5 = true;
+		mHasAnyMD5 = false;
+		mHasAnySource = false;
+	}
+
 	static bool HasSameChecksum(uint8[16]? a, uint8[16]? b)
 	{
 		if (a.HasValue != b.HasValue)

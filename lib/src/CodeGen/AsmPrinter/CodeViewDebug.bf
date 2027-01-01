@@ -143,6 +143,8 @@ class CodeViewDebug : DebugHandlerBase
 	/// The first compile unit, preferably one that wants debug information.
 	MDNode mUnit;
 	uint32 mLanguage;
+	/// Whether the linker gets hashes of the types.
+	bool mHasGlobalHashes;
 
 	uint32 mNextFunctionID;
 	List<FunctionInfo> mFunctions = new .() ~ DeleteContainerAndItems!(_);
@@ -181,10 +183,7 @@ class CodeViewDebug : DebugHandlerBase
 			return;
 		base.BeginModule(module);
 		if (let flag = module.GetModuleFlag("CodeViewGHash") as ConstantInt)
-		{
-			if (!flag.mValue.IsZero)
-				CodeGenError.Fatal("the module flag CodeViewGHash is not supported yet");
-		}
+			mHasGlobalHashes = !flag.mValue.IsZero;
 		CollectGlobals(module);
 	}
 
@@ -273,6 +272,8 @@ class CodeViewDebug : DebugHandlerBase
 		EmitBuildInfo();
 		// Emit type information and hashes last, so that any types we translate while emitting function info are included.
 		EmitTypeInformation();
+		if (mHasGlobalHashes)
+			EmitTypeHashes();
 	}
 
 	Span<MDNode> Units => mPrinter.GetNamedMetadata("llvm.dbg.cu").mOperands;

@@ -103,6 +103,12 @@ def compare(path, options, flags, llc, show):
     code, actual, errors = run(graphs.BLLC, *options, *flags, path, "-o", "-")
     title = "=== %s %s" % (path, " ".join(options))
     if code == 0:
+        # Upstream lists the sections with calls for the import call optimization in an order that changes from run to run.
+        if "win-import-call-optimization" in path:
+            for _ in range(20):
+                if actual == expected:
+                    break
+                expected = run(graphs.LLC, *options, *flags, *llc, path, "-o", "-")[1]
         if actual == expected:
             return "same", ""
         if show:

@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/CodeGen/KCFI.cpp and EmitKCFICheck in llvm/lib/Target/X86/X86ISelLowering.cpp
 using System;
+using BeefLLVM.TargetParser;
 using System.Collections;
 using BeefLLVM.Target;
 
@@ -18,6 +19,9 @@ static class KCFI
 	{
 		if (!IsEnabled(func))
 			return;
+		// Upstream uses registers that only 64-bit code has here.
+		if (Triple(func.mSource.mModule.mTargetTriple).IsX86_32)
+			CodeGenError.Fatal("KCFI checks in 32-bit code are not supported yet");
 		for (let block in func.Blocks)
 		{
 			for (var inst = block.mFirst; inst != null; inst = inst.mNext)

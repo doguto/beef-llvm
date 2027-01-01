@@ -64,6 +64,8 @@ class AsmParser
 		/// Where to go on after the expansion.
 		public StringView mExitSource;
 		public char8* mExitLocation;
+		/// Where the expansion starts.
+		public char8* mLocation;
 		public int mConditionDepth;
 	}
 
@@ -78,6 +80,7 @@ class AsmParser
 	MCTargetAsmParser mTarget;
 	public AsmLexer mLexer = new .() ~ delete _;
 	StringView mSource;
+	char8* mStatementLocation;
 	bool mHadError;
 	List<PendingError> mPendingErrors = new .() ~ {
 		for (let error in _)
@@ -118,6 +121,7 @@ class AsmParser
 			for (let (name, value) in mContext.mDefinedSymbols)
 				mStreamer.EmitAssignment(mContext.ParseSymbol(name), MCConstantExpr.Create(value, mContext));
 			mStreamer.InitSections();
+			mContext.mGenDwarf?.AddSection(mStreamer.mCurrentSection);
 		}
 		Lex();
 		while (!mLexer.Is(.Eof))
@@ -595,13 +599,20 @@ class AsmParser
 			return false;
 		}
 		let id = Token;
+		mStatementLocation = id.Loc;
 		if (id.mKind == .HashDirective)
 		{
 			Lex();
 			let line = (int)Token.mValue;
 			Lex();
 			if (mActiveMacros.IsEmpty)
+			{
+				let isFirst = mContext.mMarkerFile.IsEmpty;
 				mContext.SetLineMarker(Token.StringContents, line, id.Loc);
+				// The first one describes the file and directory of the compilation unit.
+				if (isFirst && (mContext.mGenDwarf != null) && (mContext.mGenDwarf.mFile == 0))
+					mContext.GetDwarfLineTable(0).mHeader.SetRootFile(mContext.mCompilationDir, mContext.mMarkerFile, null, null);
+			}
 			Lex();
 			return false;
 		}
@@ -670,6 +681,11 @@ class AsmParser
 			if (IsDiscarded(name))
 				return false;
 			mStreamer.EmitLabel(symbol);
+			if (let debugInfo = mContext.mGenDwarf)
+			{
+				debugInfo.EnsureFile(mStreamer);
+				debugInfo.AddLabel(symbol, mStreamer, mContext.GetLine(id.Loc));
+			}
 			return false;
 		}
 		if (ParseOptionalToken(.Equal))
@@ -700,7 +716,26 @@ class AsmParser
 
 		if (CheckForValidSection())
 			return true;
+		if (mContext.mGenDwarf != null)
+			DescribeInstruction(id.Loc);
 		return mTarget.ParseInstruction(lowerName, id.Loc);
+	}
+
+	/// Generates a .loc directive for an instruction.
+	void DescribeInstruction(char8* location)
+	{
+		let debugInfo = mContext.mGenDwarf;
+		debugInfo.EnsureFile(mStreamer);
+		if (!debugInfo.mSections.Contains(mStreamer.mCurrentSection))
+			return;
+		var line = mContext.GetLine(mActiveMacros.IsEmpty ? location : mActiveMacros.Front.mLocation);
+		// The instruction belongs to the file of the last line marker.
+		if (!mContext.mMarkerFile.IsEmpty)
+		{
+			debugInfo.mFile = mStreamer.EmitDwarfFileDirective(0, "", mContext.mMarkerFile);
+			line = mContext.GetMarkedLine(line);
+		}
+		mStreamer.EmitDwarfLocDirective(.() { mFileNum = debugInfo.mFile, mLine = (.)line, mFlags = MCDwarfLoc.cIsStmt });
 	}
 
 	bool ParseDirective(StringView name, char8* location)
@@ -912,6 +947,12 @@ class AsmParser
 		{
 			mStreamer.EmitFileDirective(fileName);
 			return false;
+		}
+		// The source has debug info of its own.
+		if (mContext.mGenDwarf != null)
+		{
+			mContext.GetDwarfLineTable(0).mHeader.ResetFiles();
+			DeleteAndNullify!(mContext.mGenDwarf);
 		}
 		StringView? sourceText = hasSource ? (StringView?)(StringView)source : null;
 		if (number == 0)
@@ -2286,7 +2327,7 @@ class AsmParser
 	/// Continues with text, and after it with the current token.
 	void EnterInstantiation(StringView text)
 	{
-		mActiveMacros.Add(.() { mExitSource = mSource, mExitLocation = mLexer.Loc, mConditionDepth = mConditions.Count });
+		mActiveMacros.Add(.() { mExitSource = mSource, mExitLocation = mLexer.Loc, mLocation = mStatementLocation, mConditionDepth = mConditions.Count });
 		let source = mContext.AddSource("<instantiation>", text);
 		JumpTo(source, source.Ptr);
 		Lex();

@@ -7,6 +7,7 @@
 using System;
 using System.Collections;
 using System.Security.Cryptography;
+using BeefLLVM.Support;
 
 namespace BeefLLVM.DebugInfo;
 
@@ -234,6 +235,139 @@ class TypeTable
 		return Insert(Span<uint8>(writer.mBytes.Ptr, writer.mBytes.Count));
 	}
 
+	/// Hashes of the records that do not depend on the numbers of the types, as they have the hashes of the types that they refer to in place of these.
+	// Port of llvm/lib/DebugInfo/CodeView/TypeHashing.cpp
+	public void ComputeHashes(List<uint8[8]> hashes)
+	{
+		let references = scope List<int>();
+		let data = scope List<uint8>();
+		for (let record in mRecords)
+		{
+			references.Clear();
+			FindReferences(record, references);
+			data.Clear();
+			int offset = 0;
+			for (let reference in references)
+			{
+				data.AddRange(record.Slice(offset, reference - offset));
+				let index = (uint32)record[reference] | ((uint32)record[reference + 1] << 8) | ((uint32)record[reference + 2] << 16) |
+					((uint32)record[reference + 3] << 24);
+				if (index < TypeIndex.cFirstNonSimple)
+					data.AddRange(record.Slice(reference, 4));
+				else
+				{
+					var hash = hashes[(int)(index - TypeIndex.cFirstNonSimple)];
+					data.AddRange(Span<uint8>(&hash, 8));
+				}
+				offset = reference + 4;
+			}
+			data.AddRange(record.Slice(offset));
+			let full = BLAKE3.Hash(.(data.Ptr, data.Count));
+			uint8[8] hash = ?;
+			for (int i < 8)
+				hash[i] = full[i];
+			hashes.Add(hash);
+		}
+	}
+
+	/// Where a record has type indices.
+	static void FindReferences(Span<uint8> record, List<int> references)
+	{
+		var reader = TypeRecordReader(record);
+		void Indices(int count)
+		{
+			for (int i < count)
+			{
+				references.Add(record.Length - reader.Remaining);
+				reader.Skip(4);
+			}
+		}
+		switch (reader.mKind)
+		{
+		case LF.MODIFIER, LF.ENUM, LF.BITFIELD, LF.STRING_ID:
+			if (reader.mKind == LF.ENUM)
+			{
+				reader.Skip(4);
+				Indices(2);
+			}
+			else
+				Indices(1);
+		case LF.POINTER:
+			Indices(1);
+			let mode = CVPointer.GetMode(reader.U32());
+			if ((mode == CVPointer.cToDataMember) || (mode == CVPointer.cToMemberFunction))
+				Indices(1);
+		case LF.PROCEDURE:
+			Indices(1);
+			reader.Skip(4);
+			Indices(1);
+		case LF.MFUNCTION:
+			Indices(3);
+			reader.Skip(4);
+			Indices(1);
+		case LF.ARGLIST: Indices((int)reader.U32());
+		case LF.BUILDINFO: Indices(reader.U16());
+		case LF.ARRAY, LF.FUNC_ID, LF.MFUNC_ID, LF.UDT_SRC_LINE: Indices(2);
+		case LF.CLASS, LF.STRUCTURE:
+			reader.Skip(4);
+			Indices(3);
+		case LF.UNION:
+			reader.Skip(4);
+			Indices(1);
+		case LF.VTSHAPE:
+		case LF.METHODLIST:
+			while (!reader.IsAtEnd)
+			{
+				let kind = (reader.U16() >> 2) & 7;
+				reader.Skip(2);
+				Indices(1);
+				if ((kind == 4) || (kind == 6))
+					reader.Skip(4);
+			}
+		case LF.FIELDLIST:
+			while (!reader.IsAtEnd)
+			{
+				switch (reader.U16())
+				{
+				case LF.BCLASS:
+					reader.Skip(2);
+					Indices(1);
+					reader.Unsigned();
+				case LF.VBCLASS, LF.IVBCLASS:
+					reader.Skip(2);
+					Indices(2);
+					reader.Unsigned();
+					reader.Unsigned();
+				case LF.ENUMERATE:
+					reader.Skip(2);
+					reader.Unsigned();
+					reader.Text();
+				case LF.MEMBER:
+					reader.Skip(2);
+					Indices(1);
+					reader.Unsigned();
+					reader.Text();
+				case LF.STMEMBER, LF.METHOD, LF.NESTTYPE:
+					reader.Skip(2);
+					Indices(1);
+					reader.Text();
+				case LF.ONEMETHOD:
+					let kind = (reader.U16() >> 2) & 7;
+					Indices(1);
+					if ((kind == 4) || (kind == 6))
+						reader.Skip(4);
+					reader.Text();
+				case LF.VFUNCTAB, LF.INDEX:
+					reader.Skip(2);
+					Indices(1);
+				default: Runtime.FatalError("unexpected kind of a member for CodeView");
+				}
+				reader.SkipPadding();
+			}
+		default: Runtime.FatalError("unexpected kind of a type record for CodeView");
+		}
+	}
+
 	/// What a type is called in comments.
 	public StringView GetName(TypeIndex index)
 	{
@@ -360,6 +494,7 @@ struct TypeRecordReader
 	}
 
 	public bool IsAtEnd => mRest.IsEmpty;
+	public int Remaining => mRest.Length;
 
 	uint64 Read(int size) mut
 	{

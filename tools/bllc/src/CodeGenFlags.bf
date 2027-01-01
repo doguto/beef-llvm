@@ -463,6 +463,10 @@ class CodeGenFlags
 	bool mHasNoExecStack;
 	bool mPreservesAsmComments;
 	bool mHasMasmIntegers;
+	/// Whether assembly gets debug information. (-g)
+	public bool mDescribesAssembly;
+	/// Where debug information of assembly says that the compiler ran.
+	public String mCompilationDir = new .() ~ delete _;
 	bool mUsesCrel;
 	int mMaxMacroNesting = 20;
 	List<String> mIncludeDirectories = new .() ~ DeleteContainerAndItems!(_);

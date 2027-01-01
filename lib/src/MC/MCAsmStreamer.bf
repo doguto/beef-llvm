@@ -292,7 +292,7 @@ class MCAsmStreamer : MCStreamer
 		}
 		if (section.mEntrySize != 0)
 		{
-			if ((section.mFlags & ELF.SHF_MERGE) == 0)
+			if (((section.mFlags & ELF.SHF_MERGE) == 0) && (section.mType != ELF.SHT_LLVM_CFI_JUMP_TABLE))
 				Runtime.FatalError(scope $"section {section.mName} has an entry size but cannot be merged");
 			mOutput.AppendF(",{}", section.mEntrySize);
 		}
@@ -723,6 +723,7 @@ class MCAsmStreamer : MCStreamer
 	public override void Finish()
 	{
 		base.Finish();
+		mContext.mGenDwarf?.Emit(this);
 		// Something refers to the line table: say where the assembler has to put it.
 		if (!mContext.mDwarfLineTables.IsEmpty && (mContext.mDwarfLineTables[0].mHeader.mLabel != null))
 		{

@@ -1,37 +1,8 @@
 glob CodeGen/X86/**/*.ll
 runs windows
 reject CodeGen/X86/call-rv-marker.ll -mtriple=x86_64-windows-msvc: the operand bundle clang.arc.attachedcall is not supported
-reject CodeGen/X86/cfguard-x86-64-vectorcall.ll -mtriple=x86_64-pc-windows-msvc: the calling convention x86_vectorcallcc is not supported
-reject CodeGen/X86/cfguard-x86-64-vectorcall.ll -mtriple=x86_64-w64-windows-gnu: the calling convention x86_vectorcallcc is not supported
-reject CodeGen/X86/cfguard-x86-vectorcall.ll -mtriple=i686-pc-windows-msvc: the calling convention x86_vectorcallcc is not supported
-reject CodeGen/X86/cfguard-x86-vectorcall.ll -mtriple=i686-w64-windows-gnu: the calling convention x86_vectorcallcc is not supported
-reject CodeGen/X86/ms-secure-hotpatch-attr.ll -mtriple=x86_64-windows: 'this_gets_hotpatched': functions marked for hot patching of Windows are not sup
-reject CodeGen/X86/ms-secure-hotpatch-direct-global-access.ll -mtriple=x86_64-windows: 'this_gets_hotpatched': functions marked for hot patching of Windows are not sup
-reject CodeGen/X86/ms-secure-hotpatch-functions-list.ll -mtriple=x86_64-windows -ms-secure-hotpatch-functions-list=this_gets_hotpatched: unknown option '-ms-secure-hotpatch-functions-list=this_gets_hotpatched'
-reject CodeGen/X86/musttail-fastcall.ll -mtriple=i686-pc-win32 -mattr=+sse2,+avx,+avx512f: the calling convention x86_vectorcallcc is not supported
-reject CodeGen/X86/musttail-fastcall.ll -mtriple=i686-pc-win32 -mattr=+sse2,+avx,+avx512vl: the calling convention x86_vectorcallcc is not supported
-reject CodeGen/X86/musttail-fastcall.ll -mtriple=i686-pc-win32 -mattr=+sse2,+avx: the calling convention x86_vectorcallcc is not supported
-reject CodeGen/X86/musttail-fastcall.ll -mtriple=i686-pc-win32 -mattr=+sse2: the calling convention x86_vectorcallcc is not supported
 reject CodeGen/X86/seh-finally.ll -mtriple=i686-windows-msvc: 'main': the personality '__C_specific_handler' in N-bit code is not supported ye
-reject CodeGen/X86/vectorcall.ll -mtriple=i686-pc-win32 -mattr=+sse2: the calling convention x86_vectorcallcc is not supported
-reject CodeGen/X86/vectorcall.ll -mtriple=x86_64-pc-win32: the calling convention x86_vectorcallcc is not supported
-reject CodeGen/X86/win32-bool.ll -mtriple=i686-windows-gnu: the calling convention x86_vectorcallcc is not supported
-reject CodeGen/X86/win32-bool.ll -mtriple=i686-windows-msvc: the calling convention x86_vectorcallcc is not supported
-reject CodeGen/X86/x86-64-veccallcc.ll -mtriple=x86_64-pc-windows-msvc: the calling convention x86_vectorcallcc is not supported
-unsupported CodeGen/X86/label-annotation.ll -mtriple=i686-windows-msvc -O0: CodeView debug information is not supported yet
-unsupported CodeGen/X86/label-annotation.ll -mtriple=i686-windows-msvc: CodeView debug information is not supported yet
-unsupported CodeGen/X86/label-annotation.ll -mtriple=x86_64-windows-msvc -O0: CodeView debug information is not supported yet
-unsupported CodeGen/X86/label-annotation.ll -mtriple=x86_64-windows-msvc: CodeView debug information is not supported yet
-unsupported CodeGen/X86/null-mcstreamer.ll -mtriple=i386-pc-windows-msvc: CodeView debug information is not supported yet
 unsupported CodeGen/X86/stack-protector-strong-macho-win32-xor.ll -mtriple=x86_64-pc-windows-macho -O0: target 'x86_64-pc-windows-macho' is not supported yet
-unsupported CodeGen/X86/win-import-call-optimization-cfguard.ll -mtriple=x86_64-pc-windows-msvc: the module flag import-call-optimization is not supported yet
-unsupported CodeGen/X86/win-import-call-optimization-jumptable.ll -mtriple=x86_64-pc-windows-msvc: the module flag import-call-optimization is not supported yet
-unsupported CodeGen/X86/win-import-call-optimization-nocalls.ll -mtriple=x86_64-pc-windows-msvc: the module flag import-call-optimization is not supported yet
-unsupported CodeGen/X86/win-import-call-optimization.ll -mtriple=x86_64-pc-windows-msvc -fast-isel: the module flag import-call-optimization is not supported yet
-unsupported CodeGen/X86/win-import-call-optimization.ll -mtriple=x86_64-pc-windows-msvc -global-isel -global-isel-abort=2: the module flag import-call-optimization is not supported yet
-unsupported CodeGen/X86/win-import-call-optimization.ll -mtriple=x86_64-pc-windows-msvc: the module flag import-call-optimization is not supported yet
-unsupported CodeGen/X86/win64-eh-unwindv2.ll -mtriple=x86_64-unknown-windows-msvc: the module flag winx64-eh-unwindv2 is not supported yet
 unsupported CodeGen/X86/win64_alloca_dynalloca.ll -mtriple=x86_64-win32-macho -mcpu=generic -enable-misched=false: target 'x86_64-unknown-windows-macho' is not supported yet
 unsupported CodeGen/X86/win_chkstk.ll -mtriple=x86_64-pc-win32-macho: target 'x86_64-pc-windows-macho' is not supported yet
-unsupported CodeGen/X86/windows-seh-EHa-PreserveCFG.ll -mtriple=x86_64-pc-windows-msvc: CodeView debug information is not supported yet
 unsupported CodeGen/X86/x86-64-static-relo-movl.ll -mtriple=x86_64-pc-win32-macho -relocation-model=static -O0: target 'x86_64-pc-windows-macho' is not supported yet

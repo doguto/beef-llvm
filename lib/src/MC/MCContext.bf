@@ -39,6 +39,8 @@ class MCContext
 	public List<MCDwarfLineTable> mDwarfLineTables = new .() ~ DeleteContainerAndItems!(_);
 	/// Of the compile unit whose line table gets new entries.
 	public int mDwarfCompileUnitID;
+	/// Set if the source is described by debug information of its own.
+	public MCGenDwarf mGenDwarf ~ delete _;
 	/// From the last .loc.
 	public MCDwarfLoc mCurrentDwarfLoc = .() { mFlags = MCDwarfLoc.cIsStmt };
 	/// Whether the line table still needs an entry for it.
@@ -195,7 +197,7 @@ class MCContext
 	}
 
 	/// The last line marker of a preprocessor ("# 1 "file""): the following line has this number in this file.
-	StringView mMarkerFile;
+	public StringView mMarkerFile;
 	int mMarkerLine;
 	char8* mMarkerLocation;
 	public void SetLineMarker(StringView file, int line, char8* location)
@@ -204,6 +206,31 @@ class MCContext
 		mMarkerLine = line;
 		mMarkerLocation = location;
 	}
+
+	/// The line of a location in one of the sources.
+	static int LineIn(StringView text, char8* location)
+	{
+		int line = 1;
+		for (var c = text.Ptr; c < location; c++)
+		{
+			if (*c == '\n')
+				line++;
+		}
+		return line;
+	}
+
+	public int GetLine(char8* location)
+	{
+		for (let (name, text) in mSources)
+		{
+			if ((location >= text.Ptr) && (location <= text.Ptr + text.Length))
+				return LineIn(text, location);
+		}
+		return 0;
+	}
+
+	/// The line in the file of the last marker that belongs to a line of the source with it.
+	public int GetMarkedLine(int line) => mMarkerLine - 1 + line - GetLine(mMarkerLocation);
 
 	/// Appends "name:line:column: " for a location in one of the sources.
 	public void AppendLocation(String strBuffer, char8* location)

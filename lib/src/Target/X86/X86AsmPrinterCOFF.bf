@@ -10,6 +10,7 @@ using BeefLLVM.CodeGen;
 using BeefLLVM.IR;
 using BeefLLVM.MC;
 using BeefLLVM.TargetParser;
+using BeefLLVM.Transforms;
 
 namespace BeefLLVM.Target;
 
@@ -19,8 +20,94 @@ extension X86AsmPrinter
 	{
 		EmitCOFFFeatureSymbol();
 		EmitCOFFReplaceableFunctionData();
-		if (mModule.GetModuleFlag("import-call-optimization") != null)
-			CodeGenError.Fatal("the module flag import-call-optimization is not supported yet");
+		mImportCallOptimization = mModule.GetModuleFlag("import-call-optimization") != null;
+	}
+
+	// The import call optimization: the linker learns where the calls and jumps are that it may change.
+
+	const uint32 cImportBranch = 2, cImportCall = 3, cIndirectBranch = 4, cIndirectCall = 5, cGuardCall = 9, cGuardBranchREX = 0xA;
+	const uint32 cSwitchTableFirst = 0x10;
+
+	bool mImportCallOptimization;
+	List<(MCSection section, List<(MCSymbol symbol, uint32 kind)> calls)> mImportCalls = new .() ~ { for (let entry in _) delete entry.calls; delete _; };
+
+	void RecordImportCall(uint32 kind)
+	{
+		let symbol = mContext.CreateTempSymbol("impcall", true);
+		mStreamer.EmitLabel(symbol);
+		let section = mStreamer.mCurrentSection;
+		for (let entry in mImportCalls)
+		{
+			if (entry.section == section)
+			{
+				entry.calls.Add((symbol, kind));
+				return;
+			}
+		}
+		let calls = new List<(MCSymbol symbol, uint32 kind)>();
+		calls.Add((symbol, kind));
+		mImportCalls.Add((section, calls));
+	}
+
+	static bool IsImportedFunction(MachineOperand operand) => operand.IsGlobal && (operand.TargetFlags == X86II.MO_DLLIMPORT);
+
+	static bool IsCallToCFGuard(MachineInstr inst)
+	{
+		let target = inst[3];
+		return target.IsGlobal && (target.TargetFlags == X86II.MO_NO_FLAG) && CFGuard.IsGuardFunction(target.Global);
+	}
+
+	/// Whether the block is a dispatch for a jump table.
+	static bool HasJumpTableInfoInBlock(MachineInstr inst)
+	{
+		for (let other in inst.mParent.Instructions)
+		{
+			if (other.IsJumpTableDebugInfo)
+				return true;
+		}
+		return false;
+	}
+
+	void RecordTailCall(MachineInstr inst)
+	{
+		switch (inst.Opcode)
+		{
+		case X86.TAILJMPm64_REX:
+			if (IsCallToCFGuard(inst))
+				RecordImportCall(cGuardBranchREX);
+		case X86.TAILJMPr64_REX:
+			Runtime.Assert(inst[0].Reg.Physical == X86.RAX, "indirect tail calls go through RAX for the import call optimization");
+			RecordImportCall(cIndirectBranch);
+		default: CodeGenError.Fatal("Unexpected TAILJMP instruction was emitted when import call optimization was enabled");
+		}
+	}
+
+	void EmitCallWithNop(MachineInstr inst, int size)
+	{
+		let lowered = scope MCInst();
+		Lower(inst, lowered);
+		EmitCall(lowered);
+		EmitNop(size);
+		EmitNopAfterCallForWindowsEH(inst);
+	}
+
+	void EmitImportCallSection()
+	{
+		mStreamer.SwitchSection(mContext.ObjectFileInfo.ImportCallSection);
+		// Section always starts with some magic.
+		mStreamer.EmitBytes("RetpolineV1\0");
+		// Per section that contains an item to record: size in bytes for information in this section, section number.
+		// Per call to imported function in section: the kind of item, the offset of the instruction in its parent section.
+		for (let entry in mImportCalls)
+		{
+			mStreamer.EmitInt32((.)entry.calls.Count * 8 + 8);
+			mStreamer.EmitCOFFSecNumber(entry.section.mBegin);
+			for (let call in entry.calls)
+			{
+				mStreamer.EmitInt32((.)call.kind);
+				mStreamer.EmitCOFFSecOffset(call.symbol);
+			}
+		}
 	}
 
 	public override uint16 GetCodeViewRegNum(MCRegister register) => X86MCTargetDesc.GetCodeViewRegNum(register);
@@ -64,6 +151,9 @@ extension X86AsmPrinter
 	/// Returns whether nothing else belongs to the end of the file.
 	bool EmitEndOfCOFFFile()
 	{
+		// We do this whether or not we recorded any items.
+		if (mImportCallOptimization)
+			EmitImportCallSection();
 		if (!UsesMSVCFloatingPoint())
 			return false;
 		// In Windows' libcmt.lib, there is a file which is linked in only if the symbol _fltused is referenced. Linking this in causes some side-effects:

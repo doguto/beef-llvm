@@ -39,7 +39,7 @@ class X86InstructionSelector : InstructionSelector
 
 	IRFunction Source => mFunc.mSource;
 	bool HasFramePointer => mFunc.mFrameLowering.HasFP(mFunc);
-	bool ImportCallOptimization => false;
+	bool ImportCallOptimization => Source.mModule.GetModuleFlag("import-call-optimization") != null;
 
 	public override void SetupMF(MachineFunction func)
 	{

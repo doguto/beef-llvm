@@ -129,8 +129,10 @@ class X86DynAllocaExpander
 				X86FrameBuilder((.)mFunc.mFrameLowering, block, inst, inst.mDebugLoc).ProbeCall(X86FrameLowering.GetStackProbeSymbol(mFunc), .None);
 				if (inst.mDebugInstrNum != 0)
 				{
-					let sub = inst.PrevBundle;
-					mFunc.mDebugSubstitutions.Add(.() { mSourceInst = inst.mDebugInstrNum, mSourceOperand = 2, mDestInst = mFunc.GetDebugInstrNum(sub) });
+					// This is the subtraction, or in 32-bit code for Windows the call, which defines the stack pointer with its last operand but one.
+					let change = inst.PrevBundle;
+					mFunc.mDebugSubstitutions.Add(.() { mSourceInst = inst.mDebugInstrNum, mSourceOperand = 2, mDestInst = mFunc.GetDebugInstrNum(change),
+						mDestOperand = change.IsCall ? (.)change.NumOperands - 2 : 0 });
 				}
 			}
 		}

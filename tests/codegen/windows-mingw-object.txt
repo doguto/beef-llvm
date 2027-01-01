@@ -2,3 +2,4 @@ glob CodeGen/X86/*.ll
 every 16
 flags -filetype=obj
 runs x86_64-w64-windows-gnu
+reject CodeGen/X86/replace_unsupported_masked_mem_intrin.ll -O2 -opt-bisect-limit=0 -mattr=+sse,+sse2: unknown option '-opt-bisect-limit=N'

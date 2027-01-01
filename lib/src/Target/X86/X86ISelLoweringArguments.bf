@@ -540,8 +540,6 @@ extension X86TargetLowering
 			info.mForceFramePointer = true;
 		let is64Bit = mSubtarget.Is64Bit;
 		let isWin64 = mSubtarget.IsCallingConvWin64(convention);
-		if (convention == CallingConv.cX86VectorCall)
-			CodeGenError.Fatal("the calling convention x86_vectorcallcc is not supported");
 
 		let locs = scope List<CCValAssign>();
 		let state = scope CCState(convention, isVarArg, func, this, locs);
@@ -549,6 +547,8 @@ extension X86TargetLowering
 		if (isWin64)
 			state.AllocateStack(32, 8);
 		state.AnalyzeFormalArguments(ins, => X86CallingConv.CC_X86);
+		if (convention == CallingConv.cX86VectorCall)
+			state.AnalyzeFormalArgumentsSecondPass(ins, => X86CallingConv.CC_X86);
 
 		int index = 0;
 		for (int i = 0; i < locs.Count; i++, index++)

@@ -371,6 +371,9 @@ extension AsmParser
 			if (section.mEntrySize != entrySize)
 				Error(location, scope $"changed section entsize for {name}, expected: {section.mEntrySize}");
 		}
+		if ((mContext.mGenDwarf != null) && ((section.mFlags & ELF.SHF_ALLOC) != 0) && ((section.mFlags & ELF.SHF_EXECINSTR) != 0) &&
+			mContext.mGenDwarf.AddSection(section) && (mContext.mDwarfVersion <= 2))
+			Warning(location, "DWARF2 only supports one section per compilation unit");
 		return false;
 	}
 

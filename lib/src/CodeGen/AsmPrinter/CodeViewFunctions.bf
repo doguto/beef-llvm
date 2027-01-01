@@ -954,7 +954,8 @@ extension CodeViewDebug
 				let record = BeginRecord(cLabel32, "S_LABEL32");
 				EmitSectionOffset("Offset and segment", target);
 				EmitComment("Flags", 0, 1);
-				EmitName(target.mName);
+				// Labels have no names in objects.
+				EmitName((mStreamer is MCObjectStreamer) ? "" : target.mName);
 				EndRecord(record);
 			}
 		}

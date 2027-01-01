@@ -31,7 +31,7 @@ E2(x86-64 ELF のコード生成は DWARF のデバッグ情報も含めてほ�
   21,390命令について乱数で作った約128万件を、本家 `llvm-mc` の逆アセンブルとアセンブルの両方向で照合(`tests/x86-encode.sh`)。
   本家の逆アセンブラ側の制限などで照合できないものは、理由つきで `tests/x86-encode.exceptions` に載せてある。
   オブジェクト出力は402本が `llvm-mc -filetype=obj` とバイト単位で一致(`tests/elf-object.sh`)。
-  - 未対応: Mach-O / COFF。
+  - COFF のオブジェクトは `tests/mc-windows.sh` が `llvm-mc` と比べる。未対応: Mach-O。
 - M5 / E2: 命令選択からオブジェクト出力まで(`lib/src/CodeGen`、`lib/src/CodeGen/SelectionDAG`、`lib/src/Target/X86`)。`bllc` は既定でアセンブリを、
   `-filetype=obj` で ELF を出す。M5 の素朴な命令選択と RegAllocBasic は捨て、本家の -O2 と同じ流れに置き換えた:
   選択前の IR パス(CodeGenPrepare、AtomicExpand、ExpandMemCmp ほか)、SelectionDAG(構築、型と演算の合法化、DAGCombiner、x86 のロワリング、
@@ -50,11 +50,11 @@ E2(x86-64 ELF のコード生成は DWARF のデバッグ情報も含めてほ�
     本家 `CodeGen/X86/AMX` の全 RUN 行が `llc` と一致する(`tests/codegen/x86-amx.txt`。IPRA を使うものも含む)。
   - i686 と x32(`-mtriple=i686-*`、`x86_64-*-gnux32`): x87、MMX、各呼び出し規約、PIC、例外処理を含む。`tests/assembly.sh` が、本家の .ll を
     この2つに向けて `llc` と比べる。
-  - Windows(MSVC、MinGW、Cygwin、Itanium、CoreCLR、UEFI)のアセンブリ出力: COFF のセクションと COMDAT、`.seh_*` の巻き戻し情報、
-    Win64 と 32 bit の呼び出し規約、スタックの確保、TLS、Control Flow Guard、スタック保護、funclet 形式の例外処理(C++、SEH、`-EHa`、CoreCLR)。`tests/windows.sh` が、本家の Windows 用 RUN 行と、
-    本家の .ll を Windows に向けたものを `llc` と比べる。未対応(エラーで止まる): CodeView、32 bit の `__C_specific_handler`、`vectorcall`、COFF のオブジェクト出力、
-    unwind v2、import call optimization、hot patching。例外処理の前処理パスは `tests/passes-wineh.sh`、RUN 行は `tests/codegen-run-lines.sh`。
-    Windows 用の `.s` も読める(`tests/mc-windows.sh`。`.cv_*` は未対応)。
+  - Windows(MSVC、MinGW、Cygwin、Itanium、CoreCLR、UEFI)のアセンブリと COFF オブジェクトの出力: セクションと COMDAT、`.seh_*` の巻き戻し情報、
+    Win64 と 32 bit の呼び出し規約(`vectorcall` を含む)、スタックの確保、TLS、Control Flow Guard、スタック保護、funclet 形式の例外処理(C++、SEH、`-EHa`、CoreCLR)。`tests/windows.sh` が、本家の Windows 用 RUN 行と、
+    本家の .ll を Windows に向けたものを `llc` と比べる。unwind v2、import call optimization、hot patching、
+    CodeView のデバッグ情報(FPO、型のハッシュを含む)にも対応。未対応(エラーで止まる): 32 bit の `__C_specific_handler`、`*-macho`。例外処理の前処理パスは `tests/passes-wineh.sh`、RUN 行は `tests/codegen-run-lines.sh`。
+    Windows 用の `.s` も読める(`tests/mc-windows.sh`。`.cv_*` を含む。`-g` は未対応)。
   - SjLj 形式の例外処理(`-exception-model=sjlj`。x86-64、i686、x32)。`tests/sjlj-exceptions.sh`。
   - 未対応(エラーで止まる): 投機実行対策のうち LVI のロード、Darwin、
     medium コードモデルの一部。
@@ -77,9 +77,9 @@ E2(x86-64 ELF のコード生成は DWARF のデバッグ情報も含めてほ�
   X86 と Generic は、`-accel-tables=Dwarf`(2本に1本)、DWARF 5 の分割 DWARF(2本に1本)、DWARF 3 で `-debugger-tune=sce`(3本に1本)でも比べる。RUN 行の `llc` のオプションは `debug-info-runs.txt` で比べる。一致しないファイルは `tests/codegen/debug-info*.txt` に載せてある。
   - 疑似プローブ(`.pseudo_probe`、`.pseudo_probe_desc`)と、ブロックごとのセクション(`-basic-block-sections`、`-split-machine-functions`)にも対応。
     1つのセクションに関数が3つ以上あるときの `.pseudo_probe` の順序は、本家では実行のたびに変わるので、一致しないことがある。
-  - 未対応(エラーで止まる): `DW_OP_LLVM_implicit_pointer`(本家も落ちる)、CodeView の注釈、
+  - 未対応(エラーで止まる): `DW_OP_LLVM_implicit_pointer`(本家も落ちる)、
     `-split-dwarf-output`(分割 DWARF は1つのオブジェクトに出す)。
-  - 照合していない: COFF の CodeView、Mach-O の DWARF。
+  - 照合していない: Mach-O の DWARF。CodeView は `tests/windows.sh` が、本家 `test/DebugInfo/COFF` の全ての .ll で比べる。
 - アセンブリのコメント(シャッフルの内容、定数、ブロック、スピル、`-show-mc-encoding`)は `llc` と同じ形で既定で出る。`-asm-verbose=0` で消える。
   `tests/codegen/x86-intel.txt` は、本家 `test/CodeGen/X86` の12本に1本を Intel 構文とコメントつきで `llc` の出力と文字単位で比べる。
 - アセンブラ(`lib/src/MC/MCParser`、`lib/src/Target/X86/AsmParser`)。`bllc input.s` が AT&T 構文を読み、`-filetype=asm|obj` で出す。

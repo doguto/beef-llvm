@@ -76,8 +76,6 @@ extension X86TargetLowering
 			call.mIsTailCall = false;
 		if (convention == CallingConv.cX86Intr)
 			CodeGenError.Fatal("X86 interrupts may not be called directly");
-		if (convention == CallingConv.cX86VectorCall)
-			CodeGenError.Fatal("the calling convention x86_vectorcallcc is not supported");
 		if (isIndirect && !isWin64 && (module.GetModuleFlag("import-call-optimization") != null))
 			CodeGenError.Fatal("Indirect calls must have a normal calling convention if Import Call Optimization is enabled");
 
@@ -86,6 +84,8 @@ extension X86TargetLowering
 		if (isWin64)
 			state.AllocateStack(32, 8);
 		state.AnalyzeCallOperands(outs, => X86CallingConv.CC_X86);
+		if (convention == CallingConv.cX86VectorCall)
+			state.AnalyzeCallOperandsSecondPass(outs, => X86CallingConv.CC_X86);
 
 		if (mSubtarget.IsPICStyleGOT && !isGuaranteed && !isMustTail)
 		{

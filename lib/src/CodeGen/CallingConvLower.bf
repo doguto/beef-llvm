@@ -233,6 +233,44 @@ class CCState
 		}
 	}
 
+	// With vectorcall, homogeneous vector aggregates get what is left after all other arguments. These follow the function for the first pass.
+
+	public void AnalyzeFormalArgumentsSecondPass(List<InputArg> ins, CCAssignFn assign)
+	{
+		let firstPass = mLocs.Count;
+		let marked = scope List<InputArg>(ins);
+		for (var arg in ref marked)
+			arg.mFlags.mIsSecArgPass = true;
+		AnalyzeFormalArguments(marked, assign);
+		MergeLocs(firstPass);
+	}
+
+	public void AnalyzeCallOperandsSecondPass(List<OutputArg> outs, CCAssignFn assign)
+	{
+		let firstPass = mLocs.Count;
+		let marked = scope List<OutputArg>(outs);
+		for (var arg in ref marked)
+			arg.mFlags.mIsSecArgPass = true;
+		AnalyzeCallOperands(marked, assign);
+		MergeLocs(firstPass);
+	}
+
+	/// Sorts the locations by the original position of the arguments. Both parts are sorted already.
+	void MergeLocs(int firstPass)
+	{
+		let all = scope List<CCValAssign>(mLocs);
+		mLocs.Clear();
+		int first = 0;
+		int second = firstPass;
+		while ((first < firstPass) || (second < all.Count))
+		{
+			if ((second >= all.Count) || ((first < firstPass) && (all[first].mIndex <= all[second].mIndex)))
+				mLocs.Add(all[first++]);
+			else
+				mLocs.Add(all[second++]);
+		}
+	}
+
 	public bool CheckReturn(List<OutputArg> outs, CCAssignFn assign)
 	{
 		for (let arg in outs)

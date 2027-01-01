@@ -145,6 +145,7 @@ class MCSection
 	public MCSymbol mLinkedToSym;
 	/// The section symbol.
 	public MCSymbol mBegin;
+	public bool mHasInstructions;
 	/// See MCStreamer.EndSection.
 	public MCSymbol mEnd;
 	public uint64 mAlignment = 1;

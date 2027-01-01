@@ -119,8 +119,7 @@ class X86DAGToDAGISel : SelectionDAGISel
 	}
 
 	IRFunction Source => mMF.mSource;
-	/// Only for Windows.
-	bool ImportCallOptimization => false;
+	bool ImportCallOptimization => Source.mModule.GetModuleFlag("import-call-optimization") != null;
 	bool HasFramePointer => mMF.mFrameLowering.HasFP(mMF);
 
 	void SelectCode(SDNode n) => SelectCodeCommon(n, sMatcherTable.Ptr, sMatcherTable.Count);

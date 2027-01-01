@@ -691,11 +691,16 @@ extension CodeViewDebug
 	static uint64 GetEnumeratorValue(MDNode enumerator)
 	{
 		let text = enumerator.GetField("value")?.mText ?? "0";
-		if (uint64.Parse(text) case .Ok(let positive))
-			return positive;
-		// Those that need more than 64 bits become the largest number.
-		if (!(int64.Parse(text) case .Ok(let value)))
+		// Those that need more than 64 bits become the largest number, which the functions of the library do not notice.
+		let isNegative = text.StartsWith('-');
+		let digits = text.Substring(isNegative ? 1 : 0);
+		StringView largest = isNegative ? "9223372036854775808" : "18446744073709551615";
+		if ((digits.Length > largest.Length) || ((digits.Length == largest.Length) && (StringView.Compare(digits, largest, false) > 0)))
 			return uint64.MaxValue;
+		let magnitude = uint64.Parse(digits).GetValueOrDefault();
+		if (!isNegative)
+			return magnitude;
+		let value = (int64)(0UL &- magnitude);
 		int width = 1;
 		while (value < (int64.MinValue >> (64 - width)))
 			width++;
@@ -1110,5 +1115,32 @@ extension CodeViewDebug
 		mStreamer.SwitchSection(mContext.ObjectFileInfo.COFFDebugTypesSection);
 		EmitMagicVersion();
 		scope TypeRecordPrinter(mStreamer, mTypes).PrintAll();
+	}
+
+	void EmitTypeHashes()
+	{
+		if (mTypes.IsEmpty)
+			return;
+		// Start the .debug$H section with the version and hash algorithm, currently hardcoded to version 0, BLAKE3.
+		mStreamer.SwitchSection(mContext.ObjectFileInfo.COFFGlobalTypeHashesSection);
+		mStreamer.EmitValueToAlignment(4);
+		EmitComment("Magic", 0x133c9c5);
+		EmitComment("Section Version", 0, 2);
+		EmitComment("Hash Algorithm", 2, 2);
+		let hashes = scope List<uint8[8]>();
+		mTypes.ComputeHashes(hashes);
+		for (int i < hashes.Count)
+		{
+			var hash = hashes[i];
+			if (mStreamer.IsVerboseAsm)
+			{
+				// Emit an EOL-comment describing which TypeIndex this hash corresponds to, as well as the stringified SHA1 hash.
+				let comment = scope $"0x{TypeIndex.cFirstNonSimple + (uint32)i:X} [";
+				for (let part in hash)
+					comment.AppendF("{:X2}", part);
+				mStreamer.AddComment(comment..Append(']'));
+			}
+			mStreamer.EmitBinaryData(Span<uint8>(&hash, 8));
+		}
 	}
 }

@@ -1,3 +1,7 @@
 glob DebugInfo/COFF/*.ll
 flags -filetype=obj
 runs windows
+diff DebugInfo/COFF/jump-table.ll -mtriple=i686-windows
+diff DebugInfo/COFF/jump-table.ll -mtriple=x86_64-windows
+reject DebugInfo/COFF/jump-table.ll -mtriple=aarch64-windows -aarch64-min-jump-table-entries=4: unknown option '-aarch64-min-jump-table-entries=N'
+unsupported DebugInfo/COFF/jump-table.ll -mtriple=thumbv7a-windows: target 'thumbv7a-unknown-windows-msvc' is not supported yet

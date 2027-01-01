@@ -1,2 +1,3 @@
 glob DebugInfo/COFF/*.ll
 runs x86_64-pc-windows-msvc
+reject DebugInfo/COFF/jump-table.ll -aarch64-min-jump-table-entries=4: unknown option '-aarch64-min-jump-table-entries=N'

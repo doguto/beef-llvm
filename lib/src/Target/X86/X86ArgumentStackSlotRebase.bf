@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/Target/X86/X86ArgumentStackSlotRebase.cpp
 using System;
+using BeefLLVM.TargetParser;
 using BeefLLVM.CodeGen;
 using BeefLLVM.IR;
 
@@ -35,6 +36,9 @@ static class X86ArgumentStackSlotRebase
 	{
 		let source = func.mSource;
 		let registerInfo = X86RegisterInfo.Of(func);
+		// Only ELF is supported.
+		if (!Triple(source.mModule.mTargetTriple).IsOSBinFormatELF)
+			return;
 		if (source.HasFnAttribute(.Naked) || !registerInfo.HasBasePointer(func) || !IsBasePointerClobbered(func) || (registerInfo.mWidth == .ILP32))
 			return;
 		// The register calling convention of 32-bit code leaves no register for this.

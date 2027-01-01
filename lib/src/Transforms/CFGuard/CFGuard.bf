@@ -121,3 +121,10 @@ class CFGuardPass : FunctionPass
 		call.EraseFromParent();
 	}
 }
+
+static class CFGuard
+{
+	/// Whether this is one of the functions through which the checked calls go.
+	public static bool IsGuardFunction(GlobalValue value) =>
+		(value.mLinkage == .External) && ((value.Name == "__guard_check_icall_fptr") || (value.Name == "__guard_dispatch_icall_fptr"));
+}

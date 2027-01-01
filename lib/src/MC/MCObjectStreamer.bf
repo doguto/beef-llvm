@@ -431,6 +431,7 @@ class MCObjectStreamer : MCStreamer
 
 	public override void EmitInstruction(MCInst instruction)
 	{
+		mCurrentSection.mHasInstructions = true;
 		let backend = mAssembler.mBackend;
 		if (!mAllowsAutoPadding && !backend.WatchesInstructions)
 		{
@@ -583,6 +584,7 @@ class MCObjectStreamer : MCStreamer
 	/// Emits what any object may have at the end, and writes it.
 	protected void FinishTables()
 	{
+		mContext.mGenDwarf?.Emit(this);
 		MCDwarfLineTable.Emit(this);
 		mContext.mPseudoProbes.Emit(this);
 		mAssembler.Finish();

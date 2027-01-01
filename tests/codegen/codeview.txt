@@ -1,37 +1,4 @@
 glob DebugInfo/COFF/*.ll
 runs windows
-diff DebugInfo/COFF/asan-module-ctor.ll -mtriple=i686-pc-win32 -mcpu=core2 -O0
-diff DebugInfo/COFF/asan-module-without-functions.ll -mtriple=i686-pc-win32 -mcpu=core2 -O0
-diff DebugInfo/COFF/asm.ll -mtriple=i686-pc-win32 -mcpu=core2 -O0
-diff DebugInfo/COFF/asm.ll -mtriple=x86_64-pc-win32 -mcpu=core2 -O0
-diff DebugInfo/COFF/asm.ll -mtriple=x86_64-uefi -mcpu=core2 -O0
-diff DebugInfo/COFF/build-info.ll -mtriple=i686-pc-windows-msvc
-diff DebugInfo/COFF/compiler-version-overflow.ll -mtriple=i686-pc-windows-msvc
-diff DebugInfo/COFF/cpp-mangling.ll -mtriple=i686-pc-win32 -mcpu=core2 -O0
-diff DebugInfo/COFF/fp-stack.ll -mtriple=i686-windows-msvc
-diff DebugInfo/COFF/fpo-realign-alloca.ll -mtriple=i686-windows-msvc
-diff DebugInfo/COFF/inlining-files.ll -mtriple=i686-pc-win32 -mcpu=core2
-diff DebugInfo/COFF/inlining-header.ll -mtriple=i686-pc-win32 -mcpu=core2
-diff DebugInfo/COFF/inlining-levels.ll -mtriple=i686-pc-win32 -mcpu=core2
-diff DebugInfo/COFF/inlining-same-name.ll -mtriple=x86_64-windows-msvc
-diff DebugInfo/COFF/inlining.ll -mtriple=i686-pc-win32 -mcpu=core2
-diff DebugInfo/COFF/jump-table.ll -mtriple=i686-windows
-diff DebugInfo/COFF/jump-table.ll -mtriple=x86_64-windows
-diff DebugInfo/COFF/local-constant.ll -mtriple=x86_64-windows-msvc
-diff DebugInfo/COFF/local-variable-gap.ll -mtriple=x86_64-windows-msvc
-diff DebugInfo/COFF/local-variables.ll -mtriple=x86_64-windows-msvc
-diff DebugInfo/COFF/multifile.ll -mtriple=i686-pc-win32 -mcpu=core2 -O0
-diff DebugInfo/COFF/multifile.ll -mtriple=x86_64-pc-win32 -mcpu=core2 -O0
-diff DebugInfo/COFF/multifunction.ll -mtriple=i686-pc-win32 -mcpu=core2 -O0
-diff DebugInfo/COFF/multifunction.ll -mtriple=x86_64-pc-win32 -mcpu=core2 -O0
-diff DebugInfo/COFF/parameter-order.ll -mtriple=x86_64-windows-msvc
-diff DebugInfo/COFF/simple.ll -mtriple=i686-pc-win32 -mcpu=core2 -O0
-diff DebugInfo/COFF/simple.ll -mtriple=i686-pc-win32-gnu -mcpu=core2 -O0
-diff DebugInfo/COFF/simple.ll -mtriple=i686-pc-win32-itanium -mcpu=core2 -O0
-diff DebugInfo/COFF/simple.ll -mtriple=x86_64-pc-win32 -mcpu=core2 -O0
-diff DebugInfo/COFF/simple.ll -mtriple=x86_64-pc-win32-gnu -mcpu=core2 -O0
-diff DebugInfo/COFF/simple.ll -mtriple=x86_64-pc-win32-itanium -mcpu=core2 -O0
-diff DebugInfo/COFF/synthetic.ll -mtriple=x86_64-unknown-windows-msvc
-diff DebugInfo/COFF/tail-call-without-lexical-scopes.ll -mtriple=i686-pc-win32 -mcpu=core2 -O0
 reject DebugInfo/COFF/jump-table.ll -mtriple=aarch64-windows -aarch64-min-jump-table-entries=4: unknown option '-aarch64-min-jump-table-entries=N'
 unsupported DebugInfo/COFF/jump-table.ll -mtriple=thumbv7a-windows: target 'thumbv7a-unknown-windows-msvc' is not supported yet

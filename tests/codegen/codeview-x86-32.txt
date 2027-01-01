@@ -1,2 +1,5 @@
 glob DebugInfo/COFF/*.ll
 runs i686-pc-windows-msvc
+diff DebugInfo/COFF/types-array-advanced.ll -experimental-debug-variable-locations=true
+reject DebugInfo/COFF/jump-table.ll -aarch64-min-jump-table-entries=4: unknown option '-aarch64-min-jump-table-entries=N'
+unsupported DebugInfo/COFF/comdat.ll : 'f': the personality '__C_specific_handler' in N-bit code is not supported yet

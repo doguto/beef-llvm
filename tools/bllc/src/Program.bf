@@ -70,6 +70,7 @@ class Program
 				Console.WriteLine("usage: bllc [-emit-llvm | -emit-bc | -filetype=asm|obj|null] [-passes=pipeline] [-disable-verify] [-preserve-bc-uselistorder] [-o output] [input.ll | input.bc | input.s]\n       bllc [-run-pass=pass,...] [-simplify-mir] [-verify-machineinstrs] [-o output] input.mir\n       options for the target: [-mtriple=triple] [-mcpu=cpu] [-mattr=+feature,...] [-relocation-model=static|pic] [-code-model=small|kernel|medium|large] [-O0..3] [-function-sections] [-data-sections] [-frame-pointer=all|non-leaf|none] [-asm-verbose] [-show-mc-encoding] [-x86-asm-syntax=att|intel] [-output-asm-variant=0|1]");
 				return 0;
 			case "-disable-verify": verify = false;
+			case "-g": flags.mDescribesAssembly = true;
 			case "-o":
 				if (++i == args.Count)
 					return Fail("-o needs a file name");
@@ -77,6 +78,11 @@ class Program
 			default:
 				if (flags.ParseOption(arg) || selection.ParseOption(arg) || machine.ParseOption(arg))
 					break;
+				if (arg.StartsWith("-fdebug-compilation-dir="))
+				{
+					flags.mCompilationDir.Set(arg.Substring(24));
+					break;
+				}
 				if (arg.StartsWith("-passes="))
 				{
 					passes = arg.Substring(8);
@@ -148,6 +154,14 @@ class Program
 					flags.SetAssemblerOptions(streamer.mContext);
 					if (flags.mDwarf.mVersion != 0)
 						streamer.mContext.mDwarfVersion = (.)flags.mDwarf.mVersion;
+					streamer.mContext.mIsDwarf64 = flags.mDwarf.mIsDwarf64;
+					if (!flags.mCompilationDir.IsEmpty)
+						streamer.mContext.mCompilationDir.Set(flags.mCompilationDir);
+					if (flags.mDescribesAssembly)
+					{
+						streamer.mContext.mGenDwarf = new .(streamer.mContext);
+						streamer.mContext.mGenDwarf.SetRootFile(input, source);
+					}
 					streamer.mContext.mHasLongNops32 = X86Subtarget.HasLongNops(flags.mCPU, flags.mFeatures);
 					return X86MCTargetDesc.ParseAssembly(input, source, streamer) ? Result<void>.Err : Result<void>.Ok;
 				}, flags, triple, X86Subtarget.GetMaxNopSize(flags.mCPU, flags.mFeatures));
