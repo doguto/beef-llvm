@@ -160,7 +160,7 @@ class DefaultPipeline
 
 	void WriteVectorization()
 	{
-		Add(mVectorizeLoops ? "loop-vectorize<no-interleave-forced-only;no-vectorize-forced-only;in-default-pipeline>" :
+		Add(mVectorizeLoops ? "loop-vectorize<no-interleave-forced-only;no-vectorize-forced-only;>" :
 			"loop-vectorize<no-interleave-forced-only;vectorize-forced-only;>");
 		Add("drop-unnecessary-assumes<drop-deref>,infer-alignment,loop-load-elim");
 		Add(cInstCombine);

@@ -65,7 +65,9 @@ enum CastContextHint
 	None,
 	Normal,
 	Masked,
-	GatherScatter
+	GatherScatter,
+	Interleave,
+	Reversed
 }
 
 /// Answers questions about the target that optimizations ask. This class answers as if nothing was known about the
@@ -278,7 +280,8 @@ class TargetTransformInfo : IAnalysis<TargetTransformInfo>
 	public virtual InstructionCost GetShuffleCost(ShuffleKind shuffle, IRType to, IRType from, Span<int32> mask, TargetCostKind kind, int index,
 		IRType subType, Span<Value> operands = default, Instruction context = null) => 1;
 
-	public virtual InstructionCost GetReplicationShuffleCost(IRType elementType, int factor, int count, TargetCostKind kind) => 1;
+	/// Repeats each element. Without demanded elements, all of the result count.
+	public virtual InstructionCost GetReplicationShuffleCost(IRType elementType, int factor, int count, TargetCostKind kind, APInt? demanded = null) => 1;
 
 	/// The name is without the suffix for the types. The call may be missing.
 	public virtual InstructionCost GetIntrinsicInstrCost(StringView name, IRType type, Span<Value> operands, CallBase call, TargetCostKind kind)

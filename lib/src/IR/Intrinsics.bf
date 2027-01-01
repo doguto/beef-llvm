@@ -5,6 +5,7 @@
 // Port of llvm/lib/IR/Intrinsics.cpp
 using System;
 using System.Collections;
+using BeefLLVM.Analysis;
 using System.Diagnostics;
 using BeefLLVM.ADT;
 
@@ -182,6 +183,19 @@ class Intrinsic
 	}
 	public bool IsConvergent => HasFunctionAttribute("Convergent");
 	public bool DoesNotAccessMemory => (mFunctionSet >= 0) && (Tables.mFunctionSets[mFunctionSet].Split(' ').GetNext().Value == "0");
+	/// What every declaration may do to memory
+	public ModRefEffects Effects
+	{
+		get
+		{
+			if (mFunctionSet < 0)
+				return .Unknown;
+			let word = Tables.mFunctionSets[mFunctionSet].Split(' ').GetNext().Value;
+			return (word == "-") ? .Unknown : .(uint64.Parse(word));
+		}
+	}
+	public bool DoesNotThrow => HasFunctionAttribute("NoUnwind");
+	public bool WillReturn => HasFunctionAttribute("WillReturn");
 
 	/// The intrinsic with this base name, which must exist.
 	public static Intrinsic Get(StringView name) => Tables.mByName[name];

@@ -44,9 +44,11 @@ struct InstructionCost : IHashable
 	public static Self operator+(Self a, Self b) => a.With(b, a.mValue + b.mValue);
 	public static Self operator-(Self a, Self b) => a.With(b, a.mValue - b.mValue);
 	public static Self operator*(Self a, Self b) => a.With(b, a.mValue * b.mValue);
+	public static Self operator/(Self a, Self b) => a.With(b, a.mValue / b.mValue);
 	public static bool operator==(Self a, Self b) => (a <=> b) == 0;
 	public static int operator<=>(Self a, Self b) => (a.mInvalid != b.mInvalid) ? (a.mInvalid <=> b.mInvalid) : (a.mValue <=> b.mValue);
 	public static Self Max(Self a, Self b) => (a > b) ? a : b;
+	public static Self Min(Self a, Self b) => (b < a) ? b : a;
 
 	public override void ToString(String strBuffer)
 	{

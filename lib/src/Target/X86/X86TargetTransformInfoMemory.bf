@@ -93,12 +93,12 @@ extension X86TTIImpl
 		return cost;
 	}
 
-	public override InstructionCost GetReplicationShuffleCost(IRType elementType, int factor, int count, TargetCostKind kind)
+	public override InstructionCost GetReplicationShuffleCost(IRType elementType, int factor, int count, TargetCostKind kind, APInt? demanded = null)
 	{
 		let bits = (int)mLayout.SizeInBits(elementType);
 		let context = elementType.mContext;
 		let element = context.GetInt(bits);
-		InstructionCost Fallback() => base.GetReplicationShuffleCost(element, factor, count, kind);
+		InstructionCost Fallback() => base.GetReplicationShuffleCost(element, factor, count, kind, demanded);
 		if (!Has(.AVX512))
 			return Fallback();
 		var promotedBits = bits;
@@ -124,10 +124,13 @@ extension X86TTIImpl
 		if (promotedBits != bits)
 		{
 			return GetCastInstrCost(.SExt, promotedSource, source, .None, kind) + GetCastInstrCost(.Trunc, dest, promotedDest, .None, kind) +
-				GetReplicationShuffleCost(promoted, factor, count, kind);
+				GetReplicationShuffleCost(promoted, factor, count, kind, demanded);
 		}
 		let single = FixedVector(element, legal.Count);
-		return (count * factor + legal.Count - 1) / legal.Count * GetShuffleCost(.PermuteSingleSrc, single, single, default, kind, 0, null);
+		int numVectors = (count * factor + legal.Count - 1) / legal.Count;
+		if (demanded.HasValue)
+			numVectors = APInt.ScaleBitMask(demanded.Value.ZExt(numVectors * legal.Count), numVectors).PopCount();
+		return numVectors * GetShuffleCost(.PermuteSingleSrc, single, single, default, kind, 0, null);
 	}
 
 	public override InstructionCost GetMemoryOpCost(Opcode opcode, IRType type, uint64 alignment, int addressSpace, TargetCostKind kind,

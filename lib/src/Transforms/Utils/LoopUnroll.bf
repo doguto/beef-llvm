@@ -267,8 +267,17 @@ class LoopUnroller
 			phis.Add(phi);
 		let headers = scope List<BasicBlock>() { header };
 		let order = scope LoopBlocksDFS(loop, mLoops);
-		if (DebugInfo.GetNumber(DebugInfo.GetNode(func.Subprogram, "unit"), "debugInfoForProfiling") != 0)
-			mAnalyses.ReportUnsupported("unrolling with debug info for profiling");
+		if (DebugInfo.IsForProfiling(func))
+		{
+			for (let block in loop.mBlocks)
+			{
+				for (let inst in block.Instructions)
+				{
+					if (inst.DebugLoc != null)
+						inst.DebugLoc = DebugInfo.MultiplyDuplicationFactor(inst.DebugLoc, (.)options.mCount) ?? inst.DebugLoc;
+				}
+			}
+		}
 		let scopeLists = Cloning.FindDeclaredScopes(loop.mBlocks, .. scope .());
 		// Where the values of the original are in the last iteration so far.
 		let last = scope ValueMap();

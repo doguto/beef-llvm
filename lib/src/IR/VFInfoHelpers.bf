@@ -44,3 +44,18 @@ extension VFInfo
 		return context.GetFunction(result.IsVoid ? result : BeefLLVM.Analysis.VectorUtils.ToVectorizedType(result, .(mLanes, mScalable)), types);
 	}
 }
+
+extension ElementCount
+{
+	public bool IsVector => mScalable ? (mCount != 0) : (mCount > 1);
+	public bool IsZero => mCount == 0;
+	public Self Times(uint64 factor) => .(mCount * factor, mScalable);
+	public Self DividedBy(uint64 divisor) => .(mCount / divisor, mScalable);
+
+	// Comparisons that hold for every vscale
+
+	public static bool IsKnownLE(Self a, Self b) => (!a.mScalable || b.mScalable) && (a.mCount <= b.mCount);
+	public static bool IsKnownLT(Self a, Self b) => (!a.mScalable || b.mScalable) && (a.mCount < b.mCount);
+	public static bool IsKnownGE(Self a, Self b) => IsKnownLE(b, a);
+	public static bool IsKnownGT(Self a, Self b) => IsKnownLT(b, a);
+}

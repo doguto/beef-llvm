@@ -5,7 +5,7 @@
 // Port of the checks in front of passes that have nothing to do for most modules:
 // llvm/lib/Transforms/Coroutines/{CoroEarly,CoroSplit,CoroElide,CoroCleanup,CoroAnnotationElide}.cpp, llvm/lib/Transforms/IPO/OpenMPOpt.cpp,
 // llvm/lib/Transforms/Instrumentation/AllocToken.cpp, llvm/lib/Transforms/Utils/RelLookupTableConverter.cpp,
-// llvm/lib/Transforms/Vectorize/{LoopVectorize,SLPVectorizer}.cpp
+// llvm/lib/Transforms/Vectorize/SLPVectorizer.cpp
 using System;
 using System.Collections;
 using BeefLLVM.ADT;
@@ -124,54 +124,6 @@ class UnportedFunctionPass : FunctionPass
 		if (UnportedPasses.HasWork(mName, func.mModule))
 			analyses.ReportUnsupported(scope $"{mName} for this module");
 		return .All();
-	}
-}
-
-/// The part of loop-vectorize that brings loops into canonical form. The run fails if there is a loop that it would vectorize.
-class UnportedLoopVectorizePass : FunctionPass
-{
-	/// Upstream vectorizes other loops, too.
-	bool mOnlyForced, mInDefaultPipeline;
-
-	public this(bool onlyForced, bool inDefaultPipeline)
-	{
-		mOnlyForced = onlyForced;
-		mInDefaultPipeline = inDefaultPipeline;
-	}
-
-	static void CollectLoops(Loop loop, List<Loop> loops)
-	{
-		loops.Add(loop);
-		for (let inner in loop.mSubLoops)
-			CollectLoops((Loop)inner, loops);
-	}
-
-	public override PreservedAnalyses Run(IRFunction func, AnalysisManager analyses)
-	{
-		let loopInfo = analyses.Get<LoopInfo>(func);
-		if (loopInfo.mTopLevel.IsEmpty)
-			return .All();
-		let tree = analyses.Get<DominatorTree>(func);
-		let evolution = analyses.Get<ScalarEvolution>(func);
-		bool changed = false;
-		for (int i < loopInfo.mTopLevel.Count)
-			changed |= scope LoopSimplify(tree, loopInfo, analyses.Get<AssumptionCache>(func), false) { mEvolution = evolution }.Run(loopInfo.mTopLevel[i]);
-		let loops = scope List<Loop>();
-		for (let loop in loopInfo.mTopLevel)
-			CollectLoops(loop, loops);
-		for (int i = loops.Count - 1; i >= 0; i--)
-		{
-			let loop = loops[i];
-			if (!loop.mSubLoops.IsEmpty)
-				continue;
-			if (loop.HasTrueOption("llvm.loop.vectorize.enable"))
-				analyses.ReportUnsupported("loop-vectorize of loops that ask for it");
-			if (!mOnlyForced && !(mInDefaultPipeline && (analyses.GetOption("vectorize-loops", 1) == 0)))
-				analyses.ReportUnsupported("loop-vectorize");
-			if (!scope LoopBlocksDFS(loop, loopInfo).HasIrreducibleCFG(loopInfo))
-				changed |= scope LCSSA(tree, loopInfo) { mEvolution = evolution }.Form(loop);
-		}
-		return changed ? PreservedAnalyses.None().Preserve<DominatorTree>().Preserve<LoopInfo>().Preserve<ScalarEvolution>() : .All();
 	}
 }
 
