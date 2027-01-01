@@ -1,0 +1,2 @@
+glob DebugInfo/COFF/*.ll
+runs x86_64-pc-windows-msvc

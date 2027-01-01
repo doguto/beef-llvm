@@ -58,6 +58,10 @@ class MCContext
 	public bool IsSolaris => mOSABI == ELF.ELFOSABI_SOLARIS;
 	/// Everything here lives as long as the context.
 	public BumpAllocator mAlloc = new .() ~ delete _;
+	CodeViewContext mCodeView ~ delete _;
+	public CodeViewContext CodeView => mCodeView ?? (mCodeView = new .(this));
+	/// Owns what the fragments refer to.
+	public List<MCCVFragment> mCVFragments = new .() ~ DeleteContainerAndItems!(_);
 	Dictionary<StringView, NameEntry> mSymbols = new .() ~ delete _;
 	Dictionary<StringView, MCSection> mSections = new .() ~ delete _;
 	/// Names whose sections have several entry sizes, which their unique IDs tell apart.
@@ -109,7 +113,7 @@ class MCContext
 	public void SetTarget(Triple triple, bool isLargeCodeModel)
 	{
 		mOSABI = triple.ELFOSABI;
-		mFDEEncoding = MCDwarf.DW_EH_PE_pcrel | ((isLargeCodeModel && triple.IsX86_64) ? MCDwarf.DW_EH_PE_sdata8 : MCDwarf.DW_EH_PE_sdata4);
+		mFDEEncoding = IsCOFF ? MCDwarf.DW_EH_PE_absptr : MCDwarf.DW_EH_PE_pcrel | ((isLargeCodeModel && triple.IsX86_64) ? MCDwarf.DW_EH_PE_sdata8 : MCDwarf.DW_EH_PE_sdata4);
 	}
 
 	/// Messages about input that cannot be assembled. The output is only valid if there are none.

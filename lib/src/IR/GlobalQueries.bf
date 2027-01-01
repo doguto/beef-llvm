@@ -21,6 +21,7 @@ extension GlobalValue
 	/// The comdat, for aliases that of what they stand for.
 	public Comdat ObjectComdat => (this is GlobalIndirect) ? (((GlobalIndirect)this).mIsIFunc ? null : AliaseeObject?.mComdat) : ((GlobalObject)this).mComdat;
 	public bool IsThreadLocal => mThreadLocal != .None;
+	public bool IsDeclarationForLinker => (mLinkage == .AvailableExternally) || IsDeclaration;
 }
 
 extension GlobalObject

@@ -260,10 +260,10 @@ extension X86FrameLowering
 		let hasFP = HasFP(func);
 		let isRealigned = registerInfo.HasStackRealignment(func);
 		let needsCFI = NeedsDwarfCFI(func);
-		let needsWinCFI = mUsesWindowsCFI && AsmPrinter.NeedsUnwindTable(source);
-		if (mSubtarget.IsTargetWin32 && (source.mModule.GetModuleFlag("CodeView") != null))
-			CodeGenError.Fatal(scope $"'{source.Name}': unwind information for CodeView is not supported yet");
 		let isFunclet = block.mIsEHFuncletEntry;
+		// The instructions of Win64 also stand for the directives with the frames for debuggers of 32-bit Windows.
+		let needsWinFPO = !isFunclet && mSubtarget.IsTargetWin32 && source.mModule.HasCodeViewFlag;
+		let needsWinCFI = needsWinFPO || (mUsesWindowsCFI && AsmPrinter.NeedsUnwindTable(source));
 		let personality = (source.Personality != null) ? EHPersonality.Classify(source.Personality) : EHPersonality.Unknown;
 		let hasClrFunclets = func.mHasEHFunclets && (personality == .CoreCLR);
 		let isClrFunclet = isFunclet && hasClrFunclets;
@@ -376,6 +376,8 @@ extension X86FrameLowering
 				else
 					builder.CFI(.DefCfaRegister, mFramePointer, 0, .FrameSetup);
 			}
+			if (needsWinFPO)
+				BuildSEH(X86.SEH_SetFrame).Imm(mFramePointer).Imm(0);
 		}
 		if (!isFunclet)
 			frame.mOffsetAdjustment = -((hasFP && isRealigned) ? size : stackSize);
@@ -408,7 +410,11 @@ extension X86FrameLowering
 		}
 		// Win64 needs to realign the stack after the prologue.
 		if (isRealigned && (save == null) && !mUsesWindowsCFI && !isFunclet)
+		{
 			builder.Align(align);
+			if (needsWinCFI)
+				BuildSEH(X86.SEH_StackAlign).Imm((int64)align);
+		}
 
 		// The block can start with another change of the stack pointer.
 		size = builder.Merge(size, -1, true);
@@ -606,12 +612,12 @@ extension X86FrameLowering
 
 	void EmitCatchRetReturnValue(MachineBasicBlock block, MachineInstr before, MachineInstr catchRet)
 	{
-		let builder = X86FrameBuilder(this, block, before, catchRet.mDebugLoc);
 		let target = catchRet[0].Block;
 		if (mIs64Bit)
-			builder.Build(X86.LEA64r).Def(X86.RAX).Use(X86.RIP).Imm(0).Use(0).Block(target).Use(0);
+			// The return takes all of RAX, with pointers of 32 bits, too.
+			block.mFunc.Build(block, before, X86.LEA64r, catchRet.mDebugLoc).Def(X86.RAX).Use(X86.RIP).Imm(0).Use(0).Block(target).Use(0);
 		else
-			builder.Build(X86.MOV32ri).Def(X86.EAX).Block(target);
+			block.mFunc.Build(block, before, X86.MOV32ri, catchRet.mDebugLoc).Def(X86.EAX).Block(target);
 		// The address is no longer just a reference in a terminator.
 		target.mIsMachineBlockAddressTaken = true;
 	}

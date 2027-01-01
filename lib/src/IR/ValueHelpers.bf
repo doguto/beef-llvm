@@ -1502,6 +1502,8 @@ extension Module
 		}
 	}
 
+	/// Whether the module wants debug information as CodeView.
+	public bool HasCodeViewFlag => ((GetModuleFlag("CodeView") as ConstantInt)?.ZExtValue ?? 0) != 0;
 	public Value GetModuleFlag(StringView name) => (GetModuleFlagMetadata(name) as ValueAsMetadata)?.Value;
 
 	/// What a module flag holds, or null.

@@ -32,7 +32,7 @@ class X86AsmPrinter : AsmPrinter
 	protected override uint16 PLTSpecifier => X86.S_PLT;
 	protected override uint16 GOTPCRelSpecifier => X86.S_GOTPCREL;
 	/// An offset from the GOT.
-	protected override MCExpr GetPICJumpTableBaseExpr(int index)
+	public override MCExpr GetPICJumpTableBaseExpr(int index)
 	{
 		// X86-64 uses RIP relative addressing based on the jump table label.
 		let subtarget = (X86CodeGenSubtarget)mFunc.mSubtarget;

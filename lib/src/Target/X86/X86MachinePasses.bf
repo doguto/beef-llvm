@@ -24,7 +24,7 @@ static class X86MachinePasses
 	const String cAfterAllocation = " x86-lower-tile-copy x86-fp-stackifier removeredundantdebugvalues fixup-statepoint-caller-saved postra-machine-sink shrink-wrap prologepilog machine-latecleanup branch-folder tailduplication machine-cp postrapseudos" +
 		" x86-expand-pseudo kcfi optional-implicit-null-checks post-RA-sched gc-analysis optional-fs-discriminators2 block-placement fentry-insert xray-instrumentation patchable-function x86-execution-domain-fix break-false-deps x86-indirect-branch-tracking x86-vzeroupper" +
 		" x86-fixup-bw-insts x86-pad-short-functions x86-fixup-leas x86-fixup-inst-tuning x86-fixup-vector-constants x86-compress-evex x86-insert-wait" +
-		" optional-reg-usage-collector funclet-layout remove-loads-into-fake-uses stackmap-liveness livedebugvalues optional-outliner optional-gc-empty-basic-blocks optional-fs-discriminators4 block-sections x86-seses x86-indirect-thunks x86-return-thunks windows-x86-avoid-trailing-call cfi-instr-inserter windows-CFGuardLongjmp x86-lvi-ret pseudo-probe-inserter unpack-mi-bundles";
+		" optional-reg-usage-collector funclet-layout remove-loads-into-fake-uses stackmap-liveness livedebugvalues optional-outliner optional-gc-empty-basic-blocks optional-fs-discriminators4 block-sections x86-seses x86-indirect-thunks x86-return-thunks windows-x86-avoid-trailing-call cfi-instr-inserter windows-CFGuardLongjmp x86-lvi-ret pseudo-probe-inserter unpack-mi-bundles windows-x86-wineh-unwindv2";
 
 	/// The same for -O0.
 	const String cFastPipelineName = "x86-machine-passes-O0";
@@ -32,7 +32,7 @@ static class X86MachinePasses
 	const String cFastAllocation = " optional-fs-discriminators1 phi-node-elimination twoaddressinstruction regallocfast x86-fast-tile-config";
 	const String cAfterFastAllocation = " x86-lower-tile-copy x86-fp-stackifier removeredundantdebugvalues fixup-statepoint-caller-saved prologepilog postrapseudos x86-expand-pseudo kcfi gc-analysis fentry-insert xray-instrumentation patchable-function" +
 		" x86-indirect-branch-tracking x86-vzeroupper x86-compress-evex x86-insert-wait optional-reg-usage-collector funclet-layout remove-loads-into-fake-uses stackmap-liveness livedebugvalues optional-gc-empty-basic-blocks optional-fs-discriminators4 block-sections x86-seses x86-indirect-thunks x86-return-thunks windows-x86-avoid-trailing-call cfi-instr-inserter windows-CFGuardLongjmp" +
-		" x86-lvi-ret pseudo-probe-inserter unpack-mi-bundles";
+		" x86-lvi-ret pseudo-probe-inserter unpack-mi-bundles windows-x86-wineh-unwindv2";
 
 	/// All passes that run between instruction selection and the assembly printer.
 	public static bool AddPipeline(MachinePassManager manager, TargetMachine machine)
@@ -47,7 +47,7 @@ static class X86MachinePasses
 				var name = pass;
 				if (name.StartsWith("windows-"))
 				{
-					if (!triple.IsWindows || (name.EndsWith("avoid-trailing-call") && !triple.IsX86_64))
+					if (!triple.IsWindows || ((name.EndsWith("avoid-trailing-call") || name.EndsWith("unwindv2")) && !triple.IsX86_64))
 						continue;
 					name.RemoveFromStart("windows-".Length);
 				}
@@ -134,6 +134,7 @@ static class X86MachinePasses
 		MachinePassManager.Register("x86-fixup-inst-tuning", => X86FixupInstTuning.Run, .CFG);
 		MachinePassManager.Register("x86-fixup-vector-constants", => X86FixupVectorConstants.Run, .CFG);
 		MachinePassManager.Register("x86-compress-evex", => X86CompressEVEX.Run, .CFG);
+		MachinePassManager.Register("x86-wineh-unwindv2", => X86WinEHUnwindV2.Run, .CFG);
 		MachinePassManager.Register("x86-avoid-trailing-call", => X86AvoidTrailingCall.Run, .CFG);
 		MachinePassManager.Register("x86-insert-wait", => X86InsertWait.Run, .CFG);
 		MachinePassManager.Register("x86-return-thunks", => X86ReturnThunks.Run, .CFG);

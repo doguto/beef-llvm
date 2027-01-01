@@ -305,6 +305,8 @@ class MCDwarfFrameEmitter
 		mStreamer.EmitLabel(start);
 		if (mIsEH)
 			mStreamer.EmitAbsoluteSymbolDiff(start, cieStart, OffsetSize);
+		else if (mContext.IsCOFF)
+			mStreamer.EmitCOFFSecRel32(cieStart, 0);
 		else
 			mStreamer.EmitSymbolValue(cieStart, OffsetSize);
 		let encoding = mIsEH ? mContext.mFDEEncoding : MCDwarf.DW_EH_PE_absptr;

@@ -269,7 +269,11 @@ class X86MCCodeEmitter : MCCodeEmitter
 		}
 
 		if (offset != 0)
+		{
+			let location = expr.mLocation;
 			expr = MCBinaryExpr.CreateAdd(expr, MCConstantExpr.Create(offset, mContext), mContext);
+			expr.mLocation = location;
+		}
 		fixups.Add(.(bytes.Count - start, expr, kind, pcRel));
 		EmitConstant(0, size, bytes);
 	}
@@ -797,7 +801,9 @@ class X86MCCodeEmitter : MCCodeEmitter
 		// These are comments in assembly.
 		if (X86II.IsPseudo(tsFlags))
 			return;
-		if (inst.NumOperands != desc.NumOperands)
+		// The return of a catch funclet also names the register with the address to continue at.
+		let isCatchReturn = ((inst.mOpcode == X86.RET64) || (inst.mOpcode == X86.RET32)) && (inst.NumOperands == 1);
+		if ((inst.NumOperands != desc.NumOperands) && !isCatchReturn)
 			Runtime.FatalError(scope $"{mInstrInfo.GetName(inst.mOpcode)} has {inst.NumOperands} operands instead of {desc.NumOperands}");
 
 		var numOps = desc.NumOperands;

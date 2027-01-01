@@ -65,6 +65,8 @@ class CodeGenFlags
 	/// Whether assembly explains itself in comments.
 	public bool mIsVerbose = true;
 	public bool mShowsEncoding;
+	/// COFF objects note the time.
+	public bool mIsIncrementalLinkerCompatible;
 	public bool mRelaxesAll;
 	bool mEmitAddrsig, mPartitionsStaticData;
 	/// Syntax of assembly, which the source has at first too.
@@ -218,8 +220,7 @@ class CodeGenFlags
 		case "-force-dwarf-frame-section": mForceDwarfFrameSection = Flag();
 		case "-debug-entry-values": mDwarf.mForceEntryValues = Flag();
 		case "-strict-dwarf": mDwarf.mIsStrict = Flag();
-		// Is about the time stamp in COFF objects, and there are none of these yet.
-		case "-incremental-linker-compatible": Flag();
+		case "-incremental-linker-compatible": mIsIncrementalLinkerCompatible = Flag();
 		case "-dwarf64": mDwarf.mIsDwarf64 = Flag();
 		case "-dwarf-version":
 			if (!(int.Parse(value) case .Ok(out mDwarf.mVersion)))

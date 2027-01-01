@@ -271,7 +271,7 @@ extension AsmPrinter
 		var left = bits.Width / 8;
 		for (int i = 0; left > 0; i++)
 		{
-			mStreamer.EmitIntValueInHex(bits.GetWord(i), (.)Math.Min(left, 8));
+			mStreamer.EmitIntValueInHexWithPadding(bits.GetWord(i), (.)Math.Min(left, 8));
 			left -= 8;
 		}
 		EmitZeros(mLayout.AllocSize(number.mType) - mLayout.StoreSize(number.mType));

@@ -774,7 +774,9 @@ class MCAsmStreamer : MCStreamer
 		EmitEOL();
 	}
 
-	public override void EmitIntValueInHex(uint64 value, int size) => EmitValue(MCConstantExpr.Create((.)value, mContext, (.)size), size);
+	public override void EmitIntValueInHex(uint64 value, int size) =>
+		EmitValue(MCConstantExpr.Create((.)value, mContext, MCConstantExpr.cHexWithoutPadding), size);
+	public override void EmitIntValueInHexWithPadding(uint64 value, int size) => EmitValue(MCConstantExpr.Create((.)value, mContext, (.)size), size);
 
 	void CommentEncoding(MCInst instruction)
 	{

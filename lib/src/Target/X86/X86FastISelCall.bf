@@ -5,6 +5,7 @@
 // Port of llvm/lib/Target/X86/X86FastISel.cpp: arguments, returns, calls and intrinsics
 using System;
 using System.Collections;
+using BeefLLVM.TargetParser;
 using BeefLLVM.CodeGen;
 using BeefLLVM.IR;
 using BeefLLVM.MC;
@@ -141,7 +142,7 @@ extension X86FastISel
 	/// How many bytes a function with an address for its result removes from the stack.
 	int BytesPoppedForSRet(CallInfo info)
 	{
-		if (mSubtarget.Is64Bit || mSubtarget.IsTargetMCU)
+		if (mSubtarget.Is64Bit || mSubtarget.IsTargetMCU || Triple(mSubtarget.mTriple).IsMSVCRT)
 			return 0;
 		switch (info.mCallConv)
 		{

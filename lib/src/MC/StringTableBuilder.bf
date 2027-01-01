@@ -8,11 +8,25 @@ using System.Collections;
 
 namespace BeefLLVM.MC;
 
-/// An ELF string table, in which strings share space with others they are the end of. The strings must outlive it.
+/// The string table of an object, in which strings share space with others they are the end of. The strings must outlive it.
 class StringTableBuilder
 {
+	public enum Format
+	{
+		/// Starts with an empty string.
+		case ELF;
+		/// Starts with the size in four bytes.
+		case COFF;
+	}
+
+	readonly Format mFormat;
 	Dictionary<StringView, int> mOffsets = new .() ~ delete _;
 	List<uint8> mData = new .() ~ delete _;
+
+	public this(Format format = .ELF)
+	{
+		mFormat = format;
+	}
 
 	public void Add(StringView string) => mOffsets.TryAdd(string, 0);
 
@@ -35,7 +49,8 @@ class StringTableBuilder
 	{
 		let strings = scope List<StringView>(mOffsets.Keys);
 		strings.Sort(scope (lhs, rhs) => CompareTails(lhs, rhs));
-		mData.Add(0);
+		for (int i < (mFormat == .ELF) ? 1 : 4)
+			mData.Add(0);
 		StringView previous = default;
 		for (let string in strings)
 		{
@@ -49,7 +64,13 @@ class StringTableBuilder
 			mData.Add(0);
 			previous = string;
 		}
-		mOffsets[""] = 0;
+		if (mFormat == .ELF)
+			mOffsets[""] = 0;
+		else
+		{
+			for (int i < 4)
+				mData[i] = (uint8)(mData.Count >> (i * 8));
+		}
 	}
 
 	public uint32 GetOffset(StringView string) => (.)mOffsets[string];

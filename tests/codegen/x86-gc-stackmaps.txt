@@ -61,20 +61,3 @@ glob CodeGen/X86/statepoint-vreg.ll
 glob CodeGen/X86/win64-eh-trailing-statepoint.ll
 glob CodeGen/X86/win64-seh-epilogue-statepoint.ll
 runs x86_64-unknown-linux-gnu -O0, -max-registers-for-gc-values=4, -max-registers-for-gc-values=30 -fixup-allow-gcptr-in-csr, -use-registers-for-deopt-values -restrict-statepoint-remat, -max-registers-for-gc-values=30 -use-registers-for-gc-values-in-landing-pad
-reject CodeGen/X86/deopt-bundles.ll -O0: function 'invoker_2' has an exception pad of the kind that Windows uses
-reject CodeGen/X86/deopt-bundles.ll -O3 -O0: function 'invoker_2' has an exception pad of the kind that Windows uses
-reject CodeGen/X86/deopt-bundles.ll -O3 -max-registers-for-gc-values=30 -fixup-allow-gcptr-in-csr: function 'invoker_2' has an exception pad of the kind that Windows uses
-reject CodeGen/X86/deopt-bundles.ll -O3 -max-registers-for-gc-values=30 -use-registers-for-gc-values-in-landing-pad: function 'invoker_2' has an exception pad of the kind that Windows uses
-reject CodeGen/X86/deopt-bundles.ll -O3 -max-registers-for-gc-values=4: function 'invoker_2' has an exception pad of the kind that Windows uses
-reject CodeGen/X86/deopt-bundles.ll -O3 -use-registers-for-deopt-values -restrict-statepoint-remat: function 'invoker_2' has an exception pad of the kind that Windows uses
-reject CodeGen/X86/deopt-bundles.ll -O3: function 'invoker_2' has an exception pad of the kind that Windows uses
-reject CodeGen/X86/deopt-bundles.ll -max-registers-for-gc-values=30 -fixup-allow-gcptr-in-csr: function 'invoker_2' has an exception pad of the kind that Windows uses
-reject CodeGen/X86/deopt-bundles.ll -max-registers-for-gc-values=30 -use-registers-for-gc-values-in-landing-pad: function 'invoker_2' has an exception pad of the kind that Windows uses
-reject CodeGen/X86/deopt-bundles.ll -max-registers-for-gc-values=4: function 'invoker_2' has an exception pad of the kind that Windows uses
-reject CodeGen/X86/deopt-bundles.ll -use-registers-for-deopt-values -restrict-statepoint-remat: function 'invoker_2' has an exception pad of the kind that Windows uses
-reject CodeGen/X86/deopt-bundles.ll : function 'invoker_2' has an exception pad of the kind that Windows uses
-reject CodeGen/X86/stackmap.ll -mcpu=corei7 -terminal-rule=0 -max-registers-for-gc-values=30 -fixup-allow-gcptr-in-csr: unknown option '-terminal-rule=N'
-reject CodeGen/X86/stackmap.ll -mcpu=corei7 -terminal-rule=0 -max-registers-for-gc-values=30 -use-registers-for-gc-values-in-landing-pad: unknown option '-terminal-rule=N'
-reject CodeGen/X86/stackmap.ll -mcpu=corei7 -terminal-rule=0 -max-registers-for-gc-values=4: unknown option '-terminal-rule=N'
-reject CodeGen/X86/stackmap.ll -mcpu=corei7 -terminal-rule=0 -use-registers-for-deopt-values -restrict-statepoint-remat: unknown option '-terminal-rule=N'
-reject CodeGen/X86/stackmap.ll -mcpu=corei7 -terminal-rule=0: unknown option '-terminal-rule=N'

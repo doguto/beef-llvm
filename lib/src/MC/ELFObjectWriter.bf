@@ -11,7 +11,7 @@ using BeefLLVM.Support;
 namespace BeefLLVM.MC;
 
 /// Collects relocations and writes a relocatable ELF object.
-abstract class ELFObjectWriter
+abstract class ELFObjectWriter : MCObjectWriter
 {
 	struct Relocation
 	{
@@ -48,24 +48,18 @@ abstract class ELFObjectWriter
 	public List<(MCSymbol mSymbol, StringView mName, bool mKeepsOriginal, char8* mLocation)> mSymvers = new .() ~ delete _;
 	/// Symbols that others with a version replace.
 	Dictionary<MCSymbol, MCSymbol> mRenames = new .() ~ delete _;
-	/// Whether the linker gets to know the symbols whose addresses matter.
-	public bool mEmitsAddrsig;
-	public List<MCSymbol> mAddrsigSymbols = new .() ~ delete _;
 	int SectionHeaderSize => mIs64Bit ? 64 : 40;
 	uint32 SymbolSize => mIs64Bit ? 24 : 16;
 	uint32 GetRelocationSize(bool hasAddend) => (mIs64Bit ? 8 : 4) * (hasAddend ? 3 : 2);
 	/// The alignment of tables with addresses.
 	uint64 WordAlignment => mIs64Bit ? 8 : 4;
 
-	protected MCContext mContext;
-	public MCAssembler mAsm;
 	/// Uses extensions only the GNU ABI has.
 	public bool mSeenGnuAbi;
 	public List<MCSymbol> mWeakrefs = new .() ~ delete _;
 	List<(String name, int order)> mFileNames = new .() ~ { for (let file in _) delete file.name; delete _; };
 	Dictionary<MCSection, List<Relocation>> mRelocations = new .() ~ DeleteDictionaryAndValues!(_);
 
-	List<uint8> mOut;
 	List<MCSection> mSectionTable = new .() ~ delete _;
 	StringTableBuilder mStrings = new .() ~ delete _;
 	/// Index of the section of a group by its signature.
@@ -78,15 +72,11 @@ abstract class ELFObjectWriter
 	int mSymbolCount;
 
 	/// Appends the object to output, which must be empty.
-	protected this(MCContext context, List<uint8> output, uint16 machine, bool is64Bit, bool hasAddends)
+	protected this(MCContext context, List<uint8> output, uint16 machine, bool is64Bit, bool hasAddends) : base(context, output)
 	{
 		mMachine = machine;
 		mIs64Bit = is64Bit;
 		mHasAddends = hasAddends;
-		mContext = context;
-		mOut = output;
-		if (!output.IsEmpty)
-			Runtime.FatalError("an object must start at the beginning of its output");
 	}
 
 	protected abstract uint32 GetRelocType(MCFixup fixup, MCValue target, bool isPCRel);
@@ -94,14 +84,14 @@ abstract class ELFObjectWriter
 	protected abstract bool NeedsRelocateWithSymbol(MCValue target);
 
 	/// The name of a source file, for the symbol table.
-	public void AddFileName(StringView name) => mFileNames.Add((new .(name), mAsm.mSymbols.Count));
+	public override void AddFileName(StringView name) => mFileNames.Add((new .(name), mAsm.mSymbols.Count));
 
 	/// Whether the distance to a symbol in the section of from is known.
-	public bool IsPCRelFullyResolved(MCSymbol symbol, MCFragment from) =>
+	public override bool IsPCRelFullyResolved(MCSymbol symbol, MCFragment from) =>
 		(symbol.Binding == .Local) && (symbol.mType != .GNUIFunc) && (symbol.Section == from.mParent);
 
 	/// Whether the linker cannot change symbol - from.
-	public bool IsSymbolRefDifferenceFullyResolved(MCSymbol symbol, MCSymbol from, bool inSet)
+	public override bool IsSymbolRefDifferenceFullyResolved(MCSymbol symbol, MCSymbol from, bool inSet)
 	{
 		if (symbol.IsUndefined || from.IsUndefined)
 			return false;
@@ -110,7 +100,7 @@ abstract class ELFObjectWriter
 		return symbol.Section == from.Section;
 	}
 
-	public void ExecutePostLayoutBinding()
+	public override void ExecutePostLayoutBinding()
 	{
 		for (let symver in mSymvers)
 		{
@@ -176,7 +166,7 @@ abstract class ELFObjectWriter
 	}
 
 	/// fixedValue becomes what to store in the section.
-	public void RecordRelocation(MCFragment fragment, MCFixup fixup, MCValue target, ref uint64 fixedValue)
+	public override void RecordRelocation(MCFragment fragment, MCFixup fixup, MCValue target, ref uint64 fixedValue)
 	{
 		let section = fragment.mParent;
 		var symbol = target.mAddSym;
@@ -219,12 +209,6 @@ abstract class ELFObjectWriter
 		if (!mRelocations.ContainsKey(section))
 			mRelocations[section] = new .();
 		mRelocations[section].Add(.() { mOffset = offset, mSymbol = symbol, mType = type, mAddend = (.)addend });
-	}
-
-	void Write<T>(T value) where T : struct
-	{
-		var value;
-		mOut.AddRange(Span<uint8>((.)&value, sizeof(T)));
 	}
 
 	/// Writes an address, an offset or a size.
@@ -615,7 +599,7 @@ abstract class ELFObjectWriter
 		}
 	}
 
-	public void WriteObject()
+	public override void WriteObject()
 	{
 		let stringSection = mContext.GetELFSection(".strtab", ELF.SHT_STRTAB, 0);
 		mStringTableIndex = AddToSectionTable(stringSection);

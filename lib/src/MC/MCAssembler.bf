@@ -15,7 +15,7 @@ class MCAssembler
 	public MCContext mContext;
 	public MCAsmBackend mBackend ~ delete _;
 	public MCCodeEmitter mEmitter ~ delete _;
-	public ELFObjectWriter mWriter ~ delete _;
+	public MCObjectWriter mWriter ~ delete _;
 	public List<MCSection> mSections = new .() ~ delete _;
 	public List<MCSymbol> mSymbols = new .() ~ delete _;
 	/// Every instruction gets its longest form at once.
@@ -31,7 +31,7 @@ class MCAssembler
 	};
 
 	/// Takes ownership of all but context.
-	public this(MCContext context, MCAsmBackend backend, MCCodeEmitter emitter, ELFObjectWriter writer)
+	public this(MCContext context, MCAsmBackend backend, MCCodeEmitter emitter, MCObjectWriter writer)
 	{
 		mContext = context;
 		mBackend = backend;
@@ -193,8 +193,12 @@ class MCAssembler
 	{
 		switch (fragment.mKind)
 		{
+		case .SymbolID:
+			return (.)fragment.mFixedSize + 4;
 		case .Data, .Relaxable, .LEB, .DwarfFrame, .DwarfLine:
 			return (.)(fragment.mFixedSize + fragment.mTailSize);
+		case .CodeViewLines, .CodeViewRange, .CodeViewStrings:
+			return (.)(fragment.mFixedSize + fragment.Tail.Length);
 		case .Align, .BoundaryAlign, .Nops:
 			return (.)fragment.mFixedSize + fragment.mPadding;
 		case .Fill:
@@ -344,7 +348,9 @@ class MCAssembler
 		case .DwarfFrame: RelaxDwarfFrame(fragment);
 		case .DwarfLine: RelaxDwarfLine(fragment);
 		case .Fill, .Org: return fragment.mNext.mOffset - fragment.mOffset != size;
-		case .Data, .Align, .Nops: return false;
+		case .CodeViewLines: mContext.CodeView.EncodeInlineLineTable(this, fragment.mCodeView);
+		case .CodeViewRange: mContext.CodeView.EncodeDefRange(this, fragment);
+		case .Data, .Align, .Nops, .SymbolID, .CodeViewStrings: return false;
 		}
 		return ComputeFragmentSize(fragment) != size;
 	}
@@ -431,8 +437,11 @@ class MCAssembler
 		switch (fragment.mKind)
 		{
 		case .Data:
-		case .Relaxable, .LEB, .DwarfFrame, .DwarfLine:
+		case .Relaxable, .LEB, .DwarfFrame, .DwarfLine, .CodeViewLines, .CodeViewRange, .CodeViewStrings:
 			output.AddRange(fragment.Tail);
+		case .SymbolID:
+			var index = fragment.mSymbol.mIndex;
+			output.AddRange(Span<uint8>((.)&index, 4));
 		case .Align:
 			if (fragment.mEmitNops)
 			{

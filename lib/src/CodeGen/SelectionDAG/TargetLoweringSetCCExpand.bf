@@ -5,6 +5,7 @@
 // Port of llvm/lib/CodeGen/SelectionDAG/TargetLowering.cpp (comparisons without a legal type and jump tables)
 using System;
 using System.Collections;
+using BeefLLVM.TargetParser;
 using BeefLLVM.ADT;
 using BeefLLVM.IR;
 using BeefLLVM.MC;
@@ -124,8 +125,9 @@ extension TargetLowering
 
 	public virtual SDValue ExpandIndirectJTBranch(SDLoc loc, SDValue value, SDValue addr, int jti, SelectionDAG dag)
 	{
-		// Upstream adds jump table debug info for CodeView here, which there is none of.
-		return dag.GetNode(ISD.BRIND, loc, MVT.Other, value, addr);
+		// Jump table debug info is only needed if CodeView is enabled.
+		let chain = Triple(dag.mMF.mSource.mModule.mTargetTriple).IsOSBinFormatCOFF ? dag.GetJumpTableDebugInfo(jti, value, loc) : value;
+		return dag.GetNode(ISD.BRIND, loc, MVT.Other, chain, addr);
 	}
 
 	public virtual bool IsOffsetFoldingLegal(GlobalAddressSDNode ga)

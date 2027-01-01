@@ -8,7 +8,7 @@ using BeefLLVM.MC;
 
 namespace BeefLLVM.Target;
 
-/// The directives for the unwind information of Windows that name registers.
+/// The directives for the unwind information of Windows that name registers, and those for debuggers of 32-bit Windows.
 extension X86AsmParser
 {
 	DirectiveResult ParseSEHDirective(StringView name, char8* location)
@@ -57,6 +57,70 @@ extension X86AsmParser
 			if (ParseSEHEnd())
 				return .Failure;
 			streamer.EmitWinCFIPushFrame(hasCode, location);
+		default: return ParseFPODirective(name, location);
+		}
+		return .Success;
+	}
+
+	DirectiveResult ParseFPODirective(StringView name, char8* location)
+	{
+		MCRegister register = 0;
+		MCSymbol symbol = null;
+		int64 number = 0;
+		let streamer = X86TargetStreamer.Of(mParser.mStreamer);
+		switch (name)
+		{
+		case ".cv_fpo_proc":
+			StringView symbolName = default;
+			if (mParser.ParseIdentifier(ref symbolName))
+			{
+				mParser.TokError("expected symbol name");
+				return .Failure;
+			}
+			if (mParser.ParseIntToken(ref number, "expected parameter byte count"))
+				return .Failure;
+			if ((number < 0) || (number > uint32.MaxValue))
+			{
+				mParser.TokError("parameters size out of range");
+				return .Failure;
+			}
+			if (mParser.ParseEOL())
+				return .Failure;
+			streamer.EmitFPOProc(mParser.mContext.GetOrCreateSymbol(symbolName), (.)number, location);
+		case ".cv_fpo_setframe":
+			if (ParseRegister(ref register) || mParser.ParseEOL())
+				return .Failure;
+			streamer.EmitFPOSetFrame(register, location);
+		case ".cv_fpo_pushreg":
+			if (ParseRegister(ref register) || mParser.ParseEOL())
+				return .Failure;
+			streamer.EmitFPOPushReg(register, location);
+		case ".cv_fpo_stackalloc":
+			if (mParser.ParseIntToken(ref number, "expected offset") || mParser.ParseEOL())
+				return .Failure;
+			streamer.EmitFPOStackAlloc((.)number, location);
+		case ".cv_fpo_stackalign":
+			if (mParser.ParseIntToken(ref number, "expected offset") || mParser.ParseEOL())
+				return .Failure;
+			streamer.EmitFPOStackAlign((.)number, location);
+		case ".cv_fpo_endprologue":
+			if (mParser.ParseEOL())
+				return .Failure;
+			streamer.EmitFPOEndPrologue(location);
+		case ".cv_fpo_endproc":
+			if (mParser.ParseEOL())
+				return .Failure;
+			streamer.EmitFPOEndProc(location);
+		case ".cv_fpo_data":
+			let start = Lexer.Loc;
+			if (mParser.ParseSymbol(ref symbol))
+			{
+				mParser.TokError("expected symbol name");
+				return .Failure;
+			}
+			if (mParser.ParseEOL())
+				return .Failure;
+			streamer.EmitFPOData(symbol, start);
 		default: return .NoMatch;
 		}
 		return .Success;

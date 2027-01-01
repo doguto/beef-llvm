@@ -52,6 +52,8 @@ class WinFrameInfo
 	/// Where the information itself is.
 	public MCSymbol mSymbol;
 	public MCSection mTextSection;
+	/// Where the source starts it
+	public char8* mLocation;
 	public bool mHandlesUnwind, mHandlesExceptions;
 	public bool mEmitAttempted;
 	public uint8 mVersion = cDefaultVersion;
@@ -112,7 +114,7 @@ extension MCStreamer
 			mContext.ReportError("Starting a function before ending the previous one!", location);
 		let start = EmitWinLabel();
 		mWinProcStart = mWinFrames.Count;
-		mCurrentWinFrame = new .(symbol, start) { mTextSection = mCurrentSection };
+		mCurrentWinFrame = new .(symbol, start) { mTextSection = mCurrentSection, mLocation = location };
 		mWinFrames.Add(mCurrentWinFrame);
 	}
 

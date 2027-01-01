@@ -1,0 +1,3 @@
+glob DebugInfo/COFF/*.ll
+flags -filetype=obj
+runs windows

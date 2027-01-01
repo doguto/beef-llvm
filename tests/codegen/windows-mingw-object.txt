@@ -1,0 +1,4 @@
+glob CodeGen/X86/*.ll
+every 16
+flags -filetype=obj
+runs x86_64-w64-windows-gnu

@@ -139,6 +139,8 @@ class X86AsmBackend : MCAsmBackend
 		case X86.reloc_global_offset_table: return "reloc_global_offset_table";
 		case X86.reloc_branch_4byte_pcrel: return "reloc_branch_4byte_pcrel";
 		case FixupKind.FK_NONE: return "FK_NONE";
+		case FixupKind.FK_SecRel_2: return "FK_SecRel_2";
+		case FixupKind.FK_SecRel_4: return "FK_SecRel_4";
 		default: Runtime.FatalError(scope $"unknown fixup kind {fixup.mKind}");
 		}
 	}
@@ -149,12 +151,12 @@ class X86AsmBackend : MCAsmBackend
 		{
 		case FixupKind.FK_NONE: return 0;
 		case FixupKind.FK_Data_1: return 1;
-		case FixupKind.FK_Data_2: return 2;
+		case FixupKind.FK_Data_2, FixupKind.FK_SecRel_2: return 2;
 		case FixupKind.FK_Data_8: return 8;
 		case FixupKind.FK_Data_4, X86.reloc_riprel_4byte, X86.reloc_riprel_4byte_movq_load, X86.reloc_riprel_4byte_movq_load_rex2,
 			X86.reloc_riprel_4byte_relax, X86.reloc_riprel_4byte_relax_rex, X86.reloc_riprel_4byte_relax_rex2,
 			X86.reloc_riprel_4byte_relax_evex, X86.reloc_signed_4byte, X86.reloc_signed_4byte_relax, X86.reloc_global_offset_table,
-			X86.reloc_branch_4byte_pcrel:
+			X86.reloc_branch_4byte_pcrel, FixupKind.FK_SecRel_4:
 			return 4;
 		default: Runtime.FatalError(scope $"unknown fixup kind {kind}");
 		}
@@ -164,6 +166,17 @@ class X86AsmBackend : MCAsmBackend
 	{
 		var name;
 		kind = 0;
+		if (mContext.IsCOFF)
+		{
+			switch (name)
+			{
+			case "dir32": kind = FixupKind.FK_Data_4;
+			case "secrel32": kind = FixupKind.FK_SecRel_4;
+			case "secidx": kind = FixupKind.FK_SecRel_2;
+			default:
+			}
+			return kind != 0;
+		}
 		switch (name)
 		{
 		case "BFD_RELOC_NONE": name = "R_X86_64_NONE";

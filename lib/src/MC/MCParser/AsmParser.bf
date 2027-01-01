@@ -466,7 +466,7 @@ class AsmParser
 	{
 		switch (expr.mKind)
 		{
-		case .Constant, .Register:
+		case .Constant, .Register, .Target:
 			return null;
 		case .SymbolRef:
 			let symbolRef = (MCSymbolRefExpr)expr;
@@ -829,6 +829,9 @@ class AsmParser
 		case ".file":
 			return ParseDirectiveFile(location);
 		case ".loc": return ParseDirectiveLoc();
+		case ".cv_file", ".cv_func_id", ".cv_inline_site_id", ".cv_loc", ".cv_linetable", ".cv_inline_linetable", ".cv_def_range", ".cv_string",
+			".cv_stringtable", ".cv_filechecksums", ".cv_filechecksumoffset":
+			return ParseCodeViewDirective(name);
 		case ".pseudoprobe": return ParseDirectivePseudoProbe();
 		case ".loc_label":
 			StringView label = default;

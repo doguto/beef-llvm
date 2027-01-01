@@ -183,6 +183,9 @@ abstract class AsmPrinter
 
 	void EmitVisibility(MCSymbol symbol, Visibility visibility)
 	{
+		// COFF has no visibility. Not even a mention of the symbol may remain of it.
+		if (IsCOFF)
+			return;
 		switch (visibility)
 		{
 		case .Default:
@@ -270,9 +273,10 @@ abstract class AsmPrinter
 				}
 			}
 			if (first != null)
+			{
 				mCodeViewDebug = new .(this, unit ?? first);
-			if ((unit != null) && (GetModuleFlag("CodeView") != 0))
-				CodeGenError.Fatal("CodeView debug information is not supported yet");
+				mCodeViewDebug.BeginModule(mModule);
+			}
 		}
 		if (!mHasDebugInfo)
 			return;

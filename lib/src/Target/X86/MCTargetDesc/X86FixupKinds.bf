@@ -90,6 +90,8 @@ class X86MCAsmInfo : MCAsmInfo
 	public this(bool isIntel, X86Width width, bool isGNU) : this(isIntel, width)
 	{
 		mIsCOFF = true;
+		// Upstream leaves the size of a stack slot at 4 also for 64 bits.
+		mStackGrowth = -4;
 		mAllowsAtInName = true;
 		mHasCOFFAssociativeComdats = !isGNU;
 		mHasCOFFComdatConstants = !isGNU;

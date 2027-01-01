@@ -229,15 +229,15 @@ class Program
 	{
 		let context = X86MCTargetDesc.CreateContext(flags.mIsIntel, triple);
 		defer delete context;
-		if (emitObject && context.IsCOFF)
-			return Fail("COFF objects are not supported yet, only assembly");
 		let text = scope String();
 		let object = scope System.Collections.List<uint8>();
-		let streamer = emitObject ? X86MCTargetDesc.CreateObjectStreamer(context, object, maxNopSize) :
+		let streamer = emitObject ? X86MCTargetDesc.CreateObjectStreamer(context, object, maxNopSize, triple) :
 			X86MCTargetDesc.CreateAsmStreamer(context, text, flags.mIsVerbose, flags.mShowsEncoding, flags.mOutputVariant);
 		defer delete streamer;
 		if (emitObject)
 			streamer.Assembler.mRelaxesAll = flags.mRelaxesAll;
+		if (let writer = streamer.Assembler?.mWriter as WinCOFFObjectWriter)
+			writer.mIsIncrementalLinkerCompatible = flags.mIsIncrementalLinkerCompatible;
 		let error = scope String();
 		let result = emit(streamer, error);
 		for (let warning in context.Warnings)

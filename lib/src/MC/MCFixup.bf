@@ -20,6 +20,10 @@ static class FixupKind
 	public const MCFixupKind FK_Data_4 = 4003;
 	public const MCFixupKind FK_Data_8 = 4004;
 	public const MCFixupKind FK_Data_leb128 = 4005;
+	/// The number of the section of a symbol.
+	public const MCFixupKind FK_SecRel_2 = 4006;
+	/// The offset of a symbol in its section.
+	public const MCFixupKind FK_SecRel_4 = 4007;
 	/// The first kind a target may define.
 	public const MCFixupKind FirstTargetFixupKind = 4010;
 

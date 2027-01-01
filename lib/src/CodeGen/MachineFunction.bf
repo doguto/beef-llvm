@@ -107,6 +107,8 @@ class MachineFunction
 	public List<MCCFIInstruction> mFrameInstructions = new .() ~ DeleteContainerAndItems!(_);
 	public Dictionary<MachineInstr, CallSiteInfo> mCallSites = new .() ~ DeleteDictionaryAndValues!(_);
 	public List<VariableDbgInfo> mVariables = new .() ~ delete _;
+	/// What llvm.codeview.annotation attaches to places.
+	public List<(MCSymbol label, MDNode strings)> mCodeViewAnnotations = new .() ~ delete _;
 	public List<DebugSubstitution> mDebugSubstitutions = new .() ~ delete _;
 	public int32 mDebugInstrCount;
 	public bool mUseDebugInstrRef;

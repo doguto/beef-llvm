@@ -88,15 +88,40 @@ static class X86MCTargetDesc
 	{
 		let printer = CreateInstPrinter(((variant < 0) ? context.mAsmInfo.mAssemblerDialect : variant) == 1, context.mAsmInfo);
 		let streamer = new MCAsmStreamer(context, printer, output, isVerbose);
+		streamer.mTargetStreamer = new X86WinCOFFAsmTargetStreamer(streamer, output, printer);
 		streamer.mAllowsAutoPadding = scope X86AsmBackend(context).AllowsAutoPadding;
 		if (showsEncoding)
 			streamer.ShowEncoding(CreateCodeEmitter(context), CreateAsmBackend(context));
 		return streamer;
 	}
 
-	/// A streamer that appends an ELF object to output in Finish. Padding in code consists of instructions of up to maxNopSize bytes.
-	public static MCStreamer CreateObjectStreamer(MCContext context, List<uint8> output, int maxNopSize = X86AsmBackend.cDefaultMaxNopSize) =>
-		new MCObjectStreamer(new MCAssembler(context, CreateAsmBackend(context, maxNopSize), CreateCodeEmitter(context), new X86ELFObjectWriter(context, output, ((X86RegisterInfo)context.mRegisterInfo).mWidth)));
+	/// A streamer that appends an object to output in Finish. Padding in code consists of instructions of up to maxNopSize bytes. The triple matters for COFF.
+	public static MCStreamer CreateObjectStreamer(MCContext context, List<uint8> output, int maxNopSize = X86AsmBackend.cDefaultMaxNopSize, StringView triple = "")
+	{
+		let width = ((X86RegisterInfo)context.mRegisterInfo).mWidth;
+		let writer = context.IsCOFF ? (MCObjectWriter)new X86WinCOFFObjectWriter(context, output, width.Is64Bit) : new X86ELFObjectWriter(context, output, width);
+		let assembler = new MCAssembler(context, CreateAsmBackend(context, maxNopSize), CreateCodeEmitter(context), writer);
+		if (context.IsCOFF)
+		{
+			let coff = new MCWinCOFFStreamer(assembler, Triple(triple).IsWindowsMSVC, !width.Is64Bit, X86.S_COFF_IMGREL);
+			coff.mTargetStreamer = new X86WinCOFFTargetStreamer(coff);
+			return coff;
+		}
+		let streamer = new MCObjectStreamer(assembler);
+		streamer.mTargetStreamer = new X86TargetStreamer(streamer);
+		return streamer;
+	}
+
+	/// What CodeView calls a register.
+	public static uint16 GetCodeViewRegNum(MCRegister register)
+	{
+		for (let entry in ref X86CodeViewRegisters.sNumbers)
+		{
+			if (entry.register == register)
+				return entry.number;
+		}
+		Runtime.FatalError(scope $"unknown codeview register {RegisterInfo.GetName(register)}");
+	}
 
 	/// Assembles source in the syntax of the context. Errors go to the context of streamer; returns true if there were any.
 	public static bool ParseAssembly(StringView sourceName, StringView source, MCStreamer streamer)

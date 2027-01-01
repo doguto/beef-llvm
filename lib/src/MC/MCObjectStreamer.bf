@@ -24,6 +24,7 @@ class MCObjectStreamer : MCStreamer
 	}
 
 	public override MCAssembler Assembler => mAssembler;
+	ELFObjectWriter ELFWriter => (ELFObjectWriter)mAssembler.mWriter;
 
 	/// The last fragment of the current section, which never has a tail.
 	public MCFragment CurrentFragment
@@ -72,7 +73,7 @@ class MCObjectStreamer : MCStreamer
 	}
 
 	/// Adds a fixup at the end of the current fragment.
-	void AddFixup(MCFixup fixup)
+	protected void AddFixup(MCFixup fixup)
 	{
 		var fixup;
 		let fragment = CurrentFragment;
@@ -92,10 +93,10 @@ class MCObjectStreamer : MCStreamer
 	protected override void ChangeSection(MCSection section, uint32 subsection)
 	{
 		mContext.mDwarfLocSeen = false;
-		if (section.mGroup != null)
+		if (!section.mIsCOFF && (section.mGroup != null))
 			mAssembler.RegisterSymbol(section.mGroup);
-		if ((section.mFlags & ELF.SHF_GNU_RETAIN) != 0)
-			mAssembler.mWriter.mSeenGnuAbi = true;
+		if (!section.mIsCOFF && ((section.mFlags & ELF.SHF_GNU_RETAIN) != 0))
+			ELFWriter.mSeenGnuAbi = true;
 		if (mAssembler.RegisterSection(section))
 			mAssembler.RegisterSymbol(section.mBegin);
 		section.SelectSubsection(subsection, scope () =>
@@ -150,7 +151,7 @@ class MCObjectStreamer : MCStreamer
 			return;
 		mAssembler.RegisterSymbol(symbol);
 		symbol.mOffset = (.)symbol.mFragment.mFixedSize;
-		if ((mCurrentSection.mFlags & ELF.SHF_TLS) != 0)
+		if (!mCurrentSection.mIsCOFF && ((mCurrentSection.mFlags & ELF.SHF_TLS) != 0))
 			symbol.mType = .TLS;
 		EmitPendingAssignments(symbol);
 	}
@@ -222,7 +223,7 @@ class MCObjectStreamer : MCStreamer
 		case .TypeFunction: SetType!(ELF.SymbolType.Func);
 		case .TypeIndFunction:
 			SetType!(ELF.SymbolType.GNUIFunc);
-			mAssembler.mWriter.mSeenGnuAbi = true;
+			ELFWriter.mSeenGnuAbi = true;
 		case .TypeObject, .TypeCommon: SetType!(ELF.SymbolType.Object);
 		case .TypeTLS: SetType!(ELF.SymbolType.TLS);
 		case .TypeNoType: SetType!(ELF.SymbolType.NoType);
@@ -230,7 +231,7 @@ class MCObjectStreamer : MCStreamer
 		case .TypeGnuUniqueObject:
 			SetType!(ELF.SymbolType.Object);
 			symbol.Binding = .GNUUnique;
-			mAssembler.mWriter.mSeenGnuAbi = true;
+			ELFWriter.mSeenGnuAbi = true;
 		}
 	}
 
@@ -257,7 +258,7 @@ class MCObjectStreamer : MCStreamer
 	}
 
 	public override void EmitSymver(MCSymbol symbol, StringView name, bool keepsOriginal) =>
-		mAssembler.mWriter.mSymvers.Add((symbol, new:(mContext.mAlloc) String(name), keepsOriginal, mContext.mErrorLocation));
+		ELFWriter.mSymvers.Add((symbol, new:(mContext.mAlloc) String(name), keepsOriginal, mContext.mErrorLocation));
 
 	public override void EmitWeakReference(MCSymbol alias, MCSymbol target)
 	{
@@ -268,7 +269,7 @@ class MCObjectStreamer : MCStreamer
 		}
 		alias.SetVariableValue(MCSymbolRefExpr.Create(target, mContext));
 		alias.mIsWeakref = true;
-		mAssembler.mWriter.mWeakrefs.Add(alias);
+		ELFWriter.mWeakrefs.Add(alias);
 	}
 
 	public override void EmitBytes(Span<uint8> data)
@@ -396,7 +397,7 @@ class MCObjectStreamer : MCStreamer
 	public override void EmitCGProfileEntry(MCSymbol from, MCSymbol to, uint64 count) => mCGProfile.Add((from, to, count, mContext.mErrorLocation));
 
 	/// The functions stand in relocations without effect.
-	void FinalizeCGProfile()
+	protected virtual void FinalizeCGProfile()
 	{
 		if (mCGProfile.IsEmpty)
 			return;
@@ -557,16 +558,31 @@ class MCObjectStreamer : MCStreamer
 		base.Finish();
 		if (mContext.HadError)
 			return;
+		FinishObject();
+	}
+
+	protected virtual void FinishObject()
+	{
 		if (mContext.mHasNoExecStack)
 			SwitchSection(mContext.GetELFSection(".note.GNU-stack", ELF.SHT_PROGBITS, 0));
 		FinalizeCGProfile();
-		if (!mFrames.IsEmpty)
-		{
-			if (mHasEHFrame)
-				MCDwarfFrameEmitter.Emit(this, mFrames, true);
-			if (mHasDebugFrame)
-				MCDwarfFrameEmitter.Emit(this, mFrames, false);
-		}
+		EmitFrames();
+		FinishTables();
+	}
+
+	protected void EmitFrames()
+	{
+		if (mFrames.IsEmpty)
+			return;
+		if (mHasEHFrame)
+			MCDwarfFrameEmitter.Emit(this, mFrames, true);
+		if (mHasDebugFrame)
+			MCDwarfFrameEmitter.Emit(this, mFrames, false);
+	}
+
+	/// Emits what any object may have at the end, and writes it.
+	protected void FinishTables()
+	{
 		MCDwarfLineTable.Emit(this);
 		mContext.mPseudoProbes.Emit(this);
 		mAssembler.Finish();

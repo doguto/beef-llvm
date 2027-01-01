@@ -37,7 +37,7 @@ abstract class MCExpr
 {
 	public enum Kind : uint8
 	{
-		case Binary, Constant, SymbolRef, Unary, Register;
+		case Binary, Constant, SymbolRef, Unary, Register, Target;
 	}
 
 	public readonly Kind mKind;
@@ -57,6 +57,7 @@ abstract class MCExpr
 		const int cMaxPrec = 9;
 		switch (mKind)
 		{
+		case .Target: ((MCTargetExpr)this).PrintTarget(strBuffer, asmInfo);
 		case .Constant:
 			let number = (MCConstantExpr)this;
 			switch (number.mHexSize)
@@ -207,6 +208,8 @@ abstract class MCExpr
 		result = default;
 		switch (mKind)
 		{
+		case .Target:
+			return (assembler != null) && assembler.HasFinalLayout && ((MCTargetExpr)this).EvaluateTarget(out result, assembler);
 		case .Constant:
 			result.mConstant = ((MCConstantExpr)this).mValue;
 			return true;
@@ -223,7 +226,7 @@ abstract class MCExpr
 				}
 				return false;
 			}
-			if (symbol.IsVariable && ((specifier == 0) || ((assembler != null) && assembler.HasLayout)))
+			if (symbol.IsVariable && !symbol.mIsWeakExternal && ((specifier == 0) || ((assembler != null) && assembler.HasLayout)))
 			{
 				symbol.mIsResolving = true;
 				defer { symbol.mIsResolving = false; }
@@ -360,6 +363,8 @@ abstract class MCExpr
 	{
 		switch (mKind)
 		{
+		case .Target:
+			return ((MCTargetExpr)this).FindTargetFragment();
 		case .Constant:
 			return MCSymbol.sAbsoluteFragment;
 		case .SymbolRef:
@@ -391,11 +396,26 @@ abstract class MCExpr
 	}
 }
 
+/// A value that only some format of objects has.
+abstract class MCTargetExpr : MCExpr
+{
+	protected this() : base(.Target)
+	{
+	}
+
+	public abstract void PrintTarget(String strBuffer, MCAsmInfo asmInfo);
+	/// Only called when the layout is final.
+	public abstract bool EvaluateTarget(out MCValue result, MCAssembler assembler);
+	public abstract MCFragment FindTargetFragment();
+}
+
 class MCConstantExpr : MCExpr
 {
 	public readonly int64 mValue;
 	/// The number of bytes that text shows in hexadecimal digits, or 0 for a decimal number.
 	public readonly uint8 mHexSize;
+	/// As mHexSize: hexadecimal without zeros in front.
+	public const uint8 cHexWithoutPadding = 0xff;
 
 	this(int64 value, uint8 hexSize) : base(.Constant)
 	{

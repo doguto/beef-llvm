@@ -16,6 +16,17 @@ enum MCSymbolAttr
 		TypeGnuUniqueObject;
 }
 
+/// The part of a streamer for the directives of a target.
+abstract class MCTargetStreamer
+{
+	protected readonly MCStreamer mStreamer;
+
+	protected this(MCStreamer streamer)
+	{
+		mStreamer = streamer;
+	}
+}
+
 /// Receives the contents of an output file: section by section, labels, data, instructions and unwind information.
 /// MCAsmStreamer writes assembly text, MCObjectStreamer an ELF object. Registers of the CFI methods are DWARF numbers,
 /// see MCRegisterInfo.GetDwarfRegNum. Errors end up in MCContext.Errors.
@@ -38,6 +49,9 @@ abstract class MCStreamer
 	protected List<MCDwarfFrameInfo> mFrames = new .() ~ DeleteContainerAndItems!(_);
 	/// The frames between .cfi_startproc and .cfi_endproc, which nest if they are in different sections.
 	List<(MCDwarfFrameInfo frame, MCSection section)> mOpenFrames = new .() ~ delete _;
+
+	/// Takes the directives that only one target has. Null if there are none.
+	public MCTargetStreamer mTargetStreamer ~ delete _;
 
 	protected this(MCContext context)
 	{
@@ -147,7 +161,7 @@ abstract class MCStreamer
 	{
 		switch (expr.mKind)
 		{
-		case .Constant, .Register:
+		case .Constant, .Register, .Target:
 		case .Binary:
 			VisitUsedExpr(((MCBinaryExpr)expr).mLHS);
 			VisitUsedExpr(((MCBinaryExpr)expr).mRHS);
@@ -218,6 +232,7 @@ abstract class MCStreamer
 
 	/// Emits a value that text shows as a hexadecimal number with all its digits.
 	public virtual void EmitIntValueInHex(uint64 value, int size) => EmitIntValue(value, size);
+	public virtual void EmitIntValueInHexWithPadding(uint64 value, int size) => EmitIntValue(value, size);
 
 	public void EmitInt8(uint64 value) => EmitIntValue(value, 1);
 	public void EmitInt16(uint64 value) => EmitIntValue(value, 2);

@@ -1,0 +1,2 @@
+glob DebugInfo/COFF/*.ll
+runs i686-pc-windows-msvc

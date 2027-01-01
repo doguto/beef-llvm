@@ -135,6 +135,11 @@ extension SelectionDAGBuilder
 			else
 				FinishMemory(mDAG.GetAtomicMemset(root, loc, dest, source, size, sizeType, IntArg(3), isTailCall));
 
+		case .CodeviewAnnotation:
+			// Emit a label associated with this metadata.
+			let label = MF.mContext.CreateTempSymbol("annotation");
+			MF.mCodeViewAnnotations.Add((label, (MDNode)((MetadataAsValue)call.GetOperand(0)).mMetadata));
+			mDAG.SetRoot(mDAG.GetLabelNode(ISD.ANNOTATION_LABEL, loc, GetRoot(), label));
 		case .EhTypeidFor: SetValue(call, mDAG.GetConstant((uint64)MF.GetTypeID(CodeGenAnalysis.ExtractTypeInfo(call.GetOperand(0))), loc, MVT.i32));
 		case .EhReturnI32, .EhReturnI64:
 			MF.mCallsEHReturn = true;
@@ -506,7 +511,7 @@ extension SelectionDAGBuilder
 			SetValue(call, value);
 		case .Objectsize, .IsConstant, .LoadRelative, .TypeCheckedLoad, .TypeCheckedLoadRelative, .MatrixMultiply, .MatrixTranspose, .MatrixColumnMajorLoad,
 			.MatrixColumnMajorStore,
-			.CodeviewAnnotation, .Gcread, .Gcwrite, .InstrprofCover, .InstrprofIncrement, .InstrprofTimestamp, .InstrprofValueProfile,
+			.Gcread, .Gcwrite, .InstrprofCover, .InstrprofIncrement, .InstrprofTimestamp, .InstrprofValueProfile,
 			.InstrprofMcdcParameters, .InstrprofMcdcTvbitmapUpdate, .IcallBranchFunnel, .ExperimentalConvergenceLoop, .None:
 			// Other passes lower some of these before. The rest is not there yet.
 			CodeGenError.Fatal(scope $"intrinsic '{call.IntrinsicName}' in the code generator");

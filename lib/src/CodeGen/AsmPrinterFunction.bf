@@ -71,6 +71,7 @@ extension AsmPrinter
 	{
 		if (!block.mIsEndSection)
 			return;
+		mCodeViewDebug?.EndBlockSection();
 		mDwarfDebug?.EndBlockSection();
 		mExceptions.EndFrame();
 	}
@@ -88,6 +89,7 @@ extension AsmPrinter
 		StartSections();
 		mSectionRanges.Add(.((func.FirstBlock != null) ? func.FirstBlock.mSection : .(.Default), mFunctionBegin, null));
 		EmitFunctionHeader();
+		EmitFunctionBodyStart();
 		if (mIsVerbose)
 		{
 			DeleteAndNullify!(mLoops);
@@ -164,6 +166,15 @@ extension AsmPrinter
 		mStreamer.PopSection();
 	}
 
+	/// For directives of the target around the code.
+	protected virtual void EmitFunctionBodyStart()
+	{
+	}
+
+	protected virtual void EmitFunctionBodyEnd()
+	{
+	}
+
 	void EmitFunctionHeader()
 	{
 		let source = mFunc.mSource;
@@ -214,6 +225,7 @@ extension AsmPrinter
 		}
 		if (mFunctionBegin != null)
 			mStreamer.EmitLabel(mFunctionBegin);
+		mCodeViewDebug?.BeginFunction(mFunc);
 		mDwarfDebug?.BeginFunction(mFunc);
 		mExceptions.BeginFunction(mFunc);
 		if (source.PrologueData != null)
@@ -242,6 +254,7 @@ extension AsmPrinter
 			Comment("Address of block that was removed by CodeGen");
 			mStreamer.EmitLabel(symbol);
 		}
+		EmitFunctionBodyEnd();
 		// The end is only for the size in most functions.
 		if (!IsCOFF || (mFunctionBegin != null))
 		{
@@ -259,6 +272,7 @@ extension AsmPrinter
 		if ((mFunc.LastBlock == null) || !mFunc.LastBlock.mIsEndSection)
 			mExceptions.EndFrame();
 		EmitJumpTables();
+		mCodeViewDebug?.EndFunction(mFunc);
 		mDwarfDebug?.EndFunction(mFunc);
 		mExceptions.EndFunction(mFunc);
 		mControlFlowGuard?.EndFunction(mFunc);
@@ -373,7 +387,18 @@ extension AsmPrinter
 	}
 
 	/// The offsets are relative to the table itself.
-	protected virtual MCExpr GetPICJumpTableBaseExpr(int index) => MCSymbolRefExpr.Create(mFunc.GetJTISymbol(index), mContext);
+	public virtual MCExpr GetPICJumpTableBaseExpr(int index) => MCSymbolRefExpr.Create(mFunc.GetJTISymbol(index), mContext);
+
+	/// What CodeView calls a register.
+	public virtual uint16 GetCodeViewRegNum(MCRegister register)
+	{
+		CodeGenError.Fatal("the target does not support CodeView");
+	}
+
+	/// Refers to the unwind information of a function for debuggers, if the target has it.
+	public virtual void EmitFPOData(MCSymbol symbol)
+	{
+	}
 
 	/// The value of an entry in a jump table of a kind that the target defines.
 	protected virtual MCExpr LowerCustomJumpTableEntry(MachineBasicBlock block)
@@ -476,6 +501,7 @@ extension AsmPrinter
 		// With BB sections, each basic block must handle CFI information on its own if it begins a section.
 		if (StartsOtherSection(block))
 		{
+			mCodeViewDebug?.BeginBlockSection(block);
 			mDwarfDebug?.BeginBlockSection(block);
 			mExceptions.BeginSection(block);
 		}
@@ -525,6 +551,7 @@ extension AsmPrinter
 			mStreamer.EmitLabel(inst.PreSymbol);
 		if (inst.PCSections != null)
 			EmitPCSectionsLabel(inst.PCSections);
+		mCodeViewDebug?.BeginInstruction(inst);
 		mDwarfDebug?.BeginInstruction(inst);
 		if (mIsVerbose)
 			EmitSpillComments(inst);
@@ -587,6 +614,7 @@ extension AsmPrinter
 		// If there is a post-instruction symbol, emit a label for it here.
 		if (inst.PostSymbol != null)
 			mStreamer.EmitLabel(inst.PostSymbol);
+		mCodeViewDebug?.EndInstruction();
 		mDwarfDebug?.EndInstruction();
 	}
 

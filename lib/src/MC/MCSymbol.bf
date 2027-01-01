@@ -38,6 +38,17 @@ class MCSymbol
 	public ELF.SymbolType mType;
 	public ELF.Visibility mVisibility;
 
+	// Of COFF files
+	public bool mIsExternal;
+	/// 0 if nothing chose one.
+	public uint16 mCOFFClass;
+	public uint16 mCOFFType;
+	/// A COFF.IMAGE_WEAK_EXTERN_ constant, or 0.
+	public uint8 mWeakCharacteristics;
+	/// An alias that other files may replace, so nothing may look through it.
+	public bool mIsWeakExternal;
+	public bool mIsSafeSEH;
+
 	/// Where the symbol is defined, null if it is not; for equated symbols use Fragment.
 	public MCFragment mFragment;
 	/// In mFragment. The size for common symbols.
@@ -68,6 +79,12 @@ class MCSymbol
 		mBinding = other.mBinding;
 		mType = other.mType;
 		mVisibility = other.mVisibility;
+		mIsExternal = other.mIsExternal;
+		mCOFFClass = other.mCOFFClass;
+		mCOFFType = other.mCOFFType;
+		mWeakCharacteristics = other.mWeakCharacteristics;
+		mIsWeakExternal = other.mIsWeakExternal;
+		mIsSafeSEH = other.mIsSafeSEH;
 		mFragment = other.mFragment;
 		mOffset = other.mOffset;
 		mCommonAlignment = other.mCommonAlignment;
@@ -79,7 +96,7 @@ class MCSymbol
 	{
 		get
 		{
-			if ((mFragment == null) && (mSymbolKind == .Equated))
+			if ((mFragment == null) && (mSymbolKind == .Equated) && !mIsWeakExternal)
 				mFragment = mValue.FindAssociatedFragment();
 			return mFragment;
 		}

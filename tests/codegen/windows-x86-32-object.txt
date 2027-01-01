@@ -1,0 +1,15 @@
+glob CodeGen/X86/*.ll
+every 12
+flags -filetype=obj
+runs i686-pc-windows-msvc
+crash CodeGen/X86/kcfi.ll 
+diff CodeGen/X86/clobber_base_ptr.ll 
+diff CodeGen/X86/huge-stack-offset.ll 
+diff CodeGen/X86/shuffle-strided-with-offset-512.ll -mattr=+avx512vl,+fast-variable-crosslane-shuffle,+fast-variable-perlane-shuffle
+diff CodeGen/X86/vector-interleaved-load-i64-stride-8.ll -mattr=+avx
+diff CodeGen/X86/vector-interleaved-load-i64-stride-8.ll -mattr=+avx2
+diff CodeGen/X86/vector-interleaved-load-i64-stride-8.ll -mattr=+avx2,+fast-variable-crosslane-shuffle,+fast-variable-perlane-shuffle
+diff CodeGen/X86/vector-interleaved-load-i64-stride-8.ll -mattr=+avx2,+fast-variable-perlane-shuffle
+reject CodeGen/X86/remarks-section.ll -remarks-section: unknown option '-remarks-section'
+reject CodeGen/X86/remarks-section.ll -remarks-section=false: unknown option '-remarks-section=false'
+reject CodeGen/X86/remarks-section.ll -remarks-section=true: unknown option '-remarks-section=true'

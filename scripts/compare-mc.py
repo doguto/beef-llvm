@@ -8,7 +8,7 @@
 usage: compare-mc.py [--update] <expectation file> [--show]
 
 The first line of the expectation file, "from <directory>...", names the tests. With "windows" in place of "from" the RUN
-lines are those for Windows on x86, and the output is always assembly. The others are RUN lines with another result, as
+lines are those for Windows on x86, each with assembly and an object as output. The others are RUN lines with another result, as
 "<result> <file> <options>":
   diff    the output is another one
   reject  bllc fails, but llvm-mc does not
@@ -83,9 +83,10 @@ def run_lines(path, is_windows):
                 continue
             if any(re.search("%(?![pS])", option) for option in options):
                 continue
-            run = (source, triple, options)
-            if run not in found:
-                found.append(run)
+            for kind in (["-filetype=obj"], []) if is_windows else ([],):
+                run = (source, triple, options + kind)
+                if run not in found:
+                    found.append(run)
     return found
 
 

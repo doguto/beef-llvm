@@ -70,6 +70,11 @@ class MCDwarfLineStr
 	{
 		let context = streamer.mContext;
 		let label = context.ObjectFileInfo.DwarfLineStrSection.mBegin;
+		if (context.IsCOFF)
+		{
+			streamer.EmitCOFFSecRel32(label, (.)Add(text));
+			return;
+		}
 		streamer.EmitValue(MCBinaryExpr.CreateAdd(MCSymbolRefExpr.Create(label, context), MCConstantExpr.Create(Add(text), context), context),
 			streamer.DwarfOffsetSize);
 	}

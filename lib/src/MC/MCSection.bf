@@ -34,6 +34,14 @@ class MCFragment
 		case DwarfLine;
 		/// mValue bytes up to offset mExpr.
 		case Org;
+		/// The index of mSymbol in the symbol table.
+		case SymbolID;
+		/// The annotations with the lines of an inlined function, see mCodeView.
+		case CodeViewLines;
+		/// The records for the ranges of a variable, see mCodeView.
+		case CodeViewRange;
+		/// mStrings.
+		case CodeViewStrings;
 	}
 
 	const int cMaxTail = 16;
@@ -58,9 +66,12 @@ class MCFragment
 	uint8 mTailFixupCount;
 	MCFixup[2] mTailFixups;
 
+	public MCCVFragment mCodeView;
+	public List<uint8> mStrings;
 	/// Of Relaxable.
 	public MCInst mInst;
 	public MCExpr mExpr;
+	public MCSymbol mSymbol;
 	public int64 mValue;
 	public uint8 mValueSize;
 	public bool mIsSigned;
@@ -83,8 +94,8 @@ class MCFragment
 
 	public Span<uint8> Contents => .(mParent.mContents.Ptr + mContentStart, mFixedSize);
 	public Span<MCFixup> Fixups => .(mParent.mFixups.Ptr + mFixupStart, mFixupCount);
-	public Span<uint8> Tail => .(&mTail, mTailSize);
-	public Span<MCFixup> TailFixups => .(&mTailFixups, mTailFixupCount);
+	public Span<uint8> Tail => (mCodeView != null) ? mCodeView.mContents : (mStrings != null) ? mStrings : Span<uint8>(&mTail, mTailSize);
+	public Span<MCFixup> TailFixups => (mCodeView != null) ? mCodeView.mFixups : Span<MCFixup>(&mTailFixups, mTailFixupCount);
 
 	/// Puts count bytes before the tail.
 	public void PadTail(int count, uint8 value)

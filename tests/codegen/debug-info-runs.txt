@@ -6,7 +6,6 @@ reject DebugInfo/ARM/float-args.ll -mattr=-vfp2 -float-abi=soft: unknown option 
 reject DebugInfo/ARM/ropi.ll -relocation-model=ropi-rwpi: unknown option '-relocation-model=ropi-rwpi'
 reject DebugInfo/ARM/ropi.ll -relocation-model=ropi: unknown option '-relocation-model=ropi'
 reject DebugInfo/COFF/AArch64/arm64-register-variables.ll -aarch64-enable-atomic-cfg-tidy=0: unknown option '-aarch64-enable-atomic-cfg-tidy=N'
-reject DebugInfo/COFF/comdat.ll : function 'f' has an exception pad of the kind that Windows uses
 reject DebugInfo/COFF/jump-table.ll -aarch64-min-jump-table-entries=4: unknown option '-aarch64-min-jump-table-entries=N'
 reject DebugInfo/Generic/extended-loc-directive.ll -O0 -dwarf-extended-loc=Disable: unknown option '-dwarf-extended-loc=Disable'
 reject DebugInfo/Generic/extended-loc-directive.ll -O0 -dwarf-extended-loc=Enable: unknown option '-dwarf-extended-loc=Enable'

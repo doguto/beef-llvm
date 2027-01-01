@@ -19,11 +19,16 @@ extension X86AsmPrinter
 	{
 		EmitCOFFFeatureSymbol();
 		EmitCOFFReplaceableFunctionData();
-		let unwindVersion = mModule.GetModuleFlag("winx64-eh-unwindv2") as ConstantInt;
-		if ((unwindVersion != null) && (unwindVersion.ZExtValue != 0))
-			CodeGenError.Fatal("the module flag winx64-eh-unwindv2 is not supported yet");
 		if (mModule.GetModuleFlag("import-call-optimization") != null)
 			CodeGenError.Fatal("the module flag import-call-optimization is not supported yet");
+	}
+
+	public override uint16 GetCodeViewRegNum(MCRegister register) => X86MCTargetDesc.GetCodeViewRegNum(register);
+
+	public override void EmitFPOData(MCSymbol symbol)
+	{
+		if (Triple(mMachine.mTriple).IsX86_32)
+			X86TargetStreamer.Of(mStreamer).EmitFPOData(symbol);
 	}
 
 	protected override void EmitFunctionDefinition()
@@ -73,12 +78,39 @@ extension X86AsmPrinter
 		return true;
 	}
 
+	bool EmitsFPOData => Features.IsTargetWin32 && mModule.HasCodeViewFlag;
+
+	protected override void EmitFunctionBodyStart()
+	{
+		if (EmitsFPOData)
+			X86TargetStreamer.Of(mStreamer).EmitFPOProc(mFunctionSymbol, ((X86MachineFunctionInfo)mFunc.mInfo).mArgumentStackSize);
+	}
+
+	protected override void EmitFunctionBodyEnd()
+	{
+		if (EmitsFPOData)
+			X86TargetStreamer.Of(mStreamer).EmitFPOEndProc();
+	}
+
 	/// Tells the unwinder about the prologue and the epilogues.
 	void EmitSEHInstruction(MachineInstr inst)
 	{
-		if (Features.IsTargetWin32 && (mModule.GetModuleFlag("CodeView") != null))
-			CodeGenError.Fatal(scope $"'{mFunc.mSource.Name}': debug information of 32-bit frames for CodeView is not supported yet");
 		int64 Immediate(int index) => inst[index].Imm;
+		// Use the .cv_fpo directives if we're emitting CodeView on 32-bit x86.
+		if (EmitsFPOData)
+		{
+			let target = X86TargetStreamer.Of(mStreamer);
+			switch (inst.Opcode)
+			{
+			case X86.SEH_PushReg: target.EmitFPOPushReg((.)Immediate(0));
+			case X86.SEH_StackAlloc: target.EmitFPOStackAlloc((.)Immediate(0));
+			case X86.SEH_StackAlign: target.EmitFPOStackAlign((.)Immediate(0));
+			case X86.SEH_SetFrame: target.EmitFPOSetFrame((.)Immediate(0));
+			case X86.SEH_EndPrologue: target.EmitFPOEndPrologue();
+			default: Runtime.FatalError("SEH_ directive incompatible with FPO");
+			}
+			return;
+		}
 		switch (inst.Opcode)
 		{
 		case X86.SEH_PushReg: mStreamer.EmitWinCFIPushReg((.)Immediate(0));

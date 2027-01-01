@@ -29,6 +29,9 @@ static class CodeGenTuning
 	/// Whether selection adds the checks of the stack protector.
 	public static bool sEnableSelectionDAGStackProtector = true;
 	public static bool sDisableNoReturnCheck;
+	/// For the second version of the unwind information of Windows: what replaces the module flag, and how many codes a function may have.
+	public static int? sForcedUnwindV2Mode;
+	public static int sMaxUnwindV2Codes = 255;
 	/// Whether the coalescer joins copies to registers with no other use last.
 	public static bool sUseTerminalRule = true;
 	public static bool sSafeStackUsesPointerAddress;
@@ -199,6 +202,8 @@ static class CodeGenTuning
 		case "cgp-icmp-eq2icmp-st": sEnableEqualToLessThan = Flag();
 		case "cgp-freq-ratio-to-skip-merge": sFrequencyRatioToSkipMerge = Number();
 		case "enable-selectiondag-sp": sEnableSelectionDAGStackProtector = Flag();
+		case "x86-wineh-unwindv2-force-mode": sForcedUnwindV2Mode = Number();
+		case "x86-wineh-unwindv2-max-unwind-codes": sMaxUnwindV2Codes = Number();
 		case "terminal-rule": sUseTerminalRule = Flag();
 		case "disable-check-noreturn-call": sDisableNoReturnCheck = Flag();
 		case "safestack-use-pointer-address": sSafeStackUsesPointerAddress = Flag();
