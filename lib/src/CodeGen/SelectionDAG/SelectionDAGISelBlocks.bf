@@ -353,7 +353,10 @@ extension SelectionDAGISel
 	void PrepareEHLandingPad(LandingPadInst inst)
 	{
 		let block = mFuncInfo.mBlock;
-		mMF.Build(block, mFuncInfo.mInsertPoint, TargetOpcode.EH_LABEL).Add(.Symbol(mMF.AddLandingPad(block, inst)));
+		let label = mMF.AddLandingPad(block, inst);
+		mMF.Build(block, mFuncInfo.mInsertPoint, TargetOpcode.EH_LABEL).Add(.Symbol(label));
+		if (mSDB.mLandingPadToCallSites.TryGetValue(block, let sites))
+			mMF.mCallSiteLandingPads[label] = new List<int>(sites.GetEnumerator());
 
 		let personality = mMF.mSource.Personality;
 		let regClass = mTLI.GetRegClassFor(mTLI.GetPointerTy(mDAG.mDataLayout));

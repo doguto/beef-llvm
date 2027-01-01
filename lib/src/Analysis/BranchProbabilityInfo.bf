@@ -668,7 +668,8 @@ class BranchProbabilityInfo : IAnalysis<BranchProbabilityInfo>
 		{
 			if (let func = call.CalledFunction)
 			{
-				if (library.GetLibFunc(func, let known))
+				// Upstream does not look at whether the type fits.
+				if (!func.IsIntrinsic && TargetLibraryInfo.GetLibFunc(func.Name, let known))
 				{
 					switch (known)
 					{

@@ -749,7 +749,9 @@ extension X86TargetLowering
 			let vts = dag.GetVTList(MVT.i32, MVT.v16i8, MVT.i32);
 			return dag.GetNode(opcode, loc, vts, newOps).GetValue(1);
 		case "llvm.eh.sjlj.lsda":
-			CodeGenError.Fatal("exception handling with setjmp and longjmp");
+			let func = dag.mMF;
+			let table = func.mContext.GetOrCreateSymbol(scope $"GCC_except_table{func.mNumber}");
+			return dag.GetNode(GetGlobalWrapperKind(null, 0), op, op.Type, dag.GetMCSymbol(table, GetPointerTy(dag.mDataLayout)));
 		case "llvm.x86.seh.lsda", "llvm.eh.recoverfp", "llvm.localaddress":
 			CodeGenError.Fatal(scope $"intrinsic {intNo}, which is for structured exception handling");
 		case "llvm.x86.avx512.vp2intersect.q.512", "llvm.x86.avx512.vp2intersect.q.256", "llvm.x86.avx512.vp2intersect.q.128",

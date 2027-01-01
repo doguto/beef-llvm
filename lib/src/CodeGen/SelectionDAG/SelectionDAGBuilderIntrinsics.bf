@@ -153,6 +153,11 @@ extension SelectionDAGBuilder
 			let event = mDAG.GetMachineNode(isTyped ? TargetOpcode.PATCHABLE_TYPED_EVENT_CALL : TargetOpcode.PATCHABLE_EVENT_CALL, loc, MVT.Other, MVT.Glue,
 				(Span<SDValue>)operands);
 			mDAG.SetRoot(.(event, 0));
+		case .EhSjljCallsite:
+			Runtime.Assert(mFuncInfo.mCurrentCallSite == 0, "Overlapping call sites!");
+			mFuncInfo.mCurrentCallSite = (.)((ConstantInt)call.GetOperand(0)).ZExtValue;
+		case .EhSjljFunctioncontext:
+			MF.mFrame.mFunctionContextIndex = mFuncInfo.mStaticAllocaMap[(AllocaInst)call.GetOperand(0).StripPointerCasts()];
 		case .EhSjljSetjmp:
 			let root = GetRoot();
 			Chained(ISD.EH_SJLJ_SETJMP, MVT.i32, root, Arg(0));
@@ -470,7 +475,7 @@ extension SelectionDAGBuilder
 			SetValue(call, node);
 			mDAG.SetRoot(node.GetValue(1));
 		case .Objectsize, .IsConstant, .LoadRelative, .TypeCheckedLoad, .TypeCheckedLoadRelative, .MatrixMultiply, .MatrixTranspose, .MatrixColumnMajorLoad,
-			.MatrixColumnMajorStore, .EhSjljCallsite, .EhSjljFunctioncontext,
+			.MatrixColumnMajorStore,
 			.CodeviewAnnotation, .Gcread, .Gcwrite, .InstrprofCover, .InstrprofIncrement, .InstrprofTimestamp, .InstrprofValueProfile,
 			.InstrprofMcdcParameters, .InstrprofMcdcTvbitmapUpdate, .Localescape, .Localrecover, .EhExceptionpointer, .EhExceptioncode,
 			.IcallBranchFunnel, .SehTryBegin, .SehTryEnd, .SehScopeBegin, .SehScopeEnd, .ExperimentalConvergenceLoop, .None:

@@ -150,7 +150,10 @@ static class X86SelectDAG
 			Require("x86-lower-amx-intrinsics", scope X86LoweringPass(=> X86LoweringPass.RunLowerAMXIntrinsics));
 			Require("x86-lower-amx-type", scope X86LoweringPass(=> X86LoweringPass.RunLowerAMXType));
 		}
-		if (!source.HasFnAttribute(.OptimizeNone) && !analyses.HasFlag("disable-lsr"))
+		if (source.HasFnAttribute(.OptimizeNone) && !analyses.HasFlag("disable-lsr"))
+			// What the loop passes need runs for all functions.
+			Optimize("loop-reduce", scope LoopSimplifyPass(true));
+		else if (!analyses.HasFlag("disable-lsr"))
 		{
 			let loopPasses = new LoopPassManager();
 			loopPasses.mPasses.Add(new CanonicalizeFreezeInLoopsPass());
@@ -176,7 +179,12 @@ static class X86SelectDAG
 		Optimize("x86-partial-reduction", scope X86LoweringPass(=> X86LoweringPass.RunPartialReduction));
 		Require("indirectbr-expand", scope X86LoweringPass(=> X86LoweringPass.RunIndirectBrExpand));
 		Optimize("codegenprepare", scope X86CodeGenPreparePass());
-		Require("dwarf-eh-prepare", scope DwarfEHPreparePass(level));
+		let model = machine.mOptions.mExceptionModel;
+		// Dwarf EH prepare needs to be run after SjLj prepare. Otherwise, catch info can get misplaced when a selector ends up more than one block removed
+		// from the parent invoke(s). This could happen when a landing pad is shared by multiple invokes and is also a target of a normal edge from elsewhere.
+		if (model == .SjLj)
+			Require("sjlj-eh-prepare", scope SjLjEHPreparePass());
+		Require("dwarf-eh-prepare", scope DwarfEHPreparePass(level, model));
 		Require("callbrprepare", scope CallBrPreparePass());
 		// It does nothing for other functions.
 		Require("safe-stack", scope X86LoweringPass(=> X86LoweringPass.RunSafeStack));

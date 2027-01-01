@@ -103,6 +103,17 @@ extension SelectionDAGBuilder
 	SDValue LowerStartEH(SDValue chain, BasicBlock ehPad, out MCSymbol beginLabel)
 	{
 		beginLabel = MF.mContext.CreateTempSymbol();
+		// For SjLj, keep track of which landing pads go with which invokes so as to maintain the ordering of pads in the LSDA.
+		let callSite = mFuncInfo.mCurrentCallSite;
+		if (callSite != 0)
+		{
+			MF.mCallSiteBeginLabels[beginLabel] = callSite;
+			let pad = mFuncInfo.GetBlock(ehPad);
+			if (!mLandingPadToCallSites.TryGetValue(pad, var sites))
+				mLandingPadToCallSites[pad] = sites = new List<int>();
+			sites.Add(callSite);
+			mFuncInfo.mCurrentCallSite = 0;
+		}
 		return mDAG.GetEHLabel(Loc, chain, beginLabel);
 	}
 

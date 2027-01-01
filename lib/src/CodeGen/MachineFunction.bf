@@ -521,6 +521,11 @@ class MachineFunction
 
 	// Exceptions
 
+	/// In the SjLj model, the numbers of the calls that lead to the landing pad that starts with a label.
+	public Dictionary<MCSymbol, List<int>> mCallSiteLandingPads = new .() ~ DeleteDictionaryAndValues!(_);
+	/// The numbers of calls by the label in front of them.
+	public Dictionary<MCSymbol, int> mCallSiteBeginLabels = new .() ~ delete _;
+
 	/// Notes what a block does with exceptions, and returns the label for its start.
 	public MCSymbol AddLandingPad(MachineBasicBlock block, LandingPadInst inst)
 	{

@@ -180,11 +180,12 @@ struct X86CustomInserter
 			// As an implementation detail, STATEPOINT shares the STACKMAP format at this point in the process. We diverge later.
 			PatchPointInserter.Run(mInst, mBlock);
 			return mBlock;
+		case X86.Int_eh_sjlj_setup_dispatch: return SjLjDispatch();
 		default: return IsCMov(mInst) ? Select() : Unsupported();
 		}
 	}
 
-	/// Funclets of 32-bit code, Darwin's thread local variables, dispatch of SjLj exceptions.
+	/// Funclets of 32-bit code, Darwin's thread local variables.
 	MachineBasicBlock Unsupported() => null;
 
 	MachineBasicBlock Finish(MachineBasicBlock next)
@@ -679,6 +680,159 @@ struct X86CustomInserter
 		Jump(restore, sink);
 		restore.AddSuccessor(sink);
 		return Finish(sink);
+	}
+
+	/// Stores the address to which the unwinder returns into the buffer of the function context.
+	void StoreDispatchAddress(MachineBasicBlock dispatch, int context)
+	{
+		let is64Bit = PointerIs64Bit;
+		let machine = mSubtarget.mTM;
+		int64 offset = mSubtarget.Is64Bit ? 56 : 36;
+		if ((machine.mCodeModel == .Small) && !machine.IsPositionIndependent)
+		{
+			X86InstrInfo.AddFrameReference(Build(is64Bit ? X86.MOV64mi32 : X86.MOV32mi), mFunc, context, offset).Block(dispatch);
+			return;
+		}
+		let address = Create(Class(is64Bit ? X86RegClass.GR64 : X86RegClass.GR32));
+		if (mSubtarget.Is64Bit)
+			Build(X86.LEA64r).Def(address).Use(X86.RIP).Imm(1).Use(.None).Block(dispatch).Use(.None);
+		else
+			Build(X86.LEA32r).Def(address).Use(.None).Imm(1).Use(.None).Add(.Block(dispatch, mSubtarget.ClassifyBlockAddressReference())).Use(.None);
+		X86InstrInfo.AddFrameReference(Build(is64Bit ? X86.MOV64mr : X86.MOV32mr), mFunc, context, offset).Use(address);
+	}
+
+	bool PointerIs64Bit => mSubtarget.IsTarget64BitLP64;
+
+	/// The block to which the unwinder returns in the SjLj model. It reads the number of the call from the function context and goes to its landing pad.
+	MachineBasicBlock SjLjDispatch()
+	{
+		let context = mFunc.mFrame.mFunctionContextIndex;
+		// The landing pads by the numbers of the calls.
+		let padsByNumber = scope List<List<MachineBasicBlock>>();
+		defer { ClearAndDeleteItems!(padsByNumber); }
+		for (let block in mFunc.Blocks)
+		{
+			if (!block.mIsEHPad)
+				continue;
+			var first = block.mFirst;
+			while (first.IsDebugInstr)
+				first = first.mNext;
+			Runtime.Assert(first.IsEHLabel, "expected EH_LABEL");
+			if (!mFunc.mCallSiteLandingPads.TryGetValue(first[0].Symbol, let numbers))
+				continue;
+			for (let number in numbers)
+			{
+				while (padsByNumber.Count <= number)
+					padsByNumber.Add(new .());
+				padsByNumber[number].Add(block);
+			}
+		}
+		let pads = scope List<MachineBasicBlock>();
+		let invokes = scope List<MachineBasicBlock>();
+		for (let blocks in padsByNumber)
+		{
+			for (let pad in blocks)
+			{
+				pads.Add(pad);
+				for (let pred in pad.mPredecessors)
+				{
+					if (!invokes.Contains(pred))
+						invokes.Add(pred);
+				}
+			}
+		}
+		Runtime.Assert(!pads.IsEmpty, "No landing pad destinations for the dispatch jump table!");
+
+		let dispatch = mFunc.CreateBlock(null), trap = mFunc.CreateBlock(null), next = mFunc.CreateBlock(null);
+		dispatch.mIsEHPad = true;
+		Append(trap, X86.TRAP);
+		dispatch.AddSuccessor(trap);
+		dispatch.AddSuccessor(next);
+		mFunc.InsertBlock(dispatch);
+		mFunc.InsertBlock(next);
+		mFunc.InsertBlock(trap);
+		StoreDispatchAddress(dispatch, context);
+
+		let machine = mSubtarget.mTM;
+		// As TargetLowering says: PIC tables hold differences.
+		let kind = scope X86TargetLowering(mSubtarget).GetJumpTableEncoding();
+		let table = mFunc.GetOrCreateJumpTables(kind).Add(new List<MachineBasicBlock>(pads.GetEnumerator()));
+		// Add a register mask with no preserved registers. This results in all registers being marked as clobbered.
+		let noneKept = MachineOperand.RegisterMask(mFunc.mRegisterInfo.NoPreservedMask);
+		if (mFunc.mRegisterInfo.HasBasePointer(mFunc))
+			RestoreBasePointer(dispatch).Add(noneKept);
+		else
+			Append(dispatch, X86.NOOP).Add(noneKept);
+
+		// This is used as an index in a memory operand and therefore can't be SP.
+		let index = Create(Class(X86RegClass.GR32_NOSP));
+		X86InstrInfo.AddFrameReference(Append(dispatch, X86.MOV32rm).Def(index), mFunc, context, mSubtarget.Is64Bit ? 8 : 4);
+		Append(dispatch, X86.CMP32ri).Use(index).Imm(pads.Count);
+		Branch(dispatch, trap, X86.COND_AE);
+
+		if (!mSubtarget.Is64Bit)
+			Append(next, X86.JMP32m).Use(.None).Imm(4).Use(index).Add(.JumpTable(table)).Use(.None);
+		else
+		{
+			let start = Create(Class(X86RegClass.GR64)), wideIndex = Create(Class(X86RegClass.GR64_NOSP));
+			Append(next, X86.LEA64r).Def(start).Use(X86.RIP).Imm(1).Use(.None).Add(.JumpTable(table)).Use(.None);
+			Append(next, X86.SUBREG_TO_REG).Def(wideIndex).Imm(0).Use(index).Imm(X86.sub_32bit);
+			if (kind == .BlockAddress)
+				Append(next, X86.JMP64m).Use(start).Imm(8).Use(wideIndex).Imm(0).Use(.None);
+			else if (kind == .LabelDifference32)
+			{
+				let offset = Create(Class(X86RegClass.GR32)), wideOffset = Create(Class(X86RegClass.GR64)), target = Create(Class(X86RegClass.GR64));
+				Append(next, X86.MOV32rm).Def(offset).Use(start).Imm(4).Use(wideIndex).Imm(0).Use(.None);
+				Append(next, X86.MOVSX64rr32).Def(wideOffset).Use(offset);
+				Append(next, X86.ADD64rr).Def(target).Use(wideOffset).Use(start);
+				Append(next, X86.JMP64r).Use(target);
+			}
+			else
+				CodeGenError.Fatal("SjLj exceptions with this kind of jump table");
+		}
+		for (let pad in pads)
+		{
+			if (!next.mSuccessors.Contains(pad))
+				next.AddSuccessor(pad);
+		}
+
+		let formerPads = scope List<MachineBasicBlock>();
+		for (let block in invokes)
+		{
+			// Remove the landing pad successor from the invoke block and replace it with the new dispatch block.
+			for (int i = block.mSuccessors.Count - 1; i >= 0; i--)
+			{
+				let successor = block.mSuccessors[i];
+				if (!successor.mIsEHPad)
+					continue;
+				block.RemoveSuccessor(i);
+				formerPads.Add(successor);
+			}
+			block.AddSuccessor(dispatch);
+
+			// Find the invoke call and mark all of the callee-saved registers as 'implicit defined' so that they're spilled. This prevents code from moving
+			// instructions to before the EH block, where they will never be executed.
+			var call = block.LastBundle;
+			while ((call != null) && !call.IsCall)
+				call = call.PrevBundle;
+			if (call == null)
+				continue;
+			let used = scope List<Register>();
+			for (let operand in ref call.mOperands)
+			{
+				if (operand.IsReg)
+					used.Add(operand.Reg);
+			}
+			for (let register in mFunc.mRegInfo.CalleeSavedRegs)
+			{
+				if (!used.Contains(register))
+					call.Def(register, .ImplicitDefine | .Dead);
+			}
+		}
+		// Mark all former landing pads as non-landing pads. The dispatch is the only landing pad now.
+		for (let pad in formerPads)
+			pad.mIsEHPad = false;
+		return Finish(mBlock);
 	}
 
 	/// Pops what longjmp skips from the shadow stack, and returns the block that goes on.

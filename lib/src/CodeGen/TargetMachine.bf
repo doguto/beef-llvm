@@ -37,6 +37,14 @@ enum BasicBlockSection : uint8
 }
 
 /// Settings that all targets have.
+/// How exceptions find the functions that handle them.
+enum ExceptionModel
+{
+	DwarfCFI,
+	/// Functions register themselves at run time.
+	SjLj
+}
+
 class TargetOptions
 {
 	public bool mNoTrappingFPMath = true;
@@ -95,6 +103,7 @@ class TargetOptions
 	public FPOpFusion mAllowFPOpFusion = .Standard;
 	/// Whether .debug_frame is there besides .eh_frame.
 	public bool mForceDwarfFrameSection;
+	public ExceptionModel mExceptionModel = .DwarfCFI;
 	public DwarfDebugOptions mDwarf = new .() ~ delete _;
 
 	// Statepoints and patch points

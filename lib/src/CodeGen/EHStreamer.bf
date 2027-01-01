@@ -49,6 +49,9 @@ class EHStreamer
 	TargetLoweringObjectFile mObjectFile;
 	List<GlobalValue> mPersonalities = new .() ~ delete _;
 
+	/// Whether functions register themselves with the unwinder. Then their tables list calls by number, and there is no frame information.
+	bool IsSjLj => mPrinter.mMachine.mOptions.mExceptionModel == .SjLj;
+
 	bool mHasFrame;
 	bool mHasSections;
 	/// The one of the current function if it needs a table, or null.
@@ -94,16 +97,15 @@ class EHStreamer
 		let personality = source.Personality?.StripPointerCasts() as GlobalValue;
 		// If any landing pads survive, we need an EH table.
 		let hasPersonality = (personality != null) && (!func.mLandingPads.IsEmpty || (!EHPersonality.Classify(personality).IsNoOpWithoutInvoke && needsTable));
-		mHasFrame = hasPersonality || (mPrinter.GetCFISection(source) != .None);
-		if (!mHasFrame)
-			return;
+		mHasFrame = !IsSjLj && (hasPersonality || (mPrinter.GetCFISection(source) != .None));
 		if (hasPersonality)
 		{
 			mPersonality = personality;
-			if (!mPersonalities.Contains(personality))
+			if (!IsSjLj && !mPersonalities.Contains(personality))
 				mPersonalities.Add(personality);
 		}
-		StartFrame((func.FirstBlock != null) ? func.FirstBlock.mSection : MBBSectionID(.Default));
+		if (mHasFrame)
+			StartFrame((func.FirstBlock != null) ? func.FirstBlock.mSection : MBBSectionID(.Default));
 	}
 
 	void StartFrame(MBBSectionID section)
@@ -324,7 +326,7 @@ class EHStreamer
 				let pad = pads[place.mPad];
 				// For Dwarf and AIX exception handling (SjLj handling doesn't use this). If some instruction between the previous try-range and this one may
 				// throw, create a call-site entry with no landing pad for the region between the try-ranges.
-				if (mayThrow)
+				if (mayThrow && !IsSjLj)
 				{
 					sites.Add(.() { mBegin = lastLabel, mEnd = begin });
 					previousIsInvoke = false;
@@ -337,6 +339,16 @@ class EHStreamer
 					continue;
 				}
 				let action = firstActions[place.mPad];
+				if (IsSjLj)
+				{
+					// SjLj EH must maintain the call sites in the order assigned to them by the SjLjPrepare pass.
+					let number = func.mCallSiteBeginLabels[begin];
+					while (sites.Count < number)
+						sites.Add(default);
+					sites[number - 1] = .() { mBegin = begin, mEnd = lastLabel, mPad = pad, mAction = action };
+					previousIsInvoke = true;
+					continue;
+				}
 				// Try to merge with the previous call-site.
 				if (previousIsInvoke && (sites.Back.mPad == pad) && (sites.Back.mAction == action))
 				{
@@ -351,7 +363,7 @@ class EHStreamer
 				continue;
 			// If some instruction between the previous try-range and the end of the function may throw, create a call-site entry with no landing pad for the
 			// region following the try-range.
-			if (mayThrow)
+			if (mayThrow && !IsSjLj)
 			{
 				sites.Add(.() { mBegin = lastLabel });
 				mayThrow = false;
@@ -419,7 +431,7 @@ class EHStreamer
 			mStreamer.EmitLabel(reference);
 		}
 		let sitesBegin = mContext.CreateTempSymbol("cst_begin");
-		EmitEncoding(MCDwarf.DW_EH_PE_uleb128, "Call site");
+		EmitEncoding(IsSjLj ? MCDwarf.DW_EH_PE_udata4 : MCDwarf.DW_EH_PE_uleb128, "Call site");
 		EmitDifference(sitesEnd, sitesBegin);
 		mStreamer.EmitLabel(sitesBegin);
 	}
@@ -428,9 +440,9 @@ class EHStreamer
 	void EmitComputedLengths(MachineFunction func, List<Action> actions, List<CallSite> sites)
 	{
 		var sitesSize = 0;
-		// Each entry has 3 fields of 4 bytes and the action.
+		// Each entry has 3 fields of 4 bytes, or its number, and the action.
 		for (let site in sites)
-			sitesSize += 12 + GetULEB128Size((.)site.mAction);
+			sitesSize += (IsSjLj ? GetULEB128Size((.)@site.Index) : 12) + GetULEB128Size((.)site.mAction);
 		let hasTypes = HasTypes(func);
 		EmitEncoding(hasTypes ? mObjectFile.mTypeEncoding : MCDwarf.DW_EH_PE_omit, "@TType");
 		if (hasTypes)
@@ -527,6 +539,35 @@ class EHStreamer
 		}
 	}
 
+	/// Emits the table for the SjLj model.
+	void EmitNumberedCallSites(MachineFunction func, List<Action> actions, List<CallSite> sites, MCSymbol typeBase, MCSymbol sitesEnd)
+	{
+		let isVerbose = mStreamer.IsVerboseAsm;
+		mStreamer.EmitLabel(GetTable(func.FirstBlock.mSection));
+		EmitEncoding(MCDwarf.DW_EH_PE_omit, "@LPStart");
+		if (!CodeGenTuning.sUsesLEB128Directives)
+			EmitComputedLengths(func, actions, sites);
+		else
+			EmitLengthsAsDifferences(typeBase, sitesEnd);
+		for (let site in sites)
+		{
+			// Index of the call site entry.
+			if (isVerbose)
+			{
+				Comment(scope $">> Call Site {@site.Index} <<");
+				Comment(scope $"  On exception at call site {@site.Index}");
+			}
+			mStreamer.EmitULEB128IntValue((.)@site.Index);
+			// Offset of the first associated action record, relative to the start of the action table. This value is biased by 1 (1 indicates the start of
+			// the action table), and 0 indicates that there are no actions.
+			if (site.mAction == 0)
+				Comment("  Action: cleanup");
+			else if (isVerbose)
+				Comment(scope $"  Action: {(site.mAction - 1) / 2 + 1}");
+			mStreamer.EmitULEB128IntValue((.)site.mAction);
+		}
+	}
+
 	/// Emits the landing pads and actions of a function, see "The LSDA" in the Itanium C++ ABI's exception handling supplement.
 	void EmitTable(MachineFunction func, List<Action> actions, List<CallSite> sites, List<CallSiteRange> parts)
 	{
@@ -547,7 +588,9 @@ class EHStreamer
 				padPart = @part.Index;
 		}
 		let padBegin = (padPart >= 0) ? mPrinter.GetSectionRange(parts[padPart].mSection).mBegin : null;
-		for (let part in parts)
+		if (IsSjLj)
+			EmitNumberedCallSites(func, actions, sites, typeBase, sitesEnd);
+		else for (let part in parts)
 			EmitCallSites(func, actions, part, sites, typeBase, sitesEnd, (parts.Count > 1) ? padBegin : null, padBegin);
 		mStreamer.EmitLabel(sitesEnd);
 		for (let action in actions)

@@ -380,6 +380,15 @@ class LoopSimplify
 
 class LoopSimplifyPass : FunctionPass
 {
+	bool mIsRequired;
+	public override bool IsRequired => mIsRequired;
+
+	/// Code generation needs the form for all functions.
+	public this(bool isRequired = false)
+	{
+		mIsRequired = isRequired;
+	}
+
 	public override PreservedAnalyses Run(IRFunction func, AnalysisManager analyses)
 	{
 		let loops = analyses.Get<LoopInfo>(func);

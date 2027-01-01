@@ -34,6 +34,7 @@ class CodeGenFlags
 	int mGlobalISelAbort = 1;
 	bool mFunctionSections, mDataSections, mUniqueSectionNames = true, mSeparateNamedSections, mNoZerosInBSS, mUseConstructors, mTrapUnreachable,
 		mNoTrapAfterNoreturn, mGuaranteedTailCallOpt, mKeepSymbolOrder;
+	ExceptionModel mExceptionModel = .DwarfCFI;
 	bool mEnableIPRA, mEmitCallGraphSection, mEmitCallSiteInfo, mForceDwarfFrameSection;
 	public DwarfDebugOptions mDwarf = new .() ~ delete _;
 	bool mUseRegistersForDeoptValues, mUseRegistersForGCPointersInLandingPad, mPassGCPointersInCSR, mRestrictStatepointRemat, mEnablePatchPointLiveness = true, mEnableImplicitNullChecks;
@@ -201,6 +202,13 @@ class CodeGenFlags
 		case "-emit-call-site-info": mEmitCallSiteInfo = Flag();
 		case "-call-graph-section": mEmitCallGraphSection = Flag();
 		case "-enable-ipra": mEnableIPRA = Flag();
+		case "-exception-model":
+			switch (value)
+			{
+			case "default", "dwarf": mExceptionModel = .DwarfCFI;
+			case "sjlj": mExceptionModel = .SjLj;
+			default: return false;
+			}
 		case "-force-dwarf-frame-section": mForceDwarfFrameSection = Flag();
 		case "-debug-entry-values": mDwarf.mForceEntryValues = Flag();
 		case "-strict-dwarf": mDwarf.mIsStrict = Flag();
@@ -557,6 +565,7 @@ class CodeGenFlags
 		options.mEmitCallGraphSection = mEmitCallGraphSection;
 		options.mEnableIPRA = mEnableIPRA;
 		options.mForceDwarfFrameSection = mForceDwarfFrameSection;
+		options.mExceptionModel = mExceptionModel;
 		options.mDwarf.Set(mDwarf);
 		options.mDwarf.mSupportsEntryValues = true;
 		options.mFastISel = mFastISel;

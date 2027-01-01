@@ -694,7 +694,7 @@ extension AsmPrinter
 
 	void EmitCFI(MachineInstr inst)
 	{
-		if (GetCFISection(mFunc.mSource) == .None)
+		if ((mMachine.mOptions.mExceptionModel != .DwarfCFI) || (GetCFISection(mFunc.mSource) == .None))
 			return;
 		// If there is no "real" instruction following this CFI instruction, skip emitting it; it would be beyond the end of the function's FDE range.
 		if (inst.mParent == mFunc.LastBlock)

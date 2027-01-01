@@ -366,7 +366,7 @@ extension X86FrameLowering
 		{
 			builder.Build(X86.MOV64rr).Def(mBasePointer).Use(mStackPointer).With(.FrameSetup);
 			if (info.mRestoreBasePointerOffset != 0)
-				X86InstrInfo.AddRegOffset(builder.Build(X86.MOV64mr), mFramePointer, true, info.mRestoreBasePointerOffset).Use(mStackPointer).With(.FrameSetup);
+				X86InstrInfo.AddRegOffset(builder.Build(mHas64BitPointers ? X86.MOV64mr : X86.MOV32mr), mFramePointer, true, info.mRestoreBasePointerOffset).Use(mStackPointer).With(.FrameSetup);
 		}
 		if (save != null)
 			X86InstrInfo.AddFrameReference(builder.Build(X86.MOV64mr), save[1].Index, func).Use(save[0].Reg).With(.FrameSetup);

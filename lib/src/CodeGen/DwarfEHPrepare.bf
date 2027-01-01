@@ -15,13 +15,14 @@ namespace BeefLLVM.CodeGen;
 /// Turns resume instructions into calls of the unwinder.
 class DwarfEHPreparePass : FunctionPass
 {
-	const String cResumeName = "_Unwind_Resume";
-
 	CodeGenOptLevel mLevel;
+	/// The function that goes on with an exception.
+	String mResumeName;
 
-	public this(CodeGenOptLevel level = .Default)
+	public this(CodeGenOptLevel level = .Default, ExceptionModel model = .DwarfCFI)
 	{
 		mLevel = level;
+		mResumeName = (model == .SjLj) ? "_Unwind_SjLj_Resume" : "_Unwind_Resume";
 	}
 
 	public override PreservedAnalyses Run(IRFunction func, AnalysisManager analyses)
@@ -123,11 +124,11 @@ class DwarfEHPreparePass : FunctionPass
 	}
 
 	/// Ends the block with a call that does not return.
-	static void CallResume(IRFunction func, BasicBlock block, Value object)
+	void CallResume(IRFunction func, BasicBlock block, Value object)
 	{
 		let context = func.Context;
 		let type = context.GetFunction(context.VoidType, scope IRType[](context.GetPointer()));
-		let callee = func.mModule.GetNamed(cResumeName) ?? func.mModule.AddFunction(cResumeName, type);
+		let callee = func.mModule.GetNamed(mResumeName) ?? func.mModule.AddFunction(mResumeName, type);
 		let builder = scope IRBuilder(context);
 		builder.SetInsertPoint(block);
 		let call = builder.Call(type, callee, scope Value[](object));

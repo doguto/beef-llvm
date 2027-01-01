@@ -41,6 +41,28 @@ static class X86IndirectBranchTracking
 				if (inst.IsCall && ReturnsTwice(inst))
 					Mark(block, inst.NextBundle);
 			}
+			// Exception handle may indirectly jump to catch pad, So we should add ENDBR before catch pad instructions. For SjLj exception model, it will
+			// create a new BB(new landingpad) indirectly jump to the old landingpad.
+			if (func.TargetMachine?.mOptions.mExceptionModel == .SjLj)
+			{
+				for (let inst in block.Instructions)
+				{
+					if (block.mIsEHPad)
+					{
+						// The new landing pad has no label.
+						if (inst.IsDebugInstr)
+							continue;
+						Mark(block, inst);
+						break;
+					}
+					if (inst.IsEHLabel && func.mCallSiteLandingPads.ContainsKey(inst[0].Symbol))
+					{
+						Mark(block, inst.NextBundle);
+						break;
+					}
+				}
+				continue;
+			}
 			if (!block.mIsEHPad)
 				continue;
 			for (let inst in block.Instructions)

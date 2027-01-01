@@ -240,7 +240,9 @@ class LiveRangeCalc
 			workList.Sort();
 		if (isUnique)
 		{
-			if (found == null)
+			// The former landing pads of SjLj exceptions read physical registers that nothing sets. The segments have no value then, as in upstream's
+			// builds without assertions.
+			if ((found == null) && !register.IsPhysical)
 				Runtime.FatalError(scope $"use of {register} in '{mFunc.mSource.mName}' has no definition on any path");
 			let updater = scope LiveRangeUpdater(range);
 			for (let number in workList)

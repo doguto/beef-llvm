@@ -275,7 +275,7 @@ abstract class AsmPrinter
 		// Ignore functions that won't get emitted.
 		if (func.IsDeclaration || (func.mLinkage == .AvailableExternally))
 			return .None;
-		if (NeedsUnwindTable(func))
+		if ((mMachine.mOptions.mExceptionModel == .DwarfCFI) && NeedsUnwindTable(func))
 			return .EH;
 		return (mHasDebugInfo || mMachine.mOptions.mForceDwarfFrameSection) ? .Debug : .None;
 	}
