@@ -1,0 +1,7 @@
+glob Transforms/LoopVectorize/X86/**/*.ll
+passes loop-vectorize
+ignore -(disable-output|debug-only=.*|pass-remarks.*|debug|stats)
+unsupported Transforms/LoopVectorize/X86/reduction-crash.ll
+unsupported Transforms/LoopVectorize/X86/vectorize-force-tail-with-evl.ll
+unsupported Transforms/LoopVectorize/X86/vplan-native-inner-loop-only.ll
+unsupported Transforms/LoopVectorize/X86/vplan-vp-intrinsics.ll

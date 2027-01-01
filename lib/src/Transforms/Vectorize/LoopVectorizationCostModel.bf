@@ -1851,7 +1851,8 @@ class LoopVectorizationCostModel
 		// A scalable factor asked for is ignored, since no supported target has such vectors.
 		if (!userCount.IsZero && !userCount.mScalable)
 			return Math.Min(userCount.mCount, maxSafe);
-		return GetMaximizedFactor(maxTripCount, smallest, widest, maxSafe, foldsTail);
+		// 0 if there are no types to go by
+		return Math.Max(GetMaximizedFactor(maxTripCount, smallest, widest, maxSafe, foldsTail), 1);
 	}
 
 	/// 0 if the loop should not be vectorized

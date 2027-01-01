@@ -1,0 +1,5 @@
+glob Transforms/Util/add-TLI-mappings.ll
+glob CodeGen/Generic/replace-intrinsics-with-veclib.ll
+glob Transforms/LoopVectorize/X86/**/*.ll
+passes inject-tli-mappings
+unsupported Transforms/Util/add-TLI-mappings.ll

@@ -12,6 +12,7 @@ The expectation file starts with settings:
   every <n>         take only every n-th file, for checks that would take too long
   passes <name>...  take from the RUN lines of each file the pipelines that contain one of these passes
   pipeline <text>   run this pipeline, maybe followed by options, on every file instead
+  ignore <regex>    drop these options from RUN lines: they only change the messages
   triple <regex>    leave out RUN lines with another -mtriple
   output stderr     compare what the passes print instead of the module
   varies <path>     upstream's output for this file differs from run to run, as it goes through a set of pointers: accept "diff"
@@ -110,7 +111,7 @@ def oracle(data, pipeline, options, need_messages=False):
     return result
 
 
-def pipelines(data, names, triples):
+def pipelines(data, names, triples, ignored=()):
     """The pipelines in RUN lines that contain one of the passes and need no option that bllc lacks, each with its options.
     If there are patterns for triples, a -mtriple option has to match one."""
     text = re.sub(r"\\\n[;#]\s*RUN:\s*", " ", data.decode("latin1"))
@@ -128,6 +129,8 @@ def pipelines(data, names, triples):
             word = re.sub("^--", "-", word)
             if word.startswith(("-passes=", "-p=")):
                 chosen = word.split("=", 1)[1]
+            elif any(re.fullmatch(pattern, word) for pattern in ignored):
+                continue
             elif SHARED.match(word):
                 options.append(word)
             elif MODULE.match(word) and (not triples or not word.startswith("-mtriple=") or any(re.fullmatch(triple, word[9:]) for triple in triples)):
@@ -169,7 +172,7 @@ def with_layout(data, module):
 
 def compare(path, settings, show):
     data = pathlib.Path(path).read_bytes()
-    chosen = [(words[0], tuple(words[1:])) for words in map(str.split, settings["pipeline"])] or pipelines(data, " ".join(settings["passes"]).split(), settings["triple"])
+    chosen = [(words[0], tuple(words[1:])) for words in map(str.split, settings["pipeline"])] or pipelines(data, " ".join(settings["passes"]).split(), settings["triple"], settings.get("ignore", ()))
     use_stderr = "stderr" in settings["output"]
     reprint = bool(settings["reprint"])
     worst = "same" if chosen else "skipped"
@@ -223,7 +226,7 @@ def compare(path, settings, show):
 def main():
     expectation = pathlib.Path(sys.argv[-1])
     show = "--show" in sys.argv
-    settings = {"glob": [], "every": ["1"], "passes": [], "pipeline": [], "triple": [], "output": [], "varies": [], "skip": [], "reprint": []}
+    settings = {"glob": [], "every": ["1"], "passes": [], "pipeline": [], "triple": [], "ignore": [], "output": [], "varies": [], "skip": [], "reprint": []}
     header, expected = [], set()
     for line in expectation.read_text().splitlines():
         key, _, value = line.partition(" ")

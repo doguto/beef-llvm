@@ -800,10 +800,10 @@ extension VPVectorEndPointerRecipe
 		var lanes = state.GetLane(VFValue, 0);
 		if (lanes.mType != type)
 			lanes = builder.CreateZExtOrTrunc(lanes, type);
-		let offset = builder.CreateMul(builder.GetInt(type, (uint64)(mStride * UnrollPart)), lanes);
+		let offset = builder.CreateMul(type.mContext.GetInt(type, APInt(type.BitWidth, (.)(mStride * UnrollPart), true)), lanes);
 		var lastLane = builder.CreateSub(lanes, builder.GetInt(type, 1));
 		if (mStride != 1)
-			lastLane = builder.CreateMul(builder.GetInt(type, (uint64)mStride), lastLane);
+			lastLane = builder.CreateMul(type.mContext.GetInt(type, APInt(type.BitWidth, (.)mStride, true)), lastLane);
 		let pointer = state.GetLane(mOperands[0], 0);
 		let part = builder.CreateGEP(mIndexedType, pointer, scope Value[](offset), default, mFlags.mFlags);
 		state.Set(this, builder.CreateGEP(mIndexedType, part, scope Value[](lastLane), default, mFlags.mFlags), true);

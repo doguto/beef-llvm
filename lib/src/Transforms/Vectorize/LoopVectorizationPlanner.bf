@@ -590,7 +590,7 @@ class LoopVectorizationPlanner
 		var best = scalarFactor;
 		let isForced = mHints.Force == .Enabled;
 		if (isForced)
-			best.mCost = int.MaxValue >> 20;
+			best.mCost = .Highest;
 		for (let plan in mPlans)
 		{
 			let usages = scope List<VPRegisterUsage>();
