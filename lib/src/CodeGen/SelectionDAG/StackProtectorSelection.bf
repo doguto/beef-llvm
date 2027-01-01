@@ -113,7 +113,7 @@ extension SelectionDAGISel
 	}
 
 	/// The first instruction that has to stay behind the check. Null means the end of the block.
-	static MachineInstr FindSplitPoint(MachineBasicBlock block, TargetInstrInfo info)
+	public static MachineInstr FindSplitPoint(MachineBasicBlock block, TargetInstrInfo info)
 	{
 		var point = block.FirstTerminator;
 		let first = block.mFirst;

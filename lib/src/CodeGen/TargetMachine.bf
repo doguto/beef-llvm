@@ -67,6 +67,12 @@ class TargetOptions
 	public bool mStackSymbolOrdering = true;
 	/// Whether to select instructions without a graph where possible. If nothing is said, only unoptimized functions do that.
 	public bool? mFastISel;
+	/// Whether functions are selected by GlobalISel.
+	public bool mGlobalISel;
+	/// Whether a function that GlobalISel cannot compile ends the program. Otherwise SelectionDAG compiles it.
+	public bool mGlobalISelAbort = true;
+	/// Whether the fallback to SelectionDAG prints a warning.
+	public bool mGlobalISelWarns;
 	public bool mUseInitArray = true;
 	public bool mFunctionSections;
 	public bool mDataSections;
@@ -149,7 +155,9 @@ abstract class TargetMachine
 	public HashSet<String> mDisabledPasses = new .() ~ DeleteContainerAndItems!(_);
 	public bool RunsPass(StringView name) => !mDisabledPasses.ContainsAlt(name) && ((mPassRange == null) || mPassRange.Takes(name));
 
-	public bool EnablesFastISel => mOptions.mFastISel ?? (mOptLevel == .None);
+	public bool EnablesFastISel => mOptions.mFastISel ?? ((mOptLevel == .None) && !mOptions.mGlobalISel);
+	/// Another choice of the way to select instructions comes first.
+	public bool EnablesGlobalISel => mOptions.mGlobalISel && (mOptions.mFastISel != true);
 
 	/// Sets the options that a function chooses by its attributes. Has to be called before a function is compiled.
 	public void ResetTargetOptions(IRFunction func)

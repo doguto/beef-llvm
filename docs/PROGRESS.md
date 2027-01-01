@@ -2,7 +2,7 @@
 
 ## 現在地
 
-E2(x86-64 ELF のコード生成は機械パスまでほぼ揃った。デバッグ情報の出力と GlobalISel を移植中)、M7 と E3(`default<O1..O3,Os,Oz>` のパイプラインまで。残りはベクトル化)
+E2(x86-64 ELF のコード生成は機械パスまでほぼ揃った。デバッグ情報の出力を移植中)、M7 と E3(`default<O1..O3,Os,Oz>` のパイプラインまで。残りはベクトル化)
 
 ## 記録
 
@@ -50,7 +50,7 @@ E2(x86-64 ELF のコード生成は機械パスまでほぼ揃った。デバッ
     本家 `CodeGen/X86/AMX` の全 RUN 行が `llc` と一致する(`tests/codegen/x86-amx.txt`。例外は未対応の `-enable-ipra` だけ)。
   - 未対応(エラーで止まる): funclet 形式の例外処理、投機実行対策のうち LVI のロード、32ビット x86、Windows / Darwin、
     medium コードモデルの一部、関数間のレジスタ割り当て(`-enable-ipra`)。
-  - デバッグ情報は警告を出して捨てる。`-O0` は本家と同じく FastISel、RegAllocFast を使う。GlobalISel、ReplaceWithVeclib(`-vector-library`)、ExtTSP による配置、VLIW スケジューラもない。
+  - デバッグ情報は警告を出して捨てる。`-O0` は本家と同じく FastISel、RegAllocFast を使う。ReplaceWithVeclib(`-vector-library`)、ExtTSP による配置、VLIW スケジューラもない。
   - `pr40730.ll` で、定数をシャッフルした結果を畳まず、命令が2つ多くなる。`half.ll` を AVX2 向けにすると、逆に本家が2つに分けるブレンドを1つにまとめる。
     どちらも原因は分かっていない
   - 本家の -O2 で既定では動かないパスとオプションも移植した: 全てのスケジューリング方針(`-misched=`、`-misched-postra`、`-post-RA-scheduler`、
@@ -122,6 +122,10 @@ E2(x86-64 ELF のコード生成は機械パスまでほぼ揃った。デバッ
   - `instcombine` はライブラリ関数の変形(SimplifyLibCalls)と x86 の intrinsic の変形を含む。ほかのターゲットの intrinsic の変形、
     ヒープの熱さを渡す `operator new` への変形はない
   - 各ターゲットの intrinsic の定数畳み込みがなく、`gvn` と `early-cse<memssa>` の不一致の多くはこれによる
+- E2: GlobalISel(`-global-isel`、`-global-isel-abort=0|1|2`)。`lib/src/CodeGen/GlobalISel` と `lib/src/Target/X86/GISel`。規則の表は `scripts/gen/x86_globalisel.py` が作る。
+  `tests/globalisel.sh` が、本家 `CodeGen/X86/GlobalISel` の各段の MIR と出力を `llc` と比べ(294件一致、1件未対応)、C のプログラム13本と乱数の関数を実行する。
+  - 移植した範囲で扱えない関数は、本家と同じく SelectionDAG に戻る。x86 が使わない Localizer、LoadStoreOpt、InlineAsmLowering は未移植。
+  - `no-ret-in-x87-reg.ll` の3つめの float は本家が誤った値を返すので、わざと SelectionDAG に戻す。`pow.ll` の定数も本家の誤りで、合わせていない。
 - E3(途中): IPO と `default<O1..O3,Os,Oz>`。比べる入力は `tests/passes-ipo.sh` と `tests/passes-o2.sh` のリストにある
   - モジュールのパス: `globaldce`、`constmerge`、`strip*`、`elim-avail-extern`、`forceattrs`、`inferattrs`、`internalize`、
     `annotation2metadata`、`globalopt`、`ipsccp`(FunctionSpecialization を含む)、`called-value-propagation`、`deadargelim`、`always-inline`

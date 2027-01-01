@@ -133,7 +133,7 @@ extension SelectionDAGBuilder
 			if (info.mValue != null)
 				info.mCallOperand = GetValue(info.mValue);
 			if (!hasSideEffect)
-				hasSideEffect = info.IsIndirect || info.HasMemory;
+				hasSideEffect = info.AccessesMemory(TLI);
 			TLI.ComputeConstraintToUse(info, .());
 			if ((info.mConstraintType == .Immediate) && info.mCallOperand.IsValid && !(info.mCallOperand.mNode is ConstantSDNode))
 				FailForAsm(call, scope $"constraint '{info.mCode}' expects an integer constant expression");

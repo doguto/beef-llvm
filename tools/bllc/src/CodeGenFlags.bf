@@ -24,11 +24,14 @@ class CodeGenFlags
 	public String mFeatures = new .() ~ delete _;
 	String mFramePointer = new .() ~ delete _;
 	RelocModel mRelocModel = .Static;
-	CodeModel mCodeModel = .Small;
+	/// Without it the module decides.
+	CodeModel? mCodeModel;
 	public CodeGenOptLevel mOptLevel = .Default;
 	uint64 mLargeDataThreshold;
 	bool? mEmulatedTLS;
 	bool? mFastISel;
+	bool mGlobalISel;
+	int mGlobalISelAbort = 1;
 	bool mFunctionSections, mDataSections, mUniqueSectionNames = true, mSeparateNamedSections, mNoZerosInBSS, mUseConstructors, mTrapUnreachable,
 		mNoTrapAfterNoreturn, mGuaranteedTailCallOpt, mKeepSymbolOrder;
 	bool mUseRegistersForDeoptValues, mUseRegistersForGCPointersInLandingPad, mPassGCPointersInCSR, mRestrictStatepointRemat, mEnablePatchPointLiveness = true, mEnableImplicitNullChecks;
@@ -106,6 +109,22 @@ class CodeGenFlags
 			if (!(uint64.Parse(value) case .Ok(out mLargeDataThreshold)))
 				return false;
 		case "-fast-isel": mFastISel = Flag();
+		case "-global-isel": mGlobalISel = Flag();
+		case "-global-isel-abort":
+			switch (value)
+			{
+			case "0", "1", "2": mGlobalISelAbort = value[0] - '0';
+			default: return false;
+			}
+		case "-regbankselect-fast": RegBankSelect.sMode = .Fast;
+		case "-regbankselect-greedy": RegBankSelect.sMode = .Greedy;
+		case "-enable-cse-in-irtranslator": IRTranslator.sCSE = Flag();
+		case "-enable-cse-in-legalizer": Legalizer.sCSE = Flag();
+		case "-pass-remarks-missed":
+			// The remarks of other passes are not there.
+			if (!value.StartsWith("gisel"))
+				return false;
+			GISel.sRemarks = true;
 		case "-O0": mOptLevel = .None;
 		case "-O1": mOptLevel = .Less;
 		case "-O2": mOptLevel = .Default;
@@ -281,9 +300,8 @@ class CodeGenFlags
 			}
 		// Programs for Linux have nothing else anyway.
 		case "-exception-model": return value == "dwarf";
-		case "-global-isel": return !Flag() && isValid;
 		// These say what to do when something fails that does not fail here, or check more of what happens.
-		case "-fast-isel-abort", "-global-isel-abort", "-verify-coalescing", "-verify-regalloc", "-verify-dom-info", "-verify-loop-info", "-verify-misched", "-enable-legalize-types-checking", "-verify-each",
+		case "-fast-isel-abort", "-disable-gisel-legality-check", "-verify-coalescing", "-verify-regalloc", "-verify-dom-info", "-verify-loop-info", "-verify-misched", "-enable-legalize-types-checking", "-verify-each",
 			"-simplifycfg-require-and-preserve-domtree", "-emit-compact-unwind-non-canonical",
 			"-machine-combiner-verify-pattern-order":
 		default:
@@ -421,7 +439,19 @@ class CodeGenFlags
 		}
 		let machine = new X86ELFMachine(module);
 		machine.mRelocModel = mRelocModel;
-		machine.mCodeModel = mCodeModel;
+		if (let model = module.GetModuleFlag("Code Model") as ConstantInt)
+		{
+			let number = model.ZExtValue;
+			if ((number < (uint64)CodeModel.Small) || (number > (uint64)CodeModel.Large))
+			{
+				if (mCodeModel == null)
+					CodeGenError.Fatal(scope $"the code model {number} of the module is not supported");
+			}
+			else
+				machine.mCodeModel = (CodeModel)number;
+		}
+		if (mCodeModel != null)
+			machine.mCodeModel = mCodeModel.Value;
 		machine.mOptLevel = mOptLevel;
 		machine.mPassRange = mPassRange;
 		machine.mLargeDataThreshold = mLargeDataThreshold;
@@ -436,6 +466,9 @@ class CodeGenFlags
 		options.mStackSymbolOrdering = !mKeepSymbolOrder;
 		options.mNoTrapAfterNoreturn = mNoTrapAfterNoreturn;
 		options.mFastISel = mFastISel;
+		options.mGlobalISel = mGlobalISel;
+		options.mGlobalISelAbort = mGlobalISelAbort == 1;
+		options.mGlobalISelWarns = mGlobalISelAbort == 2;
 		options.mUseRegistersForDeoptValues = mUseRegistersForDeoptValues;
 		options.mUseRegistersForGCPointersInLandingPad = mUseRegistersForGCPointersInLandingPad;
 		options.mEmitAddrsig = mEmitAddrsig;

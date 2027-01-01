@@ -737,6 +737,8 @@ class MachineInstr
 	public bool IsVariadic => mDescriptor.IsVariadic;
 	public bool IsPseudo => mDescriptor.IsPseudo;
 	public bool IsPreISelOpcode => mDescriptor.Has(.PreISelOpcode);
+	/// The same without the instructions that only say something about a value.
+	public bool IsPreISelGenericOpcode => (Opcode >= TargetOpcode.PRE_ISEL_GENERIC_OPCODE_START) && (Opcode <= TargetOpcode.PRE_ISEL_GENERIC_OPCODE_END);
 	public bool IsMetaInstruction => mDescriptor.Has(.Meta);
 	public bool IsReturn => Has(.Return);
 	public bool IsEHScopeReturn => Has(.EHScopeReturn);

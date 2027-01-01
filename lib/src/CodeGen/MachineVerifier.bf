@@ -11,7 +11,7 @@ using BeefLLVM.MC;
 
 namespace BeefLLVM.CodeGen;
 
-/// Finds machine code that breaks the rules that passes rely on. The rules for the operands of single generic instructions are left out.
+/// Finds machine code that breaks the rules that passes rely on.
 class MachineVerifier
 {
 	class BlockInfo
@@ -681,8 +681,10 @@ class MachineVerifier
 		}
 		if (!destType.IsValid && !sourceType.IsValid)
 			return;
+		if (!dest.IsValid || !source.IsValid)
+			return;
 		// The type may be right for a class of the physical register.
-		if (dest.IsPhysical || source.IsPhysical || !dest.IsValid || !source.IsValid)
+		if ((source.IsPhysical && HasClassFor(source.Physical, destType)) || (dest.IsPhysical && HasClassFor(dest.Physical, sourceType)))
 			return;
 		let destSize = mRegisterInfo.GetRegSizeInBits(dest, mRegInfo);
 		let sourceSize = mRegisterInfo.GetRegSizeInBits(source, mRegInfo);
@@ -768,6 +770,12 @@ class MachineVerifier
 			if (inst[i].IsReg && inst[i].Reg.IsPhysical)
 				Report("Generic instruction cannot have physical register", inst, i);
 		}
+		if (inst.NumOperands < inst.mDesc.NumOperands)
+			return;
+		let error = scope String();
+		if (!mInstrInfo.VerifyInstruction(inst, error))
+			Report(error, inst);
+		VerifyGenericOperands(inst);
 	}
 
 	// Operands

@@ -78,7 +78,7 @@ extension X86FastISel
 	// Comparisons
 
 	/// The condition code for a predicate and whether the operands have to be swapped. There is none for OEQ and UNE, which need two.
-	static (int code, bool swaps) GetX86ConditionCode(CmpPredicate predicate)
+	public static (int code, bool swaps) GetX86ConditionCode(CmpPredicate predicate)
 	{
 		switch (predicate)
 		{
