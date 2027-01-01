@@ -226,6 +226,7 @@ class MCObjectStreamer : MCStreamer
 		case .TypeObject, .TypeCommon: SetType!(ELF.SymbolType.Object);
 		case .TypeTLS: SetType!(ELF.SymbolType.TLS);
 		case .TypeNoType: SetType!(ELF.SymbolType.NoType);
+		case .WeakAntiDep: Runtime.FatalError("ELF files have no weak anti-dependencies");
 		case .TypeGnuUniqueObject:
 			SetType!(ELF.SymbolType.Object);
 			symbol.Binding = .GNUUnique;

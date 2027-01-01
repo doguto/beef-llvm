@@ -42,11 +42,15 @@ enum ExceptionModel
 {
 	DwarfCFI,
 	/// Functions register themselves at run time.
-	SjLj
+	SjLj,
+	/// The tables of Windows.
+	WinEH
 }
 
 class TargetOptions
 {
+	/// Goes into the debug information for Windows; empty if the output is not a file.
+	public String mObjectFilenameForDebug = new .() ~ delete _;
 	public bool mNoTrappingFPMath = true;
 	public BasicBlockSection mBlockSections;
 	/// The contents and the name of the profile that has the sections for BasicBlockSection.List.
@@ -184,7 +188,7 @@ abstract class TargetMachine
 	}
 
 	public bool IsPositionIndependent => mRelocModel == .PIC;
-	/// Whether the linker cannot put the symbol into another module. For ELF; the driver refuses other object formats.
+	/// Whether the linker cannot put the symbol into another module.
 	public virtual bool ShouldAssumeDSOLocal(GlobalValue global) => (global != null) && (global.mDSOLocal || global.ImpliesDSOLocal);
 	/// Whether the global may be more than 2 GB away.
 	/// How to address a thread-local variable: the best model that is possible here, or the one that the variable asks for if it is better.

@@ -429,7 +429,7 @@ extension FastISel
 			info.mArgs.Add(entry);
 		}
 		mTLI.MarkLibCallAttributes(mMF, call.mCallingConv, info.mArgs);
-		info.SetCallee(call.mType, call.mFunctionType, call.Callee, mMF.mContext.GetOrCreateSymbol(name), call, numArgs);
+		info.SetCallee(call.mType, call.mFunctionType, call.Callee, mMF.mContext.GetOrCreateSymbol(Mangler.AppendName(.. scope .(), name, mMF.mSource.DataLayout)), call, numArgs);
 		return LowerCallTo(info);
 	}
 

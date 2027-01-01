@@ -72,7 +72,7 @@ extension X86FastISel
 			return false;
 		for (let arg in func.mArgs)
 		{
-			if (arg.HasAttribute(.SwiftError))
+			if (mTLI.SupportSwiftError && arg.HasAttribute(.SwiftError))
 				return false;
 		}
 		let convention = func.mCallingConv;

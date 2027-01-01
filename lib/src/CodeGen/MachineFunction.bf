@@ -117,8 +117,12 @@ class MachineFunction
 	public List<(MachineInstr mCall, GlobalValue mCallee, uint32 mFlags)> mCalledGlobals = new .() ~ delete _;
 	public bool mExposesReturnsTwice;
 	public bool mHasWinCFI;
+	/// Labels behind calls that longjmp may return to, for Control Flow Guard.
+	public List<MCSymbol> mLongjmpTargets = new .() ~ delete _;
 	public bool mHasEHContTarget;
 	public bool mHasEHScopes;
+	/// Only for personalities that make functions of their own from handlers.
+	public WinEHFuncInfo mWinEHInfo ~ delete _;
 	public bool mHasEHFunclets;
 	public bool mCallsEHReturn;
 	public bool mCallsUnwindInit;
@@ -160,6 +164,8 @@ class MachineFunction
 		mAlign = subtarget.MinFunctionAlign;
 		if (!source.HasOptSize)
 			mAlign = Math.Max(mAlign, subtarget.PrefFunctionAlign);
+		if (EHPersonality.Classify(source.Personality).IsFunclet)
+			mWinEHInfo = new .();
 		mInfo = subtarget.CreateFunctionInfo(this);
 	}
 

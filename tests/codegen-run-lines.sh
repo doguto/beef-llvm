@@ -8,3 +8,4 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 scripts/compare-run.py tests/codegen/run-lines.txt
+scripts/compare-run.py tests/codegen/run-lines-wineh.txt

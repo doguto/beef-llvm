@@ -25,7 +25,7 @@ extension X86TargetLowering
 	public override Value GetIRStackGuard(Module module)
 	{
 		if (!HasStackGuardSlotTLS)
-			return null;
+			return base.GetIRStackGuard(module);
 		let context = module.mContext;
 		let is64Bit = Triple(mSubtarget.mTriple).IsX86_64;
 		var space = (!is64Bit || (mTM.mCodeModel == .Kernel)) ? X86AS.GS : X86AS.FS;
@@ -46,7 +46,7 @@ extension X86TargetLowering
 			return At(offset, space);
 		if (let known = module.GetNamed(symbol) as GlobalVariable)
 			return known;
-		let guard = module.AddGlobal(symbol, context.Int64Type, false, .External, null, space);
+		let guard = module.AddGlobal(symbol, is64Bit ? context.Int64Type : context.Int32Type, false, .External, null, space);
 		guard.mDSOLocal = StackProtector.HasDirectAccessToExternalData(module);
 		return guard;
 	}
@@ -69,9 +69,32 @@ extension X86TargetLowering
 
 	public override void InsertSSPDeclarations(Module module)
 	{
+		let cookie = GetLibcallName(.STACK_CHECK_GUARD), check = GetLibcallName(.SECURITY_CHECK_COOKIE);
+		if (!cookie.IsEmpty && !check.IsEmpty)
+		{
+			// Microsoft's C runtime has a variable with the guard and a function that validates it.
+			let context = module.mContext;
+			let pointer = context.GetPointer(0);
+			if (module.GetNamed(cookie) == null)
+				module.AddGlobal(cookie, pointer, false, .External, null);
+			if (module.GetNamed(check) == null)
+				module.AddFunction(check, context.GetFunction(context.VoidType, scope IRType[](pointer)));
+			if (let func = module.GetNamed(check) as IRFunction)
+			{
+				func.mCallingConv = CallingConv.cX86FastCall;
+				func.AddParamAttr(0, .InReg);
+			}
+			return;
+		}
 		let mode = StackProtector.GetStringFlag(module, "stack-protector-guard");
 		if ((mode.IsEmpty || (mode == "tls")) && HasStackGuardSlotTLS)
 			return;
 		base.InsertSSPDeclarations(module);
 	}
+
+	// Currently only MSVC CRTs XOR the frame pointer into the stack guard value.
+	public override bool UseStackGuardXorFP => Triple(mSubtarget.mTriple).IsMSVCRT;
+
+	public override SDValue EmitStackGuardXorFP(SelectionDAG dag, SDValue value, SDLoc loc) =>
+		SDValue(dag.GetMachineNode(mSubtarget.Is64Bit ? X86.XOR64_FP : X86.XOR32_FP, loc, GetPointerTy(dag.mDataLayout), value), 0);
 }

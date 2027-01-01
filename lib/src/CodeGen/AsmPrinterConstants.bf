@@ -376,6 +376,10 @@ extension AsmPrinter
 				ConstantFolding.IsConstantOffsetFromGlobal(second, ref right, ref rightOffset, mLayout))
 			{
 				let addend = leftOffset.SExtValue &- rightOffset.SExtValue;
+				// Try the generic symbol difference first.
+				let reference = mObjectFile.LowerRelativeReference(left, right, addend);
+				if (reference != null)
+					return reference;
 				let specifier = IsDSOLocalEquivalent(first) ? PLTSpecifier : 0;
 				let difference = MCBinaryExpr.CreateSub(MCSymbolRefExpr.Create(GetSymbol(left), mContext, specifier),
 					MCSymbolRefExpr.Create(GetSymbol(right), mContext), mContext);

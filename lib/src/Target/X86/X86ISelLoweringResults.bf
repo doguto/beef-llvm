@@ -234,7 +234,8 @@ extension X86TargetLowering
 				}
 				return;
 			}
-			CodeGenError.Fatal("division of i128 for Windows");
+			results.Add(LowerWin64I128OP(SDValue(n, 0), dag));
+			return;
 		case ISD.TRUNCATE:
 			let type = n.GetSimpleType(0);
 			if (GetTypeAction(type) != LegalizeTypeAction.WidenVector)
@@ -582,7 +583,11 @@ extension X86TargetLowering
 			}
 			if ((type == MVT.i128) && mSubtarget.IsTargetWin64)
 			{
-				CodeGenError.Fatal("conversion to i128 for Windows");
+				let converted = LowerWin64FPToInt128(SDValue(n, 0), dag, ref chain);
+				results.Add(converted);
+				if (isStrict)
+					results.Add(chain);
+				return;
 			}
 			let v = FPTOINTHelper(SDValue(n, 0), dag, isSigned, ref chain);
 			if (v.IsValid)

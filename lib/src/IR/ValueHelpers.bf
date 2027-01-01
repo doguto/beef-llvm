@@ -1554,6 +1554,8 @@ extension Argument
 
 	public bool HasByValAttr => HasAttribute(.ByVal);
 	public bool HasPassPointeeByValueCopyAttr => HasAttribute(.ByVal) || HasAttribute(.InAlloca) || HasAttribute(.Preallocated);
+	/// The type that an argument points to where the call copies it, or null.
+	public IRType PassPointeeByValueCopyType => (GetAttribute(.ByVal) ?? GetAttribute(.InAlloca) ?? GetAttribute(.Preallocated))?.mType;
 	public bool HasNoAliasAttr => HasAttribute(.NoAlias);
 	public bool HasReturnedAttr => HasAttribute(.Returned);
 	public bool HasStructRetAttr => HasAttribute(.StructRet);

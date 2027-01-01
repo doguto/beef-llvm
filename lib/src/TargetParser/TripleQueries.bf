@@ -9,18 +9,9 @@ namespace BeefLLVM.TargetParser;
 
 extension Triple
 {
-	public bool IsOSBinFormatELF
-	{
-		get
-		{
-			// The environment may name the format.
-			if (mEnvironment.EndsWith("elf"))
-				return true;
-			if (mEnvironment.EndsWith("coff") || mEnvironment.EndsWith("macho") || mEnvironment.EndsWith("wasm") || mEnvironment.EndsWith("goff"))
-				return false;
-			return !IsWindows && !IsDarwin && !IsAIX && !IsWasm && !IsDXIL && !IsPhysicalSPIRV && !mOS.StartsWith("uefi") && !mOS.StartsWith("zos");
-		}
-	}
+	/// UEFI uses the same files as Windows.
+	public bool IsOSBinFormatCOFF => mEnvironment.EndsWith("coff") || ((IsWindows || IsUEFI) && !IsOSBinFormatELF && !mEnvironment.EndsWith("macho"));
+	public bool IsWindowsItanium => IsWindows && mEnvironment.StartsWith("itanium");
 	public bool IsDXIL => mArch.StartsWith("dxil");
 	public bool IsNVPTX => mArch.StartsWith("nvptx");
 	public bool IsMIPS => mArch.StartsWith("mips");
@@ -37,11 +28,12 @@ extension Triple
 	public bool IsEmscripten => mOS.StartsWith("emscripten");
 	public bool IsPS => mOS.StartsWith("ps4") || mOS.StartsWith("ps5") || (((mVendor == "scei") || (mVendor == "sie")) && mOS.IsEmpty && IsX86_64);
 
+	public bool IsWindowsCoreCLR => IsWindows && mEnvironment.StartsWith("coreclr");
 	public bool IsCygwin => IsWindows && mEnvironment.StartsWith("cygnus");
 	public bool IsMinGW => IsWindows && mEnvironment.StartsWith("gnu");
 	public bool IsCygMing => IsCygwin || IsMinGW;
 	/// Uses the C runtime of Microsoft, directly or through MinGW.
-	public bool IsMSVCRT => IsWindows && !IsCygwin && !IsMinGW && !mEnvironment.StartsWith("itanium");
+	public bool IsMSVCRT => IsWindowsMSVC || IsMinGW || IsWindowsItanium;
 
 	public bool IsGNUEnvironment => mEnvironment.StartsWith("gnu") || mEnvironment.StartsWith("gnueabi");
 	public bool IsOSGlibc => (IsLinux || mOS.StartsWith("kfreebsd") || mOS.StartsWith("hurd")) && !IsAndroid && !IsMusl && (mEnvironment != "pauthtest");

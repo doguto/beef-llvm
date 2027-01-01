@@ -73,6 +73,10 @@ SHARED = re.compile("-(cost-kind=.*|strip-global-constants|(force-specialization
 MODULE = re.compile("-(mtriple|mcpu|mattr|data-layout)=")
 
 
+# Passes that only the old pass manager of opt knows, which takes each one as an option.
+LEGACY = {"x86-winehstate"}
+
+
 def oracle(data, pipeline, options, need_messages=False):
     """Exit code, module and messages of opt. Kept on disk, as upstream never changes. The messages are None unless some check needed them."""
     key = " ".join((pipeline,) + options)
@@ -82,7 +86,7 @@ def oracle(data, pipeline, options, need_messages=False):
         if result[0] != "timeout" and not (need_messages and result[2] is None):
             return result
     # A busy machine can take long. Without an answer from upstream there is nothing to compare with.
-    result = (ir.run if need_messages else ir.run_with_tail)([ir.ORACLE / "opt", "-S", "-o", "-", "-passes=" + pipeline, *options], data, timeout=1800)
+    result = (ir.run if need_messages else ir.run_with_tail)([ir.ORACLE / "opt", "-S", "-o", "-", *(["-" + name for name in pipeline.split(",")] if set(pipeline.split(",")) & LEGACY else ["-passes=" + pipeline]), *options], data, timeout=1800)
     if result[0] == "timeout":
         raise RuntimeError("opt took too long: " + key)
     if not need_messages:

@@ -71,6 +71,8 @@ extension TargetLowering
 
 	/// Registers that a landing pad gets its values in.
 	public virtual Register GetExceptionPointerRegister(Constant personality) => default;
+	/// Whether the objects that catch handlers get have to be fixed ones, as they are addressed from where the function was called.
+	public virtual bool NeedsFixedCatchObjects => false;
 	public virtual Register GetExceptionSelectorRegister(Constant personality) => default;
 
 	public MachineMemOperand.Flags GetLoadMemOperandFlags(MemoryInst load, DataLayout layout, AssumptionCache assumptions, TargetLibraryInfo libInfo)

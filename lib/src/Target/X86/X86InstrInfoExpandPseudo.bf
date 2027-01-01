@@ -45,7 +45,7 @@ extension X86InstrInfo
 		let pushed = is64Bit ? 8 : 4;
 		let block = inst.mParent;
 		let lowering = (X86FrameLowering)func.mFrameLowering;
-		let needsCFI = !lowering.HasFP(func) && func.NeedsFrameMoves;
+		let needsCFI = !lowering.HasFP(func) && lowering.NeedsDwarfCFI(func);
 		func.Build(block, inst, is64Bit ? X86.PUSH64i32 : X86.PUSH32i, inst.mDebugLoc).Imm(inst[1].Imm);
 		inst.mDesc = Get(is64Bit ? X86.POP64r : X86.POP32r);
 		if (is64Bit)

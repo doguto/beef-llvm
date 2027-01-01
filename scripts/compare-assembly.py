@@ -12,7 +12,7 @@ A test is compiled with the options of the first of its RUN lines that is for x8
 The expectation file has lines "glob <pattern>", relative to llvm/test, maybe "every <n>" to take one of n files, maybe
 "flags <options for both>", "options <options in place of those of the RUN line, for all files>", "llc <options of llc>" and
 "runs <triple>", which takes all RUN lines with their options for llc, but with this triple, and also with each of the options
-after it, separated by commas. Then "<result> <file>[: <reason>]", or with "runs" "<result> <file> <options>[: <reason>]", for each
+after it, separated by commas. "runs windows" takes the RUN lines for Windows and UEFI as they are. Then "<result> <file>[: <reason>]", or with "runs" "<result> <file> <options>[: <reason>]", for each
 that is not the same:
   diff         the output differs
   unsupported  bllc names something that it does not support yet
@@ -69,6 +69,11 @@ def runs_of(path, triple, variants):
             continue
         words = re.sub(r"2>&1|\d?[<>]\s*\S+", "", match[1]).split()
         options, position = ["-mtriple=" + triple], 0
+        if triple == "windows":
+            own = re.search(r"-mtriple[= ]\s*(\S*(?:win|cyg|uefi)\S*)", match[1])
+            if not own or "darwin" in own[1]:
+                continue
+            options = ["-mtriple=" + own[1]]
         while position < len(words):
             word = re.sub("^--", "-", words[position])
             position += 1
@@ -140,7 +145,7 @@ def main():
     for (file, options), result in zip(tasks, results):
         total[result[0] if result else "skipped"] += 1
         if result and result[0] != "same":
-            name = file.replace(graphs.TESTS, "") + (" " + " ".join(options[1:]) if triple else "")
+            name = file.replace(graphs.TESTS, "") + (" " + " ".join(options[triple[0] != "windows":]) if triple else "")
             actual.append("%s %s%s" % (result[0], name, ": " + result[1] if result[1] else ""))
             if result[1]:
                 reasons[result[1]] += 1

@@ -37,6 +37,7 @@ extension AsmPrinter
 				text.Append("\n\t.att_syntax");
 			text.Append('\n');
 			EmitAssembly(text, isIntel);
+			EmitInlineAsmEnd(inst);
 		}
 		// Emit the #NOAPP end marker. This has to happen even if verbose-asm isn't enabled, so we use EmitRawComment.
 		mStreamer.EmitRawComment("NO_APP");

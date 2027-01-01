@@ -44,7 +44,6 @@ struct Triple
 		}
 	}
 
-	public bool IsPS => mOS.StartsWith("ps4") || mOS.StartsWith("ps5");
 	public bool IsX86_32 => (mArch.Length == 4) && (mArch[0] == 'i') && (mArch[1] >= '3') && (mArch[1] <= '9') && mArch.EndsWith("86");
 	public bool IsX86_64 => (mArch == "x86_64") || (mArch == "amd64") || (mArch == "x86_64h");
 	public bool IsX86 => IsX86_32 || IsX86_64;

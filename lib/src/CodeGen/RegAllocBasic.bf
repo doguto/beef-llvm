@@ -52,6 +52,7 @@ class RegAllocBasic : ILiveRangeEditOwner
 		RegAllocGreedy.CheckSupported(func);
 		func.mProperties &= ~.IsSSA;
 		func.mProperties |= .TracksDebugUserValues;
+		func.mRegInfo.FreezeReservedRegs();
 		scope RegAllocBasic(func, manager).Allocate(manager);
 	}
 

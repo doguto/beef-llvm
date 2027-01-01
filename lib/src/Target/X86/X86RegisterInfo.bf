@@ -241,6 +241,7 @@ class X86RegisterInfo : TargetRegisterInfo
 		let hasSSE = subtarget.HasSSE1;
 		let hasAVX = subtarget.HasAVX;
 		let hasAVX512 = subtarget.HasAVX512;
+		let isWin64 = subtarget.IsTargetWin64;
 		if (!mIs64Bit)
 		{
 			switch (convention)
@@ -258,27 +259,33 @@ class X86RegisterInfo : TargetRegisterInfo
 		// anyregcc
 		case 13: name.Append(hasAVX ? "64_AllRegs_AVX" : "64_AllRegs"); return;
 		// preserve_mostcc, preserve_allcc, preserve_nonecc
-		case 14: name.Append("64_RT_MostRegs"); return;
+		case 14: name.Append(isWin64 ? "Win64_RT_MostRegs" : "64_RT_MostRegs"); return;
 		case 15: name.Append(hasAVX ? "64_RT_AllRegs_AVX" : "64_RT_AllRegs"); return;
 		case 21: name.Append("64_NoneRegs"); return;
 		// cxx_fast_tlscc
 		case 17: name.Append((!ofCall && Info(func).mIsSplitCSR) ? "64_CXX_TLS_Darwin_PE" : "64_TLS_Darwin"); return;
 		// intel_ocl_bicc
-		case 77: name.Append(hasAVX512 ? "64_Intel_OCL_BI_AVX512" : hasAVX ? "64_Intel_OCL_BI_AVX" : "64_Intel_OCL_BI"); return;
+		case 77:
+			if (isWin64 && !hasAVX)
+				break;
+			name.Append(isWin64 ? "Win64" : "64", hasAVX512 ? "_Intel_OCL_BI_AVX512" : hasAVX ? "_Intel_OCL_BI_AVX" : "_Intel_OCL_BI");
+			return;
 		// x86_regcallcc
-		case 92: name.Append(hasSSE ? "SysV64_RegCall" : "SysV64_RegCall_NoSSE"); return;
+		case 92: name.Append(isWin64 ? "Win64" : "SysV64", hasSSE ? "_RegCall" : "_RegCall_NoSSE"); return;
 		// cfguard_checkcc
 		case 19: name.Append(hasSSE ? "Win32_CFGuard_Check" : "Win32_CFGuard_Check_NoSSE"); return;
 		case CallingConv.cCold: name.Append("64_MostRegs"); return;
 		case CallingConv.cWin64: name.Append((hasSSE || ofCall) ? "Win64" : "Win64_NoSSE"); return;
 		// swifttailcc
-		case 20: name.Append("64_SwiftTail"); return;
+		case 20: name.Append(isWin64 ? "Win64_SwiftTail" : "64_SwiftTail"); return;
 		case CallingConv.cX86_64SysV: name.Append((!ofCall && func.mCallsEHReturn) ? "64EHRet" : "64"); return;
 		// x86_intrcc
 		case 83: name.Append(hasAVX512 ? "64_AllRegs_AVX512" : hasAVX ? "64_AllRegs_AVX" : hasSSE ? "64_AllRegs" : "64_AllRegs_NoSSE"); return;
 		}
 		if (mIs64Bit && HasSwiftErrorArgument(func.mSource))
-			name.Append("64_SwiftError");
+			name.Append(isWin64 ? "Win64_SwiftError" : "64_SwiftError");
+		else if (isWin64 || subtarget.IsTargetUEFI64)
+			name.Append((hasSSE || ofCall) ? "Win64" : "Win64_NoSSE");
 		else if (!mIs64Bit)
 			name.Append((!ofCall && func.mCallsEHReturn) ? "32EHRet" : "32");
 		else
@@ -468,7 +475,12 @@ class X86RegisterInfo : TargetRegisterInfo
 		let frameIndex = inst[index].Index;
 		var register = mStackPointer;
 		// A return comes after the epilogue, so that the stack pointer is where it was on entry.
+		// Funclets save vector registers in frames of their own.
+		let block = inst.mParent;
+		let terminator = block.FirstTerminator;
+		let isFuncletEpilogue = X86FrameLowering.IsFuncletReturn(terminator);
 		var offset = inst.IsReturn ? lowering.GetFrameIndexReferenceSP(func, frameIndex, 0) :
+			(mIs64Bit && (block.mIsEHFuncletEntry || isFuncletEpilogue)) ? lowering.GetWin64EHFrameIndexReference(func, frameIndex, out register) :
 			lowering.GetFrameIndexReference(func, frameIndex, out register);
 		if (inst.Opcode == TargetOpcode.LOCAL_ESCAPE)
 		{

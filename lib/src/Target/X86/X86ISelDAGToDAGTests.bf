@@ -56,7 +56,7 @@ static class X86ISelDAGToDAGTests
 		let source = module.AddFunction("f", context.GetFunction(context.VoidType, .()));
 		if (!features.IsEmpty)
 			source.AddFnAttr("target-features", features);
-		let mcContext = scope MCContext(scope X86ELFMCAsmInfo(), X86MCTargetDesc.RegisterInfo);
+		let mcContext = scope MCContext(scope X86MCAsmInfo(), X86MCTargetDesc.RegisterInfo);
 		let machine = scope TestMachine();
 		machine.mTriple.Set(module.mTargetTriple);
 		let features2 = scope X86Subtarget(source, null, machine);

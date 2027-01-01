@@ -2,7 +2,7 @@
 
 ## 現在地
 
-E2(x86-64 ELF のコード生成は DWARF のデバッグ情報も含めてほぼ揃い、i686 と x32 も出せる)、M7 と E3(`default<O1..O3,Os,Oz>` のパイプラインまで。残りはベクトル化)
+E2(x86-64 ELF のコード生成は DWARF のデバッグ情報も含めてほぼ揃い、i686、x32 と、Windows のアセンブリも出せる)、M7 と E3(`default<O1..O3,Os,Oz>` のパイプラインまで。残りはベクトル化)
 
 ## 記録
 
@@ -48,7 +48,15 @@ E2(x86-64 ELF のコード生成は DWARF のデバッグ情報も含めてほ�
   - 分割スタック、HiPE のプロローグ、2 GB 以上のスタックフレーム(RegScavenger)、暗黙の NULL チェック(`-enable-implicit-null-checks`)に対応。
   - AMX: タイルのレジスタ割り当てと構成の読み込み(最適化あり・なし)、タイルとベクトルの変換、タイルを使わないループへの展開(`-enable-x86-scalar-amx`)。
     本家 `CodeGen/X86/AMX` の全 RUN 行が `llc` と一致する(`tests/codegen/x86-amx.txt`。IPRA を使うものも含む)。
-  - 未対応(エラーで止まる): funclet 形式の例外処理、投機実行対策のうち LVI のロード、Windows / Darwin、
+  - i686 と x32(`-mtriple=i686-*`、`x86_64-*-gnux32`): x87、MMX、各呼び出し規約、PIC、例外処理を含む。`tests/assembly.sh` が、本家の .ll を
+    この2つに向けて `llc` と比べる。
+  - Windows(MSVC、MinGW、Cygwin、Itanium、CoreCLR、UEFI)のアセンブリ出力: COFF のセクションと COMDAT、`.seh_*` の巻き戻し情報、
+    Win64 と 32 bit の呼び出し規約、スタックの確保、TLS、Control Flow Guard、スタック保護、funclet 形式の例外処理(C++、SEH、`-EHa`、CoreCLR)。`tests/windows.sh` が、本家の Windows 用 RUN 行と、
+    本家の .ll を Windows に向けたものを `llc` と比べる。未対応(エラーで止まる): CodeView、32 bit の `__C_specific_handler`、`vectorcall`、COFF のオブジェクト出力、
+    unwind v2、import call optimization、hot patching。例外処理の前処理パスは `tests/passes-wineh.sh`、RUN 行は `tests/codegen-run-lines.sh`。
+    Windows 用の `.s` も読める(`tests/mc-windows.sh`。`.cv_*` は未対応)。
+  - SjLj 形式の例外処理(`-exception-model=sjlj`。x86-64、i686、x32)。`tests/sjlj-exceptions.sh`。
+  - 未対応(エラーで止まる): 投機実行対策のうち LVI のロード、Darwin、
     medium コードモデルの一部。
   - `-O0` は本家と同じく FastISel、RegAllocFast を使う。ReplaceWithVeclib(`-vector-library`)、VLIW スケジューラもない。
   - `pr40730.ll` で、定数をシャッフルした結果を畳まず、命令が2つ多くなる。`half.ll` を AVX2 向けにすると、逆に本家が2つに分けるブレンドを1つにまとめる。
@@ -115,7 +123,7 @@ E2(x86-64 ELF のコード生成は DWARF のデバッグ情報も含めてほ�
   結果は `tests/passes/*.txt` に、本家と一致しない入力だけを並べる
   - `instsimplify`、`dce`、`adce`、`bdce`、`sccp`、`early-cse`、`mem2reg`、`sroa`、`gvn`、`memcpyopt`、`dse`、`instcombine`、
     `simplifycfg`、`reassociate`
-  - `loop-simplify`、`lcssa`、`licm`、`break-crit-edges`、`mergereturn`
+  - `loop-simplify`、`lcssa`、`licm`、`break-crit-edges`、`mergereturn`、`reg2mem`、`add-discriminators`
   - ScalarEvolution(`print<scalar-evolution>` と `verify<scalar-evolution>`)と、それを使う `loop-deletion`、`loop-rotate`、`indvars`、
     `loop-unroll`、`loop-unroll-full`、`loop-idiom`、`print<hash-recognize>`。未移植: ScalarEvolutionDivision、
     最適化の remark、`verify<scalar-evolution>` の一部の検査。

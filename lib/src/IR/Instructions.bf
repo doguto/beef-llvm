@@ -517,6 +517,19 @@ class PHINode : Instruction
 		RemoveOperand(last * 2);
 	}
 
+	/// The entries behind the removed one move up.
+	public void RemoveIncomingInOrder(int index)
+	{
+		let last = NumIncoming - 1;
+		for (int i = index; i < last; i++)
+		{
+			SetIncomingValue(i, GetIncomingValue(i + 1));
+			SetIncomingBlock(i, GetIncomingBlock(i + 1));
+		}
+		RemoveOperand(last * 2 + 1);
+		RemoveOperand(last * 2);
+	}
+
 	/// The value arriving from block, or null.
 	public Value GetValueFor(BasicBlock block)
 	{

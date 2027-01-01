@@ -23,7 +23,7 @@ static class X86SelectDAGTests
 		if (!(LLParser.Parse(context, body, "test", error, scope => X86TargetMachine.GetDataLayout) case .Ok(let module)))
 			Test.FatalError(scope $"cannot parse the test: {error}");
 		module.mTargetTriple.Set("x86_64-unknown-linux-gnu");
-		let mcContext = scope MCContext(scope X86ELFMCAsmInfo(), X86MCTargetDesc.RegisterInfo);
+		let mcContext = scope MCContext(scope X86MCAsmInfo(), X86MCTargetDesc.RegisterInfo);
 		let text = scope String();
 		IRFunction source = null;
 		for (let func in module.mFunctions)
@@ -31,7 +31,7 @@ static class X86SelectDAGTests
 			if (func.mFirst != null)
 				source = func;
 		}
-		X86SelectDAG.Run(source, mcContext, scope X86ELFMachine(module), scope AnalysisManager(), scope (func) =>
+		X86SelectDAG.Run(source, mcContext, scope X86Machine(module), scope AnalysisManager(), scope (func) =>
 			{
 				for (var block = func.FirstBlock; block != null; block = block.mNext)
 				{

@@ -434,7 +434,7 @@ class SelectionDAGTests
 		let module = new Module(context, "test");
 		module.mDataLayout.Parse(X86TargetMachine.cDataLayout, scope .()).Get();
 		let source = module.AddFunction("f", context.GetFunction(context.VoidType, .()));
-		let asmInfo = scope X86ELFMCAsmInfo();
+		let asmInfo = scope X86MCAsmInfo();
 		let mcContext = scope MCContext(asmInfo, X86MCTargetDesc.RegisterInfo);
 		let subtarget = scope X86CodeGenSubtarget(scope X86Subtarget(source, null));
 		let func = scope MachineFunction(source, mcContext, subtarget);

@@ -1,0 +1,24 @@
+windows MC/COFF MC/X86 MC/AsmParser
+accept MC/COFF/seh-align2.s -triple=x86_64-pc-win32
+accept MC/COFF/seh-align3.s -triple=x86_64-pc-win32
+errors MC/COFF/cv-errors.s -triple=i686-pc-win32
+errors MC/COFF/cv-fpo-errors.s -triple=i686-windows-msvc
+errors MC/COFF/cv-loc-cross-section.s -triple=x86_64-pc-win32
+errors MC/COFF/section-comdat-conflict.s -triple=i386-pc-win32
+reject MC/COFF/cv-def-range-align.s -triple=x86_64-windows-msvc
+reject MC/COFF/cv-def-range-gap.s -triple=x86_64-pc-win32
+reject MC/COFF/cv-def-range.s -triple=i686-pc-win32
+reject MC/COFF/cv-empty-file-table.s -triple=i686-pc-win32
+reject MC/COFF/cv-empty-linetable.s -triple=i686-pc-win32
+reject MC/COFF/cv-fpo-csrs.s -triple=i686-windows-msvc
+reject MC/COFF/cv-fpo-realign.s -triple=i686-windows-msvc
+reject MC/COFF/cv-fpo-setframe.s -triple=i686-windows-msvc
+reject MC/COFF/cv-inline-linetable-infloop.s -triple=x86_64-pc-win32
+reject MC/COFF/cv-inline-linetable-unlikely.s -triple=x86_64-windows
+reject MC/COFF/cv-inline-linetable-unreachable.s -triple=i686-pc-win32
+reject MC/COFF/cv-inline-linetable.s -triple=i686-pc-win32
+reject MC/COFF/cv-loc-unreachable-2.s -triple=i686-pc-win32
+reject MC/COFF/cv-loc-unreachable.s -triple=i686-pc-win32
+reject MC/COFF/cv-loc.s -triple=x86_64-pc-win32
+reject MC/COFF/cv-string.s -triple=i686-windows-msvc
+reject MC/COFF/early-dce.s -triple=i686-windows -g

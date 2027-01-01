@@ -27,22 +27,41 @@ static class X86TargetMachine
 		let isI386 = (arch.Length == 4) && (arch[0] == 'i') && (arch[1] >= '3') && (arch[1] <= '9') && arch.EndsWith("86");
 		if (!isI386 && (arch != "x86") && !arch.StartsWith("x86_64"))
 			return false;
-		for (let other in StringView[?]("windows", "win32", "mingw", "cygwin", "uefi", "apple", "darwin", "macos", "macho", "coff", "iamcu"))
+		for (let other in StringView[?]("apple", "darwin", "macos", "macho", "iamcu"))
 		{
 			if (triple.Contains(other))
 				return false;
 		}
-		return true;
+		// Other systems do not have COFF files.
+		let parsed = Triple(triple);
+		return parsed.IsOSBinFormatCOFF || parsed.IsOSBinFormatELF || (!triple.Contains("windows") && !triple.Contains("uefi") && !triple.EndsWith("coff"));
 	}
 
 	/// Appends the data layout for a triple.
 	public static void GetDataLayout(StringView triple, String layout)
 	{
+		let parsed = Triple(triple);
+		if (parsed.IsOSBinFormatCOFF)
+		{
+			switch (X86MCTargetDesc.GetWidth(triple))
+			{
+			case .LP64: layout.Append("e-m:w-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128");
+			case .ILP32: layout.Append("e-m:w-p:32:32-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128");
+			case .I386:
+				// The stack is aligned to 32 bits, and long double to 128 bits only for the tools of Microsoft.
+				layout.AppendF($"e-m:x-p:32:32-p270:32:32-p271:32:32-p272:64:64-{parsed.IsUEFI ? "i128:128-f64:32:64" : "i64:64-i128:128"}-f80:{parsed.IsWindowsMSVC ? 128 : 32}-n8:16:32-{parsed.IsUEFI ? "S128" : "a:0:32-S32"}");
+			}
+			return;
+		}
 		switch (X86MCTargetDesc.GetWidth(triple))
 		{
 		case .LP64: layout.Append(cDataLayout);
 		case .ILP32: layout.Append("e-m:e-p:32:32-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128");
-		case .I386: layout.Append("e-m:e-p:32:32-p270:32:32-p271:32:32-p272:64:64-i128:128-f64:32:64-f80:32-n8:16:32-S128");
+		case .I386:
+			if (parsed.IsWindows)
+				layout.AppendF($"e-m:e-p:32:32-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:{parsed.IsWindowsMSVC ? 128 : 32}-n8:16:32-a:0:32-S32");
+			else
+				layout.Append("e-m:e-p:32:32-p270:32:32-p271:32:32-p272:64:64-i128:128-f64:32:64-f80:32-n8:16:32-S128");
 		}
 	}
 
@@ -224,6 +243,7 @@ static class X86TargetMachine
 			analyses.Clear();
 		}
 
+		let lastKnown = module.mFunctions.IsEmpty ? null : module.mFunctions.Back;
 		for (let source in functions)
 		{
 			if ((source.mFirst == null) || (source.mLinkage == .AvailableExternally))
@@ -231,6 +251,13 @@ static class X86TargetMachine
 			Generate(source, number++, false);
 			if (context.HadError)
 				break;
+		}
+		// The exception handlers that passes over the IR have added.
+		for (var i = module.mFunctions.IndexOf(lastKnown) + 1; (i < module.mFunctions.Count) && !context.HadError; i++)
+		{
+			let source = module.mFunctions[i];
+			if ((source.mFirst != null) && !added.Contains(source))
+				Generate(source, number++, false);
 		}
 		if (outlines && !context.HadError)
 		{

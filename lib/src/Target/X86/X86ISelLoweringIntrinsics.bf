@@ -57,15 +57,30 @@ extension X86TargetLowering
 	///   ParentFP = RegNodeBase - ParentFrameOffset
 	/// Subtracting RegNodeSize takes us to the offset of the registration node, and
 	/// subtracting the offset (negative on x86) takes us back to the parent FP.
-	/// It's possible that the parent function no longer has a personality function
-	/// if the exceptional code was optimized away, in which case we just return
-	/// the incoming EBP.
-	/// Get an MCSymbol that will ultimately resolve to the frame offset of the EH
-	/// registration, or the .set_setframe offset.
-	/// Return EntryEBP + ParentFrameOffset for x64. This adjusts from RSP after
-	/// prologue to RBP in the parent function.
-	/// RegNodeBase = EntryEBP - RegNodeSize
-	/// ParentFP = RegNodeBase - ParentFrameOffset
+	SDValue RecoverFramePointer(SelectionDAG dag, IRFunction source, SDValue entryEBP)
+	{
+		// It's possible that the parent function no longer has a personality function if the exceptional code was optimized away, in which case we just return
+		// the incoming EBP.
+		if (source.Personality == null)
+			return entryEBP;
+		// Get an MCSymbol that will ultimately resolve to the frame offset of the EH registration, or the .set_setframe offset.
+		let symbol = dag.mMF.mContext.GetOrCreateParentFrameOffsetSymbol(DwarfDebug.DropManglingEscape(source.Name));
+		let type = entryEBP.SimpleType;
+		let loc = SDLoc();
+		let offset = dag.GetNode(ISD.LOCAL_RECOVER, loc, type, dag.GetMCSymbol(symbol, type));
+		// Return EntryEBP + ParentFrameOffset for x64. This adjusts from RSP after prologue to RBP in the parent function.
+		if (mSubtarget.Is64Bit)
+			return dag.GetNode(ISD.ADD, loc, type, entryEBP, offset);
+		// The size is 6 32-bit words for SEH and 4 for C++ EH. See X86WinEHStatePass for the full struct definition.
+		let personality = EHPersonality.Classify(source.Personality);
+		if ((personality != .MSVC_X86SEH) && (personality != .MSVC_CXX))
+			CodeGenError.Fatal("can only recover FP for 32-bit MSVC EH personality functions");
+		let size = dag.GetConstant((personality == .MSVC_X86SEH) ? 24 : 16, loc, type);
+		// RegNodeBase = EntryEBP - RegNodeSize
+		// ParentFP = RegNodeBase - ParentFrameOffset
+		return dag.GetNode(ISD.SUB, loc, type, dag.GetNode(ISD.SUB, loc, type, entryEBP, size), offset);
+	}
+
 	SDValue LowerINTRINSICWOCHAIN(SDValue op, SelectionDAG dag)
 	{
 		// Helper to detect if the operand is CUR_DIRECTION rounding mode.
@@ -752,8 +767,29 @@ extension X86TargetLowering
 			let func = dag.mMF;
 			let table = func.mContext.GetOrCreateSymbol(scope $"GCC_except_table{func.mNumber}");
 			return dag.GetNode(GetGlobalWrapperKind(null, 0), op, op.Type, dag.GetMCSymbol(table, GetPointerTy(dag.mDataLayout)));
-		case "llvm.x86.seh.lsda", "llvm.eh.recoverfp", "llvm.localaddress":
-			CodeGenError.Fatal(scope $"intrinsic {intNo}, which is for structured exception handling");
+		case "llvm.x86.seh.lsda":
+			// Compute the symbol for the LSDA. We know it'll get emitted later.
+			let source = (IRFunction)((GlobalAddressSDNode)op.mNode[1].mNode).mGlobal;
+			let table = dag.mMF.mContext.GetOrCreateLSDASymbol(DwarfDebug.DropManglingEscape(source.Name));
+			// Generate a simple absolute symbol reference. This intrinsic is only supported on 32-bit Windows, which isn't PIC.
+			return dag.GetNode(X86ISD.Wrapper, op, op.Type, dag.GetMCSymbol(table, op.Type));
+		case "llvm.eh.recoverfp":
+			let source = (op.mNode[1].mNode as GlobalAddressSDNode)?.mGlobal as IRFunction;
+			if (source == null)
+				CodeGenError.Fatal("llvm.eh.recoverfp must take a function as the first argument");
+			return RecoverFramePointer(dag, source, op.mNode[2]);
+		case "llvm.localaddress":
+			// Returns one of the stack, base, or frame pointer registers, depending on which is used to reference local variables.
+			let func = dag.mMF;
+			let registers = X86RegisterInfo.Of(func);
+			MCRegister register;
+			if (registers.HasBasePointer(func))
+				register = registers.mBasePointer;
+			else if (registers.HasStackRealignment(func) || !func.mFrameLowering.HasFP(func))
+				register = mSubtarget.IsTarget64BitLP64 ? X86.RSP : X86.ESP;
+			else
+				register = mSubtarget.IsTarget64BitLP64 ? X86.RBP : X86.EBP;
+			return dag.GetCopyFromReg(dag.EntryNode, op, Register(register), op.Type);
 		case "llvm.x86.avx512.vp2intersect.q.512", "llvm.x86.avx512.vp2intersect.q.256", "llvm.x86.avx512.vp2intersect.q.128",
 			"llvm.x86.avx512.vp2intersect.d.512", "llvm.x86.avx512.vp2intersect.d.256", "llvm.x86.avx512.vp2intersect.d.128":
 			SDLoc loc = op;

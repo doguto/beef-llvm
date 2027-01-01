@@ -7,8 +7,6 @@ from CodeGen/X86/shrink-wrap*.ll
 before cfi-instr-inserter
 run cfi-instr-inserter
 unsupported CodeGen/X86/code_placement_eh.ll
-unsupported CodeGen/X86/epilogue-cfi-fp.ll
-unsupported CodeGen/X86/epilogue-cfi-no-fp.ll
 unsupported CodeGen/X86/issue64826-switferror-eh.ll
 unsupported CodeGen/X86/seh-catchpad.ll
 unsupported CodeGen/X86/seh-except-finally.ll

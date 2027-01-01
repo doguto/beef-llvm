@@ -7,6 +7,7 @@ using System;
 using System.Collections;
 using BeefLLVM.BinaryFormat;
 using BeefLLVM.MC;
+using BeefLLVM.TargetParser;
 
 namespace BeefLLVM.Target;
 
@@ -22,8 +23,8 @@ static class X86MCTargetDesc
 
 	static X86RegisterInfo[3] sRegisterInfos ~ { for (let info in _) delete info; };
 	static MCInstrInfo sInstrInfo ~ delete _;
-	static X86ELFMCAsmInfo[3] sAsmInfos ~ { for (let info in _) delete info; };
-	static X86ELFMCAsmInfo[3] sIntelAsmInfos ~ { for (let info in _) delete info; };
+	static X86MCAsmInfo[3] sAsmInfos ~ { for (let info in _) delete info; };
+	static X86MCAsmInfo[3] sIntelAsmInfos ~ { for (let info in _) delete info; };
 
 	/// Registers and register classes, numbered by X86.RAX and X86RegClass.GR64. Created on first use, like the other tables.
 	public static X86RegisterInfo GetRegisterInfo(X86Width width) => sRegisterInfos[(.)width] ??
@@ -45,6 +46,30 @@ static class X86MCTargetDesc
 		if (isIntel)
 			return sIntelAsmInfos[(.)width] ?? (sIntelAsmInfos[(.)width] = new .(true, width));
 		return sAsmInfos[(.)width] ?? (sAsmInfos[(.)width] = new .(false, width));
+	}
+
+	/// For COFF files: first the widths, then whether the tools are those of MinGW, then whether the syntax is that of Intel.
+	static X86MCAsmInfo[12] sCOFFAsmInfos ~ { for (let info in _) delete info; };
+	/// The one for the system of a triple.
+	public static MCAsmInfo GetAsmInfo(StringView triple, bool isIntel)
+	{
+		let parsed = Triple(triple);
+		let width = GetWidth(triple);
+		if (!parsed.IsOSBinFormatCOFF)
+			return GetAsmInfo(width, isIntel);
+		let isGNU = parsed.IsCygMing || parsed.IsWindowsItanium;
+		var info = ref sCOFFAsmInfos[(int)width * 4 + (isGNU ? 2 : 0) + (isIntel ? 1 : 0)];
+		if (info == null)
+			info = new .(isIntel, width, isGNU);
+		return info;
+	}
+
+	/// The context for the files of a target.
+	public static MCContext CreateContext(bool isIntel, StringView triple)
+	{
+		let width = GetWidth(triple);
+		return new .(GetAsmInfo(triple, isIntel), GetRegisterInfo(width))
+			{ mDefaultMode = width.Is64Bit ? X86Mode.Is64Bit : X86Mode.Is32Bit, mUnwindType = width.Is64Bit ? ELF.SHT_X86_64_UNWIND : ELF.SHT_PROGBITS };
 	}
 
 	/// isIntel chooses the syntax of assembly, unless a directive changes it.

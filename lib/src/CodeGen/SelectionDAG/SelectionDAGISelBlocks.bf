@@ -349,6 +349,36 @@ extension SelectionDAGISel
 		}
 	}
 
+	/// Whether something uses the exception that a catchpad gets.
+	static bool HasExceptionPointerOrCodeUser(Instruction pad)
+	{
+		for (let use in pad.Uses)
+		{
+			let call = use.mUser as CallBase;
+			if ((call != null) && ((call.IntrinsicID == .EhExceptionpointer) || (call.IntrinsicID == .EhExceptioncode)))
+				return true;
+		}
+		return false;
+	}
+
+	void PrepareEHPad(Instruction pad)
+	{
+		if (let landingPad = pad as LandingPadInst)
+		{
+			PrepareEHLandingPad(landingPad);
+			return;
+		}
+		// Catchpads have one live-in register, which typically holds the exception pointer or code.
+		if ((pad.mOpcode != .CatchPad) || !HasExceptionPointerOrCodeUser(pad))
+			return;
+		let block = mFuncInfo.mBlock;
+		// Get or create the virtual register to hold the pointer or code. Mark the live in physreg and copy into the vreg.
+		let register = mTLI.GetExceptionPointerRegister(mMF.mSource.Personality);
+		block.AddLiveIn(register.Physical);
+		let virtualRegister = mFuncInfo.GetCatchPadExceptionPointer(pad, mTLI.GetRegClassFor(mTLI.GetPointerTy(mDAG.mDataLayout)));
+		mMF.Build(block, mFuncInfo.mInsertPoint, TargetOpcode.COPY).Def(virtualRegister).Use(register, .Kill);
+	}
+
 	/// The label and the copies of registers at the start of a landing pad.
 	void PrepareEHLandingPad(LandingPadInst inst)
 	{
@@ -429,13 +459,16 @@ extension SelectionDAGISel
 				}
 				mFuncInfo.mVisitedBlocks.Add(block);
 			}
+			// Blocks that only stand for a choice between handlers have no code.
+			if (block.FirstNonPHI is CatchSwitchInst)
+				continue;
 			PreserveFakeUses(block);
 			SetInsertPoint(mFuncInfo.GetBlock(block));
 			SetOptForSize(IsForSize(block));
 			mFuncInfo.mExceptionPointer = default;
 			mFuncInfo.mExceptionSelector = default;
 			if (block.IsEHPad)
-				PrepareEHLandingPad((LandingPadInst)block.FirstNonPHI);
+				PrepareEHPad(block.FirstNonPHI);
 			let begin = block.FirstNonPHI;
 			Instruction end = null;
 			if (fast != null)
@@ -445,7 +478,7 @@ extension SelectionDAGISel
 				end = SelectFast(block, fast);
 			}
 			if ((mStackProtector != null) && mStackProtector.ShouldEmitSDCheck(block))
-				mStackCheck.Initialize(block, mFuncInfo.mBlock);
+				mStackCheck.Initialize(block, mFuncInfo.mBlock, func.HasMinSize && (mTLI.GetSSPStackGuardCheck(func.mModule) != null));
 			if (begin != end)
 			{
 				SelectBasicBlock(begin, end, let hadTailCall);
@@ -457,8 +490,34 @@ extension SelectionDAGISel
 			mFuncInfo.mPHINodesToUpdate.Clear();
 			mElidedArgCopyInstrs.Clear();
 		}
+		// Report the states of blocks for asynchronous exceptions.
+		if ((mMF.mWinEHInfo != null) && (mMF.mSource.mModule.GetModuleFlag("eh-asynch") != null))
+			ReportIPToStateForBlocks();
 		mStackProtector?.CopyToFrame(mMF.mFrame);
 		mSwiftError.Propagate();
+	}
+
+	void ReportIPToStateForBlocks()
+	{
+		for (let block in mMF.Blocks)
+		{
+			// Report IP range only for blocks with faulty instructions.
+			bool mayFault = false;
+			for (let inst in block.mSource.Instructions)
+				mayFault |= (inst.mOpcode == .Load) || (inst.mOpcode == .Store) || (inst is CallBase);
+			let first = block.FirstNonPHI;
+			if (!mayFault || (first == null) || first.IsTerminator)
+				continue;
+			let beginLabel = mMF.mContext.CreateTempSymbol(), endLabel = mMF.mContext.CreateTempSymbol();
+			mMF.mWinEHInfo.mBlockToStateMap.TryGetValue(block.mSource, let state);
+			mMF.mWinEHInfo.AddIPToStateRange(state, beginLabel, endLabel);
+			mMF.Build(block, first, TargetOpcode.EH_LABEL, mSDB.Loc.mDebugLoc).Add(.Symbol(beginLabel));
+			// Insert before (possible multiple) terminators.
+			var last = block.mLast;
+			while (last.IsTerminator)
+				last = last.mPrev;
+			mMF.Build(block, last.mNext, TargetOpcode.EH_LABEL, mSDB.Loc.mDebugLoc).Add(.Symbol(endLabel));
+		}
 	}
 
 	static void AddIncoming(MachineInstr phi, Register register, MachineBasicBlock block)

@@ -267,7 +267,19 @@ extension X86TargetLowering
 					return dag.GetNode(ISD.MERGE_VALUES, loc, op.mNode.mTypes, result, op.mNode[0]);
 				}
 			case "llvm.x86.seh.ehregnode", "llvm.x86.seh.ehguard":
-				CodeGenError.Fatal(scope $"intrinsic {intNo}, which is for structured exception handling");
+				let ehInfo = dag.mMF.mWinEHInfo;
+				if (ehInfo == null)
+					CodeGenError.Fatal(scope $"{intNo} only lives in functions using WinEH");
+				// Cast the operand to an alloca, and remember the frame index.
+				let slot = op.mNode[2].mNode as FrameIndexSDNode;
+				if (slot == null)
+					CodeGenError.Fatal(scope $"{intNo} expects a static alloca");
+				if (intNo == "llvm.x86.seh.ehguard")
+					ehInfo.mEHGuardFrameIndex = slot.mIndex;
+				else
+					ehInfo.mEHRegNodeFrameIndex = slot.mIndex;
+				// Return the chain operand without making any DAG nodes.
+				return op.mNode[0];
 			case "llvm.x86.rdpkru":
 				SDLoc loc = op;
 				let vts = dag.GetVTList(MVT.i32, MVT.Other);

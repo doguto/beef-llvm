@@ -57,7 +57,7 @@ extension X86TargetLowering
 		(opcode == ISD.SMULO) || (opcode == ISD.UMULO);
 
 	/// Whether large stack frames are probed with inline code.
-	public bool HasInlineStackProbe(MachineFunction func) => !mSubtarget.IsOSWindows && !func.mSource.HasFnAttribute("no-stack-arg-probe") &&
+	public bool HasInlineStackProbe(MachineFunction func) => !mSubtarget.IsOSWindows && !mSubtarget.IsTargetUEFI && !func.mSource.HasFnAttribute("no-stack-arg-probe") &&
 		(func.mSource.GetFnAttribute("probe-stack")?.mString == "inline-asm");
 
 	/// Whether a function is called to probe the stack.
@@ -65,6 +65,6 @@ extension X86TargetLowering
 	{
 		if (HasInlineStackProbe(func))
 			return false;
-		return func.mSource.HasFnAttribute("probe-stack") || (mSubtarget.IsOSWindows && !mSubtarget.IsTargetMachO && !func.mSource.HasFnAttribute("no-stack-arg-probe"));
+		return func.mSource.HasFnAttribute("probe-stack") || ((mSubtarget.IsOSWindows || mSubtarget.IsTargetUEFI) && !mSubtarget.IsTargetMachO && !func.mSource.HasFnAttribute("no-stack-arg-probe"));
 	}
 }

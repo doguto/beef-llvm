@@ -1,0 +1,8 @@
+glob CodeGen/WinEH/*.ll
+glob CodeGen/X86/*win*.ll
+glob CodeGen/X86/*catch*.ll
+glob CodeGen/X86/*seh*.ll
+glob CodeGen/X86/*cleanup*.ll
+glob Transforms/*/*funclet*.ll
+pipeline win-eh-prepare
+pipeline win-eh-prepare<demote-catchswitch-only>

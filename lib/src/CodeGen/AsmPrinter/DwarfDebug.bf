@@ -211,7 +211,7 @@ class DwarfDebug : DebugHandlerBase
 		let isDwarf64 = (version >= 3) && printer.mModule.mTargetTriple.StartsWith("x86_64") && (options.mIsDwarf64 || (GetFlag("DWARF64") != 0));
 		mUseRangesSection = !options.mNoRangesSection;
 		mUseSectionsAsReferences = options.mUseSectionsAsReferences;
-		mGenerateTypeUnits = options.mGenerateTypeUnits;
+		mGenerateTypeUnits = options.mGenerateTypeUnits && !mPrinter.mContext.IsCOFF;
 		if (options.mAccelTables != .Default)
 			mAccelTableKind = options.mAccelTables;
 		else if (version >= 5)

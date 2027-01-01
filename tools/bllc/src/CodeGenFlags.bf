@@ -19,11 +19,14 @@ namespace bllc;
 /// The options of llc for the target and the generated code.
 class CodeGenFlags
 {
+	/// The file to write, for debug information; empty for the standard output.
+	public String mOutputName = new .() ~ delete _;
 	public String mTriple = new .() ~ delete _;
 	public String mCPU = new .() ~ delete _;
 	public String mFeatures = new .() ~ delete _;
 	String mFramePointer = new .() ~ delete _;
-	RelocModel mRelocModel = .Static;
+	/// Null for the default of the target.
+	RelocModel? mRelocModel;
 	/// Without it the module decides.
 	CodeModel? mCodeModel;
 	public CodeGenOptLevel mOptLevel = .Default;
@@ -34,7 +37,8 @@ class CodeGenFlags
 	int mGlobalISelAbort = 1;
 	bool mFunctionSections, mDataSections, mUniqueSectionNames = true, mSeparateNamedSections, mNoZerosInBSS, mUseConstructors, mTrapUnreachable,
 		mNoTrapAfterNoreturn, mGuaranteedTailCallOpt, mKeepSymbolOrder;
-	ExceptionModel mExceptionModel = .DwarfCFI;
+	/// Null for the default of the target.
+	ExceptionModel? mExceptionModel;
 	bool mEnableIPRA, mEmitCallGraphSection, mEmitCallSiteInfo, mForceDwarfFrameSection;
 	public DwarfDebugOptions mDwarf = new .() ~ delete _;
 	bool mUseRegistersForDeoptValues, mUseRegistersForGCPointersInLandingPad, mPassGCPointersInCSR, mRestrictStatepointRemat, mEnablePatchPointLiveness = true, mEnableImplicitNullChecks;
@@ -205,13 +209,17 @@ class CodeGenFlags
 		case "-exception-model":
 			switch (value)
 			{
-			case "default", "dwarf": mExceptionModel = .DwarfCFI;
+			case "default": mExceptionModel = null;
+			case "dwarf": mExceptionModel = .DwarfCFI;
+			case "wineh": mExceptionModel = .WinEH;
 			case "sjlj": mExceptionModel = .SjLj;
 			default: return false;
 			}
 		case "-force-dwarf-frame-section": mForceDwarfFrameSection = Flag();
 		case "-debug-entry-values": mDwarf.mForceEntryValues = Flag();
 		case "-strict-dwarf": mDwarf.mIsStrict = Flag();
+		// Is about the time stamp in COFF objects, and there are none of these yet.
+		case "-incremental-linker-compatible": Flag();
 		case "-dwarf64": mDwarf.mIsDwarf64 = Flag();
 		case "-dwarf-version":
 			if (!(int.Parse(value) case .Ok(out mDwarf.mVersion)))
@@ -520,7 +528,7 @@ class CodeGenFlags
 	}
 
 	/// Prepares a module for these options, and returns the description of the target.
-	public X86ELFMachine CreateMachine(Module module)
+	public X86Machine CreateMachine(Module module)
 	{
 		if (!mTriple.IsEmpty)
 		{
@@ -532,9 +540,14 @@ class CodeGenFlags
 			module.mTargetTriple.Set("x86_64-unknown-linux-gnu");
 			mIsDefaultTriple = true;
 		}
-		let machine = new X86ELFMachine(module);
+		let machine = new X86Machine(module);
 		// ELF and x86-64 have no model for code that only dynamic executables can use.
-		machine.mRelocModel = (mRelocModel != .DynamicNoPIC) ? mRelocModel : X86MCTargetDesc.GetWidth(module.mTargetTriple).Is64Bit ? .PIC : .Static;
+		let is64Bit = X86MCTargetDesc.GetWidth(module.mTargetTriple).Is64Bit;
+		if (mRelocModel == null)
+			// Win64 requires rip-rel addressing, thus we force it to PIC. Otherwise we use static relocation model by default.
+			machine.mRelocModel = (Triple(module.mTargetTriple).IsWindows && is64Bit) ? .PIC : .Static;
+		else
+			machine.mRelocModel = (mRelocModel.Value != .DynamicNoPIC) ? mRelocModel.Value : (is64Bit ? .PIC : .Static);
 		if (let model = module.GetModuleFlag("Code Model") as ConstantInt)
 		{
 			let number = model.ZExtValue;
@@ -552,6 +565,7 @@ class CodeGenFlags
 		machine.mPassRange = mPassRange;
 		machine.mLargeDataThreshold = mLargeDataThreshold;
 		let options = machine.mOptions;
+		options.mObjectFilenameForDebug.Set(mOutputName);
 		options.mFunctionSections = mFunctionSections;
 		options.mDataSections = mDataSections;
 		options.mUniqueSectionNames = mUniqueSectionNames;
@@ -565,7 +579,10 @@ class CodeGenFlags
 		options.mEmitCallGraphSection = mEmitCallGraphSection;
 		options.mEnableIPRA = mEnableIPRA;
 		options.mForceDwarfFrameSection = mForceDwarfFrameSection;
-		options.mExceptionModel = mExceptionModel;
+		if ((mExceptionModel != null) && (mExceptionModel.Value == .WinEH) && (options.mExceptionModel != .WinEH))
+			CodeGenError.Fatal("this exception model is not supported for the target");
+		if (mExceptionModel != null)
+			options.mExceptionModel = mExceptionModel.Value;
 		options.mDwarf.Set(mDwarf);
 		options.mDwarf.mSupportsEntryValues = true;
 		options.mFastISel = mFastISel;

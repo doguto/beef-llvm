@@ -84,6 +84,7 @@ extension AsmPrinter
 		mStreamer.mMaxNopSize = func.mSubtarget.MaxNopSize;
 		mFunctionBegin = NeedsFunctionLabels(func) ? mContext.CreateTempSymbol("func_begin") : null;
 		mFunctionLocal = null;
+		EmitFunctionDefinition();
 		StartSections();
 		mSectionRanges.Add(.((func.FirstBlock != null) ? func.FirstBlock.mSection : .(.Default), mFunctionBegin, null));
 		EmitFunctionHeader();
@@ -221,6 +222,13 @@ extension AsmPrinter
 
 	void EmitFunctionEnd()
 	{
+		// Don't emit empty functions on Windows. It can lead to duplicate entries (two functions with the same RVA) in the Guard CF Table after linking,
+		// causing the kernel not to load the binary.
+		if (IsCOFF && !mHasRealCode)
+		{
+			Comment("avoids zero-length function");
+			EmitNops(1);
+		}
 		// Switch to the original section in case basic block sections was used.
 		mStreamer.SwitchSection(mFunctionSection);
 		// Constants may still contain the addresses of blocks that were deleted.
@@ -234,10 +242,17 @@ extension AsmPrinter
 			Comment("Address of block that was removed by CodeGen");
 			mStreamer.EmitLabel(symbol);
 		}
-		mFunctionEnd = mContext.CreateTempSymbol("func_end");
-		mStreamer.EmitLabel(mFunctionEnd);
-		let size = MCBinaryExpr.CreateSub(mFunctionEnd, mFunctionSymbol, mContext);
-		mStreamer.EmitELFSize(mFunctionSymbol, size);
+		// The end is only for the size in most functions.
+		if (!IsCOFF || (mFunctionBegin != null))
+		{
+			mFunctionEnd = mContext.CreateTempSymbol("func_end");
+			mStreamer.EmitLabel(mFunctionEnd);
+		}
+		else
+			mFunctionEnd = null;
+		let size = IsCOFF ? null : MCBinaryExpr.CreateSub(mFunctionEnd, mFunctionSymbol, mContext);
+		if (!IsCOFF)
+			mStreamer.EmitELFSize(mFunctionSymbol, size);
 		if (mFunctionLocal != null)
 			mStreamer.EmitELFSize(mFunctionLocal, size);
 		mSectionRanges[0].mEnd = mFunctionEnd;
@@ -246,6 +261,7 @@ extension AsmPrinter
 		EmitJumpTables();
 		mDwarfDebug?.EndFunction(mFunc);
 		mExceptions.EndFunction(mFunc);
+		mControlFlowGuard?.EndFunction(mFunc);
 		EmitAddressMap();
 		EmitPCSections();
 		EmitStackSizeSection();
@@ -264,9 +280,12 @@ extension AsmPrinter
 			return;
 		let sections = scope List<MCSection>();
 		let owners = scope List<MCSection>();
+		let alignments = scope List<uint64>();
 		for (let entry in pool.mEntries)
 		{
-			let section = mObjectFile.GetConstantSection(entry.mValue);
+			var entryAlign = entry.mAlign;
+			let section = mObjectFile.GetConstantSection(entry.mValue, ref entryAlign);
+			alignments.Add(entryAlign);
 			owners.Add(section);
 			if (!sections.Contains(section))
 				sections.Add(section);
@@ -277,13 +296,15 @@ extension AsmPrinter
 			for (let entry in pool.mEntries)
 			{
 				if (owners[@entry.Index] == section)
-					alignment = Math.Max(alignment, entry.mAlign);
+					alignment = Math.Max(alignment, alignments[@entry.Index]);
 			}
 			bool isStarted = false;
 			for (let entry in pool.mEntries)
 			{
+				if (owners[@entry.Index] != section)
+					continue;
 				let symbol = GetConstantSymbol(@entry.Index);
-				if ((owners[@entry.Index] != section) || !symbol.IsUndefined)
+				if (!symbol.IsUndefined)
 					continue;
 				if (!isStarted)
 				{
@@ -321,7 +342,10 @@ extension AsmPrinter
 		if (indexes.IsEmpty)
 			return;
 		// Pick the directive to use to print the jump table entries, and switch to the appropriate section.
-		mStreamer.SwitchSection(mObjectFile.GetJumpTableSection(mFunc.mSource, mMachine.mOptions.mPartitionsStaticData ? tables.GetHotness(indexes[0]) : .Unknown));
+		// COFF other than for x86-64 has no relocation for the difference between sections, so the table goes into the section of the function.
+		let isInFunctionSection = IsCOFF && (mContext.mAsmInfo.mCodePointerSize == 4) && ((tables.mKind == .LabelDifference32) || (tables.mKind == .LabelDifference64) || mFunc.mSource.mLinkage.IsWeakForLinker);
+		if (!isInFunctionSection)
+			mStreamer.SwitchSection(mObjectFile.GetJumpTableSection(mFunc.mSource, mMachine.mOptions.mPartitionsStaticData ? tables.GetHotness(indexes[0]) : .Unknown));
 		let entrySize = tables.GetEntrySize(mLayout);
 		EmitAlignment((.)entrySize);
 		for (let index in indexes)
@@ -330,8 +354,7 @@ extension AsmPrinter
 			// If this jump table was deleted, ignore it.
 			if (table.IsEmpty)
 				continue;
-			// The offsets are relative to the table itself.
-			let baseExpr = MCSymbolRefExpr.Create(mFunc.GetJTISymbol(index), mContext);
+			let baseExpr = GetPICJumpTableBaseExpr(index);
 			mStreamer.EmitLabel(mFunc.GetJTISymbol(index));
 			for (let block in table)
 			{
@@ -349,17 +372,27 @@ extension AsmPrinter
 			EmitJumpTableSizes();
 	}
 
-	/// The address and the number of the entries of each table, for tools.
+	/// The offsets are relative to the table itself.
+	protected virtual MCExpr GetPICJumpTableBaseExpr(int index) => MCSymbolRefExpr.Create(mFunc.GetJTISymbol(index), mContext);
+
 	/// The value of an entry in a jump table of a kind that the target defines.
 	protected virtual MCExpr LowerCustomJumpTableEntry(MachineBasicBlock block)
 	{
 		CodeGenError.Fatal("the target has no jump tables of its own");
 	}
 
+	/// The address and the number of the entries of each table, for tools.
 	void EmitJumpTableSizes()
 	{
 		let comdat = mFunc.mSource.mComdat;
-		mStreamer.SwitchSection(mContext.GetELFSection(".llvm_jump_table_sizes", ELF.SHT_LLVM_JT_SIZES, 0, 0, (comdat != null) ? comdat.mName : "",
+		if (IsCOFF)
+		{
+			let flags = COFF.IMAGE_SCN_CNT_INITIALIZED_DATA | COFF.IMAGE_SCN_MEM_READ | COFF.IMAGE_SCN_MEM_DISCARDABLE;
+			mStreamer.SwitchSection((comdat == null) ? mContext.GetCOFFSection(".llvm_jump_table_sizes", flags) :
+				mContext.GetCOFFSection(".llvm_jump_table_sizes", flags | COFF.IMAGE_SCN_LNK_COMDAT, comdat.mName, COFF.IMAGE_COMDAT_SELECT_ASSOCIATIVE));
+		}
+		else
+			mStreamer.SwitchSection(mContext.GetELFSection(".llvm_jump_table_sizes", ELF.SHT_LLVM_JT_SIZES, 0, 0, (comdat != null) ? comdat.mName : "",
 			comdat != null, MCSection.cNonUniqueID, GetSymbol(mFunc.mSource)));
 		for (int i < mFunc.mJumpTables.mTables.Count)
 		{
@@ -401,7 +434,11 @@ extension AsmPrinter
 	void EmitBlockStart(MachineBasicBlock block)
 	{
 		if (block.mIsEHFuncletEntry)
-			CodeGenError.Fatal(scope $"'{mFunc.mSource.Name}': funclets are not supported yet");
+		{
+			// End the previous funclet and start a new one.
+			mExceptions.EndFunclet();
+			mExceptions.BeginFunclet(block);
+		}
 		SwitchToBlockSection(block);
 		mDwarfDebug?.BeginCodeAlignment(block);
 		// Emit an alignment directive for this block, if needed.
@@ -425,7 +462,7 @@ extension AsmPrinter
 			EmitLoopComments(block);
 		}
 		// Print the main label for the block.
-		if (((MapsAddresses || block.mIsBeginSection) && !block.IsEntry) || (!block.mPredecessors.IsEmpty && (!IsOnlyReachableByFallthrough(block) || block.mIsLabelMustBeEmitted)))
+		if (((MapsAddresses || block.mIsBeginSection) && !block.IsEntry) || (!block.mPredecessors.IsEmpty && (!IsOnlyReachableByFallthrough(block) || block.mIsEHFuncletEntry || block.mIsLabelMustBeEmitted)))
 		{
 			if (block.mIsLabelMustBeEmitted)
 				Comment("Label of block must be emitted");
@@ -434,6 +471,8 @@ extension AsmPrinter
 		else if (mIsVerbose)
 			// NOTE: Want this comment at start of line, don't emit with AddComment.
 			mStreamer.EmitRawComment(scope $" %bb.{block.mNumber}:", false);
+		if (block.mIsEHContTarget && (mMachine.mOptions.mExceptionModel == .WinEH))
+			mStreamer.EmitLabel(block.EHContSymbol);
 		// With BB sections, each basic block must handle CFI information on its own if it begins a section.
 		if (StartsOtherSection(block))
 		{
@@ -496,6 +535,10 @@ extension AsmPrinter
 		case TargetOpcode.EH_LABEL:
 			Comment("EH_LABEL");
 			mStreamer.EmitLabel(inst[0].Symbol);
+			// For AsynchEH, insert a Nop if followed by a trap inst. Or the exception won't be caught.
+			let trapping = inst.mNext;
+			if ((trapping != null) && (trapping.MayLoadOrStore || trapping.MayRaiseFPException) && (mModule.GetModuleFlag("eh-asynch") != null))
+				EmitNops(1);
 		case TargetOpcode.INLINEASM, TargetOpcode.INLINEASM_BR: EmitInlineAsm(inst);
 		case TargetOpcode.DBG_VALUE, TargetOpcode.DBG_VALUE_LIST:
 			if (mIsVerbose)
@@ -532,7 +575,10 @@ extension AsmPrinter
 		// This instruction is only used to note jump table debug info, it's purely meta information.
 		case TargetOpcode.JUMP_TABLE_DEBUG_INFO, TargetOpcode.INIT_UNDEF:
 		case TargetOpcode.PSEUDO_PROBE: EmitPseudoProbe(inst);
-		case TargetOpcode.LOCAL_ESCAPE, TargetOpcode.RELOC_NONE:
+		case TargetOpcode.LOCAL_ESCAPE:
+			// The operands are the MCSymbol and the frame offset of the allocation.
+			mStreamer.EmitAssignment(inst[0].Symbol, MCConstantExpr.Create(inst[1].Imm, mContext));
+		case TargetOpcode.RELOC_NONE:
 			CodeGenError.Fatal(scope $"'{mFunc.mSource.Name}': output for {mFunc.mInstrInfo.GetName(inst.Opcode)} is not supported yet");
 		default: EmitInstruction(inst);
 		}

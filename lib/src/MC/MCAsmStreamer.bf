@@ -232,6 +232,11 @@ class MCAsmStreamer : MCStreamer
 
 	void PrintSwitchToSection(MCSection section, uint32 subsection)
 	{
+		if (section.mIsCOFF)
+		{
+			PrintCOFFSection(section);
+			return;
+		}
 		if (!section.IsUnique && ((section.mName == ".text") || (section.mName == ".data") || (section.mName == ".bss")))
 		{
 			mOutput.AppendF("\t{}", section.mName);
@@ -367,12 +372,16 @@ class MCAsmStreamer : MCStreamer
 
 	public override void EmitSymbolAttribute(MCSymbol symbol, MCSymbolAttr attribute)
 	{
+		// COFF files have no types and visibilities like these.
+		if (mContext.IsCOFF && (attribute != .Global) && (attribute != .Weak) && (attribute != .WeakAntiDep))
+			return;
 		StringView directive;
 		StringView type = default;
 		switch (attribute)
 		{
 		case .Global: directive = "\t.globl\t";
 		case .Weak: directive = "\t.weak\t";
+		case .WeakAntiDep: directive = "\t.weak_anti_dep\t";
 		case .Local: directive = "\t.local\t";
 		case .Hidden: directive = "\t.hidden\t";
 		case .Internal: directive = "\t.internal\t";
@@ -391,13 +400,32 @@ class MCAsmStreamer : MCStreamer
 		EmitEOL();
 	}
 
-	public override void EmitELFSize(MCSymbol symbol, MCExpr value) => PrintLine("\t.size\t", symbol, value);
+	public override void EmitELFSize(MCSymbol symbol, MCExpr value)
+	{
+		if (!mContext.IsCOFF)
+			PrintLine("\t.size\t", symbol, value);
+	}
 
 	public override void EmitCommonSymbol(MCSymbol symbol, uint64 size, uint64 alignment)
 	{
 		mOutput.Append("\t.comm\t");
 		PrintSymbol(symbol);
-		mOutput.AppendF(",{},{}", size, alignment);
+		mOutput.AppendF(",{},{}", size, mContext.IsCOFF ? (uint64)Log2(alignment) : alignment);
+		EmitEOL();
+	}
+
+	public override void EmitLocalCommonSymbol(MCSymbol symbol, uint64 size, uint64 alignment)
+	{
+		if (!mContext.IsCOFF)
+		{
+			base.EmitLocalCommonSymbol(symbol, size, alignment);
+			return;
+		}
+		mOutput.Append("\t.lcomm\t");
+		PrintSymbol(symbol);
+		mOutput.AppendF(",{}", size);
+		if (alignment > 1)
+			mOutput.AppendF(",{}", alignment);
 		EmitEOL();
 	}
 

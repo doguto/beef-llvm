@@ -774,6 +774,9 @@ extension IRTranslator
 		let slot = mBuilder.BuildFrameIndex(PointerType, index);
 		let alignment = mLayout.PreferredAlign(mSource.Context.GetPointer(0));
 		let stored = mBuilder.BuildLoad(memoryType, slot, .FixedStack(mMF, index), alignment, .Load | .Volatile);
+		// Microsoft's variants of it are left to the other selector, as upstream does.
+		if (mTLI.UseStackGuardXorFP || (mTLI.GetSSPStackGuardCheck(mSource.mModule) != null))
+			return false;
 		// Emit a volatile load to retrieve the stack guard value.
 		let global = mTLI.GetSDagStackGuard(mSource.mModule);
 		if (global == null)

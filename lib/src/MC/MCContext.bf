@@ -53,6 +53,8 @@ class MCContext
 	public uint32 mUnwindType = ELF.SHT_X86_64_UNWIND;
 	/// What ELF objects say about the operating system.
 	public uint8 mOSABI = ELF.ELFOSABI_NONE;
+	/// Whether the output is for Windows or UEFI.
+	public bool IsCOFF => mAsmInfo.mIsCOFF;
 	public bool IsSolaris => mOSABI == ELF.ELFOSABI_SOLARIS;
 	/// Everything here lives as long as the context.
 	public BumpAllocator mAlloc = new .() ~ delete _;
@@ -402,6 +404,54 @@ class MCContext
 		mSections.Add(new:mAlloc String(key), section);
 		RecordMergeable(section);
 		return section;
+	}
+
+	/// A section of a COFF file. comdat is the symbol that decides which of several sections the linker takes, or empty.
+	public MCSection GetCOFFSection(StringView name, uint32 characteristics, StringView comdat = "", uint32 selection = 0,
+		uint32 uniqueID = MCSection.cNonUniqueID)
+	{
+		if (!mHasStandardSections)
+		{
+			mHasStandardSections = true;
+			ObjectFileInfo.CreateCOFFSections();
+		}
+		MCSymbol symbol = null;
+		if (!comdat.IsEmpty)
+		{
+			symbol = GetOrCreateSymbol(comdat);
+			// A non-associative COMDAT is considered to define the COMDAT symbol. Check the redefinition error.
+			if ((selection != COFF.IMAGE_COMDAT_SELECT_ASSOCIATIVE) && symbol.IsDefined && (!symbol.IsInSection || (symbol.Section.mGroup != symbol)))
+				ReportError("invalid symbol redefinition");
+		}
+		let key = scope $"{name}\0{comdat}\0{selection}\0{uniqueID}";
+		if (mSections.TryGetValue(key, let found))
+			return found;
+		let section = CreateSection(name, 0, characteristics, 0, null, false, uniqueID);
+		section.mIsCOFF = true;
+		section.mGroup = symbol;
+		section.mSelection = selection;
+		mSections.Add(new:mAlloc String(key), section);
+		return section;
+	}
+
+	/// Stands for the offset of a variable in the frame of a function, for other functions that get the frame.
+	public MCSymbol GetOrCreateFrameAllocSymbol(StringView func, int index) =>
+		GetOrCreateSymbol(scope $"{mAsmInfo.mPrivateGlobalPrefix}{func}$frame_escape_{index}");
+
+	public MCSymbol GetOrCreateLSDASymbol(StringView func) => GetOrCreateSymbol(scope $"{mAsmInfo.mPrivateGlobalPrefix}__ehtable${func}");
+
+	public MCSymbol GetOrCreateParentFrameOffsetSymbol(StringView func) =>
+		GetOrCreateSymbol(scope $"{mAsmInfo.mPrivateGlobalPrefix}{func}$parent_frame_offset");
+
+	/// The section like main that the linker keeps if it keeps the one of key.
+	public MCSection GetAssociativeCOFFSection(MCSection main, MCSymbol key, uint32 uniqueID)
+	{
+		// Return the normal section if we don't have to be associative or unique.
+		if ((key == null) && (uniqueID == MCSection.cNonUniqueID))
+			return main;
+		if (key != null)
+			return GetCOFFSection(main.mName, main.mFlags | COFF.IMAGE_SCN_LNK_COMDAT, key.mName, COFF.IMAGE_COMDAT_SELECT_ASSOCIATIVE, uniqueID);
+		return GetCOFFSection(main.mName, main.mFlags, "", 0, uniqueID);
 	}
 
 	/// Upstream makes the sections of MCObjectFileInfo at the start, so their names are taken.

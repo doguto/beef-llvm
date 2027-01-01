@@ -11,6 +11,7 @@ using BeefLLVM.CodeGen;
 using BeefLLVM.IR;
 using BeefLLVM.MC;
 using BeefLLVM.Support;
+using BeefLLVM.TargetParser;
 
 namespace BeefLLVM.Target;
 
@@ -176,7 +177,45 @@ extension X86TargetLowering
 			}
 			Runtime.FatalError("Unknown TLS model.");
 		}
+		if (mSubtarget.IsOSWindows)
+			return LowerToTLSWindows(ga, dag, ptrVT, SDLoc(op));
 		CodeGenError.Fatal("thread-local variables of this target");
+	}
+
+	/// Uses the implicit TLS architecture:
+	///   mov     rdx, qword [gs:abs 58H]   ; the pointer to ThreadLocalStorage from the TEB
+	///   mov     ecx, dword [rel _tls_index]   ; the index, from the C runtime
+	///   mov     rcx, qword [rdx+rcx*8]
+	///   mov     eax, .tls$:tlsvar
+	///   [rax+rcx] contains the address
+	SDValue LowerToTLSWindows(GlobalAddressSDNode ga, SelectionDAG dag, EVT ptrVT, SDLoc loc)
+	{
+		let chain = dag.EntryNode;
+		// Get the Thread Pointer, which is %fs:__tls_array (32-bit) or %gs:0x58 (64-bit). On MinGW, __tls_array is not available, so directly use its
+		// literal value of 0x2C.
+		let pointer = dag.mContext.GetNull(dag.mContext.GetPointer(mSubtarget.Is64Bit ? 256 : 257));
+		let tlsArray = mSubtarget.Is64Bit ? dag.GetIntPtrConstant(0x58, loc) : Triple(mTM.mTriple).IsMinGW ? dag.GetIntPtrConstant(0x2C, loc) :
+			dag.GetExternalSymbol("_tls_array", ptrVT);
+		let threadPointer = dag.GetLoad(ptrVT, loc, chain, tlsArray, MachinePointerInfo(pointer));
+		var res = threadPointer;
+		if (ga.mGlobal.mThreadLocal != .LocalExec)
+		{
+			// Load the _tls_index variable
+			var index = dag.GetExternalSymbol("_tls_index", ptrVT);
+			if (mSubtarget.Is64Bit)
+				index = dag.GetExtLoad(.ZExtLoad, loc, ptrVT, chain, index, MachinePointerInfo(), MVT.i32);
+			else
+				index = dag.GetLoad(ptrVT, loc, chain, index, MachinePointerInfo());
+			let scale = dag.GetConstant(mSubtarget.Is64Bit ? 3 : 2, loc, MVT.i8);
+			index = dag.GetNode(ISD.SHL, loc, ptrVT, index, scale);
+			res = dag.GetNode(ISD.ADD, loc, ptrVT, threadPointer, index);
+		}
+		res = dag.GetLoad(ptrVT, loc, chain, res, MachinePointerInfo());
+		// Get the offset of start of .tls section
+		let symbol = dag.GetTargetGlobalAddress(ga.mGlobal, loc, ga.GetType(0), ga.mOffset, X86II.MO_SECREL);
+		let offset = dag.GetNode(X86ISD.Wrapper, loc, ptrVT, symbol);
+		// The address of the thread local variable is the add of the thread pointer with the offset of the variable.
+		return dag.GetNode(ISD.ADD, loc, ptrVT, res, offset);
 	}
 
 	public override bool AddressingModeSupportsTLS(GlobalValue gv)

@@ -12,7 +12,7 @@ namespace BeefLLVM.MC;
 
 enum MCSymbolAttr
 {
-	case Global, Weak, Local, Hidden, Internal, Protected, TypeFunction, TypeIndFunction, TypeObject, TypeTLS, TypeCommon, TypeNoType,
+	case Global, Weak, Local, Hidden, Internal, Protected, WeakAntiDep, TypeFunction, TypeIndFunction, TypeObject, TypeTLS, TypeCommon, TypeNoType,
 		TypeGnuUniqueObject;
 }
 
@@ -50,7 +50,7 @@ abstract class MCStreamer
 	/// Emits what is left. Call this last.
 	public virtual void Finish()
 	{
-		if (!mOpenFrames.IsEmpty)
+		if (!mOpenFrames.IsEmpty || HasUnfinishedWinFrame)
 			mContext.ReportError("Unfinished frame!", mEndLocation);
 	}
 	/// Where the assembly source ends

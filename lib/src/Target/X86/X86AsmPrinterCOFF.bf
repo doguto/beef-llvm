@@ -1,0 +1,159 @@
+// Part of beef-llvm, a modified version of the LLVM Project rewritten in Beef,
+// under the Apache License v2.0 with LLVM Exceptions.
+// See LICENSE for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+// Port of the parts for COFF of llvm/lib/Target/X86/{X86AsmPrinter,X86MCInstLower}.cpp
+using System;
+using System.Collections;
+using BeefLLVM.BinaryFormat;
+using BeefLLVM.CodeGen;
+using BeefLLVM.IR;
+using BeefLLVM.MC;
+using BeefLLVM.TargetParser;
+
+namespace BeefLLVM.Target;
+
+extension X86AsmPrinter
+{
+	void EmitStartOfCOFFFile()
+	{
+		EmitCOFFFeatureSymbol();
+		EmitCOFFReplaceableFunctionData();
+		let unwindVersion = mModule.GetModuleFlag("winx64-eh-unwindv2") as ConstantInt;
+		if ((unwindVersion != null) && (unwindVersion.ZExtValue != 0))
+			CodeGenError.Fatal("the module flag winx64-eh-unwindv2 is not supported yet");
+		if (mModule.GetModuleFlag("import-call-optimization") != null)
+			CodeGenError.Fatal("the module flag import-call-optimization is not supported yet");
+	}
+
+	protected override void EmitFunctionDefinition()
+	{
+		if (IsCOFF)
+			mStreamer.EmitCOFFFunctionDef(mFunctionSymbol, mFunc.mSource.mLinkage.IsLocal);
+	}
+
+	/// This is used for the symbol _fltused, which is needed in Windows kernel or driver contexts to find and prevent code from modifying non-GPR registers.
+	bool UsesMSVCFloatingPoint()
+	{
+		if (!Triple(mMachine.mTriple).IsWindowsMSVC)
+			return false;
+		for (let func in mModule.mFunctions)
+		{
+			for (let block in func.Blocks)
+			{
+				for (let inst in block.Instructions)
+				{
+					if (inst.mType.IsFloatingPoint)
+						return true;
+					for (int i < inst.NumOperands)
+					{
+						if (inst.GetOperand(i).mType.IsFloatingPoint)
+							return true;
+					}
+				}
+			}
+		}
+		return false;
+	}
+
+	/// Returns whether nothing else belongs to the end of the file.
+	bool EmitEndOfCOFFFile()
+	{
+		if (!UsesMSVCFloatingPoint())
+			return false;
+		// In Windows' libcmt.lib, there is a file which is linked in only if the symbol _fltused is referenced. Linking this in causes some side-effects:
+		//
+		// 1. For x86-32, it will set the x87 rounding mode to 53-bit instead of 64-bit mantissas at program start.
+		//
+		// 2. It links in support routines for floating-point in scanf and printf.
+		//
+		// MSVC emits an undefined reference to _fltused when there are any floating point operations in the program (including calls). A program that only
+		// has: `scanf("%f", &global_float);` may fail to trigger this, but oh well...that's a documented issue.
+		mStreamer.EmitSymbolAttribute(mContext.GetOrCreateSymbol(Triple(mMachine.mTriple).IsX86_32 ? "__fltused" : "_fltused"), .Global);
+		return true;
+	}
+
+	/// Tells the unwinder about the prologue and the epilogues.
+	void EmitSEHInstruction(MachineInstr inst)
+	{
+		if (Features.IsTargetWin32 && (mModule.GetModuleFlag("CodeView") != null))
+			CodeGenError.Fatal(scope $"'{mFunc.mSource.Name}': debug information of 32-bit frames for CodeView is not supported yet");
+		int64 Immediate(int index) => inst[index].Imm;
+		switch (inst.Opcode)
+		{
+		case X86.SEH_PushReg: mStreamer.EmitWinCFIPushReg((.)Immediate(0));
+		case X86.SEH_SaveReg: mStreamer.EmitWinCFISaveReg((.)Immediate(0), (.)Immediate(1));
+		case X86.SEH_SaveXMM: mStreamer.EmitWinCFISaveXMM((.)Immediate(0), (.)Immediate(1));
+		case X86.SEH_StackAlloc: mStreamer.EmitWinCFIAllocStack((.)Immediate(0));
+		case X86.SEH_SetFrame: mStreamer.EmitWinCFISetFrame((.)Immediate(0), (.)Immediate(1));
+		case X86.SEH_PushFrame: mStreamer.EmitWinCFIPushFrame(Immediate(0) != 0);
+		case X86.SEH_EndPrologue: mStreamer.EmitWinCFIEndProlog();
+		case X86.SEH_BeginEpilogue: mStreamer.EmitWinCFIBeginEpilogue();
+		case X86.SEH_EndEpilogue: mStreamer.EmitWinCFIEndEpilogue();
+		case X86.SEH_UnwindV2Start: mStreamer.EmitWinCFIUnwindV2Start();
+		case X86.SEH_UnwindVersion: mStreamer.EmitWinCFIUnwindVersion((.)Immediate(0));
+		default: Runtime.FatalError("expected SEH_ instruction");
+		}
+	}
+
+	protected override void EmitInlineAsmEnd(MachineInstr inst)
+	{
+		// If unwinding inline asm ends on a call, wineh may require insertion of a nop.
+		if ((inst[InlineAsmFlag.cExtraInfo].Imm & InlineAsmFlag.cExtraMayUnwind) != 0)
+			EmitNopAfterCallForWindowsEH(inst);
+	}
+
+	/// The unwinder looks up the return address of a call, and that must not be in a part of the function with other handlers or in an epilogue. Emits an
+	/// instruction behind the call if it would.
+	void EmitNopAfterCallForWindowsEH(MachineInstr call)
+	{
+		if (!mContext.mAsmInfo.UsesWindowsCFI)
+			return;
+		let personality = mFunc.mSource.Personality;
+		let hasPersonality = (personality != null) && EHPersonality.Classify(personality).IsFunclet;
+		var block = call.mParent;
+		var inst = call.mNext;
+		while (true)
+		{
+			for (; inst != null; inst = inst.mNext)
+			{
+				// If there is an EH_LABEL after this CALL, then there is an EH state transition after this CALL. This is exactly the situation which requires
+				// NOP padding.
+				if (inst.Opcode == TargetOpcode.EH_LABEL)
+				{
+					if (hasPersonality)
+					{
+						Emit(X86.NOOP);
+						return;
+					}
+					// We actually want to continue, in case there is an SEH_BeginEpilogue instruction after the EH_LABEL. In some situations, IR is produced
+					// that contains EH_LABEL pseudo-instructions, even when we are not generating IP2State tables.
+					continue;
+				}
+				// Somewhat similarly, if the CALL is the last instruction before the SEH epilogue, then we also need a NOP. This is necessary because the
+				// Windows stack unwinder will not invoke a function's exception handler if the instruction pointer is in the function prologue or epilogue.
+				// We always emit a NOP before SEH_BeginEpilogue, even if there is no personality function (unwind info) for this frame. This is the same
+				// behavior as MSVC.
+				if (inst.Opcode == X86.SEH_BeginEpilogue)
+				{
+					Emit(X86.NOOP);
+					return;
+				}
+				// The return address points to this instruction, which has the same EH state as the call itself.
+				if (!inst.IsPseudo && !inst.IsMetaInstruction)
+					return;
+			}
+			// MBB order should be finalized by this point, so falling across MBBs is expected.
+			block = block.mNext;
+			if (block == null)
+			{
+				// This should only happen with no-return functions. INT3 instead of a NOP is more clear to read, and analysis tools will understand that they
+				// should not continue disassembling after the CALL.
+				if (hasPersonality)
+					Emit(call.mParent.mSuccessors.IsEmpty ? X86.INT3 : X86.NOOP);
+				return;
+			}
+			inst = block.mFirst;
+		}
+	}
+}

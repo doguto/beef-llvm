@@ -163,7 +163,7 @@ struct DIEValue
 			let entry = (DwarfStringPool.Entry)mObject;
 			// Objects refer to other sections with relocations on all targets of this port.
 			if (mForm == Dwarf.DW_FORM_strp)
-				streamer.EmitSymbolValue(entry.mSymbol, size);
+				printer.EmitDwarfSymbolReference(entry.mSymbol);
 			else
 				EmitInteger(printer, mForm, entry.mIndex);
 		case .InlineString:
@@ -172,7 +172,7 @@ struct DIEValue
 		case .Expr:
 			streamer.EmitValue((MCExpr)mObject, size);
 		case .Label:
-			streamer.EmitSymbolValue((MCSymbol)mObject, size);
+			printer.EmitLabelPlusOffset((MCSymbol)mObject, 0, size, mForm != Dwarf.DW_FORM_addr);
 		case .BaseTypeRef:
 			let offset = ((DwarfCompileUnit)mObject).mExprRefedBaseTypes[(.)mInteger].mDie.mOffset;
 			if (offset >= (1 << (cULEB128PadSize * 7)))
@@ -188,7 +188,7 @@ struct DIEValue
 				// The offset is that in the section.
 				let address = Entry.DebugSectionOffset;
 				if (let base_ = ((DwarfUnit)Entry.Unit).CrossSectionRelativeBaseAddress)
-					printer.EmitLabelPlusOffset(base_, address, size);
+					printer.EmitLabelPlusOffset(base_, address, size, true);
 				else
 					streamer.EmitIntValue(address, size);
 			}

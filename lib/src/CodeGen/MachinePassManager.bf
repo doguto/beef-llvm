@@ -113,12 +113,14 @@ class MachinePassManager
 		Register("shrink-wrap", => ShrinkWrap.Run, .None);
 		Register("prologepilog", => PrologEpilogInserter.Run, .None);
 		Register("branch-folder", => BranchFolder.Run, .None);
+		Register("funclet-layout", => EHScopes.RunFuncletLayout, .None);
 		Register("implicit-null-checks", => ImplicitNullChecks.Run, .None);
 		Register("optional-implicit-null-checks", => ImplicitNullChecks.RunIfEnabled, .None);
 		Register("post-RA-sched", => PostRASchedulerList.Run, .CFG);
 		Register("postmisched", => MachineScheduler.RunPostRA, .CFG);
 		Register("break-false-deps", => BreakFalseDeps.Run, .CFG);
 		Register("block-placement", => MachineBlockPlacement.Run, .None);
+		Register("CFGuardLongjmp", => CFGuardLongjmp.Run, .None);
 		Register("cfi-instr-inserter", => CFIInstrInserter.Run, .All);
 		Register("removeredundantdebugvalues", (func, manager) => { RemoveRedundantDebugValues.Run(func); }, .CFG);
 		Register("remove-loads-into-fake-uses", (func, manager) => { RemoveLoadsIntoFakeUses.Run(func); }, .CFG);

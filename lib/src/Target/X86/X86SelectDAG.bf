@@ -12,12 +12,13 @@ using BeefLLVM.MC;
 using BeefLLVM.Passes;
 using BeefLLVM.TargetParser;
 using BeefLLVM.Transforms.Scalar;
+using BeefLLVM.Transforms;
 using BeefLLVM.Transforms.Utils;
 
 namespace BeefLLVM.Target;
 
-/// The settings of code generation for x86-64 ELF.
-class X86ELFMachine : TargetMachine
+/// The settings of code generation for x86.
+class X86Machine : TargetMachine
 {
 	public this(Module module)
 	{
@@ -25,6 +26,30 @@ class X86ELFMachine : TargetMachine
 		let triple = Triple(mTriple);
 		mOptions.mTrapUnreachable = triple.IsPS;
 		mOptions.mEmulatedTLS = triple.HasDefaultEmulatedTLS;
+		// 32-bit code for MinGW has tables like that for other systems.
+		if (triple.IsOSBinFormatCOFF && (triple.IsX86_64 || !(triple.IsCygMing || triple.IsWindowsItanium)))
+			mOptions.mExceptionModel = .WinEH;
+		mIsCOFF = triple.IsOSBinFormatCOFF;
+		mIsCygMing = triple.IsCygMing;
+	}
+
+	readonly bool mIsCOFF, mIsCygMing;
+
+	public override bool ShouldAssumeDSOLocal(GlobalValue global)
+	{
+		if (!mIsCOFF || (global == null) || global.mDSOLocal || global.ImpliesDSOLocal)
+			return base.ShouldAssumeDSOLocal(global);
+		// DLLImport explicitly marks the GV as external.
+		if (global.mDLLStorage == .Import)
+			return false;
+		// On MinGW, variables that haven't been declared with DLLImport may still end up automatically imported by the linker. To make this feasible, don't
+		// assume the variables to be DSO local unless we actually know that for sure. This only has to be done for variables; for functions the linker can
+		// insert thunks for calling functions from another DLL.
+		if (mIsCygMing && (global.IsDeclaration || (global.mLinkage == .AvailableExternally)) && (global is GlobalVariable))
+			return false;
+		// Don't mark 'extern_weak' symbols as DSO local. If these symbols remain unresolved in the link, they can be resolved to zero, which is outside the
+		// current DSO.
+		return global.mLinkage != .ExternalWeak;
 	}
 
 	/// The numbers from 256 on are segments, and 270 to 272 are pointers of other sizes.
@@ -36,7 +61,7 @@ class X86AtomicExpandPass : FunctionPass
 {
 	public override PreservedAnalyses Run(IRFunction func, AnalysisManager analyses)
 	{
-		let machine = analyses.mMachine ?? scope X86ELFMachine(func.mModule);
+		let machine = analyses.mMachine ?? scope X86Machine(func.mModule);
 		let lowering = scope X86TargetLowering(scope X86Subtarget(func, analyses, machine));
 		return AtomicExpand.Run(func, lowering) ? PreservedAnalyses.None() : PreservedAnalyses.All();
 	}
@@ -46,7 +71,7 @@ class X86CodeGenPreparePass : FunctionPass
 {
 	public override PreservedAnalyses Run(IRFunction func, AnalysisManager analyses)
 	{
-		let machine = analyses.mMachine ?? scope X86ELFMachine(func.mModule);
+		let machine = analyses.mMachine ?? scope X86Machine(func.mModule);
 		let lowering = scope X86TargetLowering(scope X86Subtarget(func, analyses, machine));
 		return CodeGenPrepare.Run(func, lowering, analyses) ? PreservedAnalyses.None() : PreservedAnalyses.All();
 	}
@@ -70,7 +95,7 @@ class X86LoweringPass : FunctionPass
 
 	public override PreservedAnalyses Run(IRFunction func, AnalysisManager analyses)
 	{
-		let machine = analyses.mMachine ?? scope X86ELFMachine(func.mModule);
+		let machine = analyses.mMachine ?? scope X86Machine(func.mModule);
 		let lowering = scope X86TargetLowering(scope X86Subtarget(func, analyses, machine));
 		return mBody(func, lowering, analyses) ? PreservedAnalyses.None() : PreservedAnalyses.All();
 	}
@@ -95,7 +120,7 @@ class X86SelectOptimizePass : FunctionPass
 {
 	public override PreservedAnalyses Run(IRFunction func, AnalysisManager analyses)
 	{
-		let machine = analyses.mMachine ?? scope X86ELFMachine(func.mModule);
+		let machine = analyses.mMachine ?? scope X86Machine(func.mModule);
 		let lowering = scope X86TargetLowering(scope X86Subtarget(func, analyses, machine));
 		return scope SelectOptimize(func, lowering, analyses).Run() ? .None() : .All();
 	}
@@ -115,12 +140,17 @@ static class X86SelectDAG
 			delete scope PreISelIntrinsicLoweringPass().Run(module, analyses);
 		machine.mPassRange?.EndModule();
 		scope ShadowStackGCLoweringPass().Initialize(module);
+		if (Triple(module.mTargetTriple).IsWindows)
+			scope CFGuardPass(Triple(module.mTargetTriple).IsX86_64).Initialize(module);
 		analyses.Clear();
 	}
 
 	/// The passes between the optimizer and the selection. (TargetPassConfig::addISelPasses)
 	public static void PrepareIR(IRFunction source, AnalysisManager analyses, TargetMachine machine)
 	{
+		// Upstream makes these functions reach variables through pointers that the loader of patches can change.
+		if (source.HasFnAttribute("marked_for_windows_hot_patching"))
+			CodeGenError.Fatal(scope $"'{source.Name}': functions marked for hot patching of Windows are not supported yet");
 		let level = machine.mOptLevel;
 		analyses.mMachine = machine;
 		// These also expand what functions with optnone cannot keep.
@@ -178,16 +208,23 @@ static class X86SelectDAG
 		Optimize("interleaved-access", scope X86LoweringPass(=> X86LoweringPass.RunInterleavedAccess));
 		Optimize("x86-partial-reduction", scope X86LoweringPass(=> X86LoweringPass.RunPartialReduction));
 		Require("indirectbr-expand", scope X86LoweringPass(=> X86LoweringPass.RunIndirectBrExpand));
+		if (Triple(source.mModule.mTargetTriple).IsWindows)
+			Require("cfguard", scope CFGuardPass(Triple(source.mModule.mTargetTriple).IsX86_64));
 		Optimize("codegenprepare", scope X86CodeGenPreparePass());
 		let model = machine.mOptions.mExceptionModel;
 		// Dwarf EH prepare needs to be run after SjLj prepare. Otherwise, catch info can get misplaced when a selector ends up more than one block removed
 		// from the parent invoke(s). This could happen when a landing pad is shared by multiple invokes and is also a target of a normal edge from elsewhere.
 		if (model == .SjLj)
 			Require("sjlj-eh-prepare", scope SjLjEHPreparePass());
+		if (model == .WinEH)
+			Require("win-eh-prepare", scope WinEHPreparePass());
 		Require("dwarf-eh-prepare", scope DwarfEHPreparePass(level, model));
 		Require("callbrprepare", scope CallBrPreparePass());
 		// It does nothing for other functions.
 		Require("safe-stack", scope X86LoweringPass(=> X86LoweringPass.RunSafeStack));
+		// Only 32-bit x86 Windows needs this.
+		if (Triple(source.mModule.mTargetTriple).IsWindows && Triple(source.mModule.mTargetTriple).IsX86_32)
+			Require("x86-winehstate", scope X86WinEHStatePass());
 	}
 
 	/// Runs what follows the translation to generic instructions in GlobalISel. Returns whether no further passes are asked for.

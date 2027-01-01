@@ -7,8 +7,9 @@
 
 usage: compare-mc.py [--update] <expectation file> [--show]
 
-The first line of the expectation file, "from <directory>...", names the tests. The others are RUN lines with another
-result, as "<result> <file> <options>":
+The first line of the expectation file, "from <directory>...", names the tests. With "windows" in place of "from" the RUN
+lines are those for Windows on x86, and the output is always assembly. The others are RUN lines with another result, as
+"<result> <file> <options>":
   diff    the output is another one
   reject  bllc fails, but llvm-mc does not
   accept  llvm-mc fails, but bllc does not
@@ -40,7 +41,7 @@ def parts(text):
     return dict(zip(pieces[1::2], pieces[2::2])) if "split-file" in text else {}
 
 
-def run_lines(path):
+def run_lines(path, is_windows):
     """The input and options of every call of llvm-mc."""
     text = path.read_text(errors="replace")
     pieces = parts(text)
@@ -72,7 +73,13 @@ def run_lines(path):
                         triple = arg[8:]
                     else:
                         options.append(arg)
-            if source is None or not triple.startswith("x86_64") or re.search("win|darwin|apple|macos|coff|x32|macho|uefi", triple):
+            if source is None:
+                continue
+            if is_windows:
+                if not re.match("(x86_64|i[3-6]86).*(win32|windows|mingw|coff|uefi)", triple) or triple.endswith(("macho", "elf")):
+                    continue
+                options = ["-triple=" + triple] + [option for option in options if "filetype" not in option]
+            elif not triple.startswith("x86_64") or re.search("win|darwin|apple|macos|coff|x32|macho|uefi", triple):
                 continue
             if any(re.search("%(?![pS])", option) for option in options):
                 continue
@@ -99,6 +106,7 @@ def compare(job):
         options = [re.sub("%[pS]", str(path.parent), option) for option in options]
         text = [] if any("filetype" in option for option in options) else ["-filetype=asm"]
         results = []
+        options = [option for option in options if not option.startswith("-triple=")]
         for command in ([MC, "-triple=" + triple, *options], [BLLC, "-mtriple=" + triple, *options, *text]):
             output = f"{directory}/{len(results)}"
             try:
@@ -127,7 +135,7 @@ def main():
     path = pathlib.Path(args[0])
     head, *known = path.read_text().splitlines()
     names = sorted(str(file.relative_to(TESTS)) for directory in head.split()[1:] for file in (TESTS / directory).rglob("*.s"))
-    jobs = [(name, run) for name in names for run in run_lines(TESTS / name)]
+    jobs = [(name, run) for name in names for run in run_lines(TESTS / name, head.startswith("windows"))]
     with concurrent.futures.ThreadPoolExecutor(os.cpu_count()) as pool:
         results = list(pool.map(compare, jobs))
     lines = set()

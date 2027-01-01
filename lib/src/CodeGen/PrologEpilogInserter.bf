@@ -112,7 +112,7 @@ class PrologEpilogInserter
 		for (let block in mFunc.Blocks)
 		{
 			if (block.mIsEHFuncletEntry)
-				CodeGenError.Fatal("prologues of funclets are not supported yet");
+				mSaveBlocks.Add(block);
 			if (block.IsReturnBlock)
 				mRestoreBlocks.Add(block);
 		}
@@ -252,10 +252,12 @@ class PrologEpilogInserter
 			maxAlign = Math.Max(maxAlign, mFrame.mLocalFrameMaxAlign);
 		}
 		let protector = mFrame.mStackProtectorIndex;
+		// The registration node for exception handling.
+		let registration = (mFunc.mWinEHInfo != null) ? mFunc.mWinEHInfo.mEHRegNodeFrameIndex : WinEHFuncInfo.cNone;
 		bool IsPlaced(int index)
 		{
 			let object = ref mFrame[index];
-			return (object.mIsPreAllocated && isLocalBlockUsed) || object.mIsCalleeSaved || object.IsDead || (index == protector) || (object.mStackID != 0) ||
+			return (object.mIsPreAllocated && isLocalBlockUsed) || object.mIsCalleeSaved || object.IsDead || (index == protector) || (index == registration) || (object.mStackID != 0) ||
 				mFrame.mScavengingSlots.Contains((.)index);
 		}
 		let hasProtector = protector >= 0;
@@ -279,6 +281,8 @@ class PrologEpilogInserter
 			if (!IsPlaced(i) && (!hasProtector || (mFrame[i].mSSPLayout == .None)))
 				objects.Add((.)i);
 		}
+		if (registration != WinEHFuncInfo.cNone)
+			PlaceObject(registration, ref offset, ref maxAlign);
 		if ((mFunc.OptLevel != .None) && mFunc.TargetMachine.mOptions.mStackSymbolOrdering)
 			mLowering.OrderFrameObjects(mFunc, objects);
 		for (let index in objects)

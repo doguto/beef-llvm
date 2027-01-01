@@ -474,11 +474,40 @@ extension SelectionDAGBuilder
 				SDValue[?](GetRoot(), mDAG.GetSrcValue(FindPreallocatedCall((.)call.GetOperand(0))), index));
 			SetValue(call, node);
 			mDAG.SetRoot(node.GetValue(1));
+		case .Localescape:
+			// Directly emit some LOCAL_ESCAPE machine instrs. Label assignment emission is the same on all targets.
+			for (int i < call.mNumArgs)
+			{
+				let slot = call.GetOperand(i).StripPointerCasts();
+				// Skip null pointers. They represent a hole in index space.
+				if (slot is ConstantPointerNull)
+					continue;
+				let name = MF.mContext.GetOrCreateFrameAllocSymbol(DwarfDebug.DropManglingEscape(MF.mSource.Name), i);
+				MF.Build(mFuncInfo.mBlock, mFuncInfo.mInsertPoint, TargetOpcode.LOCAL_ESCAPE, Loc.mDebugLoc).Add(.Symbol(name))
+					.Frame(mFuncInfo.mStaticAllocaMap[(AllocaInst)slot]);
+			}
+		case .Localrecover:
+			// Get the symbol that defines the frame offset.
+			let func = (IRFunction)call.GetOperand(0).StripPointerCasts();
+			let name = MF.mContext.GetOrCreateFrameAllocSymbol(DwarfDebug.DropManglingEscape(func.Name),
+				(.)Math.Min(((ConstantInt)call.GetOperand(2)).ZExtValue, (uint64)int32.MaxValue));
+			let frame = GetValue(call.GetOperand(1));
+			// Create a MCSymbol for the label to avoid any target lowering that would make this PC relative.
+			let offset = mDAG.GetNode(ISD.LOCAL_RECOVER, Loc, frame.Type, mDAG.GetMCSymbol(name, frame.Type));
+			// Add the offset to the FP.
+			SetValue(call, mDAG.GetMemBasePlusOffset(frame, offset, Loc));
+		case .EhExceptionpointer, .EhExceptioncode:
+			// Get the exception pointer vreg, copy from it, and resize it to fit.
+			let type = TLI.GetPointerTy(Layout);
+			let register = mFuncInfo.GetCatchPadExceptionPointer(call.GetOperand(0), TLI.GetRegClassFor(type));
+			var value = mDAG.GetCopyFromReg(mDAG.EntryNode, Loc, register, type);
+			if (call.IntrinsicID == .EhExceptioncode)
+				value = mDAG.GetZExtOrTrunc(value, Loc, MVT.i32);
+			SetValue(call, value);
 		case .Objectsize, .IsConstant, .LoadRelative, .TypeCheckedLoad, .TypeCheckedLoadRelative, .MatrixMultiply, .MatrixTranspose, .MatrixColumnMajorLoad,
 			.MatrixColumnMajorStore,
 			.CodeviewAnnotation, .Gcread, .Gcwrite, .InstrprofCover, .InstrprofIncrement, .InstrprofTimestamp, .InstrprofValueProfile,
-			.InstrprofMcdcParameters, .InstrprofMcdcTvbitmapUpdate, .Localescape, .Localrecover, .EhExceptionpointer, .EhExceptioncode,
-			.IcallBranchFunnel, .SehTryBegin, .SehTryEnd, .SehScopeBegin, .SehScopeEnd, .ExperimentalConvergenceLoop, .None:
+			.InstrprofMcdcParameters, .InstrprofMcdcTvbitmapUpdate, .IcallBranchFunnel, .ExperimentalConvergenceLoop, .None:
 			// Other passes lower some of these before. The rest is not there yet.
 			CodeGenError.Fatal(scope $"intrinsic '{call.IntrinsicName}' in the code generator");
 		default: VisitTargetIntrinsic(call);

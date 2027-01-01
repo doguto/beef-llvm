@@ -8,6 +8,7 @@ using System.Collections;
 using BeefLLVM.ADT;
 using BeefLLVM.CodeGen;
 using BeefLLVM.IR;
+using BeefLLVM.TargetParser;
 using BeefLLVM.MC;
 using BeefLLVM.Support;
 
@@ -61,7 +62,7 @@ extension X86TargetLowering
 	{
 		if (mSubtarget.Is64Bit || !first.mIsSRet || first.mIsInReg)
 			return false;
-		return !mSubtarget.IsTargetWindowsMSVC;
+		return !Triple(mSubtarget.mTriple).IsMSVCRT && !mSubtarget.IsTargetMCU;
 	}
 
 	int GetAlignedArgumentStackSize(int size) =>
@@ -644,6 +645,10 @@ extension X86TargetLowering
 		if (!is64Bit)
 			info.mRegSaveFrameIndex = cUnsetFrameIndex;
 		info.mArgumentStackSize = (.)stackSize;
+		if ((func.mWinEHInfo != null) && (EHPersonality.Classify(source.Personality) == .CoreCLR))
+			// Every funclet needs a copy of this slot in its (mostly empty) frame, and the offset from the bottom of this and each funclet's frame must be the
+			// same, so the size of funclets' (mostly empty) frames is dictated by how far this slot is from the bottom.
+			func.mWinEHInfo.mPSPSymFrameIndex = (.)func.mFrame.CreateObject(8, 8);
 
 		if (ShouldDisableArgRegFromCSR(convention) || source.HasFnAttribute("no_caller_saved_registers"))
 		{

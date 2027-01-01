@@ -206,7 +206,7 @@ class X86AsmParser : MCTargetAsmParser
 				streamer.EmitValueToAlignment(2);
 			return .Success;
 		default:
-			return .NoMatch;
+			return ParseSEHDirective(name, directive.Loc);
 		}
 	}
 

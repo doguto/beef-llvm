@@ -880,7 +880,6 @@ extension SelectionDAGBuilder
 		let block = mFuncInfo.mBlock;
 		let normal = mFuncInfo.GetBlock(inst.NormalDest);
 		let unwindBlock = inst.UnwindDest;
-		let unwind = mFuncInfo.GetBlock(unwindBlock);
 		FailForInvalidBundles(inst, "invokes", "deopt", "gc-transition", "gc-live", "funclet", "cfguardtarget", "ptrauth", "clang.arc.attachedcall", "kcfi");
 		let callee = inst.Callee;
 		if (callee is InlineAsm)
@@ -889,7 +888,10 @@ extension SelectionDAGBuilder
 		{
 			switch (inst.IntrinsicID)
 			{
-			case .Donothing:
+			case .Donothing, .SehTryBegin, .SehTryEnd, .SehScopeBegin, .SehScopeEnd:
+				// A block referenced by EH table, so that the funclet with the destructor is not removed.
+				if ((unwindBlock != null) && !(unwindBlock.FirstNonPHI is CatchSwitchInst))
+					mFuncInfo.GetBlock(unwindBlock).mIsMachineBlockAddressTaken = true;
 			case .ExperimentalPatchpoint, .ExperimentalPatchpointVoid: VisitPatchpoint(inst, unwindBlock);
 			case .ExperimentalGcStatepoint: LowerStatepoint(inst, unwindBlock);
 			default: CodeGenError.Fatal(scope $"invoke of the intrinsic '{inst.CalledFunction.Name}' in the code generator");
@@ -903,12 +905,112 @@ extension SelectionDAGBuilder
 		if (!inst.IsStatepoint)
 			CopyToExportRegsIfNeeded(inst);
 
-		let probability = (mFuncInfo.mBPI != null) ? mFuncInfo.mBPI.GetEdgeProbability(block.mSource, unwindBlock) : BranchProbability.Zero;
 		AddSuccessorWithProb(block, normal);
-		unwind.mIsEHPad = true;
-		AddSuccessorWithProb(block, unwind, probability);
+		AddUnwindDestinations(unwindBlock);
 		block.NormalizeProbabilities();
 		AddBranch(Loc, GetControlRoot(), normal);
+	}
+
+	EHPersonality Personality => EHPersonality.Classify(MF.mSource.Personality);
+
+	/// Makes the pads that an exception goes to from here successors of the current block. Pads of catchswitch stand for their handlers and what is behind
+	/// them. The block may be null.
+	void AddUnwindDestinations(BasicBlock unwindBlock)
+	{
+		let block = mFuncInfo.mBlock;
+		let bpi = mFuncInfo.mBPI;
+		var probability = ((bpi != null) && (unwindBlock != null)) ? bpi.GetEdgeProbability(block.mSource, unwindBlock) : BranchProbability.Zero;
+		let personality = Personality;
+		void Add(BasicBlock pad, bool isScope, bool isFunclet)
+		{
+			let target = mFuncInfo.GetBlock(pad);
+			if (isScope)
+				target.mIsEHScopeEntry = true;
+			if (isFunclet)
+				target.mIsEHFuncletEntry = true;
+			target.mIsEHPad = true;
+			AddSuccessorWithProb(block, target, probability);
+		}
+		var next = unwindBlock;
+		while (next != null)
+		{
+			let pad = next.FirstNonPHI;
+			let catchSwitch = pad as CatchSwitchInst;
+			if (catchSwitch == null)
+			{
+				// Stop on landingpads, which are not funclets. Stop on cleanup pads too: they are always funclet entries for all known personalities.
+				let isCleanup = pad.mOpcode == .CleanupPad;
+				Add(next, isCleanup, isCleanup);
+				break;
+			}
+			// Add the catchpad handlers to the possible destinations. For MSVC++ and the CLR, catchblocks are funclets and need prologues.
+			for (int i < catchSwitch.NumHandlers)
+				Add((BasicBlock)catchSwitch.GetOperand(i + 1), !personality.IsAsynchronous, (personality == .MSVC_CXX) || (personality == .CoreCLR));
+			let outer = catchSwitch.mHasUnwindDest ? (BasicBlock)catchSwitch.GetOperand(catchSwitch.NumOperands - 1) : null;
+			if ((bpi != null) && (outer != null))
+				probability *= bpi.GetEdgeProbability(next, outer);
+			next = outer;
+		}
+	}
+
+	void VisitCatchPad()
+	{
+		let personality = Personality;
+		let block = mFuncInfo.mBlock;
+		if (personality.IsAsynchronous)
+		{
+			// For SEH, EHCont Guard needs to know that this catchpad is a target.
+			block.mIsEHContTarget = true;
+			MF.mHasEHContTarget = true;
+		}
+		else
+			block.mIsEHScopeEntry = true;
+		// In MSVC C++ and CoreCLR, catchblocks are funclets and need prologues.
+		if ((personality == .MSVC_CXX) || (personality == .CoreCLR))
+			block.mIsEHFuncletEntry = true;
+	}
+
+	void VisitCatchRet(Instruction inst)
+	{
+		// Update machine-CFG edge.
+		let block = mFuncInfo.mBlock;
+		let target = mFuncInfo.GetBlock((BasicBlock)inst.GetOperand(1));
+		block.AddSuccessor(target);
+		if (Personality.IsAsynchronous)
+		{
+			// If this is not a fall-through branch or optimizations are switched off, emit the branch.
+			if ((target != NextBlock(block)) || !Optimizes)
+				mDAG.SetRoot(mDAG.GetNode(ISD.BR, Loc, MVT.Other, GetControlRoot(), mDAG.GetBasicBlock(target)));
+			return;
+		}
+		// For non-SEH, EHCont Guard needs to know that this catchret is a target.
+		target.mIsEHContTarget = true;
+		MF.mHasEHContTarget = true;
+		// Figure out the funclet membership for the catchret's successor. This will be used by the FuncletLayout pass to determine how to order the BB's. A
+		// 'catchret' returns to the outer scope's color.
+		let parent = ((Instruction)((Instruction)inst.GetOperand(0)).GetOperand(0)).GetOperand(0);
+		let color = (parent is ConstantTokenNone) ? MF.mSource.mFirst : ((Instruction)parent).mParent;
+		// Create the terminator node.
+		mDAG.SetRoot(mDAG.GetNode(ISD.CATCHRET, Loc, MVT.Other, GetControlRoot(), mDAG.GetBasicBlock(target), mDAG.GetBasicBlock(mFuncInfo.GetBlock(color))));
+	}
+
+	void VisitCleanupPad()
+	{
+		// Don't emit any special code for the cleanuppad instruction. It just marks the start of an EH scope/funclet.
+		let block = mFuncInfo.mBlock;
+		block.mIsEHScopeEntry = true;
+		block.mIsEHFuncletEntry = true;
+		block.mIsCleanupFuncletEntry = true;
+	}
+
+	void VisitCleanupRet(Instruction inst)
+	{
+		// Update successor info.
+		AddUnwindDestinations((inst.NumOperands > 1) ? (BasicBlock)inst.GetOperand(1) : null);
+		mFuncInfo.mBlock.NormalizeProbabilities();
+		// Create the terminator node.
+		let pad = mFuncInfo.GetBlock(((Instruction)inst.GetOperand(0)).mParent);
+		mDAG.SetRoot(mDAG.GetNode(ISD.CLEANUPRET, Loc, MVT.Other, GetControlRoot(), mDAG.GetBasicBlock(pad)));
 	}
 
 	void VisitCallBr(CallBase inst)

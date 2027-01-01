@@ -45,7 +45,16 @@ class SSPLayoutInfo
 extension TargetLoweringBase
 {
 	/// The address of the guard if it has a fixed place that IR can name, or null. May add a variable to the module.
-	public virtual Value GetIRStackGuard(Module module) => null;
+	public virtual Value GetIRStackGuard(Module module)
+	{
+		// OpenBSD has one for each module.
+		let name = GetLibcallName(.STACK_CHECK_GUARD);
+		if (name != "__guard_local")
+			return null;
+		let guard = (module.GetNamed(name) as GlobalVariable) ?? module.AddGlobal(name, module.mContext.GetPointer(0), false, .External, null);
+		guard.mVisibility = .Hidden;
+		return guard;
+	}
 	/// Declares the variable that holds the guard.
 	public virtual void InsertSSPDeclarations(Module module)
 	{
@@ -54,12 +63,24 @@ extension TargetLoweringBase
 			return;
 		let guard = module.AddGlobal(name, module.mContext.GetPointer(0), false, .External, null);
 		// Some systems define it in the C library.
-		guard.mDSOLocal = StackProtector.HasDirectAccessToExternalData(module);
+		guard.mDSOLocal = StackProtector.HasDirectAccessToExternalData(module) && !Triple(mTM.mTriple).IsCygMing;
 	}
 	public Value GetSDagStackGuard(Module module)
 	{
 		let name = GetLibcallName(.STACK_CHECK_GUARD);
 		return name.IsEmpty ? null : module.GetNamed(name);
+	}
+	/// The function of Microsoft's C runtime that validates the value of the slot, or null for a comparison in the code.
+	public IRFunction GetSSPStackGuardCheck(Module module)
+	{
+		let name = GetLibcallName(.SECURITY_CHECK_COOKIE);
+		return name.IsEmpty ? null : (module.GetNamed(name) as IRFunction);
+	}
+	/// Whether the guard gets combined with the frame pointer.
+	public virtual bool UseStackGuardXorFP => false;
+	public virtual SDValue EmitStackGuardXorFP(SelectionDAG dag, SDValue value, SDLoc loc)
+	{
+		Runtime.FatalError("the target does not mix the frame pointer into the stack guard");
 	}
 }
 
@@ -77,7 +98,8 @@ static class StackProtector
 			info.mHasIRCheck = ((Value)start.GetOperand(1)).NumUses > 1;
 			return;
 		}
-		if (info.mIsRequired)
+		// Functions with funclets are not correctly supported.
+		if (info.mIsRequired && ((func.Personality == null) || !EHPersonality.Classify(func.Personality).IsFunclet))
 			Insert(func, lowering, info);
 	}
 
@@ -321,10 +343,8 @@ static class StackProtector
 	{
 		let module = func.mModule;
 		let context = module.mContext;
-		if (lowering.GetLibcallName(.STACKPROTECTOR_CHECK_FAIL).IsEmpty || Triple(module.mTargetTriple).mOS.StartsWith("openbsd"))
-			CodeGenError.Fatal(scope $"stack protector in the function '{func.Name}' for the target '{module.mTargetTriple}'");
 		// Selection without a graph cannot add checks.
-		bool isSelected = CodeGenTuning.sEnableSelectionDAGStackProtector && !lowering.mTM.EnablesFastISel;
+		bool isSelected = lowering.UseStackGuardXorFP || CodeGenTuning.sEnableSelectionDAGStackProtector && !lowering.mTM.EnablesFastISel;
 		AllocaInst slot = null;
 		BasicBlock failure = null;
 		BasicBlock next;
@@ -356,6 +376,16 @@ static class StackProtector
 			if ((previous != null) && (previous.mOpcode == .Call) && previous.IsTailCall && CodeGenAnalysis.IsInTailCallPosition(previous, lowering))
 				place = previous;
 
+			if (let check = lowering.GetSSPStackGuardCheck(module))
+			{
+				let builder = scope FoldingBuilder(place);
+				let guard = builder.CreateAlignedLoad(context.GetPointer(0), slot, 0, true, "Guard");
+				let call = builder.CreateCall(check, scope Value[](guard));
+				call.mAttributes = check.mAttributes;
+				call.mCallingConv = check.mCallingConv;
+				continue;
+			}
+
 			if (failure == null)
 				failure = CreateFailBlock(func, lowering);
 			let success = BasicBlockUtils.SplitBasicBlock(place);
@@ -385,9 +415,23 @@ static class StackProtector
 		builder.SetInsertPoint(block);
 		if (func.Subprogram != null)
 			builder.mLocation = DebugInfo.GetLocation(context, 0, 0, func.Subprogram, null);
-		let name = lowering.GetLibcallName(.STACKPROTECTOR_CHECK_FAIL);
-		let handler = (module.GetNamed(name) as IRFunction) ?? module.AddFunction(name, context.GetFunction(context.VoidType, default));
-		builder.CreateCall(handler, default).AddFnAttr(.NoReturn);
+		let arguments = scope List<Value>();
+		var name = lowering.GetLibcallName(.STACKPROTECTOR_CHECK_FAIL);
+		if (name.IsEmpty)
+		{
+			// That of OpenBSD wants to know the function.
+			name = lowering.GetLibcallName(.STACK_SMASH_HANDLER);
+			if (name.IsEmpty)
+				CodeGenError.Fatal(scope $"no libcall available for stack protector in the function '{func.Name}'");
+			let text = context.GetString(scope $"{func.Name}\0");
+			let global = module.AddGlobal("SSH", text.mType, true, .Private, text);
+			global.mUnnamedAddr = .Global;
+			global.mAlign = 1;
+			arguments.Add(global);
+		}
+		let type = (arguments.Count > 0) ? context.GetFunction(context.VoidType, scope IRType[](context.GetPointer(0))) : context.GetFunction(context.VoidType, default);
+		let handler = (module.GetNamed(name) as IRFunction) ?? module.AddFunction(name, type);
+		builder.CreateCall(handler, arguments).AddFnAttr(.NoReturn);
 		builder.CreateUnreachable();
 		return block;
 	}

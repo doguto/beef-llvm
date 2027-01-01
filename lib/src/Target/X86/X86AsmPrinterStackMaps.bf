@@ -137,6 +137,7 @@ extension X86AsmPrinter
 			else
 				CodeGenError.Fatal("Unsupported operand type in statepoint call target");
 			EmitUncounted(call);
+			EmitNopAfterCallForWindowsEH(inst);
 		}
 		// Record our statepoint node in the same section used by STACKMAP and PATCHPOINT
 		mStackMaps.RecordStatepoint(EmitStackMapLabel(), inst);

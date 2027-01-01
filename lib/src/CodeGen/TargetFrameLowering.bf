@@ -116,7 +116,11 @@ abstract class TargetFrameLowering
 	public abstract int64 GetFrameIndexReference(MachineFunction func, int index, out MCRegister register);
 
 	/// The same, but relative to the stack pointer where that is possible.
-	public virtual int64 GetFrameIndexReferencePreferSP(MachineFunction func, int index, out MCRegister register) => GetFrameIndexReference(func, index, out register);
+	public virtual int64 GetFrameIndexReferencePreferSP(MachineFunction func, int index, out MCRegister register, bool ignoresUpdates = false) =>
+		GetFrameIndexReference(func, index, out register);
+
+	/// Where a funclet has the address of the frame of the function that it belongs to.
+	public virtual uint64 GetWinEHParentFrameOffset(MachineFunction func) => Runtime.FatalError("funclets for this target are not supported");
 
 	/// Whether prologue and epilogue can be in other blocks than the first one and those that return.
 	public virtual bool EnablesShrinkWrapping(MachineFunction func) => false;

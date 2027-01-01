@@ -14,7 +14,6 @@ unsupported CodeGen/X86/fp-stack-O0-crash.ll
 unsupported CodeGen/X86/fp-stack-O0.ll
 unsupported CodeGen/X86/fp-stack-ret-conv.ll
 unsupported CodeGen/X86/fp-stack-ret-store.ll
-unsupported CodeGen/X86/fp-stack.ll
 unsupported CodeGen/X86/vec_align.ll
 unsupported CodeGen/X86/vec_align_i256.ll
 unsupported CodeGen/X86/vector-variable-idx2.ll

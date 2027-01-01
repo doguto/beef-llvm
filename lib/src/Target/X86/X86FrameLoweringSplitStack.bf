@@ -69,7 +69,7 @@ extension X86FrameLowering
 		let source = func.mSource;
 		if (source.mValueType.mVarArg)
 			CodeGenError.Fatal("Segmented stacks do not support vararg functions.");
-		if (!mSubtarget.IsTargetLinux)
+		if (!mSubtarget.IsTargetLinux && !mSubtarget.IsOSWindows)
 			CodeGenError.Fatal("Segmented stacks not supported on this platform.");
 		if (!func.mFrame.NeedsSplitStackPrologue)
 			return;
@@ -89,8 +89,10 @@ extension X86FrameLowering
 			func.Build(check, null, isLP64 ? X86.LEA64r : mIs64Bit ? X86.LEA64_32r : X86.LEA32r).Def(limit).Use(mIs64Bit ? X86.RSP : X86.ESP).Imm(1).Use(.None).Imm(-stackSize).Use(.None);
 		}
 		// Read the limit off the current stacklet off the stack_guard location.
+		// On Windows that is pvArbitrary, which is reserved for the application.
+		let isWindows = mSubtarget.IsOSWindows;
 		func.Build(check, null, isLP64 ? X86.CMP64rm : X86.CMP32rm).Use(limit).Use(.None).Imm(mIs64Bit ? 1 : 0).Use(.None)
-			.Imm(isLP64 ? 0x70 : mIs64Bit ? 0x40 : 0x30).Use(mIs64Bit ? X86.FS : X86.GS);
+			.Imm(isWindows ? (mIs64Bit ? 0x28 : 0x14) : isLP64 ? 0x70 : mIs64Bit ? 0x40 : 0x30).Use((mIs64Bit != isWindows) ? X86.FS : X86.GS);
 		// This jump is taken if SP >= (Stacklet Limit + Stack Space required). It jumps to normal execution of the function body.
 		func.Build(check, null, X86.JCC_1).Block(prologue).Imm(X86.COND_A);
 

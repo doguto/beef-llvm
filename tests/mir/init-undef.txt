@@ -4,7 +4,6 @@ before init-undef
 run init-undef
 unsupported CodeGen/X86/2008-09-17-inline-asm-1.ll
 unsupported CodeGen/X86/2008-09-18-inline-asm-2.ll
-unsupported CodeGen/X86/2008-11-13-inlineasm-3.ll
 unsupported CodeGen/X86/asm-block-labels.ll
 unsupported CodeGen/X86/asm-indirect-mem.ll
 unsupported CodeGen/X86/inline-asm-R-constraint.ll

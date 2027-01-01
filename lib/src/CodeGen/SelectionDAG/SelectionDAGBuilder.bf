@@ -372,6 +372,10 @@ class SelectionDAGBuilder
 		case .CallBr: VisitCallBr((CallBase)user);
 		case .Unreachable: VisitUnreachable((Instruction)user);
 		case .LandingPad: VisitLandingPad((LandingPadInst)user);
+		case .CatchPad: VisitCatchPad();
+		case .CatchRet: VisitCatchRet((Instruction)user);
+		case .CleanupPad: VisitCleanupPad();
+		case .CleanupRet: VisitCleanupRet((Instruction)user);
 		case .FNeg: VisitUnary(user, ISD.FNEG);
 		case .Add: VisitBinary(user, ISD.ADD);
 		case .FAdd: VisitBinary(user, ISD.FADD);

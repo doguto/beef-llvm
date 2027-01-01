@@ -14,6 +14,8 @@ extension AsmPrinter
 {
 	/// Null if the module has no debug information.
 	public DwarfDebug mDwarfDebug ~ delete _;
+	/// Only for Windows.
+	CodeViewDebug mCodeViewDebug ~ delete _;
 
 	public int DwarfVersion => mContext.mDwarfVersion;
 	public DwarfFormParams DwarfFormParams => .((.)mContext.mDwarfVersion, (.)mContext.mAsmInfo.mCodePointerSize, mContext.mIsDwarf64);
@@ -33,8 +35,16 @@ extension AsmPrinter
 		mStreamer.EmitSLEB128IntValue(value);
 	}
 
-	public void EmitLabelPlusOffset(MCSymbol label, uint64 offset, int size)
+	/// isSectionRelative is for the offset of the label in its section.
+	public void EmitLabelPlusOffset(MCSymbol label, uint64 offset, int size, bool isSectionRelative = false)
 	{
+		if (isSectionRelative && IsCOFF)
+		{
+			mStreamer.EmitCOFFSecRel32(label, offset);
+			if (size > 4)
+				mStreamer.EmitZeros((.)size - 4);
+			return;
+		}
 		MCExpr value = MCSymbolRefExpr.Create(label, mContext);
 		if (offset != 0)
 			value = MCBinaryExpr.CreateAdd(value, MCConstantExpr.Create((.)offset, mContext), mContext);
@@ -44,7 +54,10 @@ extension AsmPrinter
 	/// The offset of a label in its section: relocated, or with forceOffset as a difference.
 	public void EmitDwarfSymbolReference(MCSymbol label, bool forceOffset = false)
 	{
-		if (!forceOffset)
+		// On COFF targets, we have to emit the special .secrel32 directive.
+		if (!forceOffset && IsCOFF)
+			mStreamer.EmitCOFFSecRel32(label, 0);
+		else if (!forceOffset)
 			mStreamer.EmitSymbolValue(label, DwarfOffsetSize);
 		else
 			mStreamer.EmitAbsoluteSymbolDiff(label, label.Section.mBegin, DwarfOffsetSize);

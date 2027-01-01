@@ -124,7 +124,10 @@ extension X86TargetLowering
 		return dag.GetMemIntrinsicNode(X86ISD.CSTORE, loc, types, SDValue[?](chain, scalar, pointer, condition, flags), type, mmo);
 	}
 
-	/// CoreCLR and the funclets of Windows are not supported.
-	public override Register GetExceptionPointerRegister(Constant personality) => .(mSubtarget.IsTarget64BitLP64 ? X86.RAX : X86.EAX);
-	public override Register GetExceptionSelectorRegister(Constant personality) => .(mSubtarget.IsTarget64BitLP64 ? X86.RDX : X86.EDX);
+	public override Register GetExceptionPointerRegister(Constant personality) => .((EHPersonality.Classify(personality) == .CoreCLR) ?
+		(mSubtarget.IsTarget64BitLP64 ? X86.RDX : X86.EDX) : (mSubtarget.IsTarget64BitLP64 ? X86.RAX : X86.EAX));
+	public override bool NeedsFixedCatchObjects => mSubtarget.IsTargetWin64;
+	public override Register GetExceptionSelectorRegister(Constant personality) =>
+		// Funclet personalities don't use selectors (the runtime does the selection).
+		EHPersonality.Classify(personality).IsFunclet ? default(Register) : Register(mSubtarget.IsTarget64BitLP64 ? X86.RDX : X86.EDX);
 }

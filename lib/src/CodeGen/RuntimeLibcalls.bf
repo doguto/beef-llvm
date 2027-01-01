@@ -19,7 +19,7 @@ extension RTLIB
 	static this()
 	{
 		for (int i < cCount)
-			sByKey[sNames[i].key] = (.)i;
+			sByKey[sKeys[i]] = (.)i;
 	}
 
 	public bool IsKnown => this != UNKNOWN_LIBCALL;
@@ -111,48 +111,87 @@ extension RTLIB
 	}
 }
 
+extension RTLIB
+{
+	/// Which conditions of the table hold, with bit 0 set. The order is that of CONDITIONS in scripts/gen/runtime_libcalls.py.
+	static uint32 GetConditions(Triple triple, ExceptionModel model)
+	{
+		let isVisualStudio = triple.IsWindowsMSVC || triple.IsWindowsItanium;
+		let hasSinCos = triple.IsGNUEnvironment || triple.mOS.StartsWith("fuchsia") || triple.IsAndroid;
+		let isNative = (triple.IsWindows || triple.IsUEFI) && !triple.IsCygMing;
+		let isOpenBSD = triple.mOS.StartsWith("openbsd");
+		bool[?] holds = .(true,
+			model != .SjLj,
+			true,
+			model == .SjLj,
+			isVisualStudio,
+			!isVisualStudio,
+			!triple.IsDarwin,
+			(!triple.IsWindows || triple.IsCygMing) && !triple.IsGNUEnvironment,
+			hasSinCos,
+			hasSinCos || triple.IsPS,
+			!isOpenBSD && !isVisualStudio,
+			triple.IsCygMing && !triple.IsX86_64,
+			triple.IsCygMing && triple.IsX86_64,
+			triple.IsGNUEnvironment,
+			!triple.IsMSVCRT,
+			!triple.IsWindows || triple.IsCygMing,
+			!triple.IsPS,
+			isOpenBSD,
+			isNative && !triple.IsX86_64,
+			isNative && triple.IsX86_64);
+		uint32 mask = 0;
+		for (int i < holds.Count)
+		{
+			if (holds[i])
+				mask |= (uint32)1 << i;
+		}
+		return mask;
+	}
+
+	/// The names by call for conditions, where bit 31 stands for 64-bit targets. Empty if there is no such function.
+	static Dictionary<uint32, StringView[]> sNames = new .() ~ DeleteDictionaryAndValues!(_);
+
+	public static StringView[] GetNames(Triple triple, ExceptionModel model, bool is32Bit)
+	{
+		let conditions = GetConditions(triple, model);
+		if (sNames.TryGetValue(conditions | (is32Bit ? 0 : (1U << 31)), let known))
+			return known;
+		let names = new StringView[cCount];
+		for (let impl in RuntimeLibcallImpls.sImpls)
+		{
+			if ((((is32Bit ? impl.mask32 : impl.mask64) & conditions) != 0) && names[(int)impl.call].IsEmpty)
+				names[(int)impl.call] = impl.name;
+		}
+		sNames[conditions | (is32Bit ? 0 : (1U << 31))] = names;
+		return names;
+	}
+}
+
 extension TargetLoweringBase
 {
+	StringView[] mLibcallNames;
+
 	/// The symbol of a library function, or empty if the target has none.
 	public virtual StringView GetLibcallName(RTLIB call)
 	{
 		if (!call.IsKnown)
 			return "";
-		let entry = RTLIB.sNames[(int)call];
-		if (mIs32Bit)
-		{
-			// These are for 64-bit targets only.
-			if ((call == .SHL_I128) || (call == .SRL_I128) || (call == .SRA_I128) || (call == .MUL_I128))
-				return "";
-			// Only 32-bit targets need them.
-			switch (call)
-			{
-			case .SDIV_I64: return "__divdi3";
-			case .UDIV_I64: return "__udivdi3";
-			case .SREM_I64: return "__moddi3";
-			case .UREM_I64: return "__umoddi3";
-			case .MUL_I64: return "__muldi3";
-			default:
-			}
-		}
-		// PlayStation has the variants for float and double.
-		let hasSinCos = ((call == .SINCOS_F32) || (call == .SINCOS_F64)) && Triple(mTM.mTriple).IsPS;
-		return (IsGNUEnvironment || hasSinCos) ? entry.gnu : entry.other;
+		if (mLibcallNames == null)
+			mLibcallNames = RTLIB.GetNames(Triple((mTM == null) ? "x86_64-unknown-linux-gnu" : mTM.mTriple), (mTM == null) ? .DwarfCFI : mTM.mOptions.mExceptionModel, mIs32Bit);
+		return mLibcallNames[(int)call];
 	}
 
-	public virtual uint32 GetLibcallCallingConv(RTLIB call) => CallingConv.cC;
+	public virtual uint32 GetLibcallCallingConv(RTLIB call)
+	{
+		// These functions of the C runtime for 32-bit Windows take their arguments off the stack.
+		switch (GetLibcallName(call))
+		{
+		case "_allmul", "_alldiv", "_allrem", "_aulldiv", "_aullrem": return CallingConv.cX86StdCall;
+		default: return CallingConv.cC;
+		}
+	}
 	public bool HasLibcall(RTLIB call) => !GetLibcallName(call).IsEmpty;
 	/// memmove stands in for memcpy where there is none.
 	public RTLIB MemcpyLibcall => HasLibcall(.MEMCPY) ? .MEMCPY : .MEMMOVE;
-
-	bool IsGNUEnvironment
-	{
-		get
-		{
-			var parts = mTM.mTriple.Split('-');
-			for (int i < 3)
-				parts.GetNext().IgnoreError();
-			return (parts.GetNext() case .Ok(let environment)) && environment.StartsWith("gnu");
-		}
-	}
 }

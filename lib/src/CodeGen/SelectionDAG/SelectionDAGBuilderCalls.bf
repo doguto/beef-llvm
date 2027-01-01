@@ -62,7 +62,14 @@ extension SelectionDAGBuilder
 					info.mIsPreallocated = true;
 				else if ((bundle.mTag == "kcfi") && call.IsIndirectCall)
 					info.mCFIType = (ConstantInt)call.GetOperand(bundle.mBegin);
-				else if ((bundle.mTag == "cfguardtarget") || (bundle.mTag == "convergencectrl") || (bundle.mTag == "deactivation-symbol"))
+				else if (bundle.mTag == "cfguardtarget")
+				{
+					let target = call.GetOperand(bundle.mBegin);
+					var entry = ArgListEntry(GetValue(target), target.mType, target);
+					entry.mIsCFGuardTarget = true;
+					info.mArgs.Add(entry);
+				}
+				else if ((bundle.mTag == "convergencectrl") || (bundle.mTag == "deactivation-symbol"))
 					CodeGenError.Fatal(scope $"operand bundle '{bundle.mTag}' in the code generator");
 			}
 		}
@@ -117,10 +124,18 @@ extension SelectionDAGBuilder
 		return mDAG.GetEHLabel(Loc, chain, beginLabel);
 	}
 
-	SDValue LowerEndEH(SDValue chain, BasicBlock ehPad, MCSymbol beginLabel)
+	/// The invoke may be null if the function has no funclets.
+	SDValue LowerEndEH(SDValue chain, CallBase invoke, BasicBlock ehPad, MCSymbol beginLabel)
 	{
 		let endLabel = MF.mContext.CreateTempSymbol();
 		let result = mDAG.GetEHLabel(Loc, chain, endLabel);
+		// Inform MachineModuleInfo of range.
+		// There is a platform (e.g. wasm) that uses funclet style IR but does not actually use outlined funclets and their LSDA info style.
+		if (MF.mHasEHFunclets && (MF.mWinEHInfo != null))
+		{
+			MF.mWinEHInfo.AddIPToStateRange(invoke, beginLabel, endLabel);
+			return result;
+		}
 		let pad = MF.GetLandingPad(mFuncInfo.GetBlock(ehPad));
 		pad.mRanges.Add((beginLabel, endLabel));
 		return result;
@@ -147,7 +162,7 @@ extension SelectionDAGBuilder
 			mDAG.SetRoot(result.chain);
 		if (ehPad != null)
 		{
-			mDAG.SetRoot(LowerEndEH(GetRoot(), ehPad, beginLabel));
+			mDAG.SetRoot(LowerEndEH(GetRoot(), ((info.mCall != null) && (info.mCall.mOpcode == .Invoke)) ? info.mCall : null, ehPad, beginLabel));
 			result.chain = GetRoot();
 		}
 		return result;

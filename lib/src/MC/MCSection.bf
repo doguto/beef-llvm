@@ -219,8 +219,15 @@ class MCSection
 		}
 	}
 
-	public bool IsText => (mFlags & ELF.SHF_EXECINSTR) != 0;
-	public bool IsBss => mType == ELF.SHT_NOBITS;
+	public bool IsText => (mFlags & (mIsCOFF ? COFF.IMAGE_SCN_CNT_CODE : ELF.SHF_EXECINSTR)) != 0;
+	public bool IsBss => mIsCOFF ? ((mFlags & COFF.IMAGE_SCN_CNT_UNINITIALIZED_DATA) != 0) : (mType == ELF.SHT_NOBITS);
+
+	// Sections of COFF files: mFlags has the characteristics, and mGroup is the COMDAT symbol.
+	public bool mIsCOFF;
+	/// What the linker does with several sections that have the same COMDAT symbol.
+	public uint32 mSelection;
+	/// Tells the unwind information of this section from that of others, if there is any.
+	public uint32 mWinCFISectionID = uint32.MaxValue;
 	public bool IsUnique => mUniqueID != cNonUniqueID;
 
 	public void EnsureMinAlignment(uint64 alignment)

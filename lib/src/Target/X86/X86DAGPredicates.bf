@@ -231,7 +231,6 @@ extension X86DAGToDAGISel
 		mPatternPredicates[214] = mSubtarget.HasCMPCCXADD && mSubtarget.Is64Bit && !mSubtarget.HasEGPR;
 		mPatternPredicates[215] = mSubtarget.HasCMPCCXADD && mSubtarget.HasEGPR && mSubtarget.Is64Bit;
 		mPatternPredicates[216] = mSubtarget.HasENQCMD && !mSubtarget.Is64Bit;
-		mPatternPredicates[217] = (!mSubtarget.IsTargetWin64 || HasFramePointer) && Source.HasMinSize;
 		mPatternPredicates[218] = mSubtarget.HasDQI && !mSubtarget.HasBWI;
 		mPatternPredicates[219] = mSubtarget.HasMMX && mSubtarget.Is64Bit;
 		mPatternPredicates[220] = mSubtarget.HasAVX512 && !mOptForSize;
@@ -302,5 +301,14 @@ extension X86DAGToDAGISel
 		mPatternPredicates[285] = !mSubtarget.IsTargetPS;
 		mPatternPredicates[286] = mSubtarget.IsTargetPS;
 		mPatternPredicates[287] = (mSubtarget.HasAVX && !mSubtarget.HasAVX2) && Source.HasMinSize;
+	}
+
+	protected override bool CheckPatternPredicate(int predNo)
+	{
+		switch (predNo)
+		{
+		case 217: return (!mSubtarget.IsTargetWin64 || HasFramePointer) && Source.HasMinSize;
+		default: return mPatternPredicates[predNo];
+		}
 	}
 }

@@ -33,6 +33,8 @@ extension AsmPrinter
 	{
 		if (mSleds.IsEmpty)
 			return;
+		if (IsCOFF)
+			CodeGenError.Fatal("XRay needs ELF");
 		let source = mFunc.mSource;
 		let previous = mStreamer.mCurrentSection;
 		let comdat = source.mComdat;

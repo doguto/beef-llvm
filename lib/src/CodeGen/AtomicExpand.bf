@@ -9,6 +9,7 @@ using System.Collections;
 using BeefLLVM.ADT;
 using BeefLLVM.Analysis;
 using BeefLLVM.IR;
+using BeefLLVM.TargetParser;
 using BeefLLVM.Transforms.Utils;
 
 namespace BeefLLVM.CodeGen;
@@ -690,7 +691,17 @@ class AtomicExpand
 
 		let builder = scope FoldingBuilder(inst);
 		let allocaBuilder = scope FoldingBuilder(inst.Func.mFirst.mFirst);
-		let sizedType = context.GetInt((.)size * 8);
+		IRType sizedType = context.GetInt((.)size * 8);
+		let triple = Triple(module.mTargetTriple);
+		if (triple.IsWindows && triple.IsX86_64 && (size == 16))
+		{
+			// x86_64 Windows passes i128 as an XMM vector; on return, it is in
+			// XMM0, and as a parameter, it is passed indirectly. The generic lowering
+			// rules handles this correctly if we pass it as a v2i64 rather than
+			// i128. This is what Clang does in the frontend for such types as well
+			// (see WinX86_64ABIInfo::classify in Clang).
+			sizedType = context.GetVector(context.GetInt(64), 2);
+		}
 		let allocaAlign = mLayout.PreferredAlign(sizedType);
 		let pointerType = context.GetPointer(0);
 		let hasResult = !inst.mType.IsVoid;

@@ -47,6 +47,12 @@ extension X86FrameLowering
 		//     arg, ..., return address, [moved arguments and return address]
 		if (tailCallDelta < 0)
 			frame.CreateFixedObject(-tailCallDelta, tailCallDelta - mSlotSize, true);
+		// The frame pointer needs a slot if there are a base pointer and funclets.
+		if (registerInfo.HasBasePointer(func) && func.mHasEHFunclets)
+		{
+			info.mSEHFramePointerSaveIndex = (.)frame.CreateObject((.)mSlotSize, (.)mSlotSize, true);
+			info.mHasSEHFramePointerSave = true;
+		}
 		if (HasFP(func))
 		{
 			// The prologue pushes the frame pointer first.
@@ -110,6 +116,7 @@ extension X86FrameLowering
 			info.mRestoreBasePointerOffset = -size;
 		}
 		info.CalleeSavedFrameSize = size;
+		int32 xmmSize = 0;
 		frame.mCVBytesOfCalleeSavedRegisters = (.)size;
 		for (int i = saved.Count - 1; i >= 0; i--)
 		{
@@ -122,6 +129,12 @@ extension X86FrameLowering
 			offset = -(int)MathExtras.AlignTo((.)-offset, align) - bytes;
 			entry.mFrameIndex = (.)frame.CreateFixedSpillObject(bytes, offset);
 			frame.EnsureMaxAlign(align);
+			// Save the start offset and size of XMM in stack frame for funclets.
+			if (registerInfo.GetRegClass(X86RegClass.VR128).Contains(entry.mRegister))
+			{
+				info.mWinEHXMMSlots[entry.mFrameIndex] = xmmSize;
+				xmmSize += (.)bytes;
+			}
 		}
 	}
 
@@ -139,6 +152,9 @@ extension X86FrameLowering
 		let func = block.mFunc;
 		let info = Info(func);
 		let regInfo = func.mRegInfo;
+		// The caller saves EBX, EBP, ESI, EDI for 32-bit funclets, and there are no vector registers to save on Win32.
+		if (block.mIsEHFuncletEntry && !mIs64Bit && mSubtarget.IsOSWindows)
+			return;
 		let builder = X86FrameBuilder(this, block, before, MachineBasicBlock.FindDebugLoc(before));
 		if (info.mPadForPush2Pop2)
 			builder.Build(X86.PUSH64r).Use(X86.RAX, .Undef).With(.FrameSetup);
@@ -187,6 +203,14 @@ extension X86FrameLowering
 			return;
 		let func = block.mFunc;
 		let info = Info(func);
+		if (IsFuncletReturn(before) && mSubtarget.IsOSWindows)
+		{
+			if (!mIs64Bit)
+				return;
+			// SEH except blocks do not form funclets. The epilogue code transforms these to normal jumps.
+			if ((before.Opcode == X86.CATCHRET) && EHPersonality.Classify(func.mSource.Personality).IsAsynchronous)
+				return;
+		}
 		let builder = X86FrameBuilder(this, block, before, MachineBasicBlock.FindDebugLoc(before));
 		for (let entry in saved)
 		{
@@ -235,7 +259,14 @@ extension X86FrameLowering
 		var stackSize = (int64)frame.mStackSize;
 		let hasFP = HasFP(func);
 		let isRealigned = registerInfo.HasStackRealignment(func);
-		let needsCFI = func.NeedsFrameMoves;
+		let needsCFI = NeedsDwarfCFI(func);
+		let needsWinCFI = mUsesWindowsCFI && AsmPrinter.NeedsUnwindTable(source);
+		if (mSubtarget.IsTargetWin32 && (source.mModule.GetModuleFlag("CodeView") != null))
+			CodeGenError.Fatal(scope $"'{source.Name}': unwind information for CodeView is not supported yet");
+		let isFunclet = block.mIsEHFuncletEntry;
+		let personality = (source.Personality != null) ? EHPersonality.Classify(source.Personality) : EHPersonality.Unknown;
+		let hasClrFunclets = func.mHasEHFunclets && (personality == .CoreCLR);
+		let isClrFunclet = isFunclet && hasClrFunclets;
 		// There is no location, so that debuggers find the end of the prologue at the first one.
 		var builder = X86FrameBuilder(this, block, block.mFirst, null);
 
@@ -254,7 +285,25 @@ extension X86FrameLowering
 		if (info.mHasSwiftAsyncContext && !mHas64BitPointers)
 			CodeGenError.Fatal(scope $"'{func.mSource.Name}': frames with a context for asynchronous functions are only supported with 64-bit pointers");
 		let tailCallReserve = (int64)-info.mTailCallReturnAddressDelta;
+		if ((tailCallReserve != 0) && mUsesWindowsCFI)
+			CodeGenError.Fatal("Can't handle guaranteed tail call under win64 yet");
 		let probeSymbol = GetStackProbeSymbol(func);
+		MachineInstr BuildSEH(int opcode)
+		{
+			func.mHasWinCFI = true;
+			return builder.Build(opcode).With(.FrameSetup);
+		}
+
+		// The parameter with the frame of the function that the funclet belongs to.
+		MCRegister establisher = 0;
+		if (isFunclet)
+			establisher = isClrFunclet ? (mHas64BitPointers ? X86.RCX : X86.ECX) : (mHas64BitPointers ? X86.RDX : X86.EDX);
+		if (mUsesWindowsCFI && isFunclet && !isClrFunclet)
+		{
+			// Immediately spill establisher into the home slot. The runtime cares about this.
+			X86InstrInfo.AddRegOffset(builder.Build(mHas64BitPointers ? X86.MOV64mr : X86.MOV32mr), mStackPointer, true, 16).Use(establisher).With(.FrameSetup);
+			block.AddLiveIn(establisher);
+		}
 
 		// A bit of the saved frame pointer says that there is a context for asynchronous functions in the frame.
 		if (hasFP && info.mHasSwiftAsyncContext && !func.TargetMachine.mOptions.mNeverMarksSwiftAsyncFrames)
@@ -285,7 +334,7 @@ extension X86FrameLowering
 		{
 			size -= mSlotSize;
 			// The alignment comes after the pushes.
-			if (isRealigned)
+			if (isRealigned && !mUsesWindowsCFI)
 				size = (.)MathExtras.AlignTo((.)size, align);
 			builder.Build(PushOpcode).Use(ForSlot(mFramePointer), .Kill).With(.FrameSetup);
 			if (needsCFI && (save == null))
@@ -293,7 +342,12 @@ extension X86FrameLowering
 				builder.CFIOffset(.DefCfaOffset, 2 * mSlotSize + tailCallReserve, .FrameSetup);
 				builder.CFI(.Offset, mFramePointer, -2 * mSlotSize - tailCallReserve, .FrameSetup);
 			}
-			if (info.mHasSwiftAsyncContext)
+			if (needsWinCFI)
+				BuildSEH(X86.SEH_PushReg).Imm(mFramePointer);
+			if (isFunclet)
+			{
+			}
+			else if (info.mHasSwiftAsyncContext)
 			{
 				// Before we update the live frame pointer we have to ensure there's a
 				// valid (or null) asynchronous context in its slot just before FP in
@@ -313,7 +367,7 @@ extension X86FrameLowering
 				X86InstrInfo.AddRegOffset(builder.Build(X86.LEA64r).Def(mFramePointer), mStackPointer, false, 8).With(.FrameSetup);
 				builder.Build(X86.SUB64ri32).Def(mStackPointer).Use(mStackPointer).Imm(8).With(.FrameSetup);
 			}
-			else
+			else if (!mUsesWindowsCFI)
 				builder.Build(X86.MOV64rr).Def(mFramePointer).Use(mStackPointer).With(.FrameSetup);
 			if (needsCFI)
 			{
@@ -323,7 +377,12 @@ extension X86FrameLowering
 					builder.CFI(.DefCfaRegister, mFramePointer, 0, .FrameSetup);
 			}
 		}
-		frame.mOffsetAdjustment = -((hasFP && isRealigned) ? size : stackSize);
+		if (!isFunclet)
+			frame.mOffsetAdjustment = -((hasFP && isRealigned) ? size : stackSize);
+		// Funclets only allocate enough space for outgoing calls.
+		let parentSize = size;
+		if (isFunclet)
+			size = (.)GetWinEHFuncletFrameSize(func);
 
 		// The pushes are there already.
 		bool hasPushed = false;
@@ -331,8 +390,15 @@ extension X86FrameLowering
 		while (IsPush(builder.mPlace))
 		{
 			hasPushed = true;
-			let opcode = builder.mPlace.Opcode;
+			let push = builder.mPlace;
+			let opcode = push.Opcode;
 			builder.mPlace = builder.mPlace.NextBundle;
+			if (needsWinCFI)
+			{
+				BuildSEH(X86.SEH_PushReg).Imm(push[0].Reg.Physical);
+				if ((opcode == X86.PUSH2) || (opcode == X86.PUSH2P))
+					BuildSEH(X86.SEH_PushReg).Imm(push[1].Reg.Physical);
+			}
 			if (hasFP || !needsCFI)
 				continue;
 			if ((opcode == X86.PUSH2) || (opcode == X86.PUSH2P))
@@ -340,12 +406,14 @@ extension X86FrameLowering
 			builder.CFIOffset(.DefCfaOffset, cfaOffset, .FrameSetup);
 			cfaOffset += mSlotSize;
 		}
-		if (isRealigned && (save == null))
+		// Win64 needs to realign the stack after the prologue.
+		if (isRealigned && (save == null) && !mUsesWindowsCFI && !isFunclet)
 			builder.Align(align);
 
 		// The block can start with another change of the stack pointer.
 		size = builder.Merge(size, -1, true);
-		if ((size >= (.)GetStackProbeSize(func)) && !probeSymbol.IsEmpty)
+		let alignedSize = (mUsesWindowsCFI && isRealigned && !isFunclet) ? (int64)MathExtras.AlignTo((.)size, align) : size;
+		if ((alignedSize >= (.)GetStackProbeSize(func)) && !probeSymbol.IsEmpty)
 		{
 			let isRaxLive = block.IsLiveIn(X86.RAX) || block.IsLiveIn(X86.EAX) || block.IsLiveIn(X86.AX) || block.IsLiveIn(X86.AH) || block.IsLiveIn(X86.AL);
 			if (isRaxLive)
@@ -358,15 +426,84 @@ extension X86FrameLowering
 		}
 		else if (size != 0)
 			builder.Update(-size, false);
+		if (needsWinCFI && (size != 0))
+			BuildSEH(X86.SEH_StackAlloc).Imm(size);
+		int64 setOffset = 0;
+		if (isClrFunclet)
+		{
+			// The establisher parameter passed to a CLR funclet is actually a pointer to the (mostly empty) frame of its nearest enclosing funclet; we have to
+			// find the root function establisher frame by loading the PSPSym from the intermediate frame.
+			let offset = GetPSPSlotOffset(func);
+			block.AddLiveIn(establisher);
+			X86InstrInfo.AddRegOffset(builder.Build(X86.MOV64rm).Def(establisher), establisher, false, offset)
+				.With(func.CreateMemOperand(MachinePointerInfo(), .Load, LLT.Scalar(64), 8), func);
+			// Save the root establisher back into the current funclet's (mostly empty) frame, in case a sub-funclet or the GC needs it.
+			X86InstrInfo.AddRegOffset(builder.Build(X86.MOV64mr), mStackPointer, false, offset).Use(establisher)
+				.With(func.CreateMemOperand(MachinePointerInfo(), .Store | .Volatile, LLT.Scalar(64), 8), func);
+		}
+		let source64 = isFunclet ? establisher : mStackPointer;
+		if (mUsesWindowsCFI && hasFP)
+		{
+			// Set RBP to a small fixed offset from RSP. Funclets get the value of RSP from the parent frame at the end of the prologue.
+			setOffset = CalculateSetFPReg(parentSize);
+			if (setOffset != 0)
+				X86InstrInfo.AddRegOffset(builder.Build(X86.LEA64r).Def(mFramePointer), source64, false, setOffset);
+			else
+				builder.Build(X86.MOV64rr).Def(mFramePointer).Use(source64);
+			if (needsWinCFI && !isFunclet)
+			{
+				BuildSEH(X86.SEH_SetFrame).Imm(mFramePointer).Imm(setOffset);
+				if (personality.IsAsynchronous && (func.mWinEHInfo != null))
+					func.mWinEHInfo.mSEHSetFrameOffset = (.)setOffset;
+			}
+		}
+
+		else if (isFunclet && !mIs64Bit)
+		{
+			// Reset EBP / ESI to something good for funclets.
+			RestoreWin32EHStackPointers(builder, func, false);
+			// If we're a catch funclet, we can be returned to via catchret. Save ESP into the registration node so that the runtime will restore it for us.
+			if (!block.mIsCleanupFuncletEntry)
+			{
+				let offset = GetFrameIndexReference(func, func.mWinEHInfo.mEHRegNodeFrameIndex, let frameRegister);
+				// ESP is the first field, so no extra displacement is needed.
+				X86InstrInfo.AddRegOffset(builder.Build(X86.MOV32mr), frameRegister, false, offset).Use(X86.ESP);
+			}
+		}
 
 		// Stores of other saved registers.
 		while ((builder.mPlace != null) && builder.mPlace.mFlags.HasFlag(.FrameSetup))
-			builder.mPlace = builder.mPlace.NextBundle;
+		{
+			let store = builder.mPlace;
+			builder.mPlace = store.NextBundle;
+			if (!needsWinCFI)
+				continue;
+			let stored = func.mInstrInfo.IsStoreToStackSlot(store, let slot);
+			if (stored.IsValid && registerInfo.GetRegClass(X86RegClass.FR64).Contains(stored.Physical))
+				BuildSEH(X86.SEH_SaveXMM).Imm(stored.Physical).Imm(isFunclet ? GetWin64EHFrameIndexReference(func, slot, ?) : GetFrameIndexReference(func, slot, ?) + setOffset);
+		}
+		if (needsWinCFI && func.mHasWinCFI)
+			BuildSEH(X86.SEH_EndPrologue);
+		if (hasClrFunclets && !isFunclet)
+			// Save the so-called Initial-SP (i.e. the value of the stack pointer immediately after the prolog) into the PSPSlot so that funclets and the GC
+			// can recover it.
+			X86InstrInfo.AddRegOffset(builder.Build(X86.MOV64mr), mStackPointer, false, GetPSPSlotOffset(func)).Use(mStackPointer)
+				.With(func.CreateMemOperand(MachinePointerInfo.FixedStack(func, func.mWinEHInfo.mPSPSymFrameIndex), .Store | .Volatile, LLT.Scalar(64), 8), func);
+		if (mUsesWindowsCFI && isRealigned)
+			builder.Align(align, source64);
+		// We already dealt with stack realignment and funclets above.
+		if (isFunclet && !mIs64Bit)
+			return;
 		if (registerInfo.HasBasePointer(func))
 		{
-			builder.Build(X86.MOV64rr).Def(mBasePointer).Use(mStackPointer).With(.FrameSetup);
+			builder.Build(X86.MOV64rr).Def(mBasePointer).Use(source64).With(.FrameSetup);
 			if (info.mRestoreBasePointerOffset != 0)
-				X86InstrInfo.AddRegOffset(builder.Build(mHas64BitPointers ? X86.MOV64mr : X86.MOV32mr), mFramePointer, true, info.mRestoreBasePointerOffset).Use(mStackPointer).With(.FrameSetup);
+				X86InstrInfo.AddRegOffset(builder.Build(mHas64BitPointers ? X86.MOV64mr : X86.MOV32mr), mFramePointer, true, info.mRestoreBasePointerOffset).Use(source64).With(.FrameSetup);
+			if (info.mHasSEHFramePointerSave && !isFunclet)
+				// Stash the value of the frame pointer relative to the base pointer for Win32 EH, which recovers the frame pointer from the base pointer rather
+				// than the other way around.
+				X86InstrInfo.AddRegOffset(builder.Build(mHas64BitPointers ? X86.MOV64mr : X86.MOV32mr), mBasePointer, true,
+					GetFrameIndexReference(func, info.mSEHFramePointerSaveIndex, ?)).Use(mFramePointer).With(.FrameSetup);
 		}
 		if (save != null)
 			X86InstrInfo.AddFrameReference(builder.Build(X86.MOV64mr), save[1].Index, func).Use(save[0].Reg).With(.FrameSetup);
@@ -379,7 +516,6 @@ extension X86FrameLowering
 		// Interrupts come with any direction flag.
 		if ((source.mCallingConv == cInterruptHandler) && NeedsClearDirection(func))
 			builder.Build(X86.CLD).With(.FrameSetup);
-		func.mHasWinCFI = false;
 	}
 
 	public override void EmitFullCFA(MachineBasicBlock block, MachineInstr before)
@@ -428,6 +564,122 @@ extension X86FrameLowering
 
 	// Epilogue
 
+	public static bool IsFuncletReturn(MachineInstr inst) => (inst != null) && ((inst.Opcode == X86.CATCHRET) || (inst.Opcode == X86.CLEANUPRET));
+
+	/// Fills the register for the return value with the address of the block after a catch.
+	/// Sets EBP, and ESI if it is the base pointer, from what EBP is when the runtime transfers control: the end of the registration node. (restoreWin32EHStackPointers)
+	void RestoreWin32EHStackPointers(X86FrameBuilder builder, MachineFunction func, bool restoresSP)
+	{
+		if (!mSubtarget.IsTargetWin32 || (func.mWinEHInfo == null) || (func.mWinEHInfo.mEHRegNodeFrameIndex == WinEHFuncInfo.cNone))
+			CodeGenError.Fatal(scope $"'{func.mSource.Name}': funclets in 32-bit code need an exception registration node");
+		let ehInfo = func.mWinEHInfo;
+		let slot = ehInfo.mEHRegNodeFrameIndex;
+		let size = (int64)func.mFrame[slot].mSize;
+		if (restoresSP)
+			X86InstrInfo.AddRegOffset(builder.Build(X86.MOV32rm).Def(X86.ESP), X86.EBP, true, -size).With(.FrameSetup);
+		let endOffset = -GetFrameIndexReference(func, slot, let used) - size;
+		ehInfo.mEHRegNodeEndOffset = (.)endOffset;
+		if (used == mFramePointer)
+		{
+			let add = builder.Build(X86.ADD32ri).Def(mFramePointer).Use(mFramePointer).Imm(endOffset).With(.FrameSetup);
+			add[3].IsDead = true;
+		}
+		else
+		{
+			X86InstrInfo.AddRegOffset(builder.Build(X86.LEA32r).Def(mBasePointer), mFramePointer, false, endOffset).With(.FrameSetup);
+			let offset = GetFrameIndexReference(func, Info(func).mSEHFramePointerSaveIndex, ?);
+			X86InstrInfo.AddRegOffset(builder.Build(X86.MOV32rm).Def(mFramePointer), mBasePointer, true, offset).With(.FrameSetup);
+		}
+	}
+
+	/// 32-bit functions have to restore stack pointers when control is transferred back to the parent function. These blocks are identified as eh pads that are
+	/// not funclet entries.
+	void RestoreWinEHStackPointersInParent(MachineFunction func)
+	{
+		let isSEH = EHPersonality.Classify(func.mSource.Personality).IsAsynchronous;
+		for (let block in func.Blocks)
+		{
+			if (block.mIsEHPad && !block.mIsEHFuncletEntry)
+				RestoreWin32EHStackPointers(X86FrameBuilder(this, block, block.mFirst, null), func, isSEH);
+		}
+	}
+
+	void EmitCatchRetReturnValue(MachineBasicBlock block, MachineInstr before, MachineInstr catchRet)
+	{
+		let builder = X86FrameBuilder(this, block, before, catchRet.mDebugLoc);
+		let target = catchRet[0].Block;
+		if (mIs64Bit)
+			builder.Build(X86.LEA64r).Def(X86.RAX).Use(X86.RIP).Imm(0).Use(0).Block(target).Use(0);
+		else
+			builder.Build(X86.MOV32ri).Def(X86.EAX).Block(target);
+		// The address is no longer just a reference in a terminator.
+		target.mIsMachineBlockAddressTaken = true;
+	}
+
+	/// CLR funclets use a special "Previous Stack Pointer Symbol" slot on the stack. It holds a pointer to the bottom of the root function frame, at the same
+	/// offset in the frames of all funclets.
+	int64 GetPSPSlotOffset(MachineFunction func) => GetFrameIndexReferencePreferSP(func, func.mWinEHInfo.mPSPSymFrameIndex, ?, true);
+
+	/// What a funclet allocates after its pushes.
+	uint64 GetWinEHFuncletFrameSize(MachineFunction func)
+	{
+		let info = Info(func);
+		// This is the size of the pushed registers.
+		let savedSize = (uint64)info.CalleeSavedFrameSize;
+		// CLR funclets need to hold enough space to include the PSPSym, at the same offset from the stack pointer as in the main function. Other funclets just
+		// need enough stack for outgoing call arguments.
+		let usedSize = (EHPersonality.Classify(func.mSource.Personality) == .CoreCLR) ? (uint64)(GetPSPSlotOffset(func) + mSlotSize) : (uint64)func.mFrame.MaxCallFrameSize;
+		// RBP is not included in the callee saved register block. After pushing RBP, everything is 16 byte aligned. Everything we allocate before an outgoing
+		// call must also be 16 byte aligned.
+		return MathExtras.AlignTo(savedSize + usedSize, mStackAlign) + (uint64)info.mWinEHXMMSlots.Count * 16 - savedSize;
+	}
+
+	/// Where the parent's frame is in the frame of a funclet. (getWinEHParentFrameOffset)
+	public override uint64 GetWinEHParentFrameOffset(MachineFunction func) =>
+		// RDX, the parent frame pointer, is homed into 16(%rsp) in the prologue. RBP is immediately pushed. All callee-saved registers are then pushed.
+		16 + (uint64)mSlotSize + (uint64)Info(func).CalleeSavedFrameSize + GetWinEHFuncletFrameSize(func);
+
+	/// Like GetFrameIndexReference, but for the prologues and epilogues of funclets, which save vector registers in their own frames.
+	public int64 GetWin64EHFrameIndexReference(MachineFunction func, int index, out MCRegister register)
+	{
+		if (!Info(func).mWinEHXMMSlots.TryGetValue((.)index, let offset))
+			return GetFrameIndexReference(func, index, out register);
+		register = mStackPointer;
+		return (int64)func.mFrame.MaxCallFrameSize / (int64)mStackAlign * (int64)mStackAlign + offset;
+	}
+
+	/// Win64 C++ EH needs the UnwindHelp object at some fixed offset relative to RSP after the prologue. (adjustFrameForMsvcCxxEh)
+	void AdjustFrameForMsvcCxxEh(MachineFunction func)
+	{
+		let frame = func.mFrame;
+		let info = func.mWinEHInfo;
+		// Find the offset of the last fixed object, so that we can allocate a slot immediately following it. If there were no fixed objects, the slot is
+		// immediately after the return address.
+		var offset = (int64)-mSlotSize;
+		for (int i = frame.IndexBegin; i < 0; i++)
+			offset = Math.Min(offset, frame[i].mOffset);
+		for (let entry in info.mTryBlockMap)
+		{
+			for (let handler in entry.mHandlers)
+			{
+				let index = handler.mCatchFrameIndex;
+				if ((index == WinEHFuncInfo.cNone) || (frame[index].mOffset != 0))
+					continue;
+				offset -= Math.Abs(offset) % (int64)frame[index].mAlign;
+				offset -= (int64)frame[index].mSize;
+				frame[index].mOffset = offset;
+			}
+		}
+		offset -= Math.Abs(offset) % 8;
+		info.mUnwindHelpFrameIndex = (.)frame.CreateFixedObject(mSlotSize, offset - mSlotSize, false);
+		// Store -2 into UnwindHelp on function entry. We have to scan forwards past other frame setup instructions.
+		let block = func.FirstBlock;
+		var place = block.mFirst;
+		while ((place != null) && place.mFlags.HasFlag(.FrameSetup))
+			place = place.NextBundle;
+		X86InstrInfo.AddFrameReference(func.Build(block, place, X86.MOV64mi32, MachineBasicBlock.FindDebugLoc(place)), info.mUnwindHelpFrameIndex, func).Imm(-2);
+	}
+
 	static bool IsTailCall(int opcode)
 	{
 		switch (opcode)
@@ -461,7 +713,8 @@ extension X86FrameLowering
 		let savedSize = (int64)info.CalleeSavedFrameSize;
 		let tailCallReserve = (int64)-info.mTailCallReturnAddressDelta;
 		let hasFP = HasFP(func);
-		let needsCFI = func.NeedsFrameMoves;
+		let needsCFI = !mSubtarget.IsOSWindows && !mUsesWindowsCFI && func.NeedsFrameMoves;
+		let needsWinCFI = mUsesWindowsCFI && func.mHasWinCFI && AsmPrinter.NeedsUnwindTable(func.mSource);
 
 		let save = info.mStackPointerSave;
 		if (save != null)
@@ -474,14 +727,18 @@ extension X86FrameLowering
 			}
 			builder.Back();
 		}
+		let isFunclet = IsFuncletReturn(terminator);
 		var size = (int64)frame.mStackSize - savedSize - tailCallReserve;
-		if (hasFP)
+		if (isFunclet)
+			size = (.)GetWinEHFuncletFrameSize(func);
+		else if (hasFP)
 		{
 			size -= mSlotSize;
 			// The pushes and the frame together are aligned.
-			if (isRealigned)
+			if (isRealigned && !mUsesWindowsCFI)
 				size = (.)MathExtras.AlignTo(frame.mStackSize - (.)mSlotSize, CalculateMaxStackAlign(func));
 		}
+		let allocatedSize = size;
 		// Where the registers have the values of the caller again.
 		var afterPops = builder.mPlace;
 		if (hasFP)
@@ -525,28 +782,36 @@ extension X86FrameLowering
 		if (save != null)
 			X86InstrInfo.AddFrameReference(builder.Build(X86.MOV64rm).Def(save[0].Reg), save[1].Index, func).With(.FrameDestroy);
 		builder.mPlace = firstPop;
+		if (isFunclet && (terminator.Opcode == X86.CATCHRET))
+			EmitCatchRetReturnValue(block, firstPop, terminator);
 		if (firstPop != null)
 			builder.mDebugLoc = firstPop.mDebugLoc;
 		// The block can end with another change of the stack pointer.
 		if ((size != 0) || frame.mHasVariableSizedObjects)
 			size = builder.Merge(size, 1, true);
-		if (isRealigned || frame.mHasVariableSizedObjects)
+		if ((isRealigned || frame.mHasVariableSizedObjects) && !isFunclet)
 		{
 			// The size is not known.
 			if (isRealigned)
 				builder.mPlace = firstPop;
-			let distance = savedSize + (info.mHasSwiftAsyncContext ? 16 : 0);
+			// There are only two legal forms of epilogue for Windows: an addition to the stack pointer and LEA. 'mov %FramePtr, %rsp' will not be recognized as an
+			// epilogue sequence. However, we may use this sequence if we have a frame pointer because the effects of the prologue can safely be undone.
+			let distance = (mUsesWindowsCFI ? allocatedSize - CalculateSetFPReg(allocatedSize) : -savedSize) - (info.mHasSwiftAsyncContext ? 16 : 0);
 			if (distance != 0)
-				X86InstrInfo.AddRegOffset(builder.Build(X86.LEA64r).Def(mStackPointer), mFramePointer, false, -distance);
+				X86InstrInfo.AddRegOffset(builder.Build(X86.LEA64r).Def(mStackPointer), mFramePointer, false, distance);
 			else
 				builder.Build(X86.MOV64rr).Def(mStackPointer).Use(mFramePointer);
+			builder.Back();
 		}
 		else if (size != 0)
 		{
 			builder.Update(size, true);
 			if (!hasFP && needsCFI)
 				builder.CFIOffset(.DefCfaOffset, savedSize + tailCallReserve + mSlotSize, .FrameDestroy);
+			builder.Back();
 		}
+		if (needsWinCFI)
+			builder.Build(X86.SEH_BeginEpilogue);
 		if (!hasFP && needsCFI)
 		{
 			builder.mPlace = firstPop;
@@ -576,6 +841,8 @@ extension X86FrameLowering
 			builder.Update(builder.Merge(tailCallReserve, 1, true), true);
 		if (info.mAMXProgModel == .ManagedRA)
 			builder.Build(X86.TILERELEASE);
+		if (needsWinCFI)
+			builder.Build(X86.SEH_EndEpilogue);
 	}
 
 	// Calls
@@ -658,9 +925,9 @@ extension X86FrameLowering
 			return next;
 		}
 		amount = (.)MathExtras.AlignTo((.)amount, mStackAlign);
-		let needsCFI = func.NeedsFrameMoves;
+		let needsCFI = NeedsDwarfCFI(func);
 		// The unwinder has to pop the arguments of a call before it jumps to a landing pad.
-		if (!func.mLandingPads.IsEmpty && !isDestroy && Info(func).mHasPushSequences)
+		if (!func.mLandingPads.IsEmpty && !mUsesWindowsCFI && !isDestroy && Info(func).mHasPushSequences)
 			builder.CFIOffset(.GnuArgsSize, amount, .None);
 		if (amount == 0)
 			return next;

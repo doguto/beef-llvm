@@ -29,6 +29,11 @@ class X86MachineFunctionInfo : MachineFunctionInfo
 	public int32 mBytesToPopOnReturn;
 	/// Frame indices, 0 if there are none.
 	public int32 mReturnAddressIndex;
+	/// Where the saved vector registers are in the frames of funclets, for their frame indices in the function.
+	public Dictionary<int32, int32> mWinEHXMMSlots = new .() ~ delete _;
+	/// Holds the frame pointer of functions with funclets and a base pointer, else 0.
+	public int32 mSEHFramePointerSaveIndex;
+	public bool mHasSEHFramePointerSave;
 	public int32 mFrameAddressIndex;
 	/// How much the return address moves for a tail call with more arguments than the function has.
 	public int32 mTailCallReturnAddressDelta;

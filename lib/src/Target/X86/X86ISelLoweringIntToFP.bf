@@ -301,7 +301,7 @@ extension X86TargetLowering
 		else if (IsLegalConversion(srcVT, type, true, mSubtarget))
 			return op;
 		if (mSubtarget.IsTargetWin64 && (srcVT == MVT.i128))
-			CodeGenError.Fatal("conversion of i128 for Windows");
+			return LowerWin64Int128ToFP(op, dag);
 		let extract = VectorizeExtractedCast(op, loc, dag, mSubtarget);
 		if (extract.IsValid)
 			return extract;
@@ -684,7 +684,7 @@ extension X86TargetLowering
 		if (dstVT.IsVector)
 			return LowerUINTTOFPVec(op, loc, dag, mSubtarget);
 		if (mSubtarget.IsTargetWin64 && (srcVT == MVT.i128))
-			CodeGenError.Fatal("conversion of i128 for Windows");
+			return LowerWin64Int128ToFP(op, dag);
 		let extract = VectorizeExtractedCast(op, loc, dag, mSubtarget);
 		if (extract.IsValid)
 			return extract;

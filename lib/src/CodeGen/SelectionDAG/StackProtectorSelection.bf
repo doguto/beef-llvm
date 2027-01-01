@@ -28,9 +28,15 @@ struct StackProtectorDescriptor
 		return block;
 	}
 
-	public void Initialize(BasicBlock source, MachineBasicBlock block) mut
+	/// A call of a function does the whole check, so the block stays as it is.
+	public bool mIsFunctionBased;
+
+	public void Initialize(BasicBlock source, MachineBasicBlock block, bool isFunctionBased = false) mut
 	{
 		mParent = block;
+		mIsFunctionBased = isFunctionBased;
+		if (isFunctionBased)
+			return;
 		mSuccess = AddSuccessor(source, block, true, null);
 		mFailure = AddSuccessor(source, block, false, mFailure);
 	}
@@ -44,8 +50,10 @@ extension SelectionDAGBuilder
 		let global = TLI.GetSDagStackGuard(MF.mSource.mModule);
 		if (global == null)
 			CodeGenError.Fatal("unable to lower stackguard");
-		let value = mDAG.GetLoad(TLI.GetValueType(mDAG.mDataLayout, call.mType), Loc, chain, GetValue(global), .(global, 0),
+		var value = mDAG.GetLoad(TLI.GetValueType(mDAG.mDataLayout, call.mType), Loc, chain, GetValue(global), .(global, 0),
 			mDAG.mDataLayout.PreferredAlign(global.mType), .Volatile);
+		if (TLI.UseStackGuardXorFP)
+			value = TLI.EmitStackGuardXorFP(mDAG, value, Loc);
 		mDAG.SetRoot(chain);
 		SetValue(call, value);
 	}
@@ -62,16 +70,43 @@ extension SelectionDAGBuilder
 		mDAG.SetRoot(store);
 	}
 
+	/// Loads the content of the guard slot.
+	SDValue GetStoredGuard()
+	{
+		let layout = mDAG.mDataLayout;
+		let index = MF.mFrame.mStackProtectorIndex;
+		let slot = mDAG.GetFrameIndex(index, TLI.GetFrameIndexTy(layout));
+		let align = layout.PreferredAlign(MF.mSource.Context.GetPointer(0));
+		let stored = mDAG.GetLoad(TLI.GetPointerMemTy(layout), Loc, mDAG.EntryNode, slot, .FixedStack(MF, index), align, .Volatile);
+		return TLI.UseStackGuardXorFP ? TLI.EmitStackGuardXorFP(mDAG, stored, Loc) : stored;
+	}
+
+	/// Lets a function of the target validate the content of the guard slot. Returns the chain.
+	SDValue CallGuardCheck(IRFunction check)
+	{
+		let call = scope CallLoweringInfo(mDAG);
+		var entry = ArgListEntry(GetStoredGuard(), check.mValueType.mContained[1]);
+		entry.mIsInReg = check.mAttributes.HasParam(0, .InReg);
+		call.mArgs.Add(entry);
+		call.mLoc = Loc;
+		call.mChain = mDAG.EntryNode;
+		call.SetCallee(check.mCallingConv, check.ReturnType, GetValue(check));
+		return TLI.LowerCallTo(call).chain;
+	}
+
 	/// Compares the slot with the guard at the end of the block.
 	public void VisitSPDescriptorParent(StackProtectorDescriptor check)
 	{
+		if (check.mIsFunctionBased)
+		{
+			mDAG.SetRoot(CallGuardCheck(TLI.GetSSPStackGuardCheck(MF.mSource.mModule)));
+			return;
+		}
 		let layout = mDAG.mDataLayout;
 		let type = TLI.GetPointerMemTy(layout);
-		let index = MF.mFrame.mStackProtectorIndex;
 		let loc = Loc;
-		let slot = mDAG.GetFrameIndex(index, TLI.GetFrameIndexTy(layout));
 		let align = layout.PreferredAlign(MF.mSource.Context.GetPointer(0));
-		let stored = mDAG.GetLoad(type, loc, mDAG.EntryNode, slot, .FixedStack(MF, index), align, .Volatile);
+		let stored = GetStoredGuard();
 		let global = TLI.GetSDagStackGuard(MF.mSource.mModule);
 		if (global == null)
 			CodeGenError.Fatal("unable to lower stackguard");
@@ -84,9 +119,15 @@ extension SelectionDAGBuilder
 	/// Calls the handler, which does not return.
 	public void VisitSPDescriptorFailure()
 	{
-		var options = MakeLibCallOptions();
-		options.mDiscardResult = true;
-		var chain = TLI.MakeLibCall(mDAG, .STACKPROTECTOR_CHECK_FAIL, MVT.isVoid, Span<SDValue>(), options, Loc).chain;
+		SDValue chain;
+		if (let check = TLI.GetSSPStackGuardCheck(MF.mSource.mModule))
+			chain = CallGuardCheck(check);
+		else
+		{
+			var options = MakeLibCallOptions();
+			options.mDiscardResult = true;
+			chain = TLI.MakeLibCall(mDAG, .STACKPROTECTOR_CHECK_FAIL, MVT.isVoid, Span<SDValue>(), options, Loc).chain;
+		}
 		let settings = TLI.mTM.mOptions;
 		if (settings.mTrapUnreachable && !settings.mNoTrapAfterNoreturn)
 			chain = mDAG.GetNode(ISD.TRAP, Loc, MVT.Other, chain);
@@ -149,6 +190,16 @@ extension SelectionDAGISel
 		if (mStackCheck.mParent == null)
 			return;
 		let parent = mStackCheck.mParent;
+		if (mStackCheck.mIsFunctionBased)
+		{
+			// There is no need to generate error handling code or to split the block.
+			mFuncInfo.mBlock = parent;
+			mFuncInfo.mInsertPoint = FindSplitPoint(parent, mMF.mInstrInfo);
+			mSDB.VisitSPDescriptorParent(mStackCheck);
+			EmitPart();
+			mStackCheck.mParent = null;
+			return;
+		}
 		mStackCheck.mSuccess.Splice(null, parent, FindSplitPoint(parent, mMF.mInstrInfo), null);
 		SetInsertPoint(parent);
 		mSDB.VisitSPDescriptorParent(mStackCheck);

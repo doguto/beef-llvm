@@ -124,7 +124,6 @@ class X86DAGToDAGISel : SelectionDAGISel
 	bool HasFramePointer => mMF.mFrameLowering.HasFP(mMF);
 
 	void SelectCode(SDNode n) => SelectCodeCommon(n, sMatcherTable.Ptr, sMatcherTable.Count);
-	protected override bool CheckPatternPredicate(int predNo) => mPatternPredicates[predNo];
 
 	/// Convenience method where P is also root.
 	bool TryFoldLoad(SDNode p, SDValue n, ref SDValue baseValue, ref SDValue scale, ref SDValue index, ref SDValue disp, ref SDValue segment) => TryFoldLoad(p,
@@ -1350,8 +1349,12 @@ class X86DAGToDAGISel : SelectionDAGISel
 	/// Emit any code that needs to be executed only in the main function.
 	void EmitSpecialCodeForMain()
 	{
-		if (mSubtarget.IsTargetCygMing)
-			CodeGenError.Fatal("the call of __main on Cygwin and MinGW is not supported yet");
+		if (!mSubtarget.IsTargetCygMing)
+			return;
+		let call = scope CallLoweringInfo(mDAG);
+		call.mChain = mDAG.Root;
+		call.SetCallee(CallingConv.cC, mDAG.mContext.VoidType, mDAG.GetExternalSymbol("__main", mTLI.GetPointerTy(mDAG.mDataLayout)));
+		mDAG.SetRoot(mTLI.LowerCallTo(call).chain);
 	}
 
 	protected override void EmitFunctionEntryCode()

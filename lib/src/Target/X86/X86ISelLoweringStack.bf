@@ -251,7 +251,7 @@ extension X86TargetLowering
 		let regInfo = dag.mMF.mRegisterInfo;
 		let type = op.Type;
 		mfi.mIsFrameAddressTaken = true;
-		if (mSubtarget.IsOSWindows)
+		if (((X86FrameLowering)mf.mFrameLowering).mUsesWindowsCFI)
 		{
 			// Depth > 0 makes no sense on targets which use Windows unwind codes.  It
 			// is not possible to crawl up the stack without looking at the unwind codes

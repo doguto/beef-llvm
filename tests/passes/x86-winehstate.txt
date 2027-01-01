@@ -1,0 +1,19 @@
+glob CodeGen/WinEH/*.ll
+glob CodeGen/X86/*win*.ll
+glob CodeGen/X86/*catch*.ll
+glob CodeGen/X86/*seh*.ll
+glob CodeGen/X86/*cleanup*.ll
+pipeline x86-winehstate -mtriple=i686-pc-windows-msvc
+unsupported CodeGen/WinEH/wineh-no-demotion.ll
+unsupported CodeGen/X86/catchret-empty-fallthrough.ll
+unsupported CodeGen/X86/seh-catch-all.ll
+unsupported CodeGen/X86/seh-catchpad.ll
+unsupported CodeGen/X86/seh-except-finally.ll
+unsupported CodeGen/X86/seh-exception-code.ll
+unsupported CodeGen/X86/seh-finally.ll
+unsupported CodeGen/X86/seh-localaddress.ll
+unsupported CodeGen/X86/seh-safe-div.ll
+unsupported CodeGen/X86/win-mixed-ehpersonality.ll
+unsupported CodeGen/X86/windows-seh-EHa-CppCatchDotDotDot.ll
+unsupported CodeGen/X86/windows-seh-EHa-CppDtors01.ll
+unsupported CodeGen/X86/windows-seh-EHa-TryInFinally.ll

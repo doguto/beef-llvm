@@ -117,6 +117,19 @@ class FunctionLoweringInfo
 		let returnOuts = scope List<OutputArg>();
 		mTLI.GetReturnInfo(mFunc, returnOuts);
 		mCanLowerReturn = mTLI.CanLowerReturn(mFunc.mCallingConv, func, mFunc.FunctionType.mVarArg, returnOuts, mFunc.ReturnType);
+		// If this personality uses funclets, we need to do a bit more work.
+		let personality = EHPersonality.Classify(mFunc.Personality);
+		let ehInfo = personality.IsFunclet ? func.mWinEHInfo : null;
+		if (ehInfo != null)
+		{
+			// Calculate state numbers if we haven't already.
+			if (personality == .MSVC_CXX)
+				ehInfo.CalculateCXX(mFunc);
+			else if (personality.IsAsynchronous)
+				ehInfo.CalculateSEH(mFunc);
+			else
+				ehInfo.CalculateClr(mFunc);
+		}
 		let stackAlign = func.mFrameLowering.mStackAlign;
 
 		for (let block in mFunc.Blocks)
@@ -132,7 +145,20 @@ class FunctionLoweringInfo
 						var size = layout.AllocSize(type) * ((ConstantInt)alloca.GetOperand(0)).ZExtValue;
 						if (size == 0)
 							size = 1;
-						mStaticAllocaMap[alloca] = func.mFrame.CreateObject((.)size, alignment, false, alloca);
+						// The tables have the offsets of the catch handlers' objects, which Win64 wants next to the arguments.
+						let isCatchObject = (ehInfo != null) && ehInfo.IsCatchObject(alloca);
+						int frameIndex;
+						if (isCatchObject && mTLI.NeedsFixedCatchObjects)
+						{
+							frameIndex = func.mFrame.CreateFixedObject((.)size, 0, false, true);
+							func.mFrame.SetObjectAlign(frameIndex, alignment);
+						}
+						else
+							frameIndex = func.mFrame.CreateObject((.)size, alignment, false, alloca);
+						mStaticAllocaMap[alloca] = frameIndex;
+						// Update the catch handler information.
+						if (isCatchObject)
+							ehInfo.SetCatchFrameIndex(alloca, (.)frameIndex);
 					}
 					else
 						func.mFrame.CreateVariableSizedObject((alignment <= stackAlign) ? 1 : alignment, alloca);
@@ -162,8 +188,19 @@ class FunctionLoweringInfo
 		for (let block in mFunc.Blocks)
 		{
 			let first = block.FirstNonPHI;
+			// Don't create MachineBasicBlocks for imaginary EH pad blocks. These blocks are really data, and no instructions can live here.
 			if (block.IsEHPad && !(first is LandingPadInst))
-				CodeGenError.Fatal(scope $"function '{mFunc.Name}' has an exception pad of the kind that Windows uses");
+			{
+				// If this is a non-landingpad EH pad, mark this function as using funclets.
+				// FIXME: SEH catchpads do not create EH scope/funclets, so we could avoid setting this in such cases in order to improve frame layout.
+				if (ehInfo == null)
+					CodeGenError.Fatal(scope $"function '{mFunc.Name}' has an exception pad that its personality function does not use");
+				func.mHasEHScopes = true;
+				func.mHasEHFunclets = true;
+				func.mFrame.mHasOpaqueSPAdjustment = true;
+				if (first is CatchSwitchInst)
+					continue;
+			}
 			let machineBlock = func.AddBlock(block);
 			machineBlock.mIsEHPad = block.IsEHPad;
 			mBlockMap[block] = machineBlock;
@@ -189,6 +226,22 @@ class FunctionLoweringInfo
 				}
 			}
 		}
+		// Map all BB references in the WinEH data to MBBs.
+		if (ehInfo != null)
+			ehInfo.MapBlocks(mBlockMap);
+	}
+
+	Dictionary<Value, Register> mCatchPadPointers = new .() ~ delete _;
+
+	/// The register that gets the exception at the start of a catchpad.
+	public Register GetCatchPadExceptionPointer(Value pad, TargetRegisterClass regClass)
+	{
+		if (!mCatchPadPointers.TryGetValue(pad, var register))
+		{
+			register = mMF.CreateVirtual(regClass);
+			mCatchPadPointers[pad] = register;
+		}
+		return register;
 	}
 
 	/// Overwriting the stack pointer changes how the frame can be addressed.

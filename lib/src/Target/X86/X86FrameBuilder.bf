@@ -173,7 +173,7 @@ struct X86FrameBuilder
 	public MachineInstr Adjust(int64 amount, bool inEpilogue)
 	{
 		let keepsFlags = inEpilogue ? NeedsFlags(mBlock) : mBlock.IsLiveIn(X86.EFLAGS);
-		if (Subtarget.UseLeaForSP || keepsFlags)
+		if ((Subtarget.UseLeaForSP || keepsFlags) && (!inEpilogue || mLowering.CanUseLEAForSPInEpilogue(mFunc)))
 			return X86InstrInfo.AddRegOffset(Build(X86.LEA64r).Def(SP), SP, false, amount);
 		let inst = Build((amount < 0) ? X86.SUB64ri32 : X86.ADD64ri32).Def(SP).Use(SP).Imm(Math.Abs(amount));
 		inst[3].IsDead = true;
@@ -317,13 +317,15 @@ struct X86FrameBuilder
 	void Jump(MachineBasicBlock target, int condition) => Build(X86.JCC_1).Block(target).Imm(condition).With(.FrameSetup);
 	void Compare(MCRegister left, MCRegister right) => Build(X86.CMP64rr).Use(left).Use(right).With(.FrameSetup);
 
-	public void Align(uint64 align)
+	/// The other register is the stack pointer of the parent, in funclets.
+	public void Align(uint64 align, MCRegister register = 0)
 	{
 		let value = -(int64)align;
 		let probeSize = X86FrameLowering.GetStackProbeSize(mFunc);
 		if (!X86FrameLowering.HasInlineStackProbe(mFunc) || (align < probeSize))
 		{
-			Build(X86.AND64ri32).Def(SP).Use(SP).Imm(value).With(.FrameSetup)[3].IsDead = true;
+			let aligned = (register != 0) ? register : SP;
+			Build(X86.AND64ri32).Def(aligned).Use(aligned).Imm(value).With(.FrameSetup)[3].IsDead = true;
 			return;
 		}
 		// The stack pointer moves by more than a page, so that all pages on the way have to be touched. r11 is where it ends.
@@ -375,6 +377,15 @@ struct X86FrameBuilder
 	/// Calls the function that touches the pages of the frame. rax has the size of the frame.
 	public void ProbeCall(StringView symbol, MachineInstr.Flags flags = .FrameSetup)
 	{
+		if (Subtarget.IsTargetWindowsCoreCLR)
+		{
+			// In a prologue, InlineStackProbe replaces it.
+			if (flags == .FrameSetup)
+				Build(X86.STACKALLOC_W_PROBING).Imm(0);
+			else
+				ProbeCoreCLR64(false);
+			return;
+		}
 		let name = mFunc.CreateSymbolName(symbol);
 		let isLarge = mLowering.mIs64Bit && (mFunc.TargetMachine.mCodeModel == .Large);
 		if (isLarge && Subtarget.UseIndirectThunkCalls)
@@ -388,12 +399,19 @@ struct X86FrameBuilder
 		else
 			call = Build(X86.CALL64pcrel32).Add(.External(name));
 		call.ImplicitUse(AX).ImplicitUse(SP).ImplicitDef(AX).ImplicitDef(SP).ImplicitDef(X86.EFLAGS).With(flags);
-		Build(X86.SUB64rr).Def(SP).Use(SP).Use(AX).With(flags);
+		// _chkstk of 32-bit MSVC and _alloca of Cygwin and MinGW move the stack pointer themselves.
+		if (Subtarget.IsTargetWin64 || !Subtarget.IsOSWindows)
+			Build(X86.SUB64rr).Def(SP).Use(SP).Use(AX).With(flags);
 	}
 
 	/// Moves the stack pointer down and touches every page on the way. Below that the caller has touched the first one except for alignOffset.
 	public void ProbeInline(int64 size, uint64 alignOffset)
 	{
+		if (Subtarget.IsTargetWindowsCoreCLR && Subtarget.Is64Bit)
+		{
+			ProbeCoreCLR64(true);
+			return;
+		}
 		let probeSize = (int64)X86FrameLowering.GetStackProbeSize(mFunc);
 		if (size > probeSize * 8)
 			ProbeLoop(size, (.)alignOffset, probeSize);
@@ -401,7 +419,149 @@ struct X86FrameBuilder
 			ProbeBlock(size, (.)alignOffset, probeSize);
 	}
 
-	bool NeedsCfaOffset => !mLowering.HasFP(mFunc) && mFunc.NeedsFrameMoves;
+	void ProbeCoreCLR64(bool inProlog)
+	{
+		// RAX contains the number of bytes of desired stack adjustment.
+		// The handling here assumes this value has already been updated so as to
+		// maintain stack alignment.
+		//
+		// We need to exit with RSP modified by this amount and execute suitable
+		// page touches to notify the OS that we're growing the stack responsibly.
+		// All stack probing must be done without modifying RSP.
+		//
+		// MBB:
+		//    SizeReg = RAX;
+		//    ZeroReg = 0
+		//    CopyReg = RSP
+		//    Flags, TestReg = CopyReg - SizeReg
+		//    FinalReg = !Flags.Ovf ? TestReg : ZeroReg
+		//    LimitReg = gs magic thread env access
+		//    if FinalReg >= LimitReg goto ContinueMBB
+		// RoundBB:
+		//    RoundReg = page address of FinalReg
+		// LoopMBB:
+		//    LoopReg = PHI(LimitReg,ProbeReg)
+		//    ProbeReg = LoopReg - PageSize
+		//    [ProbeReg] = 0
+		//    if (ProbeReg > RoundReg) goto LoopMBB
+		// ContinueMBB:
+		//    RSP = RSP - RAX
+		//    [rest of original MBB]
+		if (!Subtarget.Is64Bit)
+			CodeGenError.Fatal(scope $"'{mFunc.mSource.Name}': stack probes for CoreCLR in 32-bit mode are not supported");
+		let round = mFunc.AddBlock(mBlock.mSource, mBlock);
+		let loop = mFunc.AddBlock(mBlock.mSource, round);
+		let rest = mFunc.AddBlock(mBlock.mSource, loop);
+		// Split MBB and move the tail portion down to ContinueMBB.
+		rest.Splice(null, mBlock, mPlace, null);
+		rest.TransferSuccessorsAndUpdatePHIs(mBlock);
+
+		const int64 cThreadEnvironmentStackLimit = 0x10;
+		const int64 cPageSize = 0x1000;
+		const int64 cPageMask = ~(cPageSize - 1);
+
+		// Registers we need. For the normal case we use virtual registers. For the prolog expansion we use RAX, RCX and RDX.
+		Register New(MCRegister physical) => inProlog ? Register(physical) : mFunc.mRegInfo.CreateVirtual(mFunc.mRegisterInfo.GetRegClass(X86RegClass.GR64));
+		let sizeReg = New(X86.RAX), zeroReg = New(X86.RCX), copyReg = New(X86.RDX), testReg = New(X86.RDX), finalReg = New(X86.RDX);
+		let roundedReg = New(X86.RDX), limitReg = New(X86.RCX), joinReg = New(X86.RCX), probeReg = New(X86.RCX);
+
+		let here = Self(mLowering, mBlock, null, mDebugLoc);
+		// SP-relative offsets where we can save RCX and RDX.
+		int64 rcxShadowSlot = 0, rdxShadowSlot = 0;
+		let before = mBlock.LastBundle;
+		// If inlining in the prolog, save RCX and RDX.
+		if (inProlog)
+		{
+			// Compute the offsets. We need to account for things already pushed onto the stack at this point: return address, frame pointer (if used), and
+			// callee saves.
+			let calleeSaveSize = (int64)((X86MachineFunctionInfo)mFunc.mInfo).CalleeSavedFrameSize;
+			// Here we assume that no earlier prologue instruction changes RCX and/or RDX, so checking the block live-ins is enough.
+			let isRCXLiveIn = mBlock.IsLiveIn(X86.RCX), isRDXLiveIn = mBlock.IsLiveIn(X86.RDX);
+			let initSlot = 8 + calleeSaveSize + (mLowering.HasFP(mFunc) ? 8 : 0);
+			// Assign the initial slot to both registers, then change RDX's slot if both need to be spilled.
+			if (isRCXLiveIn)
+				rcxShadowSlot = initSlot;
+			if (isRDXLiveIn)
+				rdxShadowSlot = isRCXLiveIn ? initSlot + 8 : initSlot;
+			// Emit the saves if needed.
+			if (isRCXLiveIn)
+				X86InstrInfo.AddRegOffset(here.Build(X86.MOV64mr), X86.RSP, false, rcxShadowSlot).Reg(X86.RCX);
+			if (isRDXLiveIn)
+				X86InstrInfo.AddRegOffset(here.Build(X86.MOV64mr), X86.RSP, false, rdxShadowSlot).Reg(X86.RDX);
+		}
+		else
+			here.Build(X86.MOV64rr).Def(sizeReg).Reg(X86.RAX);
+
+		// Add code to MBB to check for overflow and set the new target stack pointer to zero if so.
+		here.Build(X86.XOR64rr).Def(zeroReg).Reg(zeroReg, .Undef).Reg(zeroReg, .Undef);
+		here.Build(X86.MOV64rr).Def(copyReg).Reg(X86.RSP);
+		here.Build(X86.SUB64rr).Def(testReg).Reg(copyReg).Reg(sizeReg);
+		here.Build(X86.CMOV64rr).Def(finalReg).Reg(testReg).Reg(zeroReg).Imm(X86.COND_B);
+
+		// FinalReg now holds final stack pointer value, or zero if
+		// allocation would overflow. Compare against the current stack
+		// limit from the thread environment block. Note this limit is the
+		// lowest touched page on the stack, not the point at which the OS
+		// will cause an overflow exception, so this is just an optimization
+		// to avoid unnecessarily touching pages that are below the current
+		// SP but already committed to the stack by the OS.
+		here.Build(X86.MOV64rm).Def(limitReg).Reg(0).Imm(1).Reg(0).Imm(cThreadEnvironmentStackLimit).Reg(X86.GS);
+		here.Build(X86.CMP64rr).Reg(finalReg).Reg(limitReg);
+		// Jump if the desired stack pointer is at or above the stack limit.
+		here.Build(X86.JCC_1).Block(rest).Imm(X86.COND_AE);
+
+		// Add code to roundMBB to round the final stack pointer to a page boundary.
+		if (inProlog)
+			round.AddLiveIn(X86.RDX);
+		let rounding = Self(mLowering, round, null, mDebugLoc);
+		rounding.Build(X86.AND64ri32).Def(roundedReg).Reg(finalReg).Imm(cPageMask);
+		rounding.Build(X86.JMP_1).Block(loop);
+
+		// LimitReg now holds the current stack limit, RoundedReg page-rounded final RSP value. Add code to loopMBB to decrement LimitReg page-by-page and
+		// probe until we reach RoundedReg.
+		let looping = Self(mLowering, loop, null, mDebugLoc);
+		if (!inProlog)
+			looping.Build(X86.PHI).Def(joinReg).Reg(limitReg).Block(round).Reg(probeReg).Block(loop);
+		else
+			loop.AddLiveIn(X86.RCX);
+		X86InstrInfo.AddRegOffset(looping.Build(X86.LEA64r).Def(probeReg), joinReg, false, -cPageSize);
+		// Probe by storing a byte onto the stack.
+		looping.Build(X86.MOV8mi).Reg(probeReg).Imm(1).Reg(0).Imm(0).Reg(0).Imm(0);
+		if (inProlog)
+			loop.AddLiveIn(X86.RDX);
+		looping.Build(X86.CMP64rr).Reg(roundedReg).Reg(probeReg);
+		looping.Build(X86.JCC_1).Block(loop).Imm(X86.COND_NE);
+
+		let ending = Self(mLowering, rest, rest.mFirst, mDebugLoc);
+		// If in prolog, restore RDX and RCX.
+		if (rcxShadowSlot != 0)
+			X86InstrInfo.AddRegOffset(ending.Build(X86.MOV64rm).Def(X86.RCX), X86.RSP, false, rcxShadowSlot);
+		if (rdxShadowSlot != 0)
+			X86InstrInfo.AddRegOffset(ending.Build(X86.MOV64rm).Def(X86.RDX), X86.RSP, false, rdxShadowSlot);
+		// Now that the probing is done, add code to continueMBB to update the stack pointer for real.
+		ending.Build(X86.SUB64rr).Def(X86.RSP).Reg(X86.RSP).Reg(sizeReg);
+
+		mBlock.AddSuccessor(rest);
+		mBlock.AddSuccessor(round);
+		round.AddSuccessor(loop);
+		loop.AddSuccessor(rest);
+		loop.AddSuccessor(loop);
+		if (inProlog)
+		{
+			scope LivePhysRegs(mFunc.mRegisterInfo).ComputeAndAddLiveIns(rest);
+			// Mark all the instructions added to the prolog as frame setup.
+			for (var inst = (before == null) ? mBlock.mFirst : before.mNext; inst != null; inst = inst.mNext)
+				inst.With(.FrameSetup);
+			for (let inst in round.Instructions)
+				inst.With(.FrameSetup);
+			for (let inst in loop.Instructions)
+				inst.With(.FrameSetup);
+			for (var inst = rest.mFirst; inst != mPlace; inst = inst.mNext)
+				inst.With(.FrameSetup);
+		}
+	}
+
+	bool NeedsCfaOffset => !mLowering.HasFP(mFunc) && mLowering.NeedsDwarfCFI(mFunc);
 
 	void ProbeBlock(int64 size, int64 alignOffset, int64 probeSize)
 	{
@@ -489,7 +649,7 @@ struct X86FrameBuilder
 		let count = (savesFP ? 1 : 0) + (savesBP ? 1 : 0);
 		// The stack stays aligned for calls.
 		let gap = (int64)MathExtras.AlignTo((.)(count * lowering.mSlotSize), lowering.mStackAlign) - count * lowering.mSlotSize;
-		let needsCFI = savesFP && func.NeedsFrameMoves;
+		let needsCFI = savesFP && lowering.NeedsDwarfCFI(func);
 		var before = Self(lowering, first.mParent, first, first.mDebugLoc);
 		if (savesFP)
 			before.Build(push).Use(lowering.ForSlot(lowering.mFramePointer));

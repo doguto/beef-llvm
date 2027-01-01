@@ -47,7 +47,7 @@ class X86ATTInstPrinter : MCInstPrinter
 	public override void PrintInst(MCInst inst, String strBuffer)
 	{
 		let desc = mInstrInfo.Get(inst.mOpcode);
-		if (inst.NumOperands != desc.NumOperands)
+		if ((inst.NumOperands != desc.NumOperands) && !(desc.IsVariadic && (inst.NumOperands > desc.NumOperands)))
 			Runtime.FatalError(scope $"{mInstrInfo.GetName(inst.mOpcode)} has {inst.NumOperands} operands instead of {desc.NumOperands}");
 		// If verbose assembly is enabled, we can print some informative comments.
 		mHasInstComment = (mComments != null) && X86InstComments.Print(inst, mComments);

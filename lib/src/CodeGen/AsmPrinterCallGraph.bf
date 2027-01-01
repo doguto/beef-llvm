@@ -24,7 +24,7 @@ extension AsmPrinter
 		let callee = ref call.mOperands[0];
 		if (callee.IsGlobal || callee.IsExternalSymbol)
 		{
-			let symbol = callee.IsGlobal ? GetSymbol(callee.Global) : mContext.GetOrCreateSymbol(callee.SymbolName);
+			let symbol = callee.IsGlobal ? GetSymbol(callee.Global) : mContext.GetOrCreateSymbol(Mangler.AppendName(.. scope .(), callee.SymbolName, mLayout));
 			if (!mDirectCallees.Contains(symbol))
 				mDirectCallees.Add(symbol);
 			return;

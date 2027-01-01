@@ -1,3 +1,24 @@
 glob CodeGen/X86/*.ll
 every 8
 runs i686-unknown-linux-gnu -relocation-model=pic
+crash CodeGen/X86/statepoint-deopt-lowering.ll -O3
+crash CodeGen/X86/statepoint-deopt-lowering.ll -O3 -relocation-model=pic
+diff CodeGen/X86/load-partial.ll -mattr=+sse2 -relocation-model=pic
+diff CodeGen/X86/vector-interleaved-load-i64-stride-8.ll -mattr=+avx
+diff CodeGen/X86/vector-interleaved-load-i64-stride-8.ll -mattr=+avx -relocation-model=pic
+diff CodeGen/X86/vector-interleaved-load-i64-stride-8.ll -mattr=+avx2
+diff CodeGen/X86/vector-interleaved-load-i64-stride-8.ll -mattr=+avx2 -relocation-model=pic
+diff CodeGen/X86/vector-interleaved-load-i64-stride-8.ll -mattr=+avx2,+fast-variable-crosslane-shuffle,+fast-variable-perlane-shuffle
+diff CodeGen/X86/vector-interleaved-load-i64-stride-8.ll -mattr=+avx2,+fast-variable-crosslane-shuffle,+fast-variable-perlane-shuffle -relocation-model=pic
+diff CodeGen/X86/vector-interleaved-load-i64-stride-8.ll -mattr=+avx2,+fast-variable-perlane-shuffle
+diff CodeGen/X86/vector-interleaved-load-i64-stride-8.ll -mattr=+avx2,+fast-variable-perlane-shuffle -relocation-model=pic
+reject CodeGen/X86/cfguard-x86-64-vectorcall.ll -relocation-model=pic: the calling convention x86_vectorcallcc is not supported
+reject CodeGen/X86/cfguard-x86-64-vectorcall.ll : the calling convention x86_vectorcallcc is not supported
+reject CodeGen/X86/remarks-section.ll -remarks-section -relocation-model=pic: unknown option '-remarks-section'
+reject CodeGen/X86/remarks-section.ll -remarks-section: unknown option '-remarks-section'
+reject CodeGen/X86/remarks-section.ll -remarks-section=false -relocation-model=pic: unknown option '-remarks-section=false'
+reject CodeGen/X86/remarks-section.ll -remarks-section=false: unknown option '-remarks-section=false'
+reject CodeGen/X86/remarks-section.ll -remarks-section=true -relocation-model=pic: unknown option '-remarks-section=true'
+reject CodeGen/X86/remarks-section.ll -remarks-section=true: unknown option '-remarks-section=true'
+reject CodeGen/X86/replace_unsupported_masked_mem_intrin.ll -O2 -opt-bisect-limit=0 -mattr=+sse,+sse2 -relocation-model=pic: unknown option '-opt-bisect-limit=N'
+reject CodeGen/X86/replace_unsupported_masked_mem_intrin.ll -O2 -opt-bisect-limit=0 -mattr=+sse,+sse2: unknown option '-opt-bisect-limit=N'

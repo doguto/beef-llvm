@@ -21,6 +21,8 @@ class X86FrameLowering : TargetFrameLowering
 	public readonly bool mIs64Bit;
 	/// Whether the stack pointer is rsp.
 	public readonly bool mHas64BitPointers;
+	/// Whether prologues and epilogues must look like the unwinder of 64-bit Windows wants them.
+	public readonly bool mUsesWindowsCFI;
 	public readonly int mSlotSize;
 	public readonly MCRegister mStackPointer;
 	public readonly MCRegister mFramePointer;
@@ -32,6 +34,7 @@ class X86FrameLowering : TargetFrameLowering
 		let registers = X86MCTargetDesc.GetRegisterInfo(subtarget.Width);
 		mIs64Bit = subtarget.Is64Bit;
 		mHas64BitPointers = subtarget.IsTarget64BitLP64;
+		mUsesWindowsCFI = subtarget.Is64Bit && subtarget.IsTargetCOFF && ((subtarget.mTM == null) || (subtarget.mTM.mOptions.mExceptionModel == .WinEH));
 		mSlotSize = registers.mSlotSize;
 		mStackPointer = registers.mStackPointer;
 		mFramePointer = registers.mFramePointer;
@@ -72,6 +75,13 @@ class X86FrameLowering : TargetFrameLowering
 
 	static X86MachineFunctionInfo Info(MachineFunction func) => (X86MachineFunctionInfo)func.mInfo;
 
+	public bool NeedsDwarfCFI(MachineFunction func) => !mUsesWindowsCFI && func.NeedsFrameMoves;
+
+	/// The offset between stack and frame pointer in a frame for the unwinder of Windows, where size bytes are allocated after the pushes.
+	// Win64 ABI has a less restrictive limitation of 240; 128 works equally well and might require smaller successive adjustments. UWOP_SET_FPREG needs
+	// 16-byte alignment.
+	static int64 CalculateSetFPReg(int64 size) => Math.Min(size, 128) & -16;
+
 	static StringView FramePointerAttribute(MachineFunction func) => func.mSource.GetFnAttribute("frame-pointer")?.mString ?? "none";
 
 	/// Port of TargetOptions::DisableFramePointerElim: whether the attributes ask for a frame pointer.
@@ -102,7 +112,8 @@ class X86FrameLowering : TargetFrameLowering
 		let info = Info(func);
 		return WantsFramePointer(func) || func.mRegisterInfo.HasStackRealignment(func) || frame.mHasVariableSizedObjects || frame.mIsFrameAddressTaken ||
 			frame.mHasOpaqueSPAdjustment || info.mForceFramePointer || info.mHasPreallocatedCall || func.mCallsUnwindInit || func.mHasEHFunclets ||
-			func.mCallsEHReturn || frame.mHasStackMap || frame.mHasPatchPoint;
+			func.mCallsEHReturn || frame.mHasStackMap || frame.mHasPatchPoint ||
+			(mUsesWindowsCFI && frame.mHasCopyImplyingStackAdjustment);
 	}
 
 	public override bool HasReservedCallFrame(MachineFunction func) =>
@@ -115,7 +126,7 @@ class X86FrameLowering : TargetFrameLowering
 	public override bool NeedsFrameIndexResolution(MachineFunction func) => func.mFrame.HasObjects || Info(func).mHasPushSequences;
 
 	/// Whether the 128 bytes below the stack pointer belong to the function.
-	public bool HasRedZone(MachineFunction func) => mIs64Bit && (func.mSource.mCallingConv != CallingConv.cWin64) && !func.mSource.HasFnAttribute(.NoRedZone);
+	public bool HasRedZone(MachineFunction func) => mIs64Bit && !mSubtarget.IsCallingConvWin64(func.mSource.mCallingConv) && !func.mSource.HasFnAttribute(.NoRedZone);
 
 	public override int64 InitialCFAOffset => mSlotSize;
 	public override MCRegister InitialCFARegister => mHas64BitPointers ? X86.RSP : X86.ESP;
@@ -126,12 +137,27 @@ class X86FrameLowering : TargetFrameLowering
 		return -(int64)func.mFrame.mStackSize - InitialCFAOffset;
 	}
 
-	public static bool HasInlineStackProbe(MachineFunction func) =>
+	/// Windows has its own mechanism.
+	public static bool HasInlineStackProbe(MachineFunction func) => !((X86FrameLowering)func.mFrameLowering).mSubtarget.IsOSWindows && !((X86FrameLowering)func.mFrameLowering).mSubtarget.IsTargetUEFI &&
 		!func.mSource.HasFnAttribute("no-stack-arg-probe") && (func.mSource.GetFnAttribute("probe-stack")?.mString == "inline-asm");
 
 	/// The function that touches the pages of large frames, or an empty name.
-	public static StringView GetStackProbeSymbol(MachineFunction func) =>
-		HasInlineStackProbe(func) ? "" : (func.mSource.GetFnAttribute("probe-stack")?.mString ?? "");
+	public static StringView GetStackProbeSymbol(MachineFunction func)
+	{
+		if (HasInlineStackProbe(func))
+			return "";
+		// If the function specifically requests stack probes, emit them.
+		let attribute = func.mSource.GetFnAttribute("probe-stack");
+		if (attribute != null)
+			return attribute.mString;
+		// Generally, if we aren't on Windows, the platform ABI does not include support for stack probes, so don't emit them.
+		let subtarget = ((X86FrameLowering)func.mFrameLowering).mSubtarget;
+		if ((!subtarget.IsOSWindows && !subtarget.IsTargetUEFI) || subtarget.IsTargetMachO || func.mSource.HasFnAttribute("no-stack-arg-probe"))
+			return "";
+		if (subtarget.Is64Bit)
+			return subtarget.IsTargetCygMing ? "___chkstk_ms" : "__chkstk";
+		return subtarget.IsTargetCygMing ? "_alloca" : "_chkstk";
+	}
 
 	public static uint64 GetStackProbeSize(MachineFunction func)
 	{
@@ -180,8 +206,23 @@ class X86FrameLowering : TargetFrameLowering
 		// x86_intrcc: there is no return address below the arguments.
 		if ((func.mSource.mCallingConv == 83) && (offset >= 0))
 			offset += mLocalAreaOffset;
+		int64 framePointerDelta = 0;
+		if (mUsesWindowsCFI)
+		{
+			var frameSize = (int64)func.mFrame.mStackSize - mSlotSize;
+			// If required, include space for extra hidden slot for stashing base pointer.
+			if (Info(func).mRestoreBasePointerOffset != 0)
+				frameSize += mSlotSize;
+			let setOffset = CalculateSetFPReg(frameSize - Info(func).CalleeSavedFrameSize);
+			if ((index != 0) && (index == Info(func).mFrameAddressIndex))
+				return -setOffset;
+			// FPDelta is the offset from the "traditional" FP location of the old base pointer followed by return address and the location required by the
+			// restricted Win64 prologue.
+			framePointerDelta = frameSize - setOffset;
+		}
 		if (register == mFramePointer)
 		{
+			offset += framePointerDelta;
 			// Skip the saved frame pointer, and the space for the arguments of tail calls.
 			offset += mSlotSize;
 			return offset - Math.Min(Info(func).mTailCallReturnAddressDelta, 0);
@@ -189,11 +230,12 @@ class X86FrameLowering : TargetFrameLowering
 		return offset + (int64)func.mFrame.mStackSize;
 	}
 
-	public override int64 GetFrameIndexReferencePreferSP(MachineFunction func, int index, out MCRegister register)
+	public override int64 GetFrameIndexReferencePreferSP(MachineFunction func, int index, out MCRegister register, bool ignoresUpdates = false)
 	{
 		// With a realigned stack, only objects that are not fixed have a known distance to the stack pointer. If the stack pointer moves for calls, the
 		// distance depends on where in the function it is asked for.
-		if ((MachineFrameInfo.IsFixedIndex(index) && func.mRegisterInfo.HasStackRealignment(func)) || !HasReservedCallFrame(func))
+		if ((MachineFrameInfo.IsFixedIndex(index) && func.mRegisterInfo.HasStackRealignment(func) && !mSubtarget.IsTargetWin64) ||
+			(!ignoresUpdates && !HasReservedCallFrame(func)))
 			return GetFrameIndexReference(func, index, out register);
 		register = mStackPointer;
 		return GetFrameIndexReferenceSP(func, index, (.)func.mFrame.mStackSize);
@@ -242,10 +284,17 @@ class X86FrameLowering : TargetFrameLowering
 		// Larger offsets need a register, which may have to be freed.
 		if (mIs64Bit && (func.mFrame.EstimateStackSize(func) > int32.MaxValue))
 			func.mFrame.mScavengingSlots.Add((.)func.mFrame.CreateObject(8, 8));
+		// The format doesn't support misaligned stack adjustments.
+		if (mUsesWindowsCFI)
+			func.mFrame.EnsureMaxAlign((.)mSlotSize);
+		if (mIs64Bit && func.mHasEHFunclets && (EHPersonality.Classify(func.mSource.Personality) == .MSVC_CXX))
+			AdjustFrameForMsvcCxxEh(func);
 	}
 
 	public override void ProcessBeforeFrameIndicesReplaced(MachineFunction func)
 	{
+		if (!mIs64Bit && func.mHasEHFunclets)
+			RestoreWinEHStackPointersInParent(func);
 		if (Info(func).mStackPointerSave == null)
 			return;
 		Info(func).mStackPointerSave.Erase();
@@ -260,8 +309,19 @@ class X86FrameLowering : TargetFrameLowering
 		return !HasInlineStackProbe(block.mFunc) && GetStackProbeSymbol(block.mFunc).IsEmpty &&
 			!block.mFunc.mRegisterInfo.HasStackRealignment(block.mFunc) && !Info(block.mFunc).mHasSwiftAsyncContext;
 	}
-	public override bool CanUseAsEpilogue(MachineBasicBlock block) =>
-		!Info(block.mFunc).mHasSwiftAsyncContext || !X86FrameBuilder.NeedsFlags(block);
+	public override bool CanUseAsEpilogue(MachineBasicBlock block)
+	{
+		// Win64 has strict requirements in terms of epilogue and we are not taking a chance at messing with them. I.e., unless this block is already an exit
+		// block, we can't use it as an epilogue.
+		if (mSubtarget.IsTargetWin64 && !block.mSuccessors.IsEmpty && !block.IsReturnBlock)
+			return false;
+		if (!Info(block.mFunc).mHasSwiftAsyncContext && CanUseLEAForSPInEpilogue(block.mFunc))
+			return true;
+		return !X86FrameBuilder.NeedsFlags(block);
+	}
+	/// Without a frame pointer, the unwinder of Windows only knows ADD instructions as part of an epilogue.
+	public bool CanUseLEAForSPInEpilogue(MachineFunction func) => !mUsesWindowsCFI || HasFP(func);
 	public override bool EnablesShrinkWrapping(MachineFunction func) =>
-		(func.mSource.mCallingConv != 11) && !func.mSource.HasFnAttribute("split-stack");
+		// Windows with CFI has some limitations that make it impossible to use shrink-wrapping.
+		!mUsesWindowsCFI && (func.mSource.mCallingConv != 11) && !func.mSource.HasFnAttribute("split-stack");
 }

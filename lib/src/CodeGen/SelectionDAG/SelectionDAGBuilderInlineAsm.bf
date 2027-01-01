@@ -274,7 +274,7 @@ extension SelectionDAGBuilder
 		if (!stores.IsEmpty)
 			chain = mDAG.GetNode(ISD.TokenFactor, Loc, MVT.Other, stores);
 		if (isInvoke)
-			chain = LowerEndEH(chain, ehPad, beginLabel);
+			chain = LowerEndEH(chain, call, ehPad, beginLabel);
 		// One that only computes values can stay unused.
 		if (results.IsEmpty || hasSideEffect || !stores.IsEmpty || isCallBr || isInvoke)
 			mDAG.SetRoot(chain);
@@ -300,7 +300,10 @@ extension SelectionDAGBuilder
 		let asmCall = inst.GetOperand(0) as CallBase;
 		if ((asmCall == null) || (asmCall.mOpcode != .CallBr))
 			CodeGenError.Fatal("llvm.callbr.landingpad requires the result of a callbr");
-		let call = (CallBase)inst.mParent.UniquePredecessor.Terminator;
+		let pred = inst.mParent.UniquePredecessor;
+		if ((pred == null) || (pred.Terminator.mOpcode != .CallBr))
+			CodeGenError.Fatal("llvm.callbr.landingpad requires a callbr at the end of the only predecessor");
+		let call = (CallBase)pred.Terminator;
 		var copy = mFuncInfo.mValueMap[call];
 		var chain = GetRoot();
 		let infos = scope List<AsmLoweringInfo>();

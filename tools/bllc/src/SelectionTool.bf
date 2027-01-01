@@ -82,7 +82,7 @@ class SelectionTool
 		// What a function is compiled for comes from its module.
 		let machine = mFlags.CreateMachine(module);
 		defer delete machine;
-		let context = X86MCTargetDesc.CreateContext(false, X86MCTargetDesc.GetWidth(module.mTargetTriple));
+		let context = X86MCTargetDesc.CreateContext(false, module.mTargetTriple);
 		defer delete context;
 		let output = scope String();
 		let errors = scope String();

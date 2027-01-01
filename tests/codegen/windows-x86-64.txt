@@ -1,0 +1,13 @@
+glob CodeGen/X86/*.ll
+every 8
+runs x86_64-pc-windows-msvc
+reject CodeGen/X86/cfguard-x86-64-vectorcall.ll : the calling convention x86_vectorcallcc is not supported
+reject CodeGen/X86/isel-phi.ll -global-isel -global-isel-abort=1: unable to lower arguments: x86_fp80 (x86_fp80, x86_fp80, i1) (in function: test_
+reject CodeGen/X86/remarks-section.ll -remarks-section: unknown option '-remarks-section'
+reject CodeGen/X86/remarks-section.ll -remarks-section=false: unknown option '-remarks-section=false'
+reject CodeGen/X86/remarks-section.ll -remarks-section=true: unknown option '-remarks-section=true'
+reject CodeGen/X86/replace_unsupported_masked_mem_intrin.ll -O2 -opt-bisect-limit=0 -mattr=+sse,+sse2: unknown option '-opt-bisect-limit=N'
+reject CodeGen/X86/xray-custom-log.ll -relocation-model=pic: XRay needs ELF
+reject CodeGen/X86/xray-custom-log.ll : XRay needs ELF
+reject CodeGen/X86/xray-selective-instrumentation.ll -mcpu=nehalem: XRay needs ELF
+unsupported CodeGen/X86/null-mcstreamer.ll : CodeView debug information is not supported yet

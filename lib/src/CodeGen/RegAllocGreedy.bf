@@ -140,6 +140,8 @@ class RegAllocGreedy : ILiveRangeEditOwner
 			manager.Allocation.mDebugVariables = new .(func, manager.Intervals);
 		let allocator = scope RegAllocGreedy(func, manager);
 		allocator.mOnlyClass = onlyClass;
+		// The expansion of instructions after selection can have reserved some more.
+		func.mRegInfo.FreezeReservedRegs();
 		allocator.Allocate(manager);
 	}
 

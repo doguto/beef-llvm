@@ -39,8 +39,6 @@ class Program
 
 	public static int Main(String[] args)
 	{
-		if (args.Count == 0)
-			return Fail("no input; use --help for the options");
 		StringView input = "-", output = "-", passes = default;
 		bool emitIR = false, emitBitcode = false, emitObject = false, keepUseLists = false, verify = true;
 		let analyses = scope AnalysisManager();
@@ -140,17 +138,23 @@ class Program
 			TripleNormalizer.Normalize(flags.mTriple.IsEmpty ? "x86_64-unknown-linux-gnu" : flags.mTriple, triple);
 			if (!X86TargetMachine.IsSupported(triple))
 				return Fail(scope $"the target '{triple}' is not supported");
+			if (flags.mDwarf.mIsDwarf64 && !(Triple(triple).IsX86_64 && !Triple(triple).IsOSBinFormatCOFF))
+				return Fail(scope $"the 64-bit DWARF format is not supported for {triple}");
 			return EmitCode(emitObject, output, scope (streamer, error) =>
 				{
 					// Line tables without a directory of their own are for this one.
 					Directory.GetCurrentDirectory(streamer.mContext.mCompilationDir);
 					streamer.mContext.SetTarget(.(triple), flags.mIsLargeCodeModel);
 					flags.SetAssemblerOptions(streamer.mContext);
+					if (flags.mDwarf.mVersion != 0)
+						streamer.mContext.mDwarfVersion = (.)flags.mDwarf.mVersion;
 					streamer.mContext.mHasLongNops32 = X86Subtarget.HasLongNops(flags.mCPU, flags.mFeatures);
 					return X86MCTargetDesc.ParseAssembly(input, source, streamer) ? Result<void>.Err : Result<void>.Ok;
-				}, flags, X86MCTargetDesc.GetWidth(triple), X86Subtarget.GetMaxNopSize(flags.mCPU, flags.mFeatures));
+				}, flags, triple, X86Subtarget.GetMaxNopSize(flags.mCPU, flags.mFeatures));
 		}
 
+		if (output != "-")
+			flags.mOutputName.Set(output);
 		if (input.EndsWith(".mir") || machine.mIsMIR)
 			return machine.Run(source, input, output, emitObject, analyses, passes);
 		if (machine.mNeedsMIR)
@@ -220,11 +224,13 @@ class Program
 	}
 
 	/// Writes what emit sends to the streamer.
-	public static int EmitCode(bool emitObject, StringView output, delegate Result<void>(MCStreamer streamer, String error) emit, CodeGenFlags flags, X86Width width,
+	public static int EmitCode(bool emitObject, StringView output, delegate Result<void>(MCStreamer streamer, String error) emit, CodeGenFlags flags, StringView triple,
 		int maxNopSize = X86AsmBackend.cDefaultMaxNopSize)
 	{
-		let context = X86MCTargetDesc.CreateContext(flags.mIsIntel, width);
+		let context = X86MCTargetDesc.CreateContext(flags.mIsIntel, triple);
 		defer delete context;
+		if (emitObject && context.IsCOFF)
+			return Fail("COFF objects are not supported yet, only assembly");
 		let text = scope String();
 		let object = scope System.Collections.List<uint8>();
 		let streamer = emitObject ? X86MCTargetDesc.CreateObjectStreamer(context, object, maxNopSize) :

@@ -105,10 +105,14 @@ class TargetLoweringObjectFile
 	/// What stands for the offset of a thread-local variable in its block.
 	public uint16 mDebugThreadLocalSpecifier;
 	public MCExpr GetDebugThreadLocalSymbol(MCSymbol symbol) => MCSymbolRefExpr.Create(symbol, mContext, mDebugThreadLocalSpecifier);
+	/// What stands for the distance from the start of the program.
+	public uint16 mImageRelativeSpecifier;
 	readonly TargetMachine mMachine;
 	readonly DataLayout mLayout;
 	/// Tells sections that have the same name apart.
 	uint32 mNextUniqueID = 1;
+	/// The numbers of COFF start at 0.
+	uint32 mNextCOFFUniqueID;
 	/// The members of llvm.used, which the linker must keep.
 	HashSet<GlobalObject> mUsed = new .() ~ delete _;
 	Dictionary<GlobalValue, int> mUnnamed = new .() ~ delete _;
@@ -135,6 +139,13 @@ class TargetLoweringObjectFile
 			}
 		}
 
+		if (context.IsCOFF)
+		{
+			mPersonalityEncoding = MCDwarf.DW_EH_PE_absptr;
+			mLSDAEncoding = MCDwarf.DW_EH_PE_absptr;
+			mTypeEncoding = MCDwarf.DW_EH_PE_absptr;
+			return;
+		}
 		let model = machine.mCodeModel;
 		let isSmallOrMedium = (model == .Small) || (model == .Medium);
 		if (!Triple(machine.mTriple).IsX86_64)
@@ -162,26 +173,23 @@ class TargetLoweringObjectFile
 	/// Appends the name that a global has in the symbol table.
 	public void AppendName(String strBuffer, GlobalValue global)
 	{
-		let name = global.Name;
-		if (name.StartsWith('\x01'))
-		{
-			// The name of the symbol, without anything added.
-			strBuffer.Append(name.Substring(1));
-			return;
-		}
-		if (global.mLinkage == .Private)
-			strBuffer.Append(mContext.mAsmInfo.mPrivateGlobalPrefix);
-		if (!name.IsEmpty)
-		{
-			strBuffer.Append(name);
-			return;
-		}
+		// Sections of their own need symbols that the linker sees.
+		let isPrivateAllowed = !mContext.IsCOFF || !((global is IRFunction) ? mMachine.mOptions.mFunctionSections :
+			((global is GlobalVariable) && mMachine.mOptions.mDataSections));
+		Mangler.AppendName(strBuffer, global, mLayout, GetUnnamedNumber(global), isPrivateAllowed);
+	}
+
+	/// Counts the globals without names.
+	int GetUnnamedNumber(GlobalValue global)
+	{
+		if (!global.Name.IsEmpty)
+			return 0;
 		if (!mUnnamed.TryGetValue(global, var number))
 		{
 			number = mUnnamed.Count + 1;
 			mUnnamed[global] = number;
 		}
-		strBuffer.AppendF("__unnamed_{}", number);
+		return number;
 	}
 
 	public MCSymbol GetSymbol(GlobalValue global) => mContext.GetOrCreateSymbol(AppendName(.. scope .(), global));
@@ -524,6 +532,8 @@ class TargetLoweringObjectFile
 	/// The section for a definition, which nothing else gets into if isAlwaysUnique is set.
 	public MCSection GetSection(GlobalObject object, SectionKind objectKind, bool isAlwaysUnique = false)
 	{
+		if (mContext.IsCOFF)
+			return GetCOFFSection(object, objectKind);
 		GetObjectInfo(object, let group, let isComdat, let extraFlags);
 		let isRetained = mUsed.Contains(object);
 		let explicitName = GetExplicitSection(object, objectKind);
@@ -592,9 +602,11 @@ class TargetLoweringObjectFile
 
 	// Other sections
 
-	/// The section for a constant that a function loads.
-	public MCSection GetConstantSection(Constant constant)
+	/// The section for a constant that a function loads, which may need more alignment there.
+	public MCSection GetConstantSection(Constant constant, ref uint64 alignment)
 	{
+		if (mContext.IsCOFF)
+			return GetCOFFConstantSection(constant, ref alignment);
 		let prefix = mMachine.mOptions.mPartitionsStaticData ? (mMachine.mStaticData?.GetSectionPrefix(constant) ?? "") : "";
 		if (GetRelocationInfo(constant) != .None)
 			return prefix.IsEmpty ? mContext.ObjectFileInfo.DataRelROSection :
@@ -609,6 +621,8 @@ class TargetLoweringObjectFile
 
 	public MCSection GetJumpTableSection(IRFunction func, DataHotness hotness = .Unknown)
 	{
+		if (mContext.IsCOFF)
+			return GetCOFFJumpTableSection(func);
 		// If the function can be removed, produce a unique section so that the table doesn't prevent the removal.
 		let isUnique = mMachine.mOptions.mFunctionSections || (func.mComdat != null);
 		if (!isUnique && !mMachine.mOptions.mPartitionsStaticData)
@@ -620,6 +634,8 @@ class TargetLoweringObjectFile
 	/// The section for the addresses of functions that run at the start or the end of the program.
 	public MCSection GetStructorSection(bool isConstructor, int priority, MCSymbol key)
 	{
+		if (mContext.IsCOFF)
+			return GetCOFFStructorSection(isConstructor, priority, key);
 		let name = scope String();
 		var type = ELF.SHT_PROGBITS;
 		if (mMachine.mOptions.mUseInitArray)
@@ -642,6 +658,8 @@ class TargetLoweringObjectFile
 	/// The section for a block that starts one.
 	public MCSection GetBlockSection(MachineBasicBlock block, MCSection funcSection)
 	{
+		if (mContext.IsCOFF)
+			CodeGenError.Fatal(scope $"'{block.mFunc.mSource.Name}': sections for blocks are not supported in COFF files");
 		let func = block.mFunc.mSource;
 		let name = scope String(funcSection.mName);
 		uint32 uniqueID = MCSection.cNonUniqueID;
@@ -664,9 +682,11 @@ class TargetLoweringObjectFile
 		return mContext.GetELFSection(name, ELF.SHT_PROGBITS, ELF.SHF_ALLOC | ELF.SHF_EXECINSTR | (hasComdat ? ELF.SHF_GROUP : 0), 0, hasComdat ? func.mComdat.mName : "", hasComdat, uniqueID);
 	}
 
-	/// The section for the exception table of a function.
+	/// The section for the exception table of a function, or null for the one with its unwind information.
 	public MCSection GetLSDASection(IRFunction func)
 	{
+		if (mContext.IsCOFF)
+			return mContext.mAsmInfo.UsesWindowsCFI ? null : mContext.ObjectFileInfo.LSDASection;
 		let section = mContext.ObjectFileInfo.LSDASection;
 		let options = mMachine.mOptions;
 		if ((func.mComdat == null) && !options.mFunctionSections)

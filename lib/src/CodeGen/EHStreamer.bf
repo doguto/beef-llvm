@@ -43,10 +43,10 @@ class EHStreamer
 		public int mPrevious;
 	}
 
-	AsmPrinter mPrinter;
-	MCStreamer mStreamer;
-	MCContext mContext;
-	TargetLoweringObjectFile mObjectFile;
+	protected AsmPrinter mPrinter;
+	protected MCStreamer mStreamer;
+	protected MCContext mContext;
+	protected TargetLoweringObjectFile mObjectFile;
 	List<GlobalValue> mPersonalities = new .() ~ delete _;
 
 	/// Whether functions register themselves with the unwinder. Then their tables list calls by number, and there is no frame information.
@@ -55,9 +55,9 @@ class EHStreamer
 	bool mHasFrame;
 	bool mHasSections;
 	/// The one of the current function if it needs a table, or null.
-	GlobalValue mPersonality;
+	protected GlobalValue mPersonality;
 	/// The label of the table of each section.
-	Dictionary<MBBSectionID, MCSymbol> mTables = new .() ~ delete _;
+	protected Dictionary<MBBSectionID, MCSymbol> mTables = new .() ~ delete _;
 
 	/// The calls in a section, which have a table of their own.
 	struct CallSiteRange
@@ -88,7 +88,7 @@ class EHStreamer
 		mObjectFile = printer.mObjectFile;
 	}
 
-	public void BeginFunction(MachineFunction func)
+	public virtual void BeginFunction(MachineFunction func)
 	{
 		mPersonality = null;
 		mTables.Clear();
@@ -126,20 +126,28 @@ class EHStreamer
 	}
 
 	/// Called at the start of a block with a section of its own.
-	public void BeginSection(MachineBasicBlock block)
+	public virtual void BeginSection(MachineBasicBlock block)
 	{
 		if (mHasFrame)
 			StartFrame(block.mSection);
 	}
 
 	/// Called behind the last instruction of each section.
-	public void EndFrame()
+	public virtual void BeginFunclet(MachineBasicBlock block)
+	{
+	}
+
+	public virtual void EndFunclet()
+	{
+	}
+
+	public virtual void EndFrame()
 	{
 		if (mHasFrame)
 			mStreamer.EmitCFIEndProc();
 	}
 
-	public void EndFunction(MachineFunction func)
+	public virtual void EndFunction(MachineFunction func)
 	{
 		if (mPersonality == null)
 			return;
@@ -255,7 +263,7 @@ class EHStreamer
 	}
 
 	/// Whether a call does not throw for sure.
-	static bool CannotThrow(MachineInstr call)
+	protected static bool CannotThrow(MachineInstr call)
 	{
 		bool isNoUnwind = false, hasCallee = false;
 		for (let operand in ref call.mOperands)
@@ -575,7 +583,8 @@ class EHStreamer
 		if (!CodeGenTuning.sUsesLEB128Directives && (parts.Count > 1))
 			CodeGenError.Fatal("-fbasic-block-sections is not yet supported on platforms that do not have general LEB128 directive support.");
 		let hasTypes = HasTypes(func);
-		mStreamer.SwitchSection(mObjectFile.GetLSDASection(func.mSource));
+		if (let section = mObjectFile.GetLSDASection(func.mSource))
+			mStreamer.SwitchSection(section);
 		mStreamer.EmitValueToAlignment(4);
 		mStreamer.EmitLabel(mContext.GetOrCreateSymbol(scope $"GCC_except_table{func.mNumber}"));
 		let sitesEnd = mContext.CreateTempSymbol((parts.Count > 1) ? "action_table_base" : "cst_end");
@@ -659,7 +668,7 @@ class EHStreamer
 	}
 
 	/// Emits the pointers to personality functions.
-	public void EndModule()
+	public virtual void EndModule()
 	{
 		if ((mObjectFile.mPersonalityEncoding & 0x80) != MCDwarf.DW_EH_PE_indirect)
 			return;

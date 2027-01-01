@@ -102,6 +102,21 @@ struct X86CustomInserter
 		return isLive;
 	}
 
+	/// C++ EH creates a new target block to hold the restore code, and wires up the new block to the return destination with a normal jump.
+	MachineBasicBlock CatchRet()
+	{
+		let target = mInst[0].Block;
+		let restore = CreateBlock();
+		mFunc.InsertBlock(restore, mBlock.mNext);
+		restore.TransferSuccessorsAndUpdatePHIs(mBlock);
+		mBlock.AddSuccessor(restore);
+		mInst[0].Block = restore;
+		// Marking this as an EH pad but not a funclet entry block causes PEI to restore stack pointers in the block.
+		restore.mIsEHPad = true;
+		mFunc.Build(restore, null, X86.JMP_4, mDebugLoc).CopyMetadata(mInst).Block(target);
+		return mBlock;
+	}
+
 	public MachineBasicBlock Run()
 	{
 		switch (mInst.Opcode)
@@ -109,7 +124,7 @@ struct X86CustomInserter
 		case X86.INDIRECT_THUNK_CALL64, X86.INDIRECT_THUNK_TCRETURN64, X86.INDIRECT_THUNK_CALL32, X86.INDIRECT_THUNK_TCRETURN32: return IndirectThunk();
 		case X86.CATCHRET:
 			// Only 32-bit code restores the stack pointer by hand.
-			return mSubtarget.Is64Bit ? mBlock : Unsupported();
+			return mSubtarget.Is64Bit ? mBlock : CatchRet();
 		case TargetOpcode.PREALLOCATED_SETUP:
 			let info = (X86MachineFunctionInfo)mFunc.mInfo;
 			info.mHasPreallocatedCall = true;

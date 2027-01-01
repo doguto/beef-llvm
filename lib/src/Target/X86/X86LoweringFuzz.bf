@@ -512,7 +512,7 @@ class X86LoweringFuzz
 		let source = module.AddFunction("f", context.GetFunction(context.VoidType, .()));
 		if (!featureText.IsEmpty)
 			source.AddFnAttr("target-features", featureText);
-		let mcContext = scope MCContext(scope X86ELFMCAsmInfo(), X86MCTargetDesc.RegisterInfo);
+		let mcContext = scope MCContext(scope X86MCAsmInfo(), X86MCTargetDesc.RegisterInfo);
 		let machine = scope Machine();
 		machine.mTriple.Set(module.mTargetTriple);
 		let features = scope X86Subtarget(source, null, machine);

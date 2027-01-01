@@ -391,7 +391,10 @@ class AsmParser
 			if (!specifierName.IsEmpty)
 			{
 				specifier = GetSpecifierForName(specifierName);
-				if (specifier == 0)
+				// The '@' may be a part of the name.
+				if ((specifier == 0) && mContext.mAsmInfo.mAllowsAtInName)
+					symbolName = name;
+				else if (specifier == 0)
 					return Error(specifierName.Ptr, scope $"invalid variant '{specifierName}'");
 			}
 			let symbol = mContext.ParseSymbol(symbolName);
@@ -523,7 +526,7 @@ class AsmParser
 	}
 
 	/// The precedence of a binary operator as in the GNU assembler, 0 for other tokens.
-	static int GetBinOpPrecedence(AsmToken.Kind kind, ref MCBinaryExpr.Opcode opcode)
+	int GetBinOpPrecedence(AsmToken.Kind kind, ref MCBinaryExpr.Opcode opcode)
 	{
 		mixin Operator(MCBinaryExpr.Opcode op, int precedence)
 		{
@@ -551,7 +554,7 @@ class AsmParser
 		case .Slash: Operator!(MCBinaryExpr.Opcode.Div, 6);
 		case .Percent: Operator!(MCBinaryExpr.Opcode.Mod, 6);
 		case .LessLess: Operator!(MCBinaryExpr.Opcode.Shl, 6);
-		case .GreaterGreater: Operator!(MCBinaryExpr.Opcode.LShr, 6);
+		case .GreaterGreater: Operator!(mContext.IsCOFF ? MCBinaryExpr.Opcode.AShr : MCBinaryExpr.Opcode.LShr, 6);
 		default: return 0;
 		}
 	}
@@ -686,7 +689,7 @@ class AsmParser
 			case .Success: return false;
 			case .NoMatch:
 			}
-			switch (ParseELFDirective(name, id.Loc))
+			switch (mContext.IsCOFF ? ParseCOFFDirective(name, id.Loc) : ParseELFDirective(name, id.Loc))
 			{
 			case .Failure: return true;
 			case .Success: return false;
@@ -1689,11 +1692,13 @@ class AsmParser
 		if (ParseOptionalToken(.Comma))
 		{
 			let alignmentLocation = mLexer.Loc;
-			if (isLocal)
+			if (isLocal && !mContext.IsCOFF)
 				return TokError("alignment not supported on this target");
 			if (ParseAbsoluteExpression(ref alignment))
 				return true;
-			if (!MathExtras.IsPowerOf2((.)alignment))
+			if (!isLocal && mContext.IsCOFF)
+				alignment = 1L << (alignment & 63);
+			else if (!MathExtras.IsPowerOf2((.)alignment))
 				return Error(alignmentLocation, "alignment must be a power of 2");
 		}
 		if (ParseEOL())

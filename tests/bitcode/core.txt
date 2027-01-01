@@ -11,7 +11,6 @@ glob Verifier/*.ll
 glob Transforms/**/*.ll
 read-text Assembler/autoupgrade-invalid-name-mangling.ll
 read-text Transforms/Inline/inline-strictfp.ll
-read-text Verifier/dbg-orphaned-compileunit.ll
 read-unsupported Assembler/asm-path-writer.ll
 read-unsupported Assembler/index-value-order.ll
 read-unsupported Assembler/multi-summary-disassemble.ll
@@ -44,6 +43,7 @@ write-orders Transforms/InstSimplify/ConstProp/gep-alias-gep-load.ll
 write-orders Transforms/InstSimplify/load-relative.ll
 write-orders Transforms/JumpThreading/crash.ll
 write-orders Transforms/JumpThreading/indirectbr.ll
+write-orders Transforms/PGOProfile/icp_vtable_cmp.ll
 write-orders Transforms/SimplifyCFG/indirectbr.ll
 write-orders Transforms/Util/annotation2metadata.ll
 write-text+write-orders Verifier/alias-scope-metadata.ll

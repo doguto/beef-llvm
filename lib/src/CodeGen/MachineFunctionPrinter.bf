@@ -20,6 +20,8 @@ static class MachinePassPrinting
 		("block-placement", "Branch Probability Basic Block Placement"),
 		("branch-folder", "Control Flow Optimizer"),
 		("break-false-deps", "BreakFalseDeps"),
+		("CFGuardLongjmp", "Insert symbols at valid longjmp targets for /guard:cf"),
+		("x86-avoid-trailing-call", "X86 avoid trailing call pass"),
 		("cfi-instr-inserter", "Check CFA info and insert CFI instructions if needed"),
 		("dead-mi-elimination", "Remove dead machine instructions"),
 		("detect-dead-lanes", "Detect Dead Lanes"),

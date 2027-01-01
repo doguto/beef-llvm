@@ -23,6 +23,7 @@ class X86AsmPrinter : AsmPrinter
 	public this(Module module, TargetMachine machine, MCStreamer streamer) : base(module, machine, streamer)
 	{
 		mObjectFile.mDebugThreadLocalSpecifier = X86.S_DTPOFF;
+		mObjectFile.mImageRelativeSpecifier = X86.S_COFF_IMGREL;
 		mHasIndirectCSPrefix = module.GetModuleFlag("indirect_branch_cs_prefix") != null;
 		let useGOT = module.GetModuleFlag("RtLibUseGOT") as ConstantInt;
 		mUsesGOTForTLS = (useGOT != null) && !useGOT.IsNullValue && machine.mOptions.mX86RelaxRelocations;
@@ -31,12 +32,25 @@ class X86AsmPrinter : AsmPrinter
 	protected override uint16 PLTSpecifier => X86.S_PLT;
 	protected override uint16 GOTPCRelSpecifier => X86.S_GOTPCREL;
 	/// An offset from the GOT.
+	protected override MCExpr GetPICJumpTableBaseExpr(int index)
+	{
+		// X86-64 uses RIP relative addressing based on the jump table label.
+		let subtarget = (X86CodeGenSubtarget)mFunc.mSubtarget;
+		if (subtarget.mFeatures.Is64Bit)
+			return base.GetPICJumpTableBaseExpr(index);
+		// Otherwise, the reference is relative to the PIC base.
+		return MCSymbolRefExpr.Create(mFunc.PICBaseSymbol, mContext);
+	}
+
 	protected override MCExpr LowerCustomJumpTableEntry(MachineBasicBlock block) => MCSymbolRefExpr.Create(block.Symbol, mContext, X86.S_GOTOFF);
 	X86Subtarget Features => ((X86CodeGenSubtarget)mFunc.mSubtarget).mFeatures;
 
 	protected override void EmitStartOfFile()
 	{
-		EmitPropertyNote();
+		if (IsCOFF)
+			EmitStartOfCOFFFile();
+		else
+			EmitPropertyNote();
 		mStreamer.EmitSyntaxDirective();
 	}
 
@@ -88,7 +102,13 @@ class X86AsmPrinter : AsmPrinter
 
 	protected override void EmitEndOfFile()
 	{
-		mFaultMaps.Serialize();
+		if (IsCOFF)
+		{
+			if (EmitEndOfCOFFFile())
+				return;
+		}
+		else
+			mFaultMaps.Serialize();
 		// Emit __morestack address if needed for indirect calls.
 		if (mMachine.mCodeModel != .Large)
 			return;
@@ -131,9 +151,17 @@ class X86AsmPrinter : AsmPrinter
 	MCSymbol GetOperandSymbol(in MachineOperand operand)
 	{
 		if (operand.IsGlobal)
-			return GetSymbolPreferLocal(operand.Global);
+		{
+			if (operand.TargetFlags == X86II.MO_COFFSTUB)
+				return GetCOFFStub(operand.Global);
+			let symbol = GetSymbolPreferLocal(operand.Global);
+			return (operand.TargetFlags == X86II.MO_DLLIMPORT) ? mContext.GetOrCreateSymbol(scope $"__imp_{symbol.mName}") : symbol;
+		}
 		if (operand.IsExternalSymbol)
-			return mContext.GetOrCreateSymbol(operand.SymbolName);
+		{
+			let name = Mangler.AppendName(.. scope .(), operand.SymbolName, mLayout);
+			return mContext.GetOrCreateSymbol((operand.TargetFlags == X86II.MO_DLLIMPORT) ? scope:: $"__imp_{name}" : name);
+		}
 		if (operand.IsSymbol)
 			return operand.Symbol;
 		if (operand.IsBlock)
@@ -151,7 +179,9 @@ class X86AsmPrinter : AsmPrinter
 	{
 		switch (targetFlags)
 		{
-		case X86II.MO_NO_FLAG: return X86.S_None;
+		// The symbol says it all.
+		case X86II.MO_NO_FLAG, X86II.MO_DLLIMPORT, X86II.MO_COFFSTUB: return X86.S_None;
+		case X86II.MO_SECREL: return X86.S_COFF_SECREL;
 		case X86II.MO_TLSGD: return X86.S_TLSGD;
 		case X86II.MO_TLSLD: return X86.S_TLSLD;
 		case X86II.MO_TLSLDM: return X86.S_TLSLDM;
@@ -320,16 +350,23 @@ class X86AsmPrinter : AsmPrinter
 			if (stopsPadding)
 				AllowPadding(true);
 		}
+		bool isTailJump = false;
 		switch (opcode)
 		{
+		case X86.SEH_PushReg, X86.SEH_SaveReg, X86.SEH_SaveXMM, X86.SEH_StackAlloc, X86.SEH_StackAlign, X86.SEH_SetFrame, X86.SEH_PushFrame,
+			X86.SEH_EndPrologue, X86.SEH_BeginEpilogue, X86.SEH_EndEpilogue, X86.SEH_UnwindV2Start, X86.SEH_UnwindVersion:
+			EmitSEHInstruction(inst);
+			return;
 		case X86.EH_RETURN, X86.EH_RETURN64:
 			// Lower these as normal, but add some comments.
 			Comment(scope $"eh_return, addr: %{mContext.mRegisterInfo.GetAsmName(inst[0].Reg.Physical)}");
 		case X86.TAILJMPd64:
 			EmitIndirectPrefix(inst);
+			isTailJump = true;
 			Comment("TAILCALL");
 		case X86.TAILJMPr, X86.TAILJMPm, X86.TAILJMPd, X86.TAILJMPd_CC, X86.TAILJMPr64, X86.TAILJMPm64, X86.TAILJMPd64_CC, X86.TAILJMPm64_REX,
 			X86.TAILJMPr64_REX:
+			isTailJump = true;
 			Comment("TAILCALL");
 		case X86.CALL64pcrel32: EmitIndirectPrefix(inst);
 		case X86.JCC_1:
@@ -409,14 +446,27 @@ class X86AsmPrinter : AsmPrinter
 		case X86.UBSAN_UD1:
 			Emit(scope MCInst(X86.UD1Lm)..AddReg(X86.EAX)..AddReg(X86.EAX)..AddImm(1)..AddReg(0)..AddImm(inst[0].Imm)..AddReg(0));
 			return;
-		case X86.CLEANUPRET, X86.CATCHRET,
-			X86.ASAN_CHECK_MEMACCESS:
+		case X86.CLEANUPRET:
+			// Lower these as normal, but add some comments.
+			Comment("CLEANUPRET");
+			Emit(ReturnOpcode);
+			return;
+		case X86.CATCHRET:
+			Comment("CATCHRET");
+			Emit(scope MCInst(ReturnOpcode)..AddReg(Features.Is64Bit ? X86.RAX : X86.EAX));
+			return;
+		case X86.ASAN_CHECK_MEMACCESS:
 			CodeGenError.Fatal(scope $"'{mFunc.mSource.Name}': output for {mFunc.mInstrInfo.GetName(opcode)} is not supported yet");
 		}
 		let lowered = scope MCInst();
 		Lower(inst, lowered);
 		if (inst.IsCall)
+		{
 			EmitCall(lowered);
+			// Since tail calls transfer control without leaving a stack frame, there is never a need for NOP padding tail calls.
+			if (!isTailJump)
+				EmitNopAfterCallForWindowsEH(inst);
+		}
 		else
 			Emit(lowered);
 	}
@@ -490,6 +540,19 @@ class X86AsmPrinter : AsmPrinter
 			emitter.EncodeInstruction(lowered, bytes, scope .());
 			if (bytes.Count >= minSize)
 				return;
+		}
+		let subtarget = ((X86CodeGenSubtarget)mFunc.mSubtarget).mFeatures;
+		let cpu = mFunc.mSource.HasFnAttribute("target-cpu") ? mFunc.mSource.GetFnAttribute("target-cpu").mString : mMachine.mCPU;
+		if ((minSize == 2) && !subtarget.Is64Bit && subtarget.IsTargetWindowsMSVC && (cpu.IsEmpty || (cpu == "pentium3")))
+		{
+			// For compatibility reasons, when targetting MSVC, it is important to generate a 'legacy' NOP in the form of a 8B FF MOV EDI, EDI. Some tools
+			// rely specifically on this pattern to be able to patch a function. This is only for 32-bit targets, when using /arch:IA32 or /arch:SSE.
+			let move = scope MCInst();
+			move.mOpcode = X86.MOV32rr_REV;
+			move.AddReg(X86.EDI);
+			move.AddReg(X86.EDI);
+			mStreamer.EmitInstruction(move);
+			return;
 		}
 		EmitNop(minSize);
 	}

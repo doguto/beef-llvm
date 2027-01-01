@@ -12,6 +12,7 @@ using BeefLLVM.BinaryFormat;
 using BeefLLVM.IR;
 using BeefLLVM.MC;
 using BeefLLVM.Support;
+using BeefLLVM.TargetParser;
 
 namespace BeefLLVM.CodeGen;
 
@@ -59,7 +60,9 @@ abstract class AsmPrinter
 		mLayout = module.mDataLayout;
 		mIsVerbose = streamer.IsVerboseAsm;
 		mObjectFile = new .(mContext, module, machine);
-		mExceptions = new .(this);
+		mExceptions = (machine.mOptions.mExceptionModel == .WinEH) ? new WinException(this) : new EHStreamer(this);
+		if (module.GetModuleFlag("cfguard") is ConstantInt)
+			mControlFlowGuard = new .(this);
 	}
 
 	/// Where the instructions that unwind functions go.
@@ -96,6 +99,14 @@ abstract class AsmPrinter
 	protected virtual void EmitEndOfFile()
 	{
 	}
+	/// For what a target has in front of everything else of a function.
+	protected virtual void EmitFunctionDefinition()
+	{
+	}
+	/// For what a target has behind inline assembly.
+	protected virtual void EmitInlineAsmEnd(MachineInstr inst)
+	{
+	}
 	/// For what a target has behind a block. Overrides have to call EndBlockSection.
 	protected virtual void EmitBlockEnd(MachineBasicBlock block) => EndBlockSection(block);
 	/// Explains constants that an instruction loads.
@@ -117,7 +128,7 @@ abstract class AsmPrinter
 		// and !isInterposable()). These linkages include: external, appending, internal, private. It may be profitable to use a local alias for
 		// external. The assembler would otherwise be conservative and assume a global default visibility symbol can be interposable, even if the code
 		// generator already assumed it.
-		if (CanBenefitFromLocalAlias(global) && (mMachine.mRelocModel != .Static) && (mModule.GetModuleFlag("PIE Level") == null) && global.mDSOLocal)
+		if (!IsCOFF && CanBenefitFromLocalAlias(global) && (mMachine.mRelocModel != .Static) && (mModule.GetModuleFlag("PIE Level") == null) && global.mDSOLocal)
 			return mObjectFile.GetSymbolWithSuffix(global, "$local");
 		return GetSymbol(global);
 	}
@@ -144,7 +155,21 @@ abstract class AsmPrinter
 	}
 
 	StringView PrivatePrefix => mContext.mAsmInfo.mPrivateGlobalPrefix;
-	public MCSymbol GetConstantSymbol(int index) => mContext.GetOrCreateSymbol(scope $"{PrivatePrefix}CPI{mFunc.mNumber}_{index}");
+	public MCSymbol GetConstantSymbol(int index)
+	{
+		if (mContext.mAsmInfo.mHasCOFFComdatConstants)
+		{
+			let entry = mFunc.mConstantPool.mEntries[index];
+			var alignment = entry.mAlign;
+			if (let symbol = mObjectFile.GetConstantSection(entry.mValue, ref alignment).mGroup)
+			{
+				if (symbol.IsUndefined)
+					mStreamer.EmitSymbolAttribute(symbol, .Global);
+				return symbol;
+			}
+		}
+		return mContext.GetOrCreateSymbol(scope $"{PrivatePrefix}CPI{mFunc.mNumber}_{index}");
+	}
 
 	static bool IsAddressTaken(BasicBlock block)
 	{
@@ -174,7 +199,9 @@ abstract class AsmPrinter
 	{
 		switch (global.mLinkage)
 		{
-		case .Common, .LinkOnceAny, .LinkOnceODR, .WeakAny, .WeakODR: mStreamer.EmitSymbolAttribute(symbol, .Weak);
+		case .Common, .LinkOnceAny, .LinkOnceODR, .WeakAny, .WeakODR:
+			// In COFF files the section that the symbol was assigned to handles linkonce.
+			mStreamer.EmitSymbolAttribute(symbol, (IsCOFF && (global.ObjectComdat != null)) ? .Global : .Weak);
 		case .External: mStreamer.EmitSymbolAttribute(symbol, .Global);
 		case .Private, .Internal:
 		default: Runtime.FatalError(scope $"'{global.Name}' is not a definition");
@@ -182,7 +209,7 @@ abstract class AsmPrinter
 	}
 
 	/// Aligns to at least alignment, and to what object asks for if there is one.
-	void EmitAlignment(uint64 alignment, GlobalObject object = null, int maxBytes = 0)
+	public void EmitAlignment(uint64 alignment, GlobalObject object = null, int maxBytes = 0)
 	{
 		let total = (object != null) ? mObjectFile.GetAlign(object, alignment) : alignment;
 		if (total <= 1)
@@ -200,7 +227,8 @@ abstract class AsmPrinter
 		mContext.SetTarget(.(mMachine.mTriple), mMachine.mCodeModel == .Large);
 		mStreamer.InitSections();
 		// The type of a section is that of its first use, and upstream starts with this one.
-		mContext.GetELFSection(".eh_frame", mContext.mUnwindType, ELF.SHF_ALLOC);
+		if (!IsCOFF)
+			mContext.GetELFSection(".eh_frame", mContext.mUnwindType, ELF.SHF_ALLOC);
 		EmitStartOfFile();
 		let name = mModule.mSourceFileName;
 		let slash = name.LastIndexOf('/');
@@ -215,7 +243,7 @@ abstract class AsmPrinter
 			mStreamer.AddBlankLine();
 		}
 		mHasDebugInfo = HasDebugInfo(mModule);
-		for (let func in mModule.mFunctions)
+		if (mMachine.mOptions.mExceptionModel != .WinEH) for (let func in mModule.mFunctions)
 		{
 			let section = GetCFISection(func);
 			if (section != .None)
@@ -223,6 +251,28 @@ abstract class AsmPrinter
 			// If any function needs .eh_frame, the module needs it.
 			if (section == .EH)
 				break;
+		}
+		// On Windows, emit minimal CodeView compiler info even when debug info is disabled.
+		let triple = Triple(mModule.mTargetTriple);
+		if (triple.IsWindows || (triple.IsUEFI && (GetModuleFlag("CodeView") != 0)))
+		{
+			MDNode first = null, unit = null;
+			for (let node in mModule.mNamedMetadata)
+			{
+				if (node.mName != "llvm.dbg.cu")
+					continue;
+				for (let operand in node.mOperands)
+				{
+					if (first == null)
+						first = operand;
+					if ((unit == null) && (operand.GetUInt("emissionKind") != 0))
+						unit = operand;
+				}
+			}
+			if (first != null)
+				mCodeViewDebug = new .(this, unit ?? first);
+			if ((unit != null) && (GetModuleFlag("CodeView") != 0))
+				CodeGenError.Fatal("CodeView debug information is not supported yet");
 		}
 		if (!mHasDebugInfo)
 			return;
@@ -243,7 +293,8 @@ abstract class AsmPrinter
 		for (let name in StringView[?]("Objective-C Garbage Collection", "Objective-C GC Only", "Objective-C Is Simulated", "Objective-C Class Properties",
 			"Objective-C Image Swift Version"))
 			flags |= GetModuleFlag(name);
-		mStreamer.SwitchSection(mContext.GetELFSection(section.mString, ELF.SHT_PROGBITS, ELF.SHF_ALLOC));
+		mStreamer.SwitchSection(IsCOFF ? mContext.GetCOFFSection(section.mString, COFF.IMAGE_SCN_CNT_INITIALIZED_DATA | COFF.IMAGE_SCN_MEM_READ) :
+			mContext.GetELFSection(section.mString, ELF.SHT_PROGBITS, ELF.SHF_ALLOC));
 		mStreamer.EmitLabel(mContext.GetOrCreateSymbol("OBJC_IMAGE_INFO"));
 		mStreamer.EmitInt32((.)GetModuleFlag("Objective-C Image Info Version"));
 		mStreamer.EmitInt32((.)flags);
@@ -317,18 +368,23 @@ abstract class AsmPrinter
 				mStreamer.EmitSymbolValue(stub.mTarget, mContext.mAsmInfo.mCodePointerSize);
 			}
 		}
+		if (IsCOFF)
+			EmitCOFFStubs();
 		mStackMaps.Serialize();
 		EmitAliases();
 		for (let ifunc in mModule.mIFuncs)
 			EmitIFunc(ifunc);
+		mCodeViewDebug?.EndModule();
 		mDwarfDebug?.EndModule();
 		mExceptions.EndModule();
+		mControlFlowGuard?.EndModule();
 		for (let func in mModule.mFunctions)
 			EmitExternalWeak(func);
 		for (let global in mModule.mGlobals)
 			EmitExternalWeak(global);
 		FinishGCMetadata();
-		if (let idents = GetNamedMetadata("llvm.ident"))
+		let idents = IsCOFF ? null : GetNamedMetadata("llvm.ident");
+		if (idents != null)
 		{
 			for (let node in idents.mOperands)
 				mStreamer.EmitIdent(((MDString)node.mOperands[0]).mString);
@@ -346,7 +402,7 @@ abstract class AsmPrinter
 			}
 			mStreamer.PopSection();
 		}
-		if (mHasSplitStack)
+		if (mHasSplitStack && !IsCOFF)
 		{
 			mStreamer.SwitchSection(mContext.GetELFSection(".note.GNU-split-stack", ELF.SHT_PROGBITS, 0));
 			if (mHasNoSplitStack)
@@ -356,7 +412,7 @@ abstract class AsmPrinter
 		let trampoline = mModule.GetNamed("llvm.init.trampoline");
 		let isExecutable = (trampoline != null) && trampoline.HasUses;
 		// Solaris doesn't know/doesn't care about .note.GNU-stack sections, so don't emit them.
-		if (!mModule.mTargetTriple.Contains("solaris"))
+		if (!mModule.mTargetTriple.Contains("solaris") && !IsCOFF)
 			mStreamer.SwitchSection(isExecutable ? mContext.GetELFSection(".note.GNU-stack", ELF.SHT_PROGBITS, ELF.SHF_EXECINSTR) :
 				mContext.ObjectFileInfo.StackSection);
 		if (mMachine.mOptions.mEmitAddrsig)
@@ -414,7 +470,10 @@ abstract class AsmPrinter
 	/// Emits what the module tells the linker.
 	void EmitModuleMetadata()
 	{
-		if (let options = GetNamedMetadata("llvm.linker.options"))
+		let options = GetNamedMetadata("llvm.linker.options");
+		if (IsCOFF)
+			mObjectFile.EmitLinkerDirectives(mStreamer, mModule, options);
+		else if (options != null)
 		{
 			mStreamer.SwitchSection(mContext.GetELFSection(".linker-options", ELF.SHT_LLVM_LINKER_OPTIONS, ELF.SHF_EXCLUDE));
 			for (let node in options.mOperands)
@@ -428,7 +487,8 @@ abstract class AsmPrinter
 				}
 			}
 		}
-		if (let libraries = GetNamedMetadata("llvm.dependent-libraries"))
+		let libraries = GetNamedMetadata("llvm.dependent-libraries");
+		if ((libraries != null) && !IsCOFF)
 		{
 			mStreamer.SwitchSection(mContext.GetELFSection(".deplibs", ELF.SHT_LLVM_DEPENDENT_LIBRARIES, ELF.SHF_MERGE | ELF.SHF_STRINGS, 1));
 			for (let node in libraries.mOperands)
@@ -722,7 +782,11 @@ abstract class AsmPrinter
 		EmitIndirectLinkage(alias, symbol);
 		// Set the symbol type to function if the alias has a function type. This affects codegen when the aliasee is not a function.
 		if (alias.mValueType.IsFunction || (alias.Target.StripPointerCasts() is IRFunction))
+		{
 			mStreamer.EmitSymbolAttribute(symbol, .TypeFunction);
+			if (IsCOFF)
+				mStreamer.EmitCOFFFunctionDef(symbol, alias.mLinkage.IsLocal);
+		}
 		EmitVisibility(symbol, alias.mVisibility);
 		EmitTarget(alias, symbol);
 		// If the aliasee does not correspond to a symbol in the output, i.e. the alias is not of an object or the aliased object is private, then set

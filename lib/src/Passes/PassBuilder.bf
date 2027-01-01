@@ -229,6 +229,8 @@ class PassBuilder
 		case "x86-partial-reduction": return new X86LoweringPass(=> X86LoweringPass.RunPartialReduction);
 		case "indirectbr-expand": return new X86LoweringPass(=> X86LoweringPass.RunIndirectBrExpand);
 		case "sjlj-eh-prepare": return new SjLjEHPreparePass();
+		case "win-eh-prepare": return (options.IsEmpty || (options == "demote-catchswitch-only")) ? new WinEHPreparePass(!options.IsEmpty) : null;
+		case "x86-winehstate": return new X86WinEHStatePass();
 		case "reg2mem": return new RegToMemPass();
 		case "dwarf-eh-prepare": return new DwarfEHPreparePass();
 		case "expand-ir-insts": return ((options == "") || options.StartsWith("O")) ? new X86LoweringPass(=> X86LoweringPass.RunExpandIRInsts, true) : null;

@@ -120,6 +120,9 @@ class MachineBasicBlock : IHashable, IGraphNode<MachineBasicBlock>
 	public bool IsEmpty => mFirst == null;
 	public bool IsEntry => mFunc.FirstBlock == this;
 	/// The label of the block in assembly.
+	/// Marks a place where the guard for exception handling allows to continue.
+	public MCSymbol EHContSymbol => mFunc.mContext.GetOrCreateSymbol(scope $"$ehgcr_{mFunc.mNumber}_{mNumber}");
+
 	public MCSymbol Symbol
 	{
 		get

@@ -254,7 +254,7 @@ class X86Subtarget
 
 	public bool UsesAVX512Registers => Has(.AVX512) && (!Has(.VLX) || (mPreferVectorWidth >= 512) || (mRequiredVectorWidth > 256));
 
-	public bool PromotesFloatCalls => !mIs64Bit && IsWindows && !mTriple.Contains("gnu") && !mTriple.Contains("mingw") && !mTriple.Contains("cygwin");
+	public bool PromotesFloatCalls => !mIs64Bit && IsWindows && !IsTargetCygMing;
 
 	/// Whether the processor executes past a predicted branch.
 	public bool IsOutOfOrder => mMicroOpBufferSize > 1;
@@ -263,20 +263,23 @@ class X86Subtarget
 	public bool IsOSWindows => IsWindows;
 	public bool IsTargetWin64 => Is64Bit && IsWindows;
 	public bool IsTargetWin32 => !Is64Bit && IsWindows;
+	public bool IsTargetUEFI => mTriple.Contains("uefi");
 	public bool IsTargetUEFI64 => Is64Bit && mTriple.Contains("uefi");
 	public bool IsTargetDarwin => IsDarwin;
 	public bool IsTargetMachO => IsDarwin;
-	public bool IsTargetELF => !IsWindows && !IsDarwin && !mTriple.Contains("uefi");
-	public bool IsTargetCOFF => IsWindows || mTriple.Contains("uefi");
+	public bool IsTargetELF => IsWindows ? Triple(mTriple).IsOSBinFormatELF : (!IsDarwin && !mTriple.Contains("uefi"));
+	public bool IsTargetCOFF => (IsWindows && Triple(mTriple).IsOSBinFormatCOFF) || mTriple.Contains("uefi");
 	public bool IsTargetLinux => mTriple.Contains("linux");
 	public bool IsTargetAndroid => mTriple.Contains("android");
 	public bool IsTargetGlibc => Triple(mTriple).IsOSGlibc;
 	public bool IsTargetMusl => Triple(mTriple).IsMusl;
 	public bool IsTargetFuchsia => mTriple.Contains("fuchsia");
 	public bool IsTargetPS => mTriple.Contains("-ps4") || mTriple.Contains("-ps5") || mTriple.Contains("-scei-");
-	public bool IsTargetCygMing => mTriple.Contains("mingw") || mTriple.Contains("cygwin") || mTriple.Contains("windows-gnu");
+	public bool IsTargetCygMing => IsWindows && Triple(mTriple).IsCygMing;
 	public bool IsTargetWindowsItanium => mTriple.Contains("windows-itanium");
-	public bool IsTargetWindowsMSVC => IsWindows && !IsTargetCygMing && !IsTargetWindowsItanium;
+	public bool IsTargetWindowsCoreCLR => IsWindows && Triple(mTriple).IsWindowsCoreCLR;
+	public bool IsTargetMCU => mTriple.Contains("iamcu");
+	public bool IsTargetWindowsMSVC => Triple(mTriple).IsWindowsMSVC;
 	/// 64-bit mode with 32-bit pointers.
 	public bool IsTarget64BitILP32 => Is64Bit && IsX32;
 	public bool IsTarget64BitLP64 => Is64Bit && !IsX32;

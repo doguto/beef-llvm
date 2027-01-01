@@ -62,8 +62,8 @@ extension X86
 	public const uint16 S_TLVPPAGEOFF = 28;
 }
 
-/// Assembly syntax of ELF targets.
-class X86ELFMCAsmInfo : MCAsmInfo
+/// Assembly syntax of all object formats.
+class X86MCAsmInfo : MCAsmInfo
 {
 	const (uint16, StringView)[?] cSpecifiers = .((X86.S_ABS8, "ABS8"), (X86.S_DTPOFF, "DTPOFF"), (X86.S_DTPREL, "DTPREL"), (X86.S_GOT, "GOT"),
 		(X86.S_GOTENT, "GOTENT"), (X86.S_GOTNTPOFF, "GOTNTPOFF"), (X86.S_GOTOFF, "GOTOFF"), (X86.S_GOTPCREL, "GOTPCREL"),
@@ -84,5 +84,22 @@ class X86ELFMCAsmInfo : MCAsmInfo
 		// The call instruction has pushed the return address.
 		mInitialFrameState.Add(new MCCFIInstruction(.DefCfa) { mRegister = width.Is64Bit ? 7 : 4, mOffset = slotSize });
 		mInitialFrameState.Add(new MCCFIInstruction(.Offset) { mRegister = width.Is64Bit ? 16 : 8, mOffset = -slotSize });
+	}
+
+	/// For COFF files. isGNU is for the tools of MinGW and Cygwin. (X86MCAsmInfoMicrosoft, X86MCAsmInfoGNUCOFF)
+	public this(bool isIntel, X86Width width, bool isGNU) : this(isIntel, width)
+	{
+		mIsCOFF = true;
+		mAllowsAtInName = true;
+		mHasCOFFAssociativeComdats = !isGNU;
+		mHasCOFFComdatConstants = !isGNU;
+		if (width.Is64Bit)
+			mWinEHEncoding = .Itanium;
+		else
+		{
+			mPrivateGlobalPrefix.Set("L");
+			if (!isGNU)
+				mWinEHEncoding = .X86;
+		}
 	}
 }

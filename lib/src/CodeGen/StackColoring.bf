@@ -159,6 +159,19 @@ class StackColoring
 			if ((starts[i] > 1) || (ends[i] > 1))
 				mConservative.Add(i);
 		}
+		// The write to the catch object by the personality function is not properly modeled in IR: It happens before any cleanuppads are executed, even if the
+		// first mention of the catch object is in a catchpad.
+		if (let info = mFunc.mWinEHInfo)
+		{
+			for (let entry in info.mTryBlockMap)
+			{
+				for (let handler in entry.mHandlers)
+				{
+					if ((handler.mCatchFrameIndex != WinEHFuncInfo.cNone) && (handler.mCatchFrameIndex >= 0))
+						mConservative.Add(handler.mCatchFrameIndex);
+				}
+			}
+		}
 	}
 
 	/// Finds the slots whose lives the instruction starts or ends. Returns whether there are any.
@@ -350,6 +363,19 @@ class StackColoring
 		{
 			if ((variable.mVariable != null) && variable.mIsInStackSlot && (variable.mSlot >= 0) && (mReplacements[variable.mSlot] >= 0))
 				variable.mSlot = mReplacements[variable.mSlot];
+		}
+		// The location of C++ catch objects for the MSVC personality routine.
+		if (let info = mFunc.mWinEHInfo)
+		{
+			for (let entry in info.mTryBlockMap)
+			{
+				for (var handler in ref entry.mHandlers)
+				{
+					let index = handler.mCatchFrameIndex;
+					if ((index != WinEHFuncInfo.cNone) && (index >= 0) && (mReplacements[index] >= 0))
+						handler.mCatchFrameIndex = (.)mReplacements[index];
+				}
+			}
 		}
 		// IR has to agree, as alias analysis looks at it.
 		let replacedAllocas = scope Dictionary<AllocaInst, AllocaInst>();

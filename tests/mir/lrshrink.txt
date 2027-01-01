@@ -3,7 +3,6 @@ before lrshrink
 every 20
 run lrshrink
 unsupported CodeGen/X86/2008-12-01-loop-iv-used-outside-loop.ll
-unsupported CodeGen/X86/2009-02-01-LargeMask.ll
 unsupported CodeGen/X86/2011-05-27-CrossClassCoalescing.ll
 unsupported CodeGen/X86/asm-indirect-mem.ll
 unsupported CodeGen/X86/coalesce-esp.ll
@@ -12,7 +11,6 @@ unsupported CodeGen/X86/early-ifcvt-crash.ll
 unsupported CodeGen/X86/fp-stack-O0.ll
 unsupported CodeGen/X86/i386-shrink-wrapping.ll
 unsupported CodeGen/X86/illegal-vector-args-return.ll
-unsupported CodeGen/X86/interval-update-remat.ll
 unsupported CodeGen/X86/issue64826-switferror-eh.ll
 unsupported CodeGen/X86/ms-inline-asm-avx512.ll
 unsupported CodeGen/X86/no-dup-cv-directive.ll

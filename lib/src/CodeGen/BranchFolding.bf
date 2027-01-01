@@ -46,6 +46,8 @@ class BranchFolder
 	bool mIsAfterPlacement;
 	bool mUpdatesLiveIns;
 	LivePhysRegs mLiveRegs ~ delete _;
+	/// The funclet of each block. Empty if there are none.
+	Dictionary<MachineBasicBlock, int32> mScopes = new .() ~ delete _;
 	List<Candidate> mCandidates = new .() ~ delete _;
 	List<Tail> mTails = new .() ~ delete _;
 	/// Blocks that were one of too many candidates.
@@ -73,8 +75,7 @@ class BranchFolder
 	/// Returns whether something changed.
 	public bool Optimize(MachineLoopInfo loops = null, bool isAfterPlacement = false)
 	{
-		if (mFunc.mHasEHScopes)
-			CodeGenError.Fatal("branch folding in functions with funclets is not supported yet");
+		EHScopes.GetMembership(mFunc, mScopes);
 		mTried.Clear();
 		mLoops = loops;
 		mIsAfterPlacement = isAfterPlacement;
@@ -128,6 +129,7 @@ class BranchFolder
 	void RemoveDeadBlock(MachineBasicBlock block)
 	{
 		mTried.Remove(block);
+		mScopes.Remove(block);
 		mLoops?.RemoveBlock(block);
 		block.Erase();
 	}
@@ -213,6 +215,14 @@ class BranchFolder
 	bool IsWorthMerging(MachineBasicBlock a, MachineBasicBlock b, MachineBasicBlock successor, MachineBasicBlock pred, out int length,
 		out MachineInstr startA, out MachineInstr startB)
 	{
+		// It is never profitable to merge blocks from two different funclets.
+		if (!mScopes.IsEmpty && (mScopes[a] != mScopes[b]))
+		{
+			length = 0;
+			startA = null;
+			startB = null;
+			return false;
+		}
 		length = GetCommonLength(a, b, out startA, out startB);
 		if (length == 0)
 			return false;
@@ -315,6 +325,8 @@ class BranchFolder
 		if (let loop = mLoops?.GetLoop(block))
 			mLoops.AddBlock(added, loop);
 		mFrequencies[added] = mFrequencies[block];
+		if (mScopes.TryGetValue(block, let scopeNumber))
+			mScopes[added] = scopeNumber;
 		if (mUpdatesLiveIns)
 			mLiveRegs.ComputeAndAddLiveIns(added);
 		return added;
@@ -730,7 +742,9 @@ class BranchFolder
 		let condition = scope List<MachineOperand>();
 		let isUnknown = mInstrInfo.AnalyzeBranch(block, let target, let otherwise, condition, true);
 
-		if (IsEmpty(block) && !block.mIsEHPad && !block.HasAddressTaken)
+		// Make sure that the block and the next one belong to the same funclet.
+		let isSameScope = mScopes.IsEmpty || (next == null) || (mScopes[block] == mScopes[next]);
+		if (IsEmpty(block) && !block.mIsEHPad && !block.HasAddressTaken && isSameScope)
 		{
 			SalvageDebugInstrs(block);
 			// Dead blocks go elsewhere.

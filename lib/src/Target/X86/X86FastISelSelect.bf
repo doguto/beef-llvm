@@ -45,8 +45,8 @@ extension X86FastISel
 		}
 	}
 
-	static bool IsSwiftError(Value pointer) => ((pointer is Argument) && ((Argument)pointer).HasAttribute(.SwiftError)) ||
-		((pointer is AllocaInst) && ((AllocaInst)pointer).mSwiftError);
+	bool IsSwiftError(Value pointer) => mTLI.SupportSwiftError && (((pointer is Argument) && ((Argument)pointer).HasAttribute(.SwiftError)) ||
+		((pointer is AllocaInst) && ((AllocaInst)pointer).mSwiftError));
 
 	bool SelectLoad(MemoryInst load)
 	{
