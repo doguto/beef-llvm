@@ -1,16 +1,11 @@
 glob DebugInfo/**/*.ll
 runs x86_64-unknown-linux-gnu
 reject DebugInfo/AArch64/constant-dbgloc.ll -aarch64-enable-sink-fold=true: unknown option '-aarch64-enable-sink-fold=true'
-reject DebugInfo/AArch64/debug-reg-bank.ll -O0 -global-isel: unknown option '-global-isel'
-reject DebugInfo/AArch64/machine-outliner.ll -enable-machine-outliner: unknown option '-enable-machine-outliner'
-reject DebugInfo/AArch64/pr40709.ll -global-isel=1: unknown option '-global-isel=N'
 reject DebugInfo/ARM/float-args.ll -mattr=+vfp2 -float-abi=hard: unknown option '-float-abi=hard'
 reject DebugInfo/ARM/float-args.ll -mattr=-vfp2 -float-abi=soft: unknown option '-float-abi=soft'
 reject DebugInfo/ARM/ropi.ll -relocation-model=ropi-rwpi: unknown option '-relocation-model=ropi-rwpi'
 reject DebugInfo/ARM/ropi.ll -relocation-model=ropi: unknown option '-relocation-model=ropi'
-reject DebugInfo/ARM/single-constant-use-preserves-dbgloc.ll -arm-atomic-cfg-tidy=0: unknown option '-arm-atomic-cfg-tidy=N'
 reject DebugInfo/COFF/AArch64/arm64-register-variables.ll -aarch64-enable-atomic-cfg-tidy=0: unknown option '-aarch64-enable-atomic-cfg-tidy=N'
-reject DebugInfo/COFF/ARMNT/arm-register-variables.ll -arm-atomic-cfg-tidy=0: unknown option '-arm-atomic-cfg-tidy=N'
 reject DebugInfo/COFF/comdat.ll : function 'f' has an exception pad of the kind that Windows uses
 reject DebugInfo/COFF/jump-table.ll -aarch64-min-jump-table-entries=4: unknown option '-aarch64-min-jump-table-entries=N'
 reject DebugInfo/Generic/extended-loc-directive.ll -O0 -dwarf-extended-loc=Disable: unknown option '-dwarf-extended-loc=Disable'
@@ -18,9 +13,6 @@ reject DebugInfo/Generic/extended-loc-directive.ll -O0 -dwarf-extended-loc=Enabl
 reject DebugInfo/Mips/dwarfdump-tls.ll -O0 -mcpu=mips32r2 -split-dwarf-file=foo.dwo -o=%t-32.o: unknown option '-o=%t-N.o'
 reject DebugInfo/Mips/dwarfdump-tls.ll -O0 -mcpu=mips64r2 -split-dwarf-file=foo.dwo -o=%t-64.o: unknown option '-o=%t-N.o'
 reject DebugInfo/NVPTX/dwarf-file-dir.ll -dwarf-directory=1: unknown option '-dwarf-directory=N'
-reject DebugInfo/X86/debug-reg-bank.ll -O0 -global-isel: unknown option '-global-isel'
-reject DebugInfo/X86/debug_value_list_selectiondag.ll -global-isel=true -start-after=codegenprepare -experimental-debug-variable-locations=false: unknown option '-global-isel=true'
-reject DebugInfo/X86/dont-drop-dbg-assigns-in-isels.ll -global-isel -start-after=codegenprepare: unknown option '-global-isel'
 reject DebugInfo/X86/instr-ref-opt-bisect.ll -fast-isel=true -opt-bisect-limit=0: unknown option '-opt-bisect-limit=N'
 reject DebugInfo/X86/instr-ref-opt-bisect.ll -fast-isel=true -opt-bisect-limit=100: unknown option '-opt-bisect-limit=N'
 reject DebugInfo/X86/instr-ref-opt-bisect.ll -fast-isel=true -opt-bisect-limit=10: unknown option '-opt-bisect-limit=N'
