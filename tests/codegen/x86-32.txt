@@ -1,0 +1,3 @@
+glob CodeGen/X86/*.ll
+every 8
+runs i686-unknown-linux-gnu -relocation-model=pic

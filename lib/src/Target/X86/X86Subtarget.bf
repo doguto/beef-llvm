@@ -191,6 +191,8 @@ class X86Subtarget
 		ApplyFeature(mIs64Bit ? "+64bit-mode" : "+32bit-mode");
 		if (mIs64Bit)
 			ApplyFeature("+sse2");
+		if (mTriple.EndsWith("x32"))
+			ApplyFeature("+x32");
 		if (IsWindows)
 		{
 			ApplyFeature("-push2pop2");

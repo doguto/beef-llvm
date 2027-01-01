@@ -84,7 +84,8 @@ struct X86FrameBuilder
 		CFI(instruction, .FrameSetup);
 	}
 
-	int DwarfNumber(MCRegister register) => mFunc.mRegisterInfo.GetDwarfRegNum(register);
+	/// Of 64-bit registers also where they hold 32-bit pointers.
+	int DwarfNumber(MCRegister register) => mFunc.mRegisterInfo.GetDwarfRegNum(mLowering.ForSlot(register));
 
 	/// The register was saved at an offset from another one.
 	void CFISavedAt(MCRegister register, MCRegister baseRegister, int64 offset)

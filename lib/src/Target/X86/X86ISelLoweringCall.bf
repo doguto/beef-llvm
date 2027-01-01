@@ -418,7 +418,7 @@ extension X86TargetLowering
 		return LowerCallResult(chain, glue, convention, isVarArg, call.mIns, loc, dag, inValues, resultMask);
 	}
 
-	MCRegister StackRegister => mSubtarget.Is64Bit ? X86.RSP : X86.ESP;
+	MCRegister StackRegister => mSubtarget.IsTarget64BitLP64 ? X86.RSP : X86.ESP;
 
 	/// Which registers survive the call. resultMask is set if the mask is only for this call and registers with results must leave it.
 	uint8* GetCallMask(CallLoweringInfo call, bool keepsAllRegisters, List<(Register register, SDValue value)> registers, MachineFunction func, out uint8* resultMask)

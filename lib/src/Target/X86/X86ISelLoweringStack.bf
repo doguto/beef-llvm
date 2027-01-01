@@ -102,7 +102,7 @@ extension X86TargetLowering
 			let nodeTys = dag.GetVTList(MVT.Other, MVT.Glue);
 			chain = dag.GetNode(X86ISD.DYN_ALLOCA, loc, nodeTys, chain, size);
 			((X86MachineFunctionInfo)mf.mInfo).mHasDynAlloca = true;
-			let spReg = Register(is64Bit ? X86.RSP : X86.ESP);
+			let spReg = mStackPointerRegister;
 			var sp = dag.GetCopyFromReg(chain, loc, spReg, spTy);
 			chain = sp.GetValue(1);
 			if (alignment != 0)

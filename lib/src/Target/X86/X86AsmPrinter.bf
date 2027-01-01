@@ -54,16 +54,17 @@ class X86AsmPrinter : AsmPrinter
 		let current = mStreamer.mCurrentSection;
 		mStreamer.SwitchSection(mContext.GetELFSection(".note.gnu.property", ELF.SHT_NOTE, ELF.SHF_ALLOC));
 		// Emitting note header.
-		mStreamer.EmitValueToAlignment(8);
+		let wordSize = mContext.mAsmInfo.mCodePointerSize;
+		mStreamer.EmitValueToAlignment((.)wordSize);
 		mStreamer.EmitIntValue(4, 4); // The size of the name.
-		mStreamer.EmitIntValue(8 + 8, 4); // The size of the property.
+		mStreamer.EmitIntValue((.)wordSize + 8, 4); // The size of the property.
 		mStreamer.EmitIntValue(ELF.NT_GNU_PROPERTY_TYPE_0, 4);
 		mStreamer.EmitBytes("GNU\0");
 		// Emitting an Elf_Prop for the CET properties.
 		mStreamer.EmitInt32((.)ELF.GNU_PROPERTY_X86_FEATURE_1_AND);
 		mStreamer.EmitInt32(4); // The size of the data.
 		mStreamer.EmitInt32((.)features);
-		mStreamer.EmitValueToAlignment(8);
+		mStreamer.EmitValueToAlignment((.)wordSize);
 		mStreamer.SwitchSection(current);
 	}
 

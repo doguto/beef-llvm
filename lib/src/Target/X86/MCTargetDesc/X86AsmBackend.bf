@@ -245,7 +245,7 @@ class X86AsmBackend : MCAsmBackend
 		var rest = (int)count;
 		while (rest > 0)
 		{
-			let size = Math.Min(rest, (maxNopSize != 0) ? Math.Min(maxNopSize, limit) : limit);
+			let size = Math.Min(rest, (maxNopSize != 0) ? maxNopSize : limit);
 			rest -= size;
 			// The longest ones have additional operand size prefixes.
 			let prefixes = Math.Max(size - cMaxNopSize, 0);

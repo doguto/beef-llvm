@@ -118,7 +118,7 @@ class X86FrameLowering : TargetFrameLowering
 	public bool HasRedZone(MachineFunction func) => mIs64Bit && (func.mSource.mCallingConv != CallingConv.cWin64) && !func.mSource.HasFnAttribute(.NoRedZone);
 
 	public override int64 InitialCFAOffset => mSlotSize;
-	public override MCRegister InitialCFARegister => mIs64Bit ? X86.RSP : X86.ESP;
+	public override MCRegister InitialCFARegister => mHas64BitPointers ? X86.RSP : X86.ESP;
 	public override int64? GetDwarfFrameBaseCFA(MachineFunction func)
 	{
 		if ((func.mRegisterInfo.GetFrameRegister(func) != InitialCFARegister) || !Info(func).mHasCFIAdjustCfa)

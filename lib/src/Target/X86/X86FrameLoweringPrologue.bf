@@ -32,7 +32,7 @@ extension X86FrameLowering
 	static bool IsGPR(MachineFunction func, MCRegister register) => func.mRegisterInfo.GetRegClass(X86RegClass.GR64).Contains(register) ||
 		func.mRegisterInfo.GetRegClass(X86RegClass.GR32).Contains(register);
 	/// The register for pushes and pops, also of 64-bit registers that hold 32-bit pointers.
-	MCRegister ForSlot(MCRegister register) => (mIs64Bit && !mHas64BitPointers) ? X86Operand.GetSubSuperRegister(register, 64) : register;
+	public MCRegister ForSlot(MCRegister register) => (mIs64Bit && !mHas64BitPointers) ? X86Operand.GetSubSuperRegister(register, 64) : register;
 
 	// Callee-saved registers
 

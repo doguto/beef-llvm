@@ -157,7 +157,7 @@ abstract class ELFObjectWriter
 		}
 	}
 
-	bool UseSectionSymbol(MCValue target, MCSymbol symbol, uint64 addend)
+	bool UseSectionSymbol(MCValue target, MCSymbol symbol, uint64 addend, uint32 type)
 	{
 		if (symbol.mType == .GNUIFunc)
 			return false;
@@ -165,6 +165,9 @@ abstract class ELFObjectWriter
 		{
 			// The linker finds the entity to merge by the symbol value.
 			if (((symbol.Section.mFlags & ELF.SHF_MERGE) != 0) && (addend != 0))
+				return false;
+			// gold before 2.34 ignores the addend there.
+			if (((symbol.Section.mFlags & ELF.SHF_MERGE) != 0) && (mMachine == ELF.EM_386) && (type == ELF.R_386_GOTOFF))
 				return false;
 			if ((symbol.Section.mFlags & ELF.SHF_TLS) != 0)
 				return false;
@@ -203,7 +206,7 @@ abstract class ELFObjectWriter
 
 		let isLiteral = FixupKind.IsRelocation(fixup.mKind);
 		let type = isLiteral ? (uint32)(fixup.mKind - FixupKind.FirstLiteralRelocationKind) : GetRelocType(fixup, target, isPCRel);
-		if ((symbol != null) && !isLiteral && (symbol.Binding == .Local) && !symbol.IsUndefined && UseSectionSymbol(target, symbol, addend))
+		if ((symbol != null) && !isLiteral && (symbol.Binding == .Local) && !symbol.IsUndefined && UseSectionSymbol(target, symbol, addend, type))
 		{
 			addend &+= mAsm.GetSymbolOffset(symbol);
 			symbol = symbol.IsInSection ? symbol.Section.mBegin : null;

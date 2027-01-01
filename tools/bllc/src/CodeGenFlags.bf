@@ -101,7 +101,7 @@ class CodeGenFlags
 		{
 		case "-mtriple": mTriple.Set(value);
 		case "-mcpu": mCPU.Set(value);
-		case "-mattr": mFeatures.Append(mFeatures.IsEmpty ? "" : ",", value);
+		case "-mattr": mFeatures.Append(mFeatures.IsEmpty ? "" : ",", scope String(value)..ToLower());
 		case "-relocation-model":
 			switch (value)
 			{

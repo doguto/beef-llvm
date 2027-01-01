@@ -294,7 +294,7 @@ extension X86FastISel
 				continue;
 			let flags = info.mOutFlags[place.mIndex];
 			var address = X86AddressMode();
-			address.mBase = Register(is64Bit ? X86.RSP : X86.ESP);
+			address.mBase = Register(mSubtarget.IsTarget64BitLP64 ? X86.RSP : X86.ESP);
 			address.mDisp = place.Offset;
 			let memory = mMF.CreateMemOperand(.Stack(mMF, place.Offset), .Store, .Scalar((.)EVT(type).StoreSize * 8), mDL.ABIAlign(value.mType));
 			if (flags.mIsByVal)
