@@ -155,7 +155,7 @@ class X86FrameLowering : TargetFrameLowering
 	{
 		base.DetermineCalleeSaves(func, saved);
 		if (func.mRegisterInfo.HasBasePointer(func))
-			saved.Add(mBasePointer);
+			saved.Add(ForSlot(mBasePointer));
 	}
 
 	/// Address of an object relative to the stack pointer of the frame, or to the one on entry with adjustment 0.

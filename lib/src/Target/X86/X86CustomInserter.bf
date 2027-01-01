@@ -550,8 +550,8 @@ struct X86CustomInserter
 	MachineBasicBlock PatchableEventCall()
 	{
 		mFunc.mFrame.mAdjustsStack = true;
-		Build(X86.ADJCALLSTACKDOWN64).Imm(0).Imm(0).Imm(0);
-		mFunc.Build(mBlock, mInst.NextBundle, X86.ADJCALLSTACKUP64, mDebugLoc).CopyMetadata(mInst).Imm(0).Imm(0);
+		Build(mFunc.mInstrInfo.mCallFrameSetupOpcode).Imm(0).Imm(0).Imm(0);
+		mFunc.Build(mBlock, mInst.NextBundle, mFunc.mInstrInfo.mCallFrameDestroyOpcode, mDebugLoc).CopyMetadata(mInst).Imm(0).Imm(0);
 		return mBlock;
 	}
 

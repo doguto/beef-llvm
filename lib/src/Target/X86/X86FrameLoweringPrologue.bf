@@ -170,7 +170,7 @@ extension X86FrameLowering
 				builder.Build(PushOpcode).Use(register, GetKill(register)).With(.FrameSetup);
 		}
 		if (info.mRestoreBasePointerOffset != 0)
-			builder.Build(X86.PUSH64r).Use(mBasePointer, .Kill).With(.FrameSetup);
+			builder.Build(X86.PUSH64r).Use(ForSlot(mBasePointer), .Kill).With(.FrameSetup);
 		for (int i = saved.Count - 1; i >= 0; i--)
 		{
 			let register = saved[i].mRegister;
@@ -194,7 +194,7 @@ extension X86FrameLowering
 				func.mInstrInfo.LoadRegFromStackSlot(block, before, entry.mRegister, entry.mFrameIndex, GetSaveClass(func, entry.mRegister), .None, 0, .None);
 		}
 		if (info.mRestoreBasePointerOffset != 0)
-			builder.Build(X86.POP64r).Def(mBasePointer).With(.FrameDestroy);
+			builder.Build(X86.POP64r).Def(ForSlot(mBasePointer)).With(.FrameDestroy);
 		for (int i = 0; i < saved.Count; i++)
 		{
 			let register = saved[i].mRegister;
@@ -251,6 +251,8 @@ extension X86FrameLowering
 			// A copy of the return address, below which the frame looks like any other.
 			X86InstrInfo.AddRegOffset(builder.Build(X86.PUSH64rmm), argumentBase, false, -mSlotSize).With(.FrameSetup);
 		}
+		if (info.mHasSwiftAsyncContext && !mHas64BitPointers)
+			CodeGenError.Fatal(scope $"'{func.mSource.Name}': frames with a context for asynchronous functions are only supported with 64-bit pointers");
 		let tailCallReserve = (int64)-info.mTailCallReturnAddressDelta;
 		let probeSymbol = GetStackProbeSymbol(func);
 

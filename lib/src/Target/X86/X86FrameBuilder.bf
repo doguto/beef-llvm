@@ -492,9 +492,9 @@ struct X86FrameBuilder
 		let needsCFI = savesFP && func.NeedsFrameMoves;
 		var before = Self(lowering, first.mParent, first, first.mDebugLoc);
 		if (savesFP)
-			before.Build(push).Use(lowering.mFramePointer);
+			before.Build(push).Use(lowering.ForSlot(lowering.mFramePointer));
 		if (savesBP)
-			before.Build(push).Use(lowering.mBasePointer);
+			before.Build(push).Use(lowering.ForSlot(lowering.mBasePointer));
 		if (gap != 0)
 			before.Update(-gap, false);
 		if (needsCFI)
@@ -513,9 +513,9 @@ struct X86FrameBuilder
 		if (gap != 0)
 			after.Update(gap, false);
 		if (savesBP)
-			after.Build(pop).Def(lowering.mBasePointer);
+			after.Build(pop).Def(lowering.ForSlot(lowering.mBasePointer));
 		if (savesFP)
-			after.Build(pop).Def(lowering.mFramePointer);
+			after.Build(pop).Def(lowering.ForSlot(lowering.mFramePointer));
 		if (needsCFI)
 			after.Build(TargetOpcode.CFI_INSTRUCTION).Add(.CFI(func.AddFrameInst(new .(.RestoreState))));
 	}

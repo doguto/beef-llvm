@@ -208,7 +208,7 @@ class DwarfDebug : DebugHandlerBase
 		if (version == 0)
 			version = 4;
 		// DWARF64 was introduced in DWARFv3 and requires 64-bit relocations.
-		let isDwarf64 = (version >= 3) && (printer.mContext.mAsmInfo.mCodePointerSize == 8) && (options.mIsDwarf64 || (GetFlag("DWARF64") != 0));
+		let isDwarf64 = (version >= 3) && printer.mModule.mTargetTriple.StartsWith("x86_64") && (options.mIsDwarf64 || (GetFlag("DWARF64") != 0));
 		mUseRangesSection = !options.mNoRangesSection;
 		mUseSectionsAsReferences = options.mUseSectionsAsReferences;
 		mGenerateTypeUnits = options.mGenerateTypeUnits;

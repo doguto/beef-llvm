@@ -512,18 +512,22 @@ class X86AsmParser : MCTargetAsmParser
 		var location = ConsumeToken();
 		if (Lexer.Is(.Integer))
 		{
+			// In Intel syntax, the first token may be "1t", a decimal integer.
 			let number = Token.mText;
+			if (Token.IntValue != 1)
+				return mParser.TokError("Expected 1to<NUM> at this point");
 			mParser.Lex();
-			if ((number != "1") || !Lexer.Is(.Identifier))
+			let count = scope String(number)..Append(Token.mText);
+			if (!Lexer.Is(.Identifier) || !count.StartsWith("1to"))
 				return mParser.TokError("Expected 1to<NUM> at this point");
 			StringView token;
-			switch (Token.mText)
+			switch (count)
 			{
-			case "to2": token = "{1to2}";
-			case "to4": token = "{1to4}";
-			case "to8": token = "{1to8}";
-			case "to16": token = "{1to16}";
-			case "to32": token = "{1to32}";
+			case "1to2": token = "{1to2}";
+			case "1to4": token = "{1to4}";
+			case "1to8": token = "{1to8}";
+			case "1to16": token = "{1to16}";
+			case "1to32": token = "{1to32}";
 			default: return mParser.TokError("Invalid memory broadcast primitive.");
 			}
 			mParser.Lex();

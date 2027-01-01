@@ -332,6 +332,9 @@ extension X86TargetLowering
 		SDLoc loc = op;
 		let trmpAddr = ((SrcValueSDNode)op[4].mNode).mValue;
 		let tri = dag.mMF.mRegisterInfo;
+		// Upstream writes code that loads pointers of eight bytes, of which only four are there.
+		if (mSubtarget.IsTarget64BitILP32)
+			CodeGenError.Fatal("trampolines are not supported with 32-bit pointers in 64-bit mode");
 		if (mSubtarget.Is64Bit)
 		{
 			SDValue[6] outChains = ?;
