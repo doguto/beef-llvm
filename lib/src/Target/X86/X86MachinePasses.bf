@@ -144,6 +144,7 @@ static class X86MachinePasses
 		MachinePassManager.Register("x86-lvi-ret", => X86LoadValueInjectionRetHardening.Run, .CFG);
 		// AddPipeline puts the passes that options ask for here. The pipelines by name have none.
 		MachinePassManager.Register("block-sections", (func, manager) => {}, .All);
+		MachinePassManager.Register("optional-outliner", (func, manager) => {}, .All);
 		MachinePassManager.RegisterPipeline(cPipelineName, cBeforeAllocation + cAllocation + cAfterAllocation);
 		MachinePassManager.RegisterPipeline(cFastPipelineName, cBeforeFastAllocation + cFastAllocation + cAfterFastAllocation);
 	}
