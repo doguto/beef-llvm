@@ -1,0 +1,5 @@
+glob Transforms/LICM/*.ll
+glob Transforms/GVN/*.ll
+glob Transforms/SROA/*.ll
+glob Transforms/SimplifyCFG/*.ll
+pipeline reg2mem

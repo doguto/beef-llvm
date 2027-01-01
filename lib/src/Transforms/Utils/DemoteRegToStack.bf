@@ -15,6 +15,7 @@ static class DemoteRegToStack
 	static AllocaInst CreateSlot(Value value, IRFunction func, Instruction place)
 	{
 		let builder = scope FoldingBuilder(place ?? func.mFirst.mFirst);
+		builder.SetInsertPoint(place ?? func.mFirst.mFirst, place == null);
 		builder.mLocation = null;
 		return builder.CreateAlloca(value.mType, func.DataLayout.mAllocaAddressSpace, null, scope $"{value.Name}.reg2mem");
 	}
@@ -26,9 +27,10 @@ static class DemoteRegToStack
 		return builder.CreateAlignedLoad(value.mType, slot, 0, isVolatile, scope $"{value.Name}.reload");
 	}
 
-	static void Store(Value value, AllocaInst slot, Instruction before)
+	static void Store(Value value, AllocaInst slot, Instruction before, bool atHead = false)
 	{
 		let builder = scope FoldingBuilder(before);
+		builder.SetInsertPoint(before, atHead);
 		builder.mLocation = null;
 		builder.CreateStore(value, slot);
 	}
@@ -60,7 +62,7 @@ static class DemoteRegToStack
 			for (int i < (inst.mOpcode == .Invoke) ? 1 : inst.NumSuccessors)
 			{
 				if (inst.GetSuccessor(i).SinglePredecessor == null)
-					CriticalEdges.SplitKnown(inst, i, .(null, null));
+					CriticalEdges.Split(inst, i, .(null, null));
 			}
 		}
 
@@ -92,11 +94,11 @@ static class DemoteRegToStack
 		// Insert stores of the computed value into the stack slot. We have to be careful if I is an invoke instruction, because we can't insert the store
 		// AFTER the terminator instruction.
 		if (inst.mOpcode == .Invoke)
-			Store(inst, slot, inst.GetSuccessor(0).FirstInsertionPoint);
+			Store(inst, slot, inst.GetSuccessor(0).FirstInsertionPoint, true);
 		else if (inst.mOpcode == .CallBr)
 		{
 			for (int i < inst.NumSuccessors)
-				Store(inst, slot, inst.GetSuccessor(i).FirstInsertionPoint);
+				Store(inst, slot, inst.GetSuccessor(i).FirstInsertionPoint, true);
 		}
 		else
 		{
@@ -104,7 +106,7 @@ static class DemoteRegToStack
 			if (place.mOpcode == .CatchSwitch)
 			{
 				for (int i < place.NumSuccessors)
-					Store(inst, slot, place.GetSuccessor(i).FirstInsertionPoint);
+					Store(inst, slot, place.GetSuccessor(i).FirstInsertionPoint, true);
 			}
 			else
 				Store(inst, slot, place);

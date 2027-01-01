@@ -125,7 +125,7 @@ class SjLjEHPreparePass : FunctionPass
 				}
 				else if (!(inst is AllocaInst))
 					continue;
-				let after = CreateBuilder(inst.mNext, .. scope FoldingBuilder(mContext));
+				let after = CreateBuilder(inst.mNext, .. scope FoldingBuilder(mContext), true);
 				after.CreateStore(after.Call(stackAddress, .(), "sp"), stackPointer, true);
 			}
 		}
@@ -140,9 +140,9 @@ class SjLjEHPreparePass : FunctionPass
 	}
 
 	/// Sets a builder to a place without taking over its location.
-	static void CreateBuilder(Instruction before, FoldingBuilder builder)
+	static void CreateBuilder(Instruction before, FoldingBuilder builder, bool atHead = false)
 	{
-		builder.SetInsertPoint(before);
+		builder.SetInsertPoint(before, atHead);
 		builder.mLocation = null;
 	}
 
@@ -199,11 +199,12 @@ class SjLjEHPreparePass : FunctionPass
 	void SetUpFunctionContext(IRFunction func, List<LandingPadInst> pads, IRFunction lsda)
 	{
 		// This is an alloca because the value needs to be added to the global context list.
-		mFunctionContext = CreateBuilder(func.mFirst.mFirst, .. scope FoldingBuilder(mContext))
+		mFunctionContext = CreateBuilder(func.mFirst.mFirst, .. scope FoldingBuilder(mContext), true)
 			.CreateAlloca(mContextType, func.DataLayout.mAllocaAddressSpace, null, "fn_context");
 		for (let pad in pads)
 		{
 			let builder = scope FoldingBuilder(pad.mParent.FirstInsertionPoint);
+			builder.SetInsertPoint(pad.mParent.FirstInsertionPoint, true);
 			// The exception values come back in the first two elements of __data.
 			let data = Field(builder, mContextType, mFunctionContext, cDataField, "__data");
 			let exceptionAddress = Field(builder, mDataArrayType, data, 0, "exception_gep");
@@ -228,6 +229,7 @@ class SjLjEHPreparePass : FunctionPass
 		var place = func.mFirst.mFirst;
 		while ((place as AllocaInst)?.IsStatic == true)
 			place = place.mNext;
+		bool isAtStart = place == func.mFirst.mFirst;
 		for (let argument in func.mArgs)
 		{
 			// Swift error really is a register that we model as memory -- instruction selection will perform mem-to-reg for us and spill/reload
@@ -236,7 +238,7 @@ class SjLjEHPreparePass : FunctionPass
 				continue;
 			// Use 'select i8 true, %arg, poison' to simulate a 'no-op' instruction.
 			let copy = Instruction.CreateSelect(mContext.GetBool(true), argument, mContext.GetPoison(argument.mType));
-			CreateBuilder(place, .. scope FoldingBuilder(mContext)).Insert(copy, scope $"{argument.Name}.tmp");
+			CreateBuilder(place, .. scope FoldingBuilder(mContext), isAtStart).Insert(copy, scope $"{argument.Name}.tmp");
 			argument.ReplaceAllUsesWith(copy);
 			// Reset the operand, because it was clobbered by the RAUW above.
 			copy.SetOperand(1, argument);
@@ -328,7 +330,7 @@ class SjLjEHPreparePass : FunctionPass
 			for (let phi in phis)
 				DemoteRegToStack.Demote(phi);
 			// Move the landingpad instruction back to the top of the landing pad block.
-			pad.MoveBefore(unwind.mFirst);
+			pad.MoveBefore(unwind.mFirst, false, true);
 		}
 	}
 }

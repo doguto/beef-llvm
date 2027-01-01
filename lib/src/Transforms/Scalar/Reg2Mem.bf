@@ -38,6 +38,7 @@ class RegToMemPass : FunctionPass
 		let context = func.Context;
 		let point = new Instruction(.BitCast, context.Int32Type, context.GetInt(context.Int32Type, 0));
 		let builder = scope FoldingBuilder(first);
+		builder.SetInsertPoint(first, first == func.mFirst.mFirst);
 		builder.mLocation = null;
 		builder.Insert(point, "reg2mem alloca point");
 
