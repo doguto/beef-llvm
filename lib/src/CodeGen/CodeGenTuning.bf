@@ -29,6 +29,8 @@ static class CodeGenTuning
 	/// Whether selection adds the checks of the stack protector.
 	public static bool sEnableSelectionDAGStackProtector = true;
 	public static bool sDisableNoReturnCheck;
+	/// Whether the coalescer joins copies to registers with no other use last.
+	public static bool sUseTerminalRule = true;
 	public static bool sSafeStackUsesPointerAddress;
 
 	// Early if-conversion
@@ -197,6 +199,7 @@ static class CodeGenTuning
 		case "cgp-icmp-eq2icmp-st": sEnableEqualToLessThan = Flag();
 		case "cgp-freq-ratio-to-skip-merge": sFrequencyRatioToSkipMerge = Number();
 		case "enable-selectiondag-sp": sEnableSelectionDAGStackProtector = Flag();
+		case "terminal-rule": sUseTerminalRule = Flag();
 		case "disable-check-noreturn-call": sDisableNoReturnCheck = Flag();
 		case "safestack-use-pointer-address": sSafeStackUsesPointerAddress = Flag();
 		case "pre-RA-sched":

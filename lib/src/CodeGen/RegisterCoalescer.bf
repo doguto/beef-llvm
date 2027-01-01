@@ -242,6 +242,8 @@ class RegisterCoalescer : ILiveRangeEditOwner
 	///   c = COPY b  <- c is in another copy and interferes with a
 	bool AppliesTerminalRule(MachineInstr copy)
 	{
+		if (!CodeGenTuning.sUseTerminalRule)
+			return false;
 		if (!CoalescerPair.IsMove(copy, mRegisterInfo, let source, let dest, ?, ?) || dest.IsPhysical || source.IsPhysical || !IsTerminal(dest, copy))
 			return false;
 		let interval = mIntervals[dest];
