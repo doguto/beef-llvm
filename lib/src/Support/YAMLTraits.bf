@@ -41,7 +41,8 @@ class YamlIO
 		SeqFirst, SeqOther, FlowSeqFirst, FlowSeqOther, MapFirst, MapOther, FlowMapFirst, FlowMapOther
 	}
 
-	const int cWrapColumn = 70;
+	/// Lists and mappings on one line go on in the next one behind this column.
+	public int mWrapColumn = 70;
 
 	// Reading
 
@@ -194,6 +195,13 @@ class YamlIO
 
 	/// Whether the text has the key. Only for reading.
 	public bool HasKey(StringView key) => !IsOutput && (mCurrent.mKind == .Mapping) && (mCurrent.Find(key) != null);
+
+	/// Reports an error if the text does not have the key.
+	public void Require(StringView key)
+	{
+		if (!IsOutput && !Failed && !HasKey(key))
+			Fail(mCurrent, scope $"missing required key '{key}'");
+	}
 
 	public void EndKey()
 	{
@@ -594,7 +602,7 @@ class YamlIO
 	/// Continues a long flow list on the next line.
 	void Wrap(int start)
 	{
-		if (mColumn <= cWrapColumn)
+		if (mColumn <= mWrapColumn)
 			return;
 		mOut.Append('\n');
 		mOut.Append(' ', start + 2);

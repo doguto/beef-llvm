@@ -31,6 +31,13 @@ class BlockFrequencyInfo : GenericBlockFrequencyInfo<BasicBlock, Loop>, IAnalysi
 
 	protected override BranchProbability GetEdgeProbability(BasicBlock block, int successor) => mProbabilities.GetEdgeProbability(block, successor);
 	protected override uint64? GetIrreducibleHeaderWeight(BasicBlock block) => block.IrrLoopHeaderWeight;
+	protected override bool HasProfile => mFunc.HasProfileData;
+
+	protected override void GetLayout(List<BasicBlock> blocks)
+	{
+		for (let block in mFunc.Blocks)
+			blocks.Add(block);
+	}
 
 	/// How often a block of this frequency ran, if the profile has a count for the function.
 	public uint64? GetProfileCount(BlockFrequency frequency)

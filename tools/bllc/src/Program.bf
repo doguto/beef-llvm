@@ -178,7 +178,11 @@ class Program
 		}
 		if (!passes.IsEmpty)
 		{
-			if (!(PassBuilder.Parse(passes, error) case .Ok(let manager)))
+			let profile = ProfilePipelineOptions.Create(analyses, error);
+			defer { delete profile; }
+			if (!error.IsEmpty)
+				return Fail(error);
+			if (!(PassBuilder.Parse(passes, error, profile) case .Ok(let manager)))
 				return Fail(error);
 			delete manager.Run(module, analyses);
 			delete manager;

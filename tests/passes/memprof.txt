@@ -1,0 +1,7 @@
+prepare yes
+passes memprof-use memprof inline memprof-module
+glob Transforms/PGOProfile/memprof*.ll
+glob Transforms/PGOProfile/memprof*.test
+glob Transforms/PGOProfile/data-access-profile.ll
+glob Transforms/Inline/memprof_inline*.ll
+glob Instrumentation/HeapProfiler/*.ll

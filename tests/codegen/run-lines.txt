@@ -1,5 +1,5 @@
 # RUN lines of tests from upstream that scripts/compare-run.py runs with llc and with bllc.
-# "unsupported" are 32-bit x86, x32, and the hashes of blocks. "diff" are the latter, whose option upstream has too, and an error that bllc prints without the rest of the output.
+# "unsupported" are 32-bit x86, x32, and the hashes of blocks. "diff" are the latter, whose option upstream has too, a register number that x32 lacks (upstream prints it as unsigned), and an error that bllc prints without the rest of the output.
 CodeGen/X86/basic-block-address-map-empty-block.ll
 CodeGen/X86/basic-block-address-map-empty-function.ll
 CodeGen/X86/basic-block-address-map-function-sections.ll
@@ -25,8 +25,8 @@ CodeGen/X86/basic-block-sections-clusters.ll
 CodeGen/X86/basic-block-sections-code-prefetch-call-terminates-block.ll
 CodeGen/X86/basic-block-sections-code-prefetch.ll
 CodeGen/X86/basic-block-sections-cold.ll
-CodeGen/X86/basic-block-sections-directjumps.ll unsupported
-CodeGen/X86/basic-block-sections-eh.ll unsupported
+CodeGen/X86/basic-block-sections-directjumps.ll
+CodeGen/X86/basic-block-sections-eh.ll
 CodeGen/X86/basic-block-sections-entryblock.ll
 CodeGen/X86/basic-block-sections-list.ll
 CodeGen/X86/basic-block-sections-listbb.ll
@@ -38,12 +38,12 @@ CodeGen/X86/basic-block-sections-pgo-features.ll
 CodeGen/X86/basic-block-sections-pragma-sections.ll
 CodeGen/X86/basic-block-sections-source-drift.ll
 CodeGen/X86/basic-block-sections-unreachable.ll
-CodeGen/X86/basic-block-sections.ll unsupported
+CodeGen/X86/basic-block-sections.ll
 CodeGen/X86/basic-block-sections_2.ll
 CodeGen/X86/cfi-basic-block-sections-1.ll
 CodeGen/X86/cfi-inserter-basic-block-sections-callee-save-registers.ll
-CodeGen/X86/gcc_except_table_bb_sections.ll unsupported
+CodeGen/X86/gcc_except_table_bb_sections.ll diff
 CodeGen/X86/gcc_except_table_bb_sections_ehpad_groups_with_cold.ll
 CodeGen/X86/gcc_except_table_bb_sections_nolpads.ll
-CodeGen/X86/load-sample-profile-2.ll unsupported
+CodeGen/X86/load-sample-profile-2.ll
 CodeGen/X86/load-sample-profile.ll unsupported

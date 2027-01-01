@@ -95,7 +95,9 @@ class LoopUnrollDecision
 		mUnrolling.mThreshold = (uint32)((options.mOptLevel > 2) ? (GetOption("unroll-threshold-aggressive") ?? 300) : (GetOption("unroll-threshold-default") ?? 150));
 		mUnrolling.mOptSizeThreshold = mUnrolling.mPartialOptSizeThreshold = sizeThreshold;
 		mUnrolling.ApplyTarget(mLoop, mUnroller.mTarget);
-		if (mLoop.Header.mFunc.HasOptSize)
+		let summary = mUnroller.mSummary;
+		if (mLoop.Header.mFunc.HasOptSize ||
+			((summary != null) && (mLoop.UnrollMode != .ForcedByUser) && summary.ShouldOptimizeForSize(mLoop.Header, mUnroller.mFrequencies)))
 		{
 			mUnrolling.mThreshold = mUnrolling.mOptSizeThreshold;
 			mUnrolling.mPartialThreshold = mUnrolling.mPartialOptSizeThreshold;
@@ -120,6 +122,9 @@ class LoopUnrollDecision
 		mPeeling = .();
 		mPeeling.mCount = GetOption("unroll-peel-count") ?? 0;
 		mPeeling.mAllow = options.mPeeling ?? mUnroller.GetFlag("unroll-allow-peeling", true);
+		// Would make even more of much code that runs often
+		if ((summary != null) && summary.HasHugeWorkingSetSize)
+			mPeeling.mAllow = false;
 		mPeeling.mAllowNests = mUnroller.GetFlag("unroll-allow-loop-nests-peeling");
 		mPeeling.mProfiled = options.mProfiledPeeling ?? true;
 	}
@@ -419,8 +424,12 @@ class LoopUnrollPass : FunctionPass
 		let loops = analyses.Get<LoopInfo>(func);
 		if (loops.mTopLevel.IsEmpty)
 			return .All();
+		let summary = analyses.GetProfileSummary(func.mModule);
+		let hasProfile = (summary != null) && summary.HasProfileSummary;
 		let unroller = scope LoopUnroller()
 			{
+				mSummary = hasProfile ? summary : null,
+				mFrequencies = hasProfile ? analyses.Get<BlockFrequencyInfo>(func) : null,
 				mTree = analyses.Get<DominatorTree>(func),
 				mLoops = loops,
 				mEvolution = analyses.Get<ScalarEvolution>(func),

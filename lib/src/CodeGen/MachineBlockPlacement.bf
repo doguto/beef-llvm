@@ -110,7 +110,7 @@ class MachineBlockPlacement
 			count++;
 		// The layout by the Ext-TSP model comes last, and replaces this one if only the size matters.
 		let allowsExtTSP = (count >= 3) && ((uint64)count <= CodeGenTuning.sExtTSPMaxBlocks);
-		let usesExtTSP = allowsExtTSP && CodeGenTuning.sEnableExtTSP && (CodeGenTuning.sExtTSPWithoutProfile || mHasProfile);
+		let usesExtTSP = allowsExtTSP && (CodeGenTuning.sEnableExtTSP ?? false) && (CodeGenTuning.sExtTSPWithoutProfile || mHasProfile);
 		let usesExtTSPForSize = allowsExtTSP && optForSize && CodeGenTuning.sExtTSPForSize;
 		let duplicateSize = optForSize ? 1 : CodeGenTuning.sTailDuplicatePlacementSize ?? ((mFunc.OptLevel >= .Aggressive) ? 4 : 2);
 		mDuplicator = new .(mFunc, mFrequencies, false, true, duplicateSize);

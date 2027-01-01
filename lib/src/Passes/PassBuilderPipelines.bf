@@ -18,26 +18,29 @@ class DefaultPipeline
 	bool mVectorizeLoops, mVectorizeSLP;
 	StringView mName;
 	String mText;
+	/// Null without profiles
+	ProfilePipelineOptions mProfile;
 
 	const String cInstCombine = "instcombine<max-iterations=1;no-verify-fixpoint>";
 
 	/// scc-oz-module-inliner: only the pipeline around the inliner
-	public static void WriteInliner(StringView level, String text)
+	public static void WriteInliner(StringView level, String text, ProfilePipelineOptions profile = null)
 	{
-		let pipeline = scope DefaultPipeline() { mName = level, mText = text };
+		let pipeline = scope DefaultPipeline() { mName = level, mText = text, mProfile = profile };
 		if (level == "Oz")
 			pipeline.mSizeLevel = 2;
 		pipeline.WriteInliner();
 	}
 
 	/// Fails for names that are not a level. O0 has a pipeline as well.
-	public static bool Write(StringView level, String text)
+	public static bool Write(StringView level, String text, ProfilePipelineOptions profile = null)
 	{
-		let pipeline = scope DefaultPipeline() { mName = level, mText = text };
+		let pipeline = scope DefaultPipeline() { mName = level, mText = text, mProfile = profile };
 		switch (level)
 		{
 		case "O0":
-			text.Append("function(ee-instrument<>),always-inline,coro-early,cgscc(coro-split),coro-cleanup,alloc-token,function(annotation-remarks)");
+			pipeline.WriteProfileO0();
+			pipeline.Add("always-inline,coro-early,cgscc(coro-split),coro-cleanup,alloc-token,function(annotation-remarks)");
 			return true;
 		case "O1": pipeline.mLevel = 1;
 		case "O2":
@@ -65,13 +68,65 @@ class DefaultPipeline
 	void WriteModule()
 	{
 		Add("memprof-remove-attributes,annotation2metadata,forceattrs");
+		if (mProfile?.mNeedsDiscriminators ?? false)
+			Add("function(add-discriminators)");
 		WriteSimplification();
 		WriteOptimization();
 		Add("function(annotation-remarks)");
 	}
 
+	bool Is(ProfilePipelineOptions.Action action) => (mProfile != null) && (mProfile.mAction == action);
+
+	void WriteProfileO0()
+	{
+		if (mProfile?.mHasProbes ?? false)
+			Add("pseudo-probe");
+		if (Is(.Instrument))
+			Add("pgo-instr-gen,instrprof<O0>");
+		else if (Is(.UseCounters))
+			Add("pgo-instr-use<pipeline>,require<profile-summary>");
+		Add("function(ee-instrument<>)");
+		if (mProfile?.mNeedsDiscriminators ?? false)
+			Add("function(add-discriminators)");
+		if (Is(.UseSamples))
+			Add("sample-profile<O0>,require<profile-summary>");
+	}
+
+	/// Inlines small functions first, as that makes counters cheaper and more exact.
+	void WritePreInliner()
+	{
+		if (!mProfile.mInlinesFirst)
+			return;
+		let hint = (mSizeLevel > 0) ? mProfile.mInlineThreshold : 325;
+		Add(scope $"cgscc(inline<only-mandatory>,inline<early;{mProfile.mInlineThreshold};{hint}>");
+		Add("function<eager-inv>(sroa<modify-cfg>,early-cse<>");
+		SimplifyCFG("switch-range-to-icmp");
+		Add(cInstCombine);
+		mText.Append("))");
+		Add("globaldce");
+	}
+
+	/// Adds counters or uses their profile. After inlining, the counters are about functions in their contexts.
+	void WriteCounters(ProfilePipelineOptions.Action action, bool isContextual)
+	{
+		if (action == .UseCounters)
+		{
+			Add(isContextual ? "pgo-instr-use<cs>,require<profile-summary>" : "pgo-instr-use<pipeline>,require<profile-summary>");
+			return;
+		}
+		Add(isContextual ? "pgo-instr-gen<cs>" : "pgo-instr-gen");
+		if (mProfile.mRotates)
+		{
+			Add((mSizeLevel == 2) ? "function<eager-inv>(loop(loop-rotate<no-header-duplication;no-prepare-for-lto>))" :
+				"function<eager-inv>(loop(loop-rotate<header-duplication;no-prepare-for-lto>))");
+		}
+		Add(isContextual ? "instrprof<cs>" : "instrprof<pipeline>");
+	}
+
 	void WriteSimplification()
 	{
+		if (mProfile?.mHasProbes ?? false)
+			Add("pseudo-probe");
 		Add("inferattrs,coro-early");
 		Add("function<eager-inv>(ee-instrument<>,lower-expect");
 		SimplifyCFG();
@@ -79,6 +134,8 @@ class DefaultPipeline
 		if (mLevel == 3)
 			Add("callsite-splitting");
 		mText.Append(')');
+		if (Is(.UseSamples))
+			Add("sample-profile<pipeline>,require<profile-summary>,pgo-icall-prom<lto;sample>");
 		Add("openmp-opt");
 		Add((mSizeLevel == 0) ? "ipsccp" : "ipsccp<no-func-spec>");
 		Add("called-value-propagation,globalopt");
@@ -86,6 +143,20 @@ class DefaultPipeline
 		Add(cInstCombine);
 		SimplifyCFG("switch-range-to-icmp");
 		mText.Append(')');
+		let usesMemory = (mProfile != null) && !mProfile.mMemoryFile.IsEmpty;
+		if (Is(.Instrument) || Is(.UseCounters) || usesMemory)
+			WritePreInliner();
+		if (Is(.Instrument) || Is(.UseCounters))
+		{
+			WriteCounters(mProfile.mAction, false);
+			Add("pgo-icall-prom");
+		}
+		if ((mProfile != null) && (mProfile.mContextAction == .Instrument))
+			Add("pgo-instr-gen<variables>");
+		if (usesMemory)
+			Add("memprof-use<pipeline>");
+		if (Is(.UseSamples) || Is(.UseCounters))
+			Add("pgo-force-function-attrs");
 		Add("always-inline");
 		WriteInliner();
 		Add("deadargelim,coro-cleanup,globalopt,globaldce");
@@ -94,7 +165,8 @@ class DefaultPipeline
 	void WriteInliner()
 	{
 		Add("require<globals-aa>,function(invalidate<aa>),require<profile-summary>");
-		Add(scope $"cgscc(devirt<4>(inline<{mName}>,function-attrs<skip-non-recursive-function-attrs>");
+		let deferral = (mProfile?.mDefers ?? false) ? ";defer" : "";
+		Add(scope $"cgscc(devirt<4>(inline<{mName}{deferral}>,function-attrs<skip-non-recursive-function-attrs>");
 		if (mLevel == 3)
 			Add("argpromotion");
 		if ((mLevel > 1) && (mSizeLevel == 0))
@@ -108,6 +180,9 @@ class DefaultPipeline
 		Add("function-attrs,function(require<should-not-run-function-passes>),coro-split,coro-annotation-elide))");
 		Add("function(invalidate<should-not-run-function-passes>)");
 	}
+
+	/// Counts of functions only change if the profile comes from counters.
+	StringView TailCalls => Is(.UseCounters) ? "tailcallelim" : "tailcallelim<keep-counts>";
 
 	void WriteLoops()
 	{
@@ -147,7 +222,9 @@ class DefaultPipeline
 		Add("aggressive-instcombine");
 		if (mSizeLevel == 0)
 			Add("libcalls-shrinkwrap");
-		Add("tailcallelim");
+		if (Is(.UseCounters) && (mSizeLevel == 0))
+			Add("pgo-memop-opt");
+		Add(TailCalls);
 		SimplifyCFG("switch-range-to-icmp");
 		Add("reassociate,constraint-elimination");
 		WriteLoops();
@@ -176,14 +253,18 @@ class DefaultPipeline
 
 	void WriteOptimization()
 	{
-		Add("elim-avail-extern,rpo-function-attrs,recompute-globalsaa");
+		Add("elim-avail-extern,rpo-function-attrs");
+		if ((mProfile != null) && (mProfile.mContextAction != .None))
+			WriteCounters(mProfile.mContextAction, true);
+		Add("recompute-globalsaa");
 		Add("function<eager-inv>(drop-unnecessary-assumes,float2int,lower-constant-intrinsics");
 		if (mLevel == 3)
 			Add("chr");
 		Add((mSizeLevel == 2) ? "loop(loop-rotate<no-header-duplication;no-prepare-for-lto>" : "loop(loop-rotate<header-duplication;no-prepare-for-lto>");
 		Add("loop-deletion),loop-distribute,inject-tli-mappings");
 		WriteVectorization();
-		Add("loop-sink,instsimplify,div-rem-pairs,tailcallelim");
+		Add("loop-sink,instsimplify,div-rem-pairs");
+		Add(TailCalls);
 		SimplifyCFG("switch-range-to-icmp;switch-to-arithmetic;hoist-loads-stores-with-cond-faulting;speculate-unpredictables");
 		mText.Append(')');
 		Add("alloc-token,globaldce,constmerge,cg-profile,rel-lookup-table-converter");

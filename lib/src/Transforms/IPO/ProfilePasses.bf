@@ -9,6 +9,8 @@ using System.Collections;
 using BeefLLVM.Analysis;
 using BeefLLVM.IR;
 using BeefLLVM.Passes;
+using BeefLLVM.ProfileData;
+using BeefLLVM.Transforms.Instrumentation;
 
 namespace BeefLLVM.Transforms.IPO;
 
@@ -53,10 +55,20 @@ class CGProfilePass : ModulePass
 		public uint64 mCount;
 	}
 
+	/// Names of functions may have suffixes that were added for the link.
+	bool mIsInLTO;
+
+	public this(bool isInLTO = false)
+	{
+		mIsInLTO = isInLTO;
+	}
+
 	public override PreservedAnalyses Run(Module module, AnalysisManager analyses)
 	{
 		let edges = scope List<Edge>();
 		defer { ClearAndDeleteItems!(edges); }
+		PGOFunctionHashes functions = null;
+		defer { delete functions; }
 		for (let func in module.mFunctions)
 		{
 			if (func.IsDeclaration || (func.EntryCount == null))
@@ -64,6 +76,15 @@ class CGProfilePass : ModulePass
 			let frequencies = analyses.Get<BlockFrequencyInfo>(func);
 			let target = analyses.Get<TargetTransformInfo>(func);
 			let known = scope Dictionary<IRFunction, Edge>();
+			void Count(IRFunction callee, uint64 count)
+			{
+				if ((count == 0) || (callee == null) || !target.IsLoweredToCall(callee) || (callee.mDLLStorage == .Import))
+					return;
+				if (known.TryAdd(callee, ?, let edge))
+					edges.Add(*edge = new .() { mCaller = func, mCallee = callee });
+				let sum = (*edge).mCount &+ count;
+				(*edge).mCount = (sum < count) ? uint64.MaxValue : sum;
+			}
 			for (let block in func.Blocks)
 			{
 				let count = frequencies.GetProfileCount(block);
@@ -76,18 +97,15 @@ class CGProfilePass : ModulePass
 						continue;
 					if (call.IsIndirectCall)
 					{
-						let profile = call.GetMetadata((.)MDKind.Prof);
-						if (((profile?.mOperands.IsEmpty ?? true) ? null : profile.mOperands[0] as MDString)?.mString == "VP")
-							analyses.ReportUnsupported("cg-profile with profiles of indirect calls");
+						uint64 total = 0;
+						let targets = ValueProfile.Get(call, .IndirectCallTarget, 8, ref total, .. scope .());
+						if (!targets.IsEmpty && (functions == null))
+							functions = new .(module, analyses, mIsInLTO);
+						for (let entry in targets)
+							Count(functions[entry.mValue], entry.mCount);
 						continue;
 					}
-					let callee = call.CalledFunction;
-					if ((count.Value == 0) || (callee == null) || !target.IsLoweredToCall(callee) || (callee.mDLLStorage == .Import))
-						continue;
-					if (known.TryAdd(callee, ?, let edge))
-						edges.Add(*edge = new .() { mCaller = func, mCallee = callee });
-					let sum = (*edge).mCount &+ count.Value;
-					(*edge).mCount = (sum < count.Value) ? uint64.MaxValue : sum;
+					Count(call.CalledFunction, count.Value);
 				}
 			}
 		}

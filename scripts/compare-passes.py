@@ -16,6 +16,9 @@ The expectation file starts with settings:
   output stderr     compare what the passes print instead of the module
   varies <path>     upstream's output for this file differs from run to run, as it goes through a set of pointers: accept "diff"
   reprint yes       give upstream the module as it prints it itself: the order of uses, which passes may follow, is that of the text then
+  prepare yes       run the commands in front of opt that make profiles and split files; the inputs may be made by them
+                    With it, a pipeline gets the profile that the passes get in the test, and files without one are left out
+  add <option>      give this option to both sides, with prepare
   skip <path>       leave this file out: upstream itself takes hours for it or prints hundreds of megabytes
 The rest lists every file whose result is not the same as upstream's: "<result> <path>". The check fails when the results
 differ from the list in either direction; --update rewrites it, --show prints the differences of the files. Results:
@@ -48,7 +51,7 @@ spec.loader.exec_module(ir)
 SEVERITY = ["same", "unsupported", "diff", "reject", "invalid", "crash"]
 # Options of opt that do not change the output.
 HARMLESS = {"-S", "-o", "-", "<", "%s", "-disable-output", "-verify-each", "-verify-memoryssa", "-verify-dom-info", "-verify-loop-info",
-            "-verify-loop-lcssa", "-enable-new-pm=1", "-disable-verify", "2>&1",
+            "-verify-loop-lcssa", "-debug", "-stats", "-enable-new-pm=1", "-disable-verify", "2>&1",
             "-simplifycfg-require-and-preserve-domtree=1", "-simplifycfg-require-and-preserve-domtree"}
 
 
@@ -68,7 +71,17 @@ SHARED = re.compile("-(cost-kind=.*|strip-global-constants|(force-specialization
                     "two-entry-phi-node-folding-threshold|speculate-one-expensive-inst|hoist-loads-stores-with-cond-faulting-threshold|"
                     "simplifycfg-hoist-loads-with-cond-faulting|simplifycfg-hoist-stores-with-cond-faulting|simplifycfg-hoist-common-skip-limit|"
                     "simplifycfg-merge-cond-stores|simplifycfg-merge-cond-stores-aggressively|simplifycfg-max-small-block-size|"
-                    "max-jump-threading-live-blocks|disable-last-run-tracking)(=.*)?)$")
+                    "max-jump-threading-live-blocks|disable-last-run-tracking|"
+                    # Profiles made from samples
+                    "(no-warn-)?sample-profile-[a-z-]+|no-warn-sample-unused|(salvage|persist|report)-[a-z-]*profile[a-z-]*|profile-(sample|accurate|summary)-[a-z-]+|"
+                    "use-profiled-call-graph|sort-profiled-scc-member|disable-sample-loader-inlining|overwrite-existing-weights|[a-z-]+-for-(cg-matching|staleness-error)|"
+                    "func-profile-similarity-threshold|use-iterative-bfi-inference|enable-fs-discriminator|"
+                    # Profiles made by counters
+                    "memprof-.*|memory-profile-file|pgo-.*|cspgo-kind|cs-profilegen-file|profile-file|profile-correlate|profile-context-root|icp-[a-z-]+|disable-(vp|icp|memop-opt|preinline)|memop-[a-z-]+|no-pgo-[a-z-]+|"
+                    "do-comdat-renaming|static-func-[a-z-]+|hash-based-counter-split|runtime-counter-relocation|vp-static-alloc|vp-counters-per-site|"
+                    "instrprof-atomic-counter-update-all|atomic-counter-update-promoted|atomic-first-counter|conditional-counter-update|do-counter-promotion|"
+                    "[a-z-]*counter-promotion[a-z-]*|skip-ret-exit-block|(enable-)?sampled-instr[a-z-]*|enable-name-compression|enable-vtable-[a-z-]+|"
+                    "misexpect-tolerance|pseudo-probe-for-profiling|debug-info-for-profiling|enable-post-pgo-loop-rotation|preinline-threshold)(=.*)?)$")
 # Options of opt that change the module before the passes run, so that the input of bllc has to say it instead.
 MODULE = re.compile("-(mtriple|mcpu|mattr|data-layout)=")
 
@@ -94,7 +107,7 @@ def oracle(data, pipeline, options, need_messages=False):
     return result
 
 
-def pipelines(data, names, triples):
+def pipelines(data, names, triples, folder="%S"):
     """The pipelines in RUN lines that contain one of the passes and need no option that bllc lacks, each with its options.
     If there are patterns for triples, a -mtriple option has to match one."""
     text = re.sub(r"\\\n[;#]\s*RUN:\s*", " ", data.decode("latin1"))
@@ -102,6 +115,7 @@ def pipelines(data, names, triples):
     for line in re.findall(r"^[;#]\s*RUN:\s*(.*)$", text, re.M):
         try:
             line = re.sub(r"2>&1| -o %t| -p(?= )|(?<=<)(?=%s)", lambda match: {" -p": " -p=", "": " "}.get(match[0], ""), line).replace("-p= ", "-p=")
+            line = re.sub(r"(-memprof-mapping-[a-z]+) (?=\d)", r"\1=", line)
             words = shlex.split(re.split(r"\||&&", line)[0])
         except ValueError:
             continue
@@ -109,18 +123,68 @@ def pipelines(data, names, triples):
             continue
         chosen, options = None, []
         for word in words[1:]:
-            word = re.sub("^--", "-", word)
+            word = re.sub("^--", "-", word).replace("%S", folder)
             if word.startswith(("-passes=", "-p=")):
                 chosen = word.split("=", 1)[1]
             elif SHARED.match(word):
                 options.append(word)
             elif MODULE.match(word) and (not triples or not word.startswith("-mtriple=") or any(re.fullmatch(triple, word[9:]) for triple in triples)):
                 options.append(word)
-            elif word not in HARMLESS:
+            elif word not in HARMLESS and not word.startswith(("-pass-remarks=", "-debug-only=")):
                 break
         else:
             if chosen and set(re.findall(r"[\w-]+", chosen)) & set(names) and (chosen, tuple(options)) not in found:
                 found.append((chosen, tuple(options)))
+    return found
+
+
+def prepared(path, settings):
+    """Like pipelines, for tests whose RUN lines make files first. Gives the input as well.
+    Folders have names of their own, as some messages contain them."""
+    source = pathlib.Path(path)
+    folder = ir.CACHE.parent / "prepared" / (source.parent.name + "-" + source.name)
+    folder.mkdir(parents=True, exist_ok=True)
+    data = source.read_bytes()
+    text = re.sub(r"\\\n[;#]\s*RUN:\s*", " ", data.decode("latin1"))
+    names = " ".join(settings["passes"]).split()
+    found = []
+    target = str(folder / "t")
+    commands = []
+    for line in re.findall(r"^[;#]\s*RUN:\s*(.*)$", text, re.M):
+        # Some tests go to the folder first.
+        if "cd %t" in line:
+            commands += line.split("&&")
+            continue
+        if "cd %t" in " ".join(commands):
+            line = re.sub(r"(?<=[ =])(?=[\w-]+\.(ll|yaml|profdata)\b)", "%t/", line)
+        commands.append(line)
+    for line in commands:
+        line = line.replace("%S", str(source.parent)).replace("%t", target).replace("%s", path)
+        words = line.split()
+        if words[:1] == ["split-file"]:
+            pathlib.Path(target).mkdir(exist_ok=True)
+            pieces = re.split(r"(?m)^(?:;|#|//)?\s*--- (\S+)\n", text)
+            for name, content in zip(pieces[1::2], pieces[2::2]):
+                (pathlib.Path(target) / name).write_bytes(content.encode("latin1"))
+        elif words[:1] == ["llvm-profdata"] and "merge" in words and "|" not in line:
+            subprocess.run(shlex.split(str(ir.ORACLE / line)), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+        elif words[:1] == ["opt"]:
+            inputs = [word for word in re.split(r"[|]|&&|2>", line)[0].replace("<", " ").split() if word.startswith("/")]
+            inputs = [word for word in inputs if word == path or (word.startswith(target) and pathlib.Path(word).is_file())]
+            inputs = [word for word in inputs if not word.endswith(".bc")]
+            if len(inputs) != 1:
+                continue
+            line = re.sub(r"(?<= )(<\s*)?%s(?= |$)" % re.escape(inputs[0]), " ", line)
+            module = pathlib.Path(inputs[0]).read_bytes()
+            for pipeline, options in pipelines(("; RUN: " + line + "\n").encode("latin1"), names, settings["triple"]):
+                entries = [(pipeline, options)]
+                if settings["pipeline"]:
+                    profiles = [option.split("=", 1)[1] for option in options if re.match("-(pgo-test|sample)-profile-file=", option)]
+                    entries = [(words[0], (*words[1:], "-profile-file=" + profiles[0])) for words in map(str.split, settings["pipeline"]) if profiles]
+                for pipeline, options in entries:
+                    entry = (pipeline, options + tuple(settings["add"]), module)
+                    if entry not in found:
+                        found.append(entry)
     return found
 
 
@@ -153,12 +217,13 @@ def with_layout(data, module):
 
 def compare(path, settings, show):
     data = pathlib.Path(path).read_bytes()
-    chosen = [(words[0], tuple(words[1:])) for words in map(str.split, settings["pipeline"])] or pipelines(data, " ".join(settings["passes"]).split(), settings["triple"])
+    chosen = prepared(path, settings) if settings["prepare"] else [(words[0], tuple(words[1:])) for words in map(str.split, settings["pipeline"])] or pipelines(data, " ".join(settings["passes"]).split(), settings["triple"], str(pathlib.Path(path).parent))
     use_stderr = "stderr" in settings["output"]
     reprint = bool(settings["reprint"])
     worst = "same" if chosen else "skipped"
     report = []
-    for pipeline, options in chosen:
+    for pipeline, options, *other in chosen:
+        data = other[0] if other else data
         changes = tuple(option for option in options if MODULE.match(option))
         given = data
         try:
@@ -207,7 +272,7 @@ def compare(path, settings, show):
 def main():
     expectation = pathlib.Path(sys.argv[-1])
     show = "--show" in sys.argv
-    settings = {"glob": [], "every": ["1"], "passes": [], "pipeline": [], "triple": [], "output": [], "varies": [], "skip": [], "reprint": []}
+    settings = {"glob": [], "every": ["1"], "passes": [], "pipeline": [], "triple": [], "output": [], "varies": [], "skip": [], "reprint": [], "prepare": [], "add": []}
     header, expected = [], set()
     for line in expectation.read_text().splitlines():
         key, _, value = line.partition(" ")

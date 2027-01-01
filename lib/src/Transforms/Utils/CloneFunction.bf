@@ -398,7 +398,9 @@ static class CloneFunction
 						let pred = phi.GetIncomingBlock(i);
 						if (counts.TryGetValue(pred, let count))
 						{
-							seen.TryAdd(pred, ?, var found);
+							// Entries of a cleared dictionary keep their values.
+							if (seen.TryAdd(pred, ?, var found))
+								*found = 0;
 							if (*found < count)
 							{
 								(*found)++;

@@ -1,5 +1,5 @@
 FileVersion = 1
-Projects = {BeefLLVM = {Path = "lib"}, bllc = {Path = "tools/bllc"}, blfuzz = {Path = "tools/blfuzz"}, bltblgen = {Path = "tools/bltblgen"}, blreadobj = {Path = "tools/blreadobj"}, blnm = {Path = "tools/blnm"}, blsize = {Path = "tools/blsize"}, blobjdump = {Path = "tools/blobjdump"}, bldwarfdump = {Path = "tools/bldwarfdump"}}
+Projects = {BeefLLVM = {Path = "lib"}, bllc = {Path = "tools/bllc"}, blfuzz = {Path = "tools/blfuzz"}, bltblgen = {Path = "tools/bltblgen"}, blreadobj = {Path = "tools/blreadobj"}, blnm = {Path = "tools/blnm"}, blsize = {Path = "tools/blsize"}, blobjdump = {Path = "tools/blobjdump"}, bldwarfdump = {Path = "tools/bldwarfdump"}, blprofdata = {Path = "tools/blprofdata"}, blcov = {Path = "tools/blcov"}}
 
 [Workspace]
 StartupProject = "bllc"

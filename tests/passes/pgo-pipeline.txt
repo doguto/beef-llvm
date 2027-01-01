@@ -1,0 +1,8 @@
+glob Transforms/PGOProfile/**/*.ll
+prepare yes
+add -enable-name-compression=false
+passes pgo-instr-use
+pipeline default<O1> -pgo-kind=pgo-instr-use-pipeline -cspgo-kind=cspgo-instr-gen-pipeline -cs-profilegen-file=cs.raw
+pipeline default<Oz> -pgo-kind=pgo-instr-use-pipeline -cspgo-kind=cspgo-instr-use-pipeline -pgo-cold-func-opt=optsize
+pipeline default<O0> -pgo-kind=pgo-instr-use-pipeline
+unsupported Transforms/PGOProfile/memprof.ll

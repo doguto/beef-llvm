@@ -41,10 +41,24 @@ class MCInstFuzz
 
 	int64 Pick(Span<int64> values) => values[mRand.Next((int32)values.Length)];
 
+	/// Numbers below -1 stand for classes that depend on the size of pointers.
+	static int GetClass(int classID)
+	{
+		switch (classID)
+		{
+		case -2: return X86RegClass.GR64;
+		case -3: return X86RegClass.GR64_NOSP;
+		case -4: return X86RegClass.GR64_NOREX;
+		case -5: return X86RegClass.GR64_NOREX_NOSP;
+		case -6: return X86RegClass.GR64_TC;
+		default: return classID;
+		}
+	}
+
 	/// A register of the class, unless the instruction could not encode any of the ones tried.
 	MCRegister PickRegister(int classID, bool allowExtended)
 	{
-		let registers = mRegisterInfo.GetRegClass(classID).mRegisters;
+		let registers = mRegisterInfo.GetRegClass(GetClass(classID)).mRegisters;
 		while (true)
 		{
 			// The first ones often have special encodings.
@@ -178,7 +192,7 @@ class MCInstFuzz
 			}
 			else if (kind.Contains("mem"))
 				AddMemory(inst, desc, index, allowExtended);
-			else if (operand.mRegClass >= 0)
+			else if (operand.mRegClass != -1)
 			{
 				let register = PickRegister(operand.mRegClass, allowExtended);
 				highByte |= X86.IsHighByteReg(register);

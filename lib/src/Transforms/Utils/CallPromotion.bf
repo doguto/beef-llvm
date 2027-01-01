@@ -105,6 +105,114 @@ static class CallPromotion
 	}
 
 	/// What a constant has at an offset. Differences from the global that contains it stand for their minuend.
+	/// Adds a call that runs in place of this one under a condition, which was put in front of it.
+	static CallBase Version(CallBase call, Instruction condition, MDNode weights)
+	{
+		let context = call.Context;
+		let location = call.DebugLoc;
+		let original = call.mParent;
+		if (call.IsMustTailCall)
+		{
+			// Nothing may come between such a call and the return, so both are copied.
+			BasicBlockUtils.SplitBlockAndInsertIfThenElse(condition, call, false, weights, let direct, ?);
+			direct.SetName("if.true.direct_targ");
+			let end = direct.Terminator;
+			let copy = (CallBase)call.Clone();
+			copy.InsertBefore(end);
+			Value result = copy;
+			var next = call.mNext;
+			if (next.mOpcode == .BitCast)
+			{
+				let cast = next.Clone();
+				cast.ReplaceUsesOfWith(call, copy);
+				cast.InsertBefore(end);
+				result = cast;
+				next = next.mNext;
+			}
+			let ret = next.Clone();
+			if (next.NumOperands > 0)
+				ret.ReplaceUsesOfWith(next.GetOperand(0), result);
+			ret.InsertBefore(end);
+			end.EraseFromParent();
+			return copy;
+		}
+		BasicBlockUtils.SplitBlockAndInsertIfThenElse(condition, call, true, weights, let ifTrue, let ifFalse);
+		let merge = call.mParent;
+		ifTrue.SetName("if.true.direct_targ");
+		ifFalse.SetName("if.false.orig_indirect");
+		merge.SetName("if.end.icp");
+		let copy = (CallBase)call.Clone();
+		call.MoveBefore(ifFalse.Terminator);
+		copy.InsertBefore(ifTrue.Terminator);
+		if (call.mOpcode == .Invoke)
+		{
+			ifTrue.Terminator.EraseFromParent();
+			ifFalse.Terminator.EraseFromParent();
+			let normal = call.NormalDest, unwind = call.UnwindDest;
+			let builder = scope IRBuilder(context);
+			builder.SetInsertPoint(merge);
+			builder.Br(normal).DebugLoc = location;
+			for (let phi in normal.Phis)
+			{
+				for (int i < phi.NumIncoming)
+				{
+					if (phi.GetIncomingBlock(i) != original)
+						continue;
+					phi.SetIncomingBlock(i, merge);
+					break;
+				}
+			}
+			for (let phi in unwind.Phis)
+			{
+				for (int i < phi.NumIncoming)
+				{
+					// The split has moved the edge to the block behind.
+					if (phi.GetIncomingBlock(i) != merge)
+						continue;
+					phi.SetIncomingBlock(i, ifTrue);
+					phi.AddIncoming(phi.GetIncomingValue(i), ifFalse);
+					break;
+				}
+			}
+			call.SetSuccessor(0, merge);
+			copy.SetSuccessor(0, merge);
+		}
+		if (call.mType.IsVoid || !call.HasUses)
+			return copy;
+		let first = merge.mFirst;
+		let phi = scope IRBuilder(first).Phi(call.mType);
+		phi.DebugLoc = first.DebugLoc;
+		call.ReplaceAllUsesWith(phi);
+		phi.AddIncoming(call, ifFalse);
+		phi.AddIncoming(copy, ifTrue);
+		return copy;
+	}
+
+	/// Calls the function directly if the pointer is the same. Returns that call. (promoteCallWithIfThenElse)
+	public static CallBase PromoteWithVersion(CallBase call, IRFunction callee, MDNode weights)
+	{
+		let condition = scope IRBuilder(call).Compare(.IEQ, call.Callee, callee);
+		condition.DebugLoc = call.DebugLoc;
+		let direct = Version(call, condition, weights);
+		Promote(direct, callee);
+		return direct;
+	}
+
+	/// Calls the function directly if the vtable is one of some. (promoteCallWithVTableCmp)
+	public static CallBase PromoteWithTables(CallBase call, Instruction table, IRFunction callee, Span<Constant> addresses, MDNode weights)
+	{
+		let builder = scope FoldingBuilder(call);
+		let matches = scope List<Value>();
+		for (let address in addresses)
+			matches.Add(builder.CreateICmpEQ(table, address));
+		var condition = matches[0];
+		for (let match in matches.GetRange(1))
+			condition = builder.CreateOr(condition, match);
+		let direct = Version(call, (Instruction)condition, weights);
+		Promote(direct, callee);
+		return direct;
+	}
+
 	static Constant GetPointerAt(Constant constant, uint64 offset, DataLayout layout, GlobalVariable container)
 	{
 		var constant;

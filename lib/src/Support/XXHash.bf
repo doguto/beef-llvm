@@ -2,7 +2,7 @@
 // under the Apache License v2.0 with LLVM Exceptions.
 // See LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-// Port of xxh3_64bits in llvm/lib/Support/xxhash.cpp
+// Port of xxh3_64bits and xxHash64 in llvm/lib/Support/xxhash.cpp
 /*
  *  xxHash - Extremely Fast Hash algorithm
  *  Copyright (C) 2012-2023, Yann Collet
@@ -199,5 +199,38 @@ static class XXHash
 			hash &+= Mix16(input + 16 * i, secret + 16 * (i - 8) + 3);
 		hash &+= Mix16(input + length - 16, secret + 136 - 17);
 		return Avalanche(hash);
+	}
+
+	static uint64 Round(uint64 state, uint64 input) => Rotl(state &+ input &* cPrime2, 31) &* cPrime1;
+
+	/// The older hash of 64 bits
+	public static uint64 XXH64(StringView data)
+	{
+		var input = (uint8*)data.Ptr;
+		let end = input + data.Length;
+		uint64 hash = cPrime5;
+		if (data.Length >= 32)
+		{
+			uint64[4] state = .(cPrime1 &+ cPrime2, cPrime2, 0, 0UL &- cPrime1);
+			for (; end - input >= 32; input += 32)
+			{
+				for (int i < 4)
+					state[i] = Round(state[i], Read64(input + 8 * i));
+			}
+			hash = Rotl(state[0], 1) &+ Rotl(state[1], 7) &+ Rotl(state[2], 12) &+ Rotl(state[3], 18);
+			for (int i < 4)
+				hash = (hash ^ Round(0, state[i])) &* cPrime1 &+ cPrime4;
+		}
+		hash = hash &+ (uint64)data.Length;
+		for (; end - input >= 8; input += 8)
+			hash = Rotl(hash ^ Round(0, Read64(input)), 27) &* cPrime1 &+ cPrime4;
+		if (end - input >= 4)
+		{
+			hash = Rotl(hash ^ ((uint64)Read32(input) &* cPrime1), 23) &* cPrime2 &+ cPrime3;
+			input += 4;
+		}
+		for (; input != end; input++)
+			hash = Rotl(hash ^ ((uint64)*input &* cPrime5), 11) &* cPrime1;
+		return Avalanche64(hash);
 	}
 }

@@ -1050,6 +1050,8 @@ extension CallBase
 
 	public void RemoveFnAttr(StringView key)
 	{
+		if (mAttributes.mFn == null)
+			return;
 		let builder = scope AttrBuilder();
 		for (let attribute in mAttributes.mFn.mAttrs)
 		{
@@ -1073,6 +1075,8 @@ extension IRFunction
 {
 	public void RemoveFnAttr(StringView key)
 	{
+		if (mAttributes.mFn == null)
+			return;
 		if (mAttributes.mFn == null)
 			return;
 		let builder = scope AttrBuilder();

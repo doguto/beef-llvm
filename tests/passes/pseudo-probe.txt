@@ -1,0 +1,4 @@
+glob Transforms/SampleProfile/*.ll
+glob Transforms/PGOProfile/*.ll
+passes pseudo-probe pseudo-probe-update
+unsupported Transforms/SampleProfile/function_metadata.ll

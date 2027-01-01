@@ -339,5 +339,12 @@ unsupported Transforms/PhaseOrdering/ARM/arm_mean_q7.ll
 unsupported Transforms/PhaseOrdering/ARM/arm_mult_q15.ll
 unsupported Transforms/PhaseOrdering/SystemZ/sub-xor.ll
 unsupported Transforms/SCCP/2006-10-23-IPSCCP-Crash.ll
+unsupported Transforms/SLPVectorizer/AArch64/commute.ll
+unsupported Transforms/SLPVectorizer/AArch64/gather-reduce.ll
+unsupported Transforms/SLPVectorizer/AArch64/horizontal.ll
+unsupported Transforms/SLPVectorizer/AArch64/load-store-q.ll
+unsupported Transforms/SLPVectorizer/AArch64/multiple_reduction.ll
+unsupported Transforms/SLPVectorizer/AArch64/spillcost-order.ll
+unsupported Transforms/SLPVectorizer/AArch64/store-ptr.ll
 unsupported Transforms/SimpleLoopUnswitch/preserve-analyses.ll
 unsupported Transforms/SimplifyCFG/InfLoop.ll

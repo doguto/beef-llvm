@@ -9,6 +9,7 @@ using BeefLLVM.ADT;
 using BeefLLVM.Analysis;
 using BeefLLVM.IR;
 using BeefLLVM.Passes;
+using BeefLLVM.Support;
 
 namespace BeefLLVM.Transforms.Utils;
 
@@ -202,8 +203,9 @@ static class CriticalEdges
 	}
 
 	/// Splits critical edges where one of the sources is an indirect branch, by a copy of the phi nodes of the target for its
-	/// other sources. Targets without phi nodes are left alone. The analyses for frequencies are not updated.
-	public static bool SplitIndirectBr(IRFunction func)
+	/// other sources. The analyses for frequencies are updated if both are there.
+	public static bool SplitIndirectBr(IRFunction func, bool skipsWithoutPhis = true, BranchProbabilityInfo probabilities = null,
+		BlockFrequencyInfo frequencies = null)
 	{
 		// Check whether the function has any indirectbrs, and collect which blocks
 		// they may jump to. Since most functions don't have indirect branches,
@@ -220,7 +222,7 @@ static class CriticalEdges
 		bool changed = false;
 		for (let target in targets)
 		{
-			if (!(target.mFirst is PHINode))
+			if (skipsWithoutPhis && !(target.mFirst is PHINode))
 				continue;
 			let otherPreds = scope List<BasicBlock>();
 			var ibrPred = FindIBRPredecessor(target, otherPreds);
@@ -231,7 +233,20 @@ static class CriticalEdges
 			// Don't even think about ehpads/landingpads.
 			if (target.IsEHPad)
 				continue;
+			let updates = (probabilities != null) && (frequencies != null);
+			let edges = scope List<BranchProbability>();
+			if (updates)
+			{
+				for (int i < target.Terminator.NumSuccessors)
+					edges.Add(probabilities.GetEdgeProbability(target, i));
+				probabilities.EraseBlock(target);
+			}
 			let bodyBlock = BasicBlockUtils.SplitBasicBlock(target.FirstNonPhi, ".split", true);
+			if (updates)
+			{
+				probabilities.SetEdgeProbabilities(bodyBlock, edges);
+				frequencies[bodyBlock] = frequencies[target];
+			}
 			// It's possible Target was its own successor through an indirectbr.
 			// In this case, the indirectbr now comes from BodyBlock.
 			if (ibrPred == target)
@@ -243,12 +258,20 @@ static class CriticalEdges
 			let directSucc = Cloning.CloneBasicBlock(target, map, ".clone");
 			for (let inst in directSucc.Instructions)
 				map.RemapAtom(inst);
+			var directFrequency = BlockFrequency(0);
 			for (let pred in otherPreds)
 			{
 				// If the target is a loop to itself, then the terminator of the split
 				// block (BodyBlock) needs to be updated.
 				let source = (pred != target) ? pred : bodyBlock;
 				source.Terminator.ReplaceUsesOfWith(target, directSucc);
+				if (updates)
+					directFrequency = directFrequency + .(probabilities.GetEdgeProbability(source, directSucc).Scale(frequencies[source].mValue));
+			}
+			if (updates)
+			{
+				frequencies[directSucc] = directFrequency;
+				frequencies[target] = frequencies[target] - directFrequency;
 			}
 			// Ok, now fix up the PHIs. We know the two blocks only have PHIs, and that
 			// they are clones, so the number of PHIs are the same.

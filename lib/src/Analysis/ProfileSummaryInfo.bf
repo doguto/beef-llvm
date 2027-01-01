@@ -5,6 +5,7 @@
 // Port of llvm/lib/Analysis/ProfileSummaryInfo.cpp, llvm/lib/IR/ProfileSummary.cpp and llvm/include/llvm/Transforms/Utils/SizeOpts.h
 using System;
 using System.Collections;
+using BeefLLVM.ADT;
 using BeefLLVM.IR;
 
 namespace BeefLLVM.Analysis;
@@ -26,6 +27,8 @@ class ProfileSummary
 	public List<Entry> mDetailed = new .() ~ delete _;
 	public bool mIsPartial;
 	public double mPartialRatio;
+	public uint64 mTotalCount, mMaxCount, mMaxInternalCount, mMaxFunctionCount;
+	public uint32 mNumCounts, mNumFunctions;
 
 	/// The second operand of a pair, if the first one is this name.
 	static Metadata GetPair(Metadata pair, StringView key)
@@ -53,10 +56,13 @@ class ProfileSummary
 		default: return null;
 		}
 		int index = 1;
+		uint64[6] totals = ?;
 		for (let key in String[?]("TotalCount", "MaxCount", "MaxInternalCount", "MaxFunctionCount", "NumCounts", "NumFunctions"))
 		{
-			if (!(GetValue(tuple.mOperands[index++], key) is ConstantInt))
+			let value = GetValue(tuple.mOperands[index], key) as ConstantInt;
+			if (value == null)
 				return null;
+			totals[index++ - 1] = value.ZExtValue;
 		}
 		let summary = scope ProfileSummary();
 		summary.mKind = kind;
@@ -81,6 +87,12 @@ class ProfileSummary
 		result.mKind = kind;
 		result.mIsPartial = summary.mIsPartial;
 		result.mPartialRatio = summary.mPartialRatio;
+		result.mTotalCount = totals[0];
+		result.mMaxCount = totals[1];
+		result.mMaxInternalCount = totals[2];
+		result.mMaxFunctionCount = totals[3];
+		result.mNumCounts = (.)totals[4];
+		result.mNumFunctions = (.)totals[5];
 		for (let operand in entries.mOperands)
 		{
 			let entry = operand as MDNode;
@@ -103,6 +115,35 @@ class ProfileSummary
 		return result;
 	}
 
+	/// The form in which modules keep it.
+	public MDNode ToMetadata(Context context, bool addPartial = true, bool addRatio = true)
+	{
+		let int32Type = context.GetInt(32), int64Type = context.GetInt(64);
+		MDNode Pair(StringView key, Metadata value) => context.GetTuple(context.GetMDString(key), value);
+		MDNode Number(StringView key, uint64 value) => Pair(key, context.GetValueMetadata(context.GetInt(int64Type, value)));
+		let parts = scope List<Metadata>();
+		let format = (mKind == .Instr) ? "InstrProf" : (mKind == .CSInstr) ? "CSInstrProf" : "SampleProfile";
+		parts.Add(Pair("ProfileFormat", context.GetMDString(format)));
+		parts.Add(Number("TotalCount", mTotalCount));
+		parts.Add(Number("MaxCount", mMaxCount));
+		parts.Add(Number("MaxInternalCount", mMaxInternalCount));
+		parts.Add(Number("MaxFunctionCount", mMaxFunctionCount));
+		parts.Add(Number("NumCounts", mNumCounts));
+		parts.Add(Number("NumFunctions", mNumFunctions));
+		if (addPartial)
+			parts.Add(Number("IsPartialProfile", mIsPartial ? 1 : 0));
+		if (addRatio)
+			parts.Add(Pair("PartialProfileRatio", context.GetValueMetadata(context.GetFP(context.DoubleType, APFloat.FromDouble(mPartialRatio)))));
+		let entries = scope List<Metadata>();
+		for (let entry in mDetailed)
+		{
+			entries.Add(context.GetTuple(context.GetValueMetadata(context.GetInt(int32Type, entry.mCutoff)),
+				context.GetValueMetadata(context.GetInt(int64Type, entry.mMinCount)), context.GetValueMetadata(context.GetInt(int32Type, entry.mNumCounts))));
+		}
+		parts.Add(Pair("DetailedSummary", context.GetTuple(params entries)));
+		return context.GetTuple(params parts);
+	}
+
 	/// The first entry that covers this part of the total.
 	public Entry GetEntry(uint64 percentile)
 	{
@@ -115,14 +156,18 @@ class ProfileSummary
 		}
 		Runtime.FatalError("Desired percentile exceeds the maximum cutoff");
 	}
+
+	public uint64 HotCountThreshold => ProfileSummaryInfo.sHotCount ?? GetEntry(ProfileSummaryInfo.sCutoffHot).mMinCount;
+	public uint64 ColdCountThreshold => ProfileSummaryInfo.sColdCount ?? GetEntry(ProfileSummaryInfo.sCutoffCold).mMinCount;
 }
 
 /// Tells hot from cold counts by the summary of the profile, if the module has one.
 class ProfileSummaryInfo
 {
-	const uint64 cCutoffHot = 990000;
-	const uint64 cCutoffCold = 999999;
 	// Options of the process, as in upstream
+	public static uint64 sCutoffHot = 990000, sCutoffCold = 999999;
+	/// Take the place of the counts derived from the cutoffs.
+	public static uint64? sHotCount, sColdCount;
 	public static uint64 sHugeWorkingSet = 15000, sLargeWorkingSet = 12500;
 	/// Optimize for size wherever there is a profile, or never because of it.
 	public static bool sForcesSize, sEnableSize = true;
@@ -147,9 +192,9 @@ class ProfileSummaryInfo
 		}
 		if (mSummary == null)
 			return;
-		let hot = mSummary.GetEntry(cCutoffHot);
-		mHotCount = hot.mMinCount;
-		mColdCount = mSummary.GetEntry(cCutoffCold).mMinCount;
+		let hot = mSummary.GetEntry(sCutoffHot);
+		mHotCount = mSummary.HotCountThreshold;
+		mColdCount = mSummary.ColdCountThreshold;
 		// A count must not be both.
 		if (mHotCount == mColdCount)
 		{

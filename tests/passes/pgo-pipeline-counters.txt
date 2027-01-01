@@ -1,0 +1,10 @@
+glob Transforms/PGOProfile/*.ll
+pipeline default<O1> -pgo-kind=pgo-instr-gen-pipeline -enable-name-compression=false -profile-file=out.profraw
+pipeline default<Oz> -cspgo-kind=cspgo-instr-gen-pipeline -cs-profilegen-file=cs.raw -enable-name-compression=false
+pipeline default<Oz> -pgo-kind=pgo-instr-gen-pipeline -sampled-instrumentation -enable-name-compression=false
+pipeline default<O0> -pgo-kind=pgo-instr-gen-pipeline -enable-name-compression=false
+pipeline default<O1> -pgo-kind=pgo-instr-gen-pipeline -enable-sampled-instrumentation -enable-name-compression=false
+pipeline default<O1> -pseudo-probe-for-profiling
+unsupported Transforms/PGOProfile/chr_coro.ll
+unsupported Transforms/PGOProfile/memop_profile_funclet_wasm.ll
+unsupported Transforms/PGOProfile/vtable_prof_unsupported.ll

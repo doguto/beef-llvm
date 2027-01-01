@@ -9,12 +9,14 @@ using BeefLLVM.ADT;
 using BeefLLVM.Analysis;
 using BeefLLVM.IR;
 using BeefLLVM.Passes;
+using BeefLLVM.Transforms.Utils;
 
 namespace BeefLLVM.Transforms.Scalar;
 
 /// lower-expect: turns llvm.expect into branch weights.
 class LowerExpectPass : FunctionPass
 {
+	AnalysisManager mAnalyses;
 	int mLikely, mUnlikely;
 
 	static CallBase AsExpect(Value value)
@@ -43,6 +45,7 @@ class LowerExpectPass : FunctionPass
 		for (int i < inst.NumCases + 1)
 			weights.Add(unlikely);
 		weights[inst.FindCaseValue(expected) + 1] = likely;
+		MisExpect.CheckExpectation(mAnalyses, inst, weights);
 		inst.SetOperand(0, call.GetOperand(0));
 		ProfData.Set(inst, weights, true);
 	}
@@ -148,11 +151,13 @@ class LowerExpectPass : FunctionPass
 			compare.SetOperand(0, call.GetOperand(0));
 		else
 			inst.SetOperand(0, call.GetOperand(0));
+		MisExpect.CheckExpectation(mAnalyses, inst, uint64[?](isTrue ? likely : unlikely, isTrue ? unlikely : likely));
 		SetWeights(inst, isTrue ? likely : unlikely, isTrue ? unlikely : likely);
 	}
 
 	public override PreservedAnalyses Run(IRFunction func, AnalysisManager analyses)
 	{
+		mAnalyses = analyses;
 		mLikely = analyses.GetOption("likely-branch-weight", 2000);
 		mUnlikely = analyses.GetOption("unlikely-branch-weight", 1);
 		bool changed = false;

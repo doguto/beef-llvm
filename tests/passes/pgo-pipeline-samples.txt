@@ -1,0 +1,9 @@
+glob Transforms/SampleProfile/**/*.ll
+prepare yes
+add -enable-name-compression=false
+passes sample-profile
+pipeline default<O1> -pgo-kind=pgo-sample-use-pipeline
+pipeline default<O0> -pgo-kind=pgo-sample-use-pipeline
+unsupported Transforms/SampleProfile/coro-annotate.ll
+unsupported Transforms/SampleProfile/gcc-simple.ll
+unsupported Transforms/SampleProfile/indirect-call-gcc.ll

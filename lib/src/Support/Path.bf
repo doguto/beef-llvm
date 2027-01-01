@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/Support/Path.cpp
 using System;
+using System.Collections;
 
 namespace BeefLLVM.Support;
 
@@ -46,6 +47,27 @@ static class SysPath
 				return true;
 		}
 		return false;
+	}
+
+	/// Removes components that say nothing, and those that a ".." takes back.
+	public static void RemoveDots(String path)
+	{
+		let isAbsolute = path.StartsWith('/');
+		let kept = scope List<StringView>();
+		for (let component in path.Split('/', .RemoveEmptyEntries))
+		{
+			if (component == ".")
+				continue;
+			if ((component == "..") && !kept.IsEmpty && (kept.Back != ".."))
+				kept.PopBack();
+			else if ((component != "..") || !isAbsolute)
+				kept.Add(component);
+		}
+		let result = scope String();
+		if (isAbsolute)
+			result.Append('/');
+		result.Join("/", kept.GetEnumerator());
+		path.Set(result);
 	}
 
 	public static StringView FileName(StringView path)

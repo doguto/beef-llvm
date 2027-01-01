@@ -48,4 +48,3 @@ unsupported CodeGen/X86/avx-vbroadcast.ll
 unsupported CodeGen/X86/catchpad-weight.ll
 unsupported CodeGen/X86/dynamic-alloca-lifetime.ll
 unsupported CodeGen/X86/stack-align.ll
-unsupported CodeGen/X86/x32-va_start.ll

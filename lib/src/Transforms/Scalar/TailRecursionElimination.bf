@@ -16,6 +16,14 @@ namespace BeefLLVM.Transforms.Scalar;
 /// tailcallelim: marks calls as tail calls, and turns those of a function to itself into jumps to its start.
 class TailCallElimPass : FunctionPass
 {
+	/// Whether calls that became jumps are no longer counted as entries
+	bool mUpdatesCount;
+
+	public this(bool updatesCount = true)
+	{
+		mUpdatesCount = updatesCount;
+	}
+
 	/// Which calls get to see the stack of the function, and where it becomes known to others.
 	class LocalStackTracker
 	{
@@ -209,13 +217,13 @@ class TailCallElimPass : FunctionPass
 		PHINode mAccumulator;
 		Instruction mAccumulate;
 
-		public this(IRFunction func, AnalysisManager analyses)
+		public this(IRFunction func, AnalysisManager analyses, bool updatesCount)
 		{
 			mFunc = func;
 			mContext = func.mModule.mContext;
 			mTarget = analyses.Get<TargetTransformInfo>(func);
 			mAliases = analyses.Get<AAResults>(func);
-			if (func.HasPositiveEntryCount)
+			if (updatesCount && func.HasPositiveEntryCount)
 			{
 				mFrequencies = analyses.Get<BlockFrequencyInfo>(func);
 				mEntryFrequency = mFrequencies[func.mFirst].mValue;
@@ -499,7 +507,7 @@ class TailCallElimPass : FunctionPass
 		}
 		if (canEliminate)
 		{
-			let eliminator = scope Eliminator(func, analyses);
+			let eliminator = scope Eliminator(func, analyses, mUpdatesCount);
 			for (BasicBlock block = func.mFirst; block != null;)
 			{
 				var next = block.mNext;

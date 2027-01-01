@@ -211,12 +211,19 @@ class MachinePassManager
 		mVerify = other.mVerify;
 	}
 
+	/// One for each pass that gives instructions discriminators
+	public MIRProfileLoader[] mProfileLoaders = new .[5] ~ DeleteContainerAndItems!(_);
+
+	/// Passes of which upstream has several with one name
+	public static StringView GetCommonName(StringView name) =>
+		name.StartsWith("optional-fs-discriminators") ? "mirfs-discriminators" : name.StartsWith("fs-profile-loader") ? "fs-profile-loader" : name;
+
 	/// Removes passes that do not run.
 	public void Limit(TargetMachine machine)
 	{
 		for (int i = 0; i < mPasses.Count;)
 		{
-			if (machine.RunsPass(mPasses[i].mName))
+			if (machine.RunsPass(GetCommonName(mPasses[i].mName)))
 				i++;
 			// It stays the border between two parts.
 			else if (mPasses[i].mName == cOutliner)
@@ -245,12 +252,12 @@ class MachinePassManager
 		bool canVerify = !Contains("finalize-isel");
 		for (let (name, pass, preserved) in mPasses)
 		{
-			MachinePassPrinting.Print(func, name, true, mSlotIndexes);
+			MachinePassPrinting.Print(func, GetCommonName(name), true, mSlotIndexes);
 			pass(func, this);
 			Forget(~preserved);
 			if (!mError.IsEmpty)
 				return false;
-			MachinePassPrinting.Print(func, name, false, mSlotIndexes);
+			MachinePassPrinting.Print(func, GetCommonName(name), false, mSlotIndexes);
 			if (name == "finalize-isel")
 				canVerify = true;
 			if (mVerify && canVerify && !func.Has(.FailsVerification) && !func.Has(.FailedISel) && !MachineVerifier.Verify(func, mError, scope $"After {name}"))

@@ -1,0 +1,6 @@
+glob Transforms/PGOProfile/misexpect*.ll
+glob Transforms/SampleProfile/misexpect*.ll
+glob Transforms/LowerExpectIntrinsic/*.ll
+prepare yes
+output stderr
+passes lower-expect pgo-instr-use sample-profile

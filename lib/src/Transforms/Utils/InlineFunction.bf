@@ -25,6 +25,8 @@ class InlineFunctionInfo
 	/// Both null, or the frequencies of blocks to keep up to date.
 	public BlockFrequencyInfo mCallerFrequencies, mCalleeFrequencies;
 	public bool mUpdateProfile = true;
+	/// Null stands for the default ones.
+	public MemProfOptions mMemProf;
 }
 
 /// Replaces a call by the body of the called function.
@@ -114,8 +116,6 @@ class InlineFunction
 		{
 			for (let inst in block.Instructions)
 			{
-				if ((inst.GetMetadata((.)MDKind.MemProf) != null) && (mCall.GetMetadata((.)MDKind.CallSite) != null))
-					Unsupported("with memprof metadata", mCallee);
 			}
 		}
 	}
@@ -184,7 +184,7 @@ class InlineFunction
 		AddAliasScopes();
 		AddReturnAttributes();
 		AddParamAttributes();
-		DropMemProf();
+		UpdateMemProf();
 		if (mCallee.mMetadata != null)
 		{
 			for (let attachment in mCallee.mMetadata)
@@ -764,8 +764,37 @@ class InlineFunction
 			copy.SetMetadata((.)MDKind.AliasScope, MetadataMerge.Concatenate(copy.GetMetadata((.)MDKind.AliasScope), mContext.GetTuple(params based)));
 	}
 
+	/// The stacks of an allocation that go through this call
+	void UpdateAllocation(CallBase copy, MDNode profile)
+	{
+		let stack = copy.GetMetadata((.)MDKind.CallSite);
+		let entries = scope List<MDNode>();
+		for (let operand in profile.mOperands)
+		{
+			let entry = (MDNode)operand;
+			let other = (MDNode)entry.mOperands[0];
+			bool isMatching = true;
+			for (int i < Math.Min(other.mOperands.Count, stack.mOperands.Count))
+				isMatching &= MDConst.Extract(other.mOperands[i]).ZExtValue == MDConst.Extract(stack.mOperands[i]).ZExtValue;
+			if (isMatching)
+				entries.Add(entry);
+		}
+		if (entries.Count == profile.mOperands.Count)
+			return;
+		copy.SetMetadata((.)MDKind.MemProf, null);
+		if (!entries.IsEmpty)
+		{
+			let tree = scope CallStackTree(mContext, mInfo.mMemProf ?? scope .());
+			for (let entry in entries)
+				tree.Add(entry);
+			if (tree.Attach(copy))
+				return;
+		}
+		copy.SetMetadata((.)MDKind.CallSite, null);
+	}
+
 	/// Without a context for the call site, the profile of allocations in the copy means nothing.
-	void DropMemProf()
+	void UpdateMemProf()
 	{
 		let site = mCall.GetMetadata((.)MDKind.CallSite);
 		if ((site == null) && !mCode.mContainsMemProfMetadata)
@@ -785,6 +814,8 @@ class InlineFunction
 				let operands = scope List<Metadata>(own.mOperands.GetEnumerator());
 				operands.AddRange(site.mOperands);
 				copy.SetMetadata((.)MDKind.CallSite, mContext.GetTuple(params operands));
+				if (let profile = copy.GetMetadata((.)MDKind.MemProf))
+					UpdateAllocation(copy, profile);
 			}
 		}
 	}

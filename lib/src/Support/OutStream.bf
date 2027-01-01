@@ -183,7 +183,8 @@ class OutStream
 		}
 		let text = scope String(24);
 		AppendDec(text, number / scale);
-		text.Append('.');
+		if (decimals > 0)
+			text.Append('.');
 		for (var rest = scale / 10; rest != 0; rest /= 10)
 			text.Append((char8)('0' + (int)(number / rest % 10)));
 		return Right(text, width);

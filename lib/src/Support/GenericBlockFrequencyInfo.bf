@@ -138,6 +138,10 @@ abstract class GenericBlockFrequencyInfo<T, TLoop> where T : class, IHashable, I
 	protected abstract BranchProbability GetEdgeProbability(T block, int successor);
 	/// How often the header of an irreducible loop was executed when profiling, if that is known.
 	protected abstract uint64? GetIrreducibleHeaderWeight(T block);
+	/// Whether the profile has a count for the function
+	protected abstract bool HasProfile { get; }
+	/// All blocks in the order of the function
+	protected abstract void GetLayout(List<T> blocks);
 
 	public this(GenericLoopInfo<T, TLoop> loops)
 	{
@@ -188,6 +192,22 @@ abstract class GenericBlockFrequencyInfo<T, TLoop> where T : class, IHashable, I
 				Runtime.FatalError("unhandled irreducible control flow");
 		}
 		UnwrapLoops();
+		if ((IterativeBlockFrequencyOptions.sIsUsed ?? false) && HasProfile)
+		{
+			for (let loop in mLoops)
+			{
+				if (!loop.IsIrreducible)
+					continue;
+				// Otherwise the frequencies are good enough.
+				IterativeBlockFrequency<T>.Run(GetLayout(.. scope .()), scope => GetEdgeProbability, scope => GetScaled,
+					scope (block, value) =>
+					{
+						if (mNodes.TryGetValue(block, let node))
+							mWorking[node].mFrequency = value;
+					});
+				break;
+			}
+		}
 		// Make the largest frequency use most of the bits.
 		var max = ScaledNumber.Zero;
 		for (let working in ref mWorking)

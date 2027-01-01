@@ -23,9 +23,6 @@ unsupported Transforms/Inline/RISCV/inline-target-features.ll
 unsupported Transforms/Inline/WebAssembly/inline-target-features.ll
 unsupported Transforms/Inline/alloca-dbgdeclare.ll
 unsupported Transforms/Inline/always-inline-phase-ordering.ll
-unsupported Transforms/Inline/memprof_inline.ll
-unsupported Transforms/Inline/memprof_inline2.ll
-unsupported Transforms/Inline/memprof_inline3.ll
 unsupported Transforms/PhaseOrdering/AArch64/block_scaling_decompr_8bit.ll
 unsupported Transforms/PhaseOrdering/AArch64/constraint-elimination-placement.ll
 unsupported Transforms/PhaseOrdering/AArch64/hoist-runtime-checks.ll

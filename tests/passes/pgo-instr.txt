@@ -1,0 +1,8 @@
+glob Transforms/PGOProfile/**/*.ll
+glob Instrumentation/cgprofile.ll
+glob Instrumentation/PGOForceFunctionAttrs/*.ll
+prepare yes
+add -enable-name-compression=false
+passes pgo-instr-gen pgo-instr-use pgo-icall-prom pgo-memop-opt pgo-force-function-attrs cg-profile
+unsupported Transforms/PGOProfile/memprof.ll
+unsupported Transforms/PGOProfile/remap.ll

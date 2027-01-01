@@ -81,7 +81,7 @@ static class Discriminators
 			location.GetNode("inlinedAt"), location.GetBool("isImplicitCode"), DebugInfo.GetNumber(location, "atomGroup"), DebugInfo.GetNumber(location, "atomRank"));
 	}
 
-	static uint32 GetBase(uint32 value)
+	public static uint32 GetBase(uint32 value)
 	{
 		if (IsPseudoProbe(value))
 			// Probes may keep the original one in bits of their own. Otherwise the number of the probe tells calls apart.

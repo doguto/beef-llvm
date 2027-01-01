@@ -122,8 +122,9 @@ class InlinerPass : CGSCCPass
 	}
 
 	/// For a default pipeline
-	public this(int level, int sizeLevel)
+	public this(int level, int sizeLevel, bool? defers = null)
 	{
+		mDefers = defers;
 		mLevel = level;
 		mSizeLevel = sizeLevel;
 	}
@@ -150,6 +151,7 @@ class InlinerPass : CGSCCPass
 	{
 		let module = scc.mNodes[0].mFunc.mModule;
 		let summary = analyses.GetProfileSummary(module);
+		let memProf = scope MemProfOptions(analyses);
 		if (mParams == null)
 			mParams = (mLevel != 0) ? InlineParams.ForLevel(analyses, mLevel, mSizeLevel) : new .(analyses);
 		let advisor = scope InlineAdvisor(analyses, mParams, summary, mDefers);
@@ -228,6 +230,7 @@ class InlinerPass : CGSCCPass
 					{
 						mAssumptions = analyses.Get<AssumptionCache>(func),
 						mSummary = summary,
+						mMemProf = memProf,
 						mCallerFrequencies = analyses.Get<BlockFrequencyInfo>(func),
 						mCalleeFrequencies = analyses.Get<BlockFrequencyInfo>(callee)
 					};

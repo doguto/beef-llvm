@@ -1,0 +1,11 @@
+glob Instrumentation/InstrProfiling/*.ll
+glob Transforms/PGOProfile/**/*.ll
+prepare yes
+add -enable-name-compression=false
+passes instrprof
+unsupported Instrumentation/InstrProfiling/debug-info-correlate-coverage.ll
+unsupported Instrumentation/InstrProfiling/icall-comdat.ll
+unsupported Instrumentation/InstrProfiling/icall-nocomdat.ll
+unsupported Instrumentation/InstrProfiling/no-counters.ll
+unsupported Instrumentation/InstrProfiling/platform.ll
+unsupported Instrumentation/InstrProfiling/profiling.ll

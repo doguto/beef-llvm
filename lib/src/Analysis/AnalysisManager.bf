@@ -175,12 +175,19 @@ class AnalysisManager
 		return mCallGraph;
 	}
 
-	/// Null if none was computed yet and the caller does not insist on it. Passes never change it.
+	/// Null if none was computed yet and the caller does not insist on it.
 	public ProfileSummaryInfo GetProfileSummary(Module module, bool compute = false)
 	{
 		if ((mProfileSummary == null) && compute)
 			mProfileSummary = new .(module);
 		return mProfileSummary;
+	}
+
+	/// For a pass that gives the module another profile.
+	public ProfileSummaryInfo RefreshProfileSummary(Module module)
+	{
+		delete mProfileSummary;
+		return mProfileSummary = new .(module);
 	}
 
 	/// Drops analyses of the whole module after a pass.

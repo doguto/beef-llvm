@@ -75,6 +75,12 @@ static class X86MachinePasses
 				}
 				if (!manager.Add(name))
 					return false;
+				if (MIRProfileLoader.sFile.IsEmpty)
+					continue;
+				if ((name == "optional-fs-discriminators1") && !MIRProfileLoader.sSkipsAllocation)
+					manager.Add("fs-profile-loader1");
+				if ((name == "optional-fs-discriminators2") && !MIRProfileLoader.sSkipsLayout)
+					manager.Add("fs-profile-loader2");
 			}
 		}
 		return true;
@@ -90,6 +96,13 @@ static class X86MachinePasses
 
 	static void AddBlockSections(MachinePassManager manager, TargetOptions options)
 	{
+		if ((options.mSplitsFunctions || options.mPartitionsStaticData) && !MIRProfileLoader.sFile.IsEmpty)
+		{
+			if (Discriminators.sIsFlowSensitive)
+				manager.Add("fs-profile-loader4");
+			else
+				Console.Error.WriteLine("warning: Using AutoFDO without FSDiscriminator for MFS may regress performance.");
+		}
 		if (options.mSplitsFunctions)
 			manager.Add("machine-function-splitter");
 		if (options.mPartitionsStaticData)
@@ -159,6 +172,9 @@ static class X86MachinePasses
 		MachinePassManager.Register("optional-fs-discriminators1", (func, manager) => MIRFSDiscriminator.Run(func, 1), .CFG);
 		MachinePassManager.Register("optional-fs-discriminators2", (func, manager) => MIRFSDiscriminator.Run(func, 2), .CFG);
 		MachinePassManager.Register("optional-fs-discriminators4", (func, manager) => MIRFSDiscriminator.Run(func, 4), .CFG);
+		MachinePassManager.Register("fs-profile-loader1", (func, manager) => MIRProfileLoader.Run(func, manager, 1), .All);
+		MachinePassManager.Register("fs-profile-loader2", (func, manager) => MIRProfileLoader.Run(func, manager, 2), .All);
+		MachinePassManager.Register("fs-profile-loader4", (func, manager) => MIRProfileLoader.Run(func, manager, 4), .All);
 		MachinePassManager.Register("optional-reg-usage-propagation", (func, manager) => {}, .All);
 		MachinePassManager.Register("optional-reg-usage-collector", (func, manager) => {}, .All);
 		MachinePassManager.RegisterPipeline(cPipelineName, cBeforeAllocation + cAllocation + cAfterAllocation);

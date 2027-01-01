@@ -42,6 +42,9 @@ struct UnrollOptions
 /// Copies the body of a loop so that one iteration does the work of several. The loop must be in LCSSA form.
 class LoopUnroller
 {
+	/// Null without a profile
+	public ProfileSummaryInfo mSummary;
+	public BlockFrequencyInfo mFrequencies;
 	/// The copies of an exiting block, and what is known about when they exit.
 	class ExitInfo
 	{

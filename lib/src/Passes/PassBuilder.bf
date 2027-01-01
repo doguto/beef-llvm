@@ -10,6 +10,7 @@ using BeefLLVM.CodeGen;
 using BeefLLVM.IR;
 using BeefLLVM.Target;
 using BeefLLVM.Transforms.IPO;
+using BeefLLVM.Transforms.Instrumentation;
 using BeefLLVM.Transforms.InstCombine;
 using BeefLLVM.Transforms.AggressiveInstCombine;
 using BeefLLVM.Transforms.Scalar;
@@ -23,6 +24,8 @@ class PassBuilder
 {
 	StringView mText;
 	String mError;
+	/// Null without options for profiles
+	ProfilePipelineOptions mProfile;
 
 	/// A command line option for AnalysisManager.SetFlag.
 	static readonly String[?] cOptions = .("disable-loop-idiom-all", "disable-loop-idiom-memset", "disable-loop-idiom-memcpy", "disable-loop-idiom-strlen",
@@ -57,7 +60,42 @@ class PassBuilder
 			if ((name == option) || (name.StartsWith(option) && (name[option.Length] == '=')))
 				return true;
 		}
+		for (let option in ProfilePipelineOptions.cOptions)
+		{
+			if ((name == option) || (name.StartsWith(option) && (name[option.Length] == '=')))
+				return true;
+		}
+		for (let option in MisExpect.cOptions)
+		{
+			if ((name == option) || (name.StartsWith(option) && (name[option.Length] == '=')))
+				return true;
+		}
+		for (let option in GCOVProfilerPass.cOptions)
+		{
+			if ((name == option) || (name.StartsWith(option) && (name[option.Length] == '=')))
+				return true;
+		}
+		for (let option in MemProfInstrumentation.cOptions)
+		{
+			if ((name == option) || (name.StartsWith(option) && (name[option.Length] == '=')))
+				return true;
+		}
+		for (let option in MemProfOptions.cOptions)
+		{
+			if ((name == option) || (name.StartsWith(option) && (name[option.Length] == '=')))
+				return true;
+		}
+		for (let option in PGOOptions.cOptions)
+		{
+			if ((name == option) || (name.StartsWith(option) && (name[option.Length] == '=')))
+				return true;
+		}
 		for (let option in LoopStrengthReducePass.cOptions)
+		{
+			if ((name == option) || (name.StartsWith(option) && (name[option.Length] == '=')))
+				return true;
+		}
+		for (let option in SampleLoaderOptions.cOptions)
 		{
 			if ((name == option) || (name.StartsWith(option) && (name[option.Length] == '=')))
 				return true;
@@ -213,7 +251,7 @@ class PassBuilder
 		case "move-auto-init": return options.IsEmpty ? new MoveAutoInitPass() : null;
 		case "speculative-execution":
 			return (options.IsEmpty || (options == "only-if-divergent-target")) ? new SpeculativeExecutionPass(!options.IsEmpty) : null;
-		case "tailcallelim": return options.IsEmpty ? new TailCallElimPass() : null;
+		case "tailcallelim": return (options.IsEmpty || (options == "keep-counts")) ? new TailCallElimPass(options.IsEmpty) : null;
 		case "mergeicmps": return new MergeICmpsPass();
 		case "expand-memcmp": return new ExpandMemCmpPass();
 		case "lower-constant-intrinsics": return new LowerConstantIntrinsicsPass();
@@ -247,6 +285,8 @@ class PassBuilder
 		case "loop-unroll": return LoopUnrollOptions.Parse(options, let unrollOptions) ? new LoopUnrollPass(unrollOptions) : null;
 		case "loop-simplify": return new LoopSimplifyPass();
 		case "mem2reg": return new PromotePass();
+		case "memprof": return new MemProfilerPass();
+		case "pgo-memop-opt": return new PGOMemOPSizeOptPass();
 		case "memcpyopt": return new MemCpyOptPass();
 		case "mergereturn": return new UnifyFunctionExitNodesPass();
 		case "reassociate": return new ReassociatePass();
@@ -342,6 +382,46 @@ class PassBuilder
 		}
 	}
 
+	/// The options are those that the default pipelines write, with the rest in mProfile. Fails for other names.
+	Result<ModulePass> CreateProfilePass(StringView name, StringView options)
+	{
+		if (name == "memprof-use")
+		{
+			if (options.StartsWith("profile-filename="))
+				return new MemProfUsePass(options.Substring("profile-filename=".Length));
+			if ((mProfile == null) || (options != "pipeline"))
+				return .Err;
+			return new MemProfUsePass(mProfile.mMemoryFile);
+		}
+		let isUsual = options.IsEmpty;
+		if (!isUsual && (mProfile == null))
+			return .Err;
+		switch (name)
+		{
+		case "pgo-instr-gen":
+			if (options == "variables")
+				return new PGOInstrumentationGenCreateVarPass(mProfile.mContextFile, mProfile.mSamples);
+			return new PGOInstrumentationGenPass(options == "cs");
+		case "memprof-module": return new ModuleMemProfilerPass();
+		case "insert-gcov-profiling":
+			if (isUsual)
+				return new GCOVProfilerPass();
+			return .Err;
+		case "instrprof":
+			if (isUsual)
+				return new InstrProfilingPass();
+			let isContextual = options == "cs";
+			return new InstrProfilingPass(isContextual, (options != "O0") && !mProfile.mSamples, isContextual,
+				isContextual ? mProfile.mContextFile : mProfile.mFile, (options != "O0") && mProfile.mSamples);
+		case "pgo-instr-use": return isUsual ? new PGOInstrumentationUsePass() : new PGOInstrumentationUsePass(mProfile.mFile, options == "cs");
+		case "pgo-icall-prom": return new PGOIndirectCallPromotionPass(!isUsual, !isUsual);
+		case "pgo-force-function-attrs": return new PGOForceFunctionAttrsPass(mProfile?.mColdAttribute ?? "default");
+		case "sample-profile":
+			return isUsual ? new SampleProfileLoaderPass() : new SampleProfileLoaderPass(.None, mProfile.mFile, options == "O0");
+		default: return .Err;
+		}
+	}
+
 	ModulePass CreateModulePass(StringView name, StringView options)
 	{
 		if ((name == "verify") && options.IsEmpty)
@@ -358,21 +438,23 @@ class PassBuilder
 		if ((name == "scc-oz-module-inliner") && options.IsEmpty)
 		{
 			let text = scope String();
-			DefaultPipeline.WriteInliner("Oz", text);
-			return (Parse(text, mError) case .Ok(let passes)) ? passes : null;
+			DefaultPipeline.WriteInliner("Oz", text, mProfile);
+			return (Parse(text, mError, mProfile) case .Ok(let passes)) ? passes : null;
 		}
 		if (name == "default")
 		{
 			// Upstream turns a level into passes at once.
 			let text = scope String();
-			if (!DefaultPipeline.Write(options, text))
+			if (!DefaultPipeline.Write(options, text, mProfile))
 				return null;
-			if (Parse(text, mError) case .Ok(let passes))
+			if (Parse(text, mError, mProfile) case .Ok(let passes))
 				return passes;
 			return null;
 		}
 		if ((name == "require") && (options == "libcall-lowering-info"))
 			return new NoOpModulePass();
+		if ((name == "cg-profile") && (options.IsEmpty || (options == "in-lto-post-link")))
+			return new CGProfilePass(!options.IsEmpty);
 		if (name == "print-lcg")
 			return new LazyCallGraphPrinterPass();
 		if (name == "internalize")
@@ -394,6 +476,8 @@ class PassBuilder
 			default: return null;
 			}
 		}
+		if (CreateProfilePass(name, options) case .Ok(let pass))
+			return pass;
 		if (!options.IsEmpty)
 			return null;
 		switch (name)
@@ -404,7 +488,8 @@ class PassBuilder
 		case "recompute-globalsaa": return new GlobalsAAPass(true);
 		case "print-callgraph-sccs": return new CallGraphSCCsPrinterPass();
 		case "memprof-remove-attributes": return new MemProfRemoveInfoPass();
-		case "cg-profile": return new CGProfilePass();
+		case "pseudo-probe": return new SampleProfileProbePass();
+		case "pseudo-probe-update": return new PseudoProbeUpdatePass();
 		case "coro-early", "coro-cleanup", "openmp-opt", "alloc-token", "rel-lookup-table-converter": return new UnportedModulePass(name);
 		case "called-value-propagation": return new CalledValuePropagationPass();
 		case "constmerge": return new ConstantMergePass();
@@ -440,11 +525,12 @@ class PassBuilder
 	}
 
 	/// On failure, error describes the problem.
-	public static Result<ModulePassManager> Parse(StringView text, String error)
+	public static Result<ModulePassManager> Parse(StringView text, String error, ProfilePipelineOptions profile = null)
 	{
 		let builder = scope PassBuilder();
 		builder.mText = text;
 		builder.mError = error;
+		builder.mProfile = profile;
 		let manager = new ModulePassManager();
 		if (!builder.ParseModulePasses(manager) || !builder.mText.IsEmpty)
 		{
@@ -573,13 +659,24 @@ class PassBuilder
 			return new InlinerPass(!options.IsEmpty);
 		if (name == "inline")
 		{
-			switch (options)
+			let parts = scope List<StringView>(options.Split(';'));
+			if (parts[0] == "early")
 			{
-			case "O1": return new InlinerPass(1, 0);
-			case "O2": return new InlinerPass(2, 0);
-			case "O3": return new InlinerPass(3, 0);
-			case "Os": return new InlinerPass(2, 1);
-			case "Oz": return new InlinerPass(2, 2);
+				let limits = new InlineParams();
+				limits.mThreshold = int.Parse(parts[1]).GetValueOrDefault();
+				limits.mHint = int.Parse(parts[2]).GetValueOrDefault();
+				return new InlinerPass(false, limits);
+			}
+			bool? defers = null;
+			if (parts.Count > 1)
+				defers = true;
+			switch (parts[0])
+			{
+			case "O1": return new InlinerPass(1, 0, defers);
+			case "O2": return new InlinerPass(2, 0, defers);
+			case "O3": return new InlinerPass(3, 0, defers);
+			case "Os": return new InlinerPass(2, 1, defers);
+			case "Oz": return new InlinerPass(2, 2, defers);
 			default: return null;
 			}
 		}

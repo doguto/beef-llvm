@@ -1,0 +1,9 @@
+glob Transforms/LICM/*.ll
+glob Transforms/SimplifyCFG/*.ll
+glob Transforms/Inline/*.ll
+glob Transforms/IndVarSimplify/*.ll
+glob Transforms/JumpThreading/*.ll
+every 3
+pipeline pgo-instr-gen,instrprof -do-counter-promotion -enable-name-compression=false
+pipeline pgo-instr-gen,instrprof -pgo-block-coverage -enable-name-compression=false
+pipeline pgo-instr-gen,instrprof -pgo-instrument-loop-entries -pgo-temporal-instrumentation -enable-name-compression=false

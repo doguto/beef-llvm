@@ -72,12 +72,13 @@ static class InlineProfile
 			Scale(table, numerator, denominator);
 	}
 
-	public static void SetEntryCount(IRFunction func, uint64 count)
+	/// The imports are the functions to inline from other modules, or null to keep those that are there.
+	public static void SetEntryCount(IRFunction func, uint64 count, HashSet<uint64> imports = null)
 	{
 		let context = func.mModule.mContext;
 		let operands = scope List<Metadata>();
 		let old = func.GetMetadata((.)MDKind.Prof);
-		if (old != null)
+		if ((old != null) && (imports == null))
 			operands.AddRange(old.mOperands);
 		else
 			operands.Add(context.GetMDString("function_entry_count"));
@@ -86,6 +87,14 @@ static class InlineProfile
 			operands[1] = value;
 		else
 			operands.Add(value);
+		if (imports != null)
+		{
+			let sorted = scope List<uint64>();
+			sorted.AddRange(imports);
+			sorted.Sort();
+			for (let guid in sorted)
+				operands.Add(context.GetValueMetadata(context.GetInt(context.Int64Type, guid)));
+		}
 		func.SetMetadata((.)MDKind.Prof, context.GetTuple(params operands));
 	}
 

@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/lib/CodeGen/MachineBlockFrequencyInfo.cpp
 using System;
+using System.Collections;
 using BeefLLVM.ADT;
 using BeefLLVM.Support;
 
@@ -21,6 +22,13 @@ class MachineBlockFrequencyInfo : GenericBlockFrequencyInfo<MachineBasicBlock, M
 
 	protected override BranchProbability GetEdgeProbability(MachineBasicBlock block, int successor) => block.GetSuccessorProbability(successor);
 	protected override uint64? GetIrreducibleHeaderWeight(MachineBasicBlock block) => block.mIrrLoopHeaderWeight;
+	protected override bool HasProfile => mFunc.mSource.HasProfileData;
+
+	protected override void GetLayout(List<MachineBasicBlock> blocks)
+	{
+		for (let block in mFunc.Blocks)
+			blocks.Add(block);
+	}
 
 	/// Sets the frequency of a new block on the only edge from another one.
 	public void OnEdgeSplit(MachineBasicBlock pred, MachineBasicBlock added) =>

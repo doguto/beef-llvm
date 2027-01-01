@@ -2,11 +2,13 @@
 // under the Apache License v2.0 with LLVM Exceptions.
 // See LICENSE for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
-// Port of llvm/lib/Transforms/Utils/{ModuleUtils,CtorUtils}.cpp and collectUsedGlobalVariables in llvm/lib/IR/Module.cpp
+// Port of llvm/lib/Transforms/Utils/{ModuleUtils,CtorUtils}.cpp, getKCFITypeID in llvm/lib/Support/Hash.cpp,
+// collectUsedGlobalVariables in llvm/lib/IR/Module.cpp and Function::createWithDefaultAttr in llvm/lib/IR/Function.cpp
 using System;
 using System.Collections;
 using BeefLLVM.ADT;
 using BeefLLVM.IR;
+using BeefLLVM.Support;
 
 namespace BeefLLVM.Transforms.Utils;
 
@@ -58,6 +60,80 @@ static class ModuleUtils
 
 	public static void AppendToUsed(Module module, params Span<GlobalValue> values) => AppendToUsed(module, "llvm.used", values);
 	public static void AppendToCompilerUsed(Module module, params Span<GlobalValue> values) => AppendToUsed(module, "llvm.compiler.used", values);
+
+	public static void AppendToGlobalCtors(Module module, IRFunction func, uint32 priority)
+	{
+		let context = module.mContext;
+		let elements = scope List<Constant>();
+		var type = context.GetStruct(scope IRType[](context.Int32Type, func.mType, context.GetPointer()));
+		let global = module.GetGlobalVariable("llvm.global_ctors");
+		if (global != null)
+		{
+			type = global.mValueType.ElementType;
+			if (let array = GetArray(global))
+			{
+				for (let element in ((User)array).Operands)
+					elements.Add((Constant)element);
+			}
+			module.Erase(global);
+		}
+		let values = Constant[?](context.GetInt(context.Int32Type, priority), func, Constant.NullValue(context.GetPointer()));
+		elements.Add(context.GetAggregate(type, Span<Constant>(&values, (int)type.mContained.Count)));
+		let list = context.GetArray(type, (uint64)elements.Count);
+		module.AddGlobal("llvm.global_ctors", list, false, .Appending, context.GetAggregate(list, elements));
+	}
+
+	/// A function that the compiler makes up, with the attributes that the flags of the module ask for
+	public static IRFunction CreateWithDefaultAttributes(Module module, StringView name, IRType type, Linkage linkage)
+	{
+		uint64 GetFlag(StringView flag) => (module.GetModuleFlag(flag) as ConstantInt)?.ZExtValue ?? 0;
+
+		let func = module.AddFunction(name, type, linkage);
+		if (GetFlag("uwtable") != 0)
+			func.AddFnAttr(.UWTable, GetFlag("uwtable"));
+		let pointers = StringView[?]("", "non-leaf", "all", "reserved", "non-leaf-no-reserve");
+		let pointer = GetFlag("frame-pointer");
+		if ((pointer > 0) && (pointer < (uint64)pointers.Count))
+			func.AddFnAttr("frame-pointer", pointers[(int)pointer]);
+		if (module.GetModuleFlagMetadata("function_return_thunk_extern") != null)
+			func.AddFnAttr(.FnRetThunkExtern);
+		let signsAll = GetFlag("sign-return-address-all") != 0;
+		if (signsAll || (GetFlag("sign-return-address") != 0))
+		{
+			func.AddFnAttr("sign-return-address", signsAll ? "all" : "non-leaf");
+			func.AddFnAttr("sign-return-address-key", (GetFlag("sign-return-address-with-bkey") != 0) ? "b_key" : "a_key");
+		}
+		for (let flag in StringView[?]("branch-target-enforcement", "branch-protection-pauth-lr", "guarded-control-stack"))
+		{
+			if (GetFlag(flag) != 0)
+				func.AddFnAttr(flag, "");
+		}
+		return func;
+	}
+
+	/// The type with which indirect calls check their target, if the module has such checks
+	public static void SetKCFIType(Module module, IRFunction func, StringView mangledType)
+	{
+		if (module.GetModuleFlagMetadata("kcfi") == null)
+			return;
+		let text = scope String(mangledType);
+		if (module.GetModuleFlagMetadata("cfi-normalize-integers") != null)
+			text.Append(".normalized");
+		var hash = (uint32)XXHash.XXH64(text);
+		if ((module.GetModuleFlagMetadata("kcfi-hash") as MDString)?.mString == "FNV-1a")
+		{
+			hash = 2166136261;
+			for (let char in text.RawChars)
+				hash = (hash ^ (uint32)char) &* 16777619;
+		}
+		let context = module.mContext;
+		func.SetMetadata((.)MDKind.KCFIType, context.GetTuple(context.GetValueMetadata(context.GetInt(context.Int32Type, hash))));
+		if (let offset = module.GetModuleFlag("kcfi-offset") as ConstantInt)
+		{
+			if (offset.ZExtValue != 0)
+				func.AddFnAttr("patchable-function-prefix", offset.ZExtValue.ToString(.. scope .()));
+		}
+	}
 
 	/// Constructors without arguments, or null when the list is missing or not understood.
 	static GlobalVariable FindGlobalCtors(Module module)

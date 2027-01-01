@@ -1,0 +1,8 @@
+glob Transforms/SampleProfile/*.ll
+glob Transforms/PGOProfile/*.ll
+passes sample-profile
+unsupported Transforms/SampleProfile/gcc-simple.ll
+unsupported Transforms/SampleProfile/indirect-call-gcc.ll
+unsupported Transforms/SampleProfile/remap-2.ll
+unsupported Transforms/SampleProfile/remap-unmatched.ll
+unsupported Transforms/SampleProfile/remap.ll

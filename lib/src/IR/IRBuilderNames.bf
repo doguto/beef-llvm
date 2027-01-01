@@ -244,6 +244,14 @@ extension FoldingBuilder
 	public MemoryInst CreateAlignedLoad(IRType type, Value pointer, uint64 align, StringView name = default) => Load(type, pointer, AlignFor(type, align), name);
 	public MemoryInst CreateAlignedLoad(IRType type, Value pointer, uint64 align, bool isVolatile, StringView name = default) =>
 		Load(type, pointer, AlignFor(type, align), name, isVolatile);
+	public MemoryInst CreateAtomic(RMWOperation operation, Value pointer, Value value, AtomicOrdering ordering)
+	{
+		let result = new MemoryInst(.AtomicRMW, value.mType, pointer, value);
+		result.mOperation = operation;
+		result.mOrdering = ordering;
+		result.mAlign = mBlock.mFunc.DataLayout.StoreSize(value.mType);
+		return Insert(result);
+	}
 	public MemoryInst CreateStore(Value value, Value pointer, bool isVolatile = false) => Store(value, pointer, AlignFor(value.mType, 0), isVolatile);
 	public MemoryInst CreateAlignedStore(Value value, Value pointer, uint64 align, bool isVolatile = false) =>
 		Store(value, pointer, AlignFor(value.mType, align), isVolatile);

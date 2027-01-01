@@ -6,6 +6,7 @@
 using System;
 using BeefLLVM.Analysis;
 using BeefLLVM.IR;
+using BeefLLVM.Support;
 using BeefLLVM.Transforms.Utils;
 
 namespace BeefLLVM.CodeGen;
@@ -107,7 +108,8 @@ static class CodeGenTuning
 	public static int? sTailDuplicatePlacementSize;
 	/// Block placement by the Ext-TSP model. Its weights are in CodeLayout.
 	public static bool sPrintsRegisterUsage;
-	public static bool sEnableExtTSP, sExtTSPForSize, sExtTSPWithoutProfile = true;
+	public static bool? sEnableExtTSP;
+	public static bool sExtTSPForSize, sExtTSPWithoutProfile = true;
 	public static uint64 sExtTSPMaxBlocks = uint32.MaxValue;
 	/// Power of two.
 	public static int sAlignAllBlocks;
@@ -280,6 +282,19 @@ static class CodeGenTuning
 		case "pgso-cold-code-only": ProfileSummaryInfo.sSizeOnlyColdCode = Flag();
 		case "profile-summary-huge-working-set-size-threshold": ProfileSummaryInfo.sHugeWorkingSet = (.)Number();
 		case "profile-summary-large-working-set-size-threshold": ProfileSummaryInfo.sLargeWorkingSet = (.)Number();
+		case "profile-summary-cutoff-hot": ProfileSummaryInfo.sCutoffHot = (.)Number();
+		case "profile-summary-cutoff-cold": ProfileSummaryInfo.sCutoffCold = (.)Number();
+		case "profile-summary-hot-count": ProfileSummaryInfo.sHotCount = (uint64)Number();
+		case "profile-summary-cold-count": ProfileSummaryInfo.sColdCount = (uint64)Number();
+		case "use-iterative-bfi-inference": IterativeBlockFrequencyOptions.sIsUsed = Flag();
+		case "profile-isfs": BeefLLVM.ProfileData.SampleProfileReader.sIsFS = Flag();
+		case "fs-profile-file": MIRProfileLoader.sFile.Set(value);
+		case "fs-remapping-file": MIRProfileLoader.sRemapFile.Set(value);
+		case "disable-ra-fsprofile-loader": MIRProfileLoader.sSkipsAllocation = Flag();
+		case "disable-layout-fsprofile-loader": MIRProfileLoader.sSkipsLayout = Flag();
+		case "show-fs-branchprob": MIRProfileLoader.sShows = Flag();
+		case "fs-profile-debug-prob-diff-threshold": MIRProfileLoader.sShownPercent = Number();
+		case "fs-profile-debug-bw-threshold": MIRProfileLoader.sShownWeight = Number();
 		// Checks of upstream in builds with assertions, or settings of other targets
 		case "check-bfi-unknown-block-queries", "arm-atomic-cfg-tidy": Flag();
 		case "print-regusage": sPrintsRegisterUsage = Flag();
@@ -388,7 +403,7 @@ static class CodeGenTuning
 		case "branch-hint-probability-threshold": sBranchHintThreshold = Number();
 		case "partial-reg-update-clearance": sPartialRegisterUpdateClearance = Number();
 		case "undef-reg-clearance": sUndefRegisterClearance = Number();
-		default: return false;
+		default: return FlowFunction.ParseOption(option, value);
 		}
 		return isValid;
 	}

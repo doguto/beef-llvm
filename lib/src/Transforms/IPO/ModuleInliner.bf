@@ -198,6 +198,7 @@ class ModuleInlinerPass : ModulePass
 	public override PreservedAnalyses Run(Module module, AnalysisManager analyses)
 	{
 		let summary = analyses.GetProfileSummary(module);
+		let memProf = scope MemProfOptions(analyses);
 		let params_ = scope InlineParams(analyses);
 		let advisor = scope InlineAdvisor(analyses, params_, summary, null);
 		let calls = scope InlineOrder(analyses, params_, summary);
@@ -244,6 +245,7 @@ class ModuleInlinerPass : ModulePass
 				{
 					mAssumptions = analyses.Get<AssumptionCache>(func),
 					mSummary = summary,
+					mMemProf = memProf,
 					mCallerFrequencies = analyses.Get<BlockFrequencyInfo>(func),
 					mCalleeFrequencies = analyses.Get<BlockFrequencyInfo>(callee)
 				};
