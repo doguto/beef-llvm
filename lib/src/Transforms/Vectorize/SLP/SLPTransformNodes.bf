@@ -267,12 +267,12 @@ extension BoUpSLP
 	{
 		if (!AreContractable(values, state))
 			return .Invalid;
-		// fmul also should be contractable
 		let operands = scope List<List<Value>>();
 		defer { ClearAndDeleteItems!(operands); }
 		BuildOperands(state, values, operands);
 		let opState = GetSameOpcode(operands[0]);
-		if (!opState.IsValid || opState.IsAltShuffle || (opState.Opcode != .FMul) || !AreContractable(operands[0], opState))
+		// Upstream asks with the state of the additions here, which ignores what the multiplications allow.
+		if (!opState.IsValid || opState.IsAltShuffle || (opState.Opcode != .FMul) || !AreContractable(operands[0], state))
 			return .Invalid;
 		// Compare the costs.
 		InstructionCost separateCost = 0, fusedCost = 0;
@@ -317,9 +317,9 @@ extension BoUpSLP
 	/// generate vector nodes and reduce cost of the graph.
 	bool AreOperandsProfitable(Instruction inst1, Instruction inst2, InstructionsState state)
 	{
-		for (int i < state.mMainOp.NumOperands)
+		for (int i < OperandCountOf(state.mMainOp))
 		{
-			let first = inst1.GetOperand(i), second = inst2.GetOperand(i);
+			let first = OperandOf(inst1, i), second = OperandOf(inst2, i);
 			if (!(first is Constant) && !(second is Constant) && (first != second) && (FindBestRootPair(scope (Value first, Value second)[]((first, second)), cScoreSplatLoads) < 0))
 				return false;
 		}

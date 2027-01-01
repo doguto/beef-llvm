@@ -43,7 +43,7 @@ extension TargetTransformInfo
 		IsLegalAltInstr(vector, opcode0, opcode1, mask) ? cBasic : .Invalid;
 	public virtual bool IsFPVectorizationPotentiallyUnsafe => false;
 	public virtual bool PreferAlternateOpcodeVectorization => true;
-	public virtual int GetStoreMinimumVF(int factor, IRType memoryElement, IRType valueElement) => 1;
+	public virtual int GetStoreMinimumVF(int factor, IRType memoryElement, IRType valueElement) => factor;
 	/// 0 means no limit.
 	public virtual int GetMaximumVF(int elementWidth, Opcode opcode) => 0;
 	public virtual int GetNumberOfRegisters(bool ofVectors, IRType scalar = null) => 8;
@@ -54,9 +54,9 @@ extension TargetTransformInfo
 	/// Of accesses by an intrinsic with this data type.
 	public virtual InstructionCost GetMemIntrinsicInstrCost(IntrinsicID id, IRType type, Value pointer, bool hasVariableMask, uint64 alignment,
 		int addressSpace, TargetCostKind kind) => 1;
-	/// Of an intrinsic that costs the limit, at least, if it has to be split into scalar calls.
+	/// Of an intrinsic, where splitting it into scalar calls costs the limit, unless that is invalid. A call gives its operands.
 	public virtual InstructionCost GetIntrinsicCostWithLimit(IntrinsicID id, IRType type, Span<IRType> arguments, InstFlags flags, InstructionCost limit,
-		TargetCostKind kind) => GetIntrinsicTypeCost(id, type, arguments, kind);
+		TargetCostKind kind, CallBase call = null) => GetIntrinsicTypeCost(id, type, arguments, kind);
 	public virtual InstructionCost GetCostOfKeepingLiveOverCall(IRType type) => 0;
 
 	/// Of insertions into a vector that is not poison, in contrast to GetScalarizationOverhead.

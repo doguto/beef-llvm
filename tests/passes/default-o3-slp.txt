@@ -1,0 +1,10 @@
+glob Transforms/PhaseOrdering/X86/**/*.ll
+glob Transforms/PhaseOrdering/*.ll
+pipeline default<O3> -vectorize-loops=false
+unsupported Transforms/PhaseOrdering/X86/preserve-access-group.ll
+unsupported Transforms/PhaseOrdering/always-inline-alloca-promotion.ll
+unsupported Transforms/PhaseOrdering/globalaa-retained.ll
+unsupported Transforms/PhaseOrdering/openmp-opt-module.ll
+unsupported Transforms/PhaseOrdering/reassociate-after-unroll.ll
+unsupported Transforms/PhaseOrdering/unswitch-cold-func.ll
+unsupported Transforms/PhaseOrdering/varargs.ll

@@ -406,6 +406,10 @@ static class SLPUtils
 		return inst.mOpcode.IsCommutative;
 	}
 
+	/// The blocks of a phi are no operands for upstream.
+	public static int OperandCountOf(Instruction inst) => (inst is PHINode) ? ((PHINode)inst).NumIncoming : inst.NumOperands;
+	public static Value OperandOf(Instruction inst, int index) => (inst is PHINode) ? ((PHINode)inst).GetIncomingValue(index) : inst.GetOperand(index);
+
 	/// The number of operands. Only the first two of a commutative intrinsic count.
 	public static int GetNumberOfPotentiallyCommutativeOps(Instruction inst) => ((inst.IntrinsicID != .None) && IsCommutative(inst)) ? 2 : inst.NumOperands;
 

@@ -162,11 +162,11 @@ extension BoUpSLP
 				ops.Add(i2);
 				let state = mR.GetSameOpcode(ops);
 				// Note: Only consider instructions with <= 2 operands to avoid complexity explosion.
-				if (state.IsValid && ((state.mMainOp.NumOperands <= 2) || !mainAltOps.IsEmpty || !state.IsAltShuffle))
+				if (state.IsValid && ((OperandCountOf(state.mMainOp) <= 2) || !mainAltOps.IsEmpty || !state.IsAltShuffle))
 				{
 					bool haveSameCount = true;
 					for (let op in ops)
-						haveSameCount &= (op is PoisonValue) || (((Instruction)op).NumOperands == state.mMainOp.NumOperands);
+						haveSameCount &= (op is PoisonValue) || (OperandCountOf((Instruction)op) == OperandCountOf(state.mMainOp));
 					if (haveSameCount)
 						return state.IsAltShuffle ? cScoreAltOpcodes : cScoreSameOpcode;
 				}
@@ -199,26 +199,28 @@ extension BoUpSLP
 			// If reached MaxLevel, or if the values are not instructions, or if they are SPLAT, or if they are not consecutive, or if profitable to
 			// vectorize loads or extractelements, early return the current cost.
 			let i1 = left as Instruction, i2 = right as Instruction;
-			if ((level == mMaxLevel) || (i1 == null) || (i2 == null) || (i1 == i2) || (score == cScoreFail) ||
-				((i1.mOpcode == .Load) && (i2.mOpcode == .Load)) || ((i1.NumOperands > 2) && (i2.NumOperands > 2)) ||
+			if ((level == mMaxLevel) || (i1 == null) || (i2 == null) || (i1 == i2) || (score == cScoreFail))
+				return score;
+			let count1 = OperandCountOf(i1), count2 = OperandCountOf(i2);
+			if (((i1.mOpcode == .Load) && (i2.mOpcode == .Load)) || ((count1 > 2) && (count2 > 2)) ||
 				((i1.mOpcode == .ExtractElement) && (i2.mOpcode == .ExtractElement)))
 				return score;
 			// Contains the I2 operand indexes that got matched with I1 operands.
 			let used = scope HashSet<int>();
 			// Recursion towards the operands. We are trying all possible operand pairs, and keeping track of the best score.
 			let isCommutative = IsCommutative(i2);
-			for (int index1 < i1.NumOperands)
+			for (int index1 < count1)
 			{
 				// Try to pair op1I with the best operand of I2. If I2 is commutative try all combinations.
 				int bestScore = 0, best = -1;
 				let from = isCommutative ? 0 : index1;
-				let to = isCommutative ? i2.NumOperands : Math.Min(i2.NumOperands, index1 + 1);
+				let to = isCommutative ? count2 : Math.Min(count2, index1 + 1);
 				for (int index2 = from; index2 < to; index2++)
 				{
 					// Skip operands already paired.
 					if (used.Contains(index2))
 						continue;
-					let current = GetScoreAtLevelRec(i1.GetOperand(index1), i2.GetOperand(index2), i1, i2, level + 1, default);
+					let current = GetScoreAtLevelRec(OperandOf(i1, index1), OperandOf(i2, index2), i1, i2, level + 1, default);
 					if ((current > cScoreFail) && (current > bestScore))
 					{
 						bestScore = current;

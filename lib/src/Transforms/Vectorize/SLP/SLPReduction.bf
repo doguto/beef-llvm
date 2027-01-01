@@ -1181,7 +1181,7 @@ class HorizontalReduction : SLPBase
 			return .Invalid;
 		// Calculate actual FMAD cost. Also, exclude vector fmul cost.
 		let kind = TargetCostKind.RecipThroughput;
-		return mTarget.GetIntrinsicTypeCost(.Fmuladd, type, scope IRType[](type, type, type), kind) - mTarget.GetArithmeticInstrCost(.FMul, type, kind);
+		return mTarget.GetIntrinsicCostWithLimit(.Fmuladd, type, scope IRType[](type, type, type), fastMath & .FastMath, .Invalid, kind) - mTarget.GetArithmeticInstrCost(.FMul, type, kind);
 	}
 
 	/// Calculate the cost of a reduction.
@@ -1227,7 +1227,7 @@ class HorizontalReduction : SLPBase
 				// Check if the previous reduction already exists and account it as series of operations + single reduction.
 				let rootVectorType = GetWidenedType(rootType, width);
 				if (id != .None)
-					vectorCost = mTarget.GetIntrinsicTypeCost(id, rootVectorType, scope IRType[](rootVectorType, rootVectorType), kind);
+					vectorCost = mTarget.GetIntrinsicCostWithLimit(id, rootVectorType, scope IRType[](rootVectorType, rootVectorType), fastMath, .Invalid, kind);
 				else
 				{
 					let fusedCost = (mKind == .FAdd) ? GetFusedAddCost(values, rootVectorType) : InstructionCost.Invalid;
@@ -1240,7 +1240,7 @@ class HorizontalReduction : SLPBase
 				}
 			}
 		}
-		let other = (id != .None) ? mTarget.GetIntrinsicTypeCost(id, scalarType, scope IRType[](scalarType, scalarType), kind) :
+		let other = (id != .None) ? mTarget.GetIntrinsicCostWithLimit(id, scalarType, scope IRType[](scalarType, scalarType), fastMath, .Invalid, kind) :
 			mTarget.GetArithmeticInstrCost(mKind.Opcode, scalarType, kind);
 		return vectorCost - EvaluateScalarCost(values, other);
 	}

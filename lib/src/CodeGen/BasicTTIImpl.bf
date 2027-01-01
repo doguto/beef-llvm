@@ -465,7 +465,7 @@ abstract class BasicTTIImpl : TargetTransformInfo
 
 	/// The name is that of the intrinsic for two operands.
 	protected virtual InstructionCost GetMinMaxReductionCost(StringView name, IRType type, InstFlags flags, TargetCostKind kind) =>
-		ReductionTree(type, kind, scope [&] (part) => GetBasicIntrinsicCost(scope .(name, part, scope IRType[](part, part), flags), kind));
+		ReductionTree(type, kind, scope [&] (part) => GetIntrinsicCost(scope .(name, part, scope IRType[](part, part), flags), kind));
 
 	public override InstructionCost GetExtendedReductionCost(Opcode opcode, bool isUnsigned, IRType result, IRType type, TargetCostKind kind)
 	{

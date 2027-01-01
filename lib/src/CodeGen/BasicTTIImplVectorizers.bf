@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 // Port of llvm/include/llvm/CodeGen/BasicTTIImpl.h (what the SLP vectorizer asks)
 using System;
+using System.Collections;
 using BeefLLVM.ADT;
 using BeefLLVM.Analysis;
 using BeefLLVM.IR;
@@ -63,5 +64,20 @@ extension BasicTTIImpl
 	}
 
 	public override InstructionCost GetIntrinsicCostWithLimit(IntrinsicID id, IRType type, Span<IRType> arguments, InstFlags flags, InstructionCost limit,
-		TargetCostKind kind) => GetIntrinsicCost(scope .(Intrinsic.Get(id).mName, type, arguments, flags) { mScalarizationCost = limit }, kind);
+		TargetCostKind kind, CallBase call = null)
+	{
+		let operands = scope List<Value>();
+		if (call != null)
+		{
+			for (int i < call.mNumArgs)
+				operands.Add(call.GetOperand(i));
+		}
+		let info = scope IntrinsicCostInfo(Intrinsic.Get(id).mName, type, arguments, flags);
+		info.mArguments = operands;
+		if ((call != null) && (call.IntrinsicID != .None))
+			info.mCall = call;
+		if (limit.IsValid)
+			info.mScalarizationCost = limit;
+		return GetIntrinsicCost(info, kind);
+	}
 }

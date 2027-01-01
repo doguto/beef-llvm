@@ -739,7 +739,7 @@ extension BoUpSLP
 				for (int j < call.mNumArgs)
 					types.Add(call.GetOperand(j).mType);
 				// Upstream says here that scalarization costs 1.
-				return mTarget.GetIntrinsicCostWithLimit(id, call.mType, types, call.mFlags, 1, cKind);
+				return mTarget.GetIntrinsicCostWithLimit(id, call.mType, types, call.mFlags, 1, cKind, call);
 			}
 			// The first one is the result.
 			for (int i < call.mFunctionType.NumParams)

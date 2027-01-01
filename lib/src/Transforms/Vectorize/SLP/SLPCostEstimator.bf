@@ -191,7 +191,8 @@ extension BoUpSLP
 					}
 					index = element - offset1;
 				}
-				mask[i] = (.)((index % numElements) % eltsPerVector + ((register == firstRegister) ? 0 : eltsPerVector));
+				// Upstream calculates modulo 2^32 here, and the index is negative for the first register once there is a second one.
+				mask[i] = (.)((int)((uint32)index % (uint32)numElements) % eltsPerVector + ((register == firstRegister) ? 0 : eltsPerVector));
 			}
 			return kind;
 		}

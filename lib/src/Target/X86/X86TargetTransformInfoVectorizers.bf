@@ -55,5 +55,6 @@ extension X86TTIImpl
 		return base.GetPointersChainCost(pointers, start, info, accessType, kind);
 	}
 
+	public override bool PreferAlternateOpcodeVectorization => false;
 	public override int GetLoadStoreVecRegBitWidth(int addressSpace) => VectorRegisterBitWidth;
 }

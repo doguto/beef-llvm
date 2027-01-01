@@ -286,6 +286,8 @@ def interpret(module):
 
 
 def compile_and_run(module):
+    # The processor here may lack what is particular to this one.
+    module = module.replace(b'"target-cpu"="znver3"', b'"target-cpu"="x86-64-v3"')
     with tempfile.TemporaryDirectory() as directory:
         result = ir.run([ir.BLLC, "-relocation-model=pic", "-filetype=obj", "-o", directory + "/a.o"], module)
         if result[0] != 0:

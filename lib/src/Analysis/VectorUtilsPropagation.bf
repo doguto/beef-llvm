@@ -39,6 +39,12 @@ extension VectorUtils
 		}
 	}
 
+	static bool CanHaveMMRAs(Instruction inst)
+	{
+		let call = inst as CallBase;
+		return (inst is MemoryInst) || ((call != null) && (call.MemoryEffects != 0));
+	}
+
 	/// Gives the instruction the metadata that holds for all of these instructions together.
 	public static T PropagateMetadata<T>(T inst, Span<Value> values) where T : Instruction
 	{
@@ -57,6 +63,9 @@ extension VectorUtils
 			case .TBAA, .AliasScope, .NoAlias, .FPMath, .NonTemporal, .InvariantLoad, .AccessGroup, .MMRA:
 			default: continue;
 			}
+			// Skip MMRA metadata if the instruction cannot have it.
+			if (((MDKind)kind == .MMRA) && !CanHaveMMRAs(inst))
+				continue;
 			for (int i = 1; (node != null) && (i < values.Length); i++)
 			{
 				let other = (Instruction)values[i];
